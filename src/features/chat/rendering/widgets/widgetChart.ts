@@ -1,11 +1,12 @@
 import type { Chart as ChartJS } from 'chart.js';
 
-import type { format as formatNumber, wrapPlot } from '@/features/chat/rendering/widgets/widgetComponents';
+import type * as components from '@/features/chat/rendering/widgets/widgetComponents';
 
 // Compiled as a standalone script after the UMD bundle inside the sandbox. No host imports.
 declare const Chart: typeof ChartJS;
 
-declare const window: Window & { widget: { format: typeof formatNumber; wrapPlot: typeof wrapPlot; noVisibleData: string } };
+type ChartHelpers = Pick<typeof components, 'element' | 'format' | 'shareLabel' | 'wrapPlot'>;
+declare const window: Window & { widget: ChartHelpers & { noVisibleData: string } };
 const helpers = window.widget;
 
 const chartTypes = ['line', 'bar', 'area', 'stacked', 'doughnut'] as const;
@@ -21,6 +22,36 @@ interface WidgetChartOptions {
   values?: number[];
   series?: { label: string; values: number[] }[];
   format?: string | ((value: number) => string);
+}
+
+type PlotType = 'line' | 'bar' | 'doughnut';
+
+function updateLegend(legend: HTMLElement, chart: ChartJS<PlotType>, display: (n: number) => string) {
+  const values = chart.data.datasets[0].data.map(Number);
+  const total = values.reduce((sum, n, i) => chart.getDataVisibility(i) ? sum + n : sum, 0);
+  const controller = chart.getDatasetMeta(0).controller;
+  const buttons = legend.getElementsByTagName('button');
+  // Keep the buttons mounted across updates so toggling a slice preserves keyboard focus.
+  while (buttons.length > values.length) buttons[buttons.length - 1].remove();
+  values.forEach((value, i) => {
+    let button = buttons[i];
+    if (!button) {
+      button = helpers.element('button');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        chart.toggleDataVisibility(i);
+        chart.update('none');
+      });
+      legend.append(button);
+    }
+    const visible = chart.getDataVisibility(i);
+    button.setAttribute('aria-pressed', String(visible));
+    const color: unknown = controller.getStyle(i, false).backgroundColor;
+    const amount = helpers.element('b');
+    amount.textContent = display(value) + (visible && total ? ' (' + helpers.shareLabel(100 * value / total) + ')' : '');
+    button.replaceChildren(String(chart.data.labels?.[i]) + ' ', amount);
+    if (typeof color === 'string') button.style.setProperty('--slice', color);
+  });
 }
 
 function chart(id: string | HTMLCanvasElement, { type, labels, values, series, format }: WidgetChartOptions) {
@@ -53,12 +84,19 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
   const muted = token('--text-muted');
   const surface = token('--surface');
 
-  helpers.wrapPlot(canvas);
+  const plot = helpers.wrapPlot(canvas);
+  const legend = round ? helpers.element('div', 'w-legend') : null;
+  if (legend) {
+    // Keep the plot and its legend together in a single grid cell.
+    const group = helpers.element('div');
+    plot.replaceWith(group);
+    group.append(plot, legend);
+  }
   canvas.setAttribute('role', 'img');
   const alternative = canvas.hasAttribute('aria-label') || canvas.hasAttribute('aria-labelledby')
     ? 'aria-description' : 'aria-label';
 
-  return new Chart<'line' | 'bar' | 'doughnut', number[], string>(canvas, {
+  return new Chart<PlotType, number[], string>(canvas, {
     type: round ? 'doughnut' : line ? 'line' : 'bar',
     data: {
       labels,
@@ -106,7 +144,7 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
       },
       plugins: {
         legend: {
-          display: multiple || round, position: 'bottom',
+          display: multiple, position: 'bottom',
           labels: { color: muted, font, boxWidth: 14, boxHeight: 8, padding: 12 },
         },
         tooltip: {
@@ -137,7 +175,9 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
         ctx.stroke();
         ctx.restore();
       },
+      afterDestroy() { legend?.parentElement?.replaceWith(plot); },
       afterUpdate(chart) {
+        if (legend) updateLegend(legend, chart, display);
         const { data } = chart;
         const descriptions = data.datasets.flatMap((dataset, i) => {
           if (!chart.isDatasetVisible(i)) return [];

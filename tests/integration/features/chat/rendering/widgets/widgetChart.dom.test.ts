@@ -4,7 +4,7 @@ import { axe } from '@test/helpers/accessibility';
 import { within } from '@testing-library/dom';
 import Chart, { type Plugin } from 'chart.js/auto';
 
-import { format, wrapPlot } from '@/features/chat/rendering/widgets/widgetComponents';
+import { element, format, shareLabel, wrapPlot } from '@/features/chat/rendering/widgets/widgetComponents';
 
 // jsdom has no layout or canvas renderer. Let Chart.js calculate the ticks and run updates, then skip painting.
 const headless: Plugin = {
@@ -16,7 +16,7 @@ const headless: Plugin = {
 let canvas: HTMLCanvasElement;
 beforeEach(() => {
   vi.resetModules();
-  vi.stubGlobal('widget', { format, wrapPlot, noVisibleData: 'No chart data visible' });
+  vi.stubGlobal('widget', { element, format, shareLabel, wrapPlot, noVisibleData: 'No chart data visible' });
   vi.stubGlobal('Chart', Chart);
   Chart.register(headless);
   canvas = document.createElement('canvas');
@@ -107,6 +107,37 @@ it('shows doughnut categories and values with no Cartesian axes', async () => {
   await loadChart();
   expect(Object.keys(Chart.getChart(canvas)!.scales)).toEqual([]);
   expect(within(document.body).getByRole('img', { name: 'A 45, B 55' })).toBe(canvas);
+});
+
+it('shows doughnut amounts and shares in keyboard-accessible controls that follow the visible slices', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'Open,Pending,Done', values: '12,5,33' });
+  await loadChart();
+  const view = within(document.body);
+  const done = view.getByRole('button', { name: 'Done 33 (66%)', pressed: true });
+  expect(view.getByRole('button', { name: 'Open 12 (24%)' })).toBeDefined();
+  done.focus();
+  done.click();
+  expect(document.activeElement).toBe(done);
+  expect(view.getByRole('button', { name: 'Done 33', pressed: false })).toBe(done);
+  expect(view.getByRole('img', { name: 'Open 12, Pending 5' })).toBe(canvas);
+  expect(view.getByRole('button', { name: 'Open 12 (' + (70.6).toLocaleString() + '%)' })).toBeDefined();
+  done.click();
+  expect(view.getByRole('button', { name: 'Done 33 (66%)', pressed: true })).toBe(done);
+  expect(await axe(done.parentElement!)).toHaveNoViolations();
+});
+
+it('updates legend labels, values and units when data changes and omits percentages for zero totals', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'A,B', values: '4999,1', unit: ' h' });
+  await loadChart();
+  const view = within(document.body);
+  expect(view.getByRole('button', { name: 'B 1 h (<' + (0.1).toLocaleString() + '%)' })).toBeDefined();
+  const chart = Chart.getChart(canvas)!;
+  chart.data.labels = ['Other'];
+  chart.data.datasets[0].data = [0];
+  chart.update('none');
+  expect(view.getAllByRole('button')).toEqual([view.getByRole('button', { name: 'Other 0 h' })]);
+  chart.destroy();
+  expect(view.queryAllByRole('button')).toHaveLength(0);
 });
 
 it('names a doughnut with all slices hidden and restores only visible values', async () => {

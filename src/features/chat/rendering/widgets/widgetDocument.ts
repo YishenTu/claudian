@@ -111,7 +111,9 @@ function runtimeScript(noVisibleData: string): string {
   };
   window.widget = {
     noVisibleData: ${JSON.stringify(noVisibleData).replace(/</g, '\\u003c')},
+    element: components.element,
     format: components.format,
+    shareLabel: components.shareLabel,
     wrapPlot: components.wrapPlot,
     slider: insert(components.createSlider),
     calculator: insert(components.createCalculator),

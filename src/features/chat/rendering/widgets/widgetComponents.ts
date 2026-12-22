@@ -1,5 +1,5 @@
 // Compiled for the sandbox only. Its document has native DOM APIs, no Obsidian extensions.
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
   const doc = window.document;
   const node = doc.createElementNS('http://www.w3.org/1999/xhtml', tag) as HTMLElementTagNameMap[K];
   node.className = className;
@@ -22,11 +22,12 @@ export function format(value: number, currency?: string, compact = false): strin
   return formatter.format(value);
 }
 
-export function wrapPlot(canvas: HTMLCanvasElement): void {
-  if (canvas.parentElement?.classList.contains('w-plot')) return;
+export function wrapPlot(canvas: HTMLCanvasElement): HTMLElement {
+  if (canvas.parentElement?.classList.contains('w-plot')) return canvas.parentElement;
   const plot = element('div', 'w-plot');
   canvas.replaceWith(plot);
   plot.append(canvas);
+  return plot;
 }
 
 interface Comparison {
@@ -213,7 +214,7 @@ export function createCalculator(inputs: Inputs, calculate: (values: Values) => 
     if (choices[setting.value] === undefined) setting.set(0);
     const row = segments(choices.map(n => n + unit), setting, update);
     row.setAttribute('aria-label', label);
-    card.append(element('div', 'w-caption', label), row);
+    card.append(element('div', '', label), row);
     return { key, read: () => choices[setting.value] };
   });
   function update() {
@@ -243,7 +244,7 @@ function switcher(group: HTMLElement, settings: Settings): void {
   show();
 }
 
-function shareLabel(percent: number): string {
+export function shareLabel(percent: number): string {
   if (percent > 0 && percent < 0.1) return '<' + format(0.1) + '%';
   if (percent > 99.9 && percent < 100) return '>' + format(99.9) + '%';
   return format(Math.round(percent * 10) / 10) + '%';

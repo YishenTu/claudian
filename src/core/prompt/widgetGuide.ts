@@ -97,7 +97,7 @@ Use these classes first. They work while the widget streams, follow the chat the
 - \`w-diagram\` gives inline SVG rectangles, paths, lines and labels theme colors.
 - Helpers generate \`w-number\` for an editable value and \`w-item\`, \`w-track\` and \`w-stack\` for comparison rows. Let the helpers create these elements.
 - \`w-bar\` highlights one share against a neutral track. Set its only child's width to that percentage and label both parts in text, highlighted share first.
-- \`w-plot\` reserves space for a chart. Put only the canvas inside.
+- \`w-plot\` reserves space for a chart. Put only the canvas inside. Doughnuts generate an interactive \`w-legend\` below it.
 
 ## Make the answer easy to see
 
@@ -139,6 +139,7 @@ const CHARTS = `# Charts
 Use HTML rows to keep long labels and exact values visible while streaming. Supply rows in the desired order. Use plain numbers without commas or units in \`data-value\` and \`data-target\`. Put the unit on the group. For share bars or doughnuts, use at most six colors. Combine smaller categories only when that preserves the answer. No library is needed for rows.
 
 ${FENCE}claudian-widget title="Change in project hours since last month"
+<div class="w-caption">Hours compared with last month</div>
 <div data-bars="change" data-unit=" h">
   <div data-value="11">Sync reliability</div>
   <div data-value="-8">Mobile polish</div>
@@ -147,7 +148,7 @@ ${FENCE}claudian-widget title="Change in project hours since last month"
 ${FENCE}
 
 - \`rank\` uses a shared zero baseline for nonnegative values. For a reference, put \`data-target-label="Budget"\` on the group and \`data-target="40"\` on each relevant row.
-- \`change\` shows signed differences. State the baseline and supply the differences as numbers.
+- \`change\` shows signed differences. Name the baseline in a visible caption and supply the differences as numbers.
 - \`share\` shows a stacked bar and labeled percentages for nonnegative parts of one total. Use the raw amounts. A zero total has no percentages.
 
 ## Charts with axes or slices
@@ -182,7 +183,7 @@ ${FENCE}claudian-widget title="Project hours by month" libs="chartjs"
   data-series='[{"label":"This month","values":[36,29,22]},{"label":"Last month","values":[28,34,11]}]'></canvas>
 ${FENCE}
 
-For grouped bars, lines or filled areas use \`bar\`, \`line\` or \`area\` with \`data-series\` in place of \`data-values\`. Give each series a short label and a number per category. The same array works as \`series\` in \`widget.chart\`. Use \`stacked\` only when the series add up meaningfully. Use \`doughnut\` with one nonnegative \`data-values\` list for a few shares. Put the key figures in visible text.
+For grouped bars, lines or filled areas use \`bar\`, \`line\` or \`area\` with \`data-series\` in place of \`data-values\`. Give each series a short label and a number per category. The same array works as \`series\` in \`widget.chart\`. Use \`stacked\` only when the series add up meaningfully. Use \`doughnut\` with one nonnegative \`data-values\` list for a few shares. Its legend shows amounts and percentages of the visible total. Readers can toggle each slice.
 
 ## Custom charts
 
