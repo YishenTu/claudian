@@ -157,6 +157,17 @@ it('previews signed changes, zeroes and part-to-whole labels without depending o
   expect(view.getByRole('img', { name: '1, 2, 4' })).toBeDefined();
 });
 
+it.each([
+  [4999, 1, '>' + (99.9).toLocaleString(), '<' + (0.1).toLocaleString()],
+  [999, 1, (99.9).toLocaleString(), (0.1).toLocaleString()],
+  [1, 0, '100', '0'],
+] as const)('distinguishes small shares from exact endpoints for %s and %s', (a, b, first, second) => {
+  root.innerHTML = '<div data-bars="share"><div data-value="' + a + '">Done</div><div data-value="' + b + '">Pending</div></div>';
+  prepare(root);
+  expect(within(root).getByText(first + '%')).toBeDefined();
+  expect(within(root).getByText(second + '%')).toBeDefined();
+});
+
 it('restores the active tab and slider value in a new document', async () => {
   const { createSettings } = await import('@/features/chat/rendering/widgets/widgetComponents');
   const settings = createSettings([1, 7.5], () => {});

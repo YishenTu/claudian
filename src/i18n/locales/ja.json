@@ -136,6 +136,7 @@
       "reset": "ウィジェットをリセット",
       "expand": "ウィジェットを拡大",
       "collapse": "ウィジェットを縮小",
+      "noVisibleData": "表示されているグラフデータはありません",
       "scriptError": "ウィジェットのスクリプトエラー: {message}"
     },
     "backgroundTasks": {

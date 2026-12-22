@@ -288,7 +288,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     frame.setAttribute('sandbox', WIDGET_FRAME_SANDBOX);
     frame.title = this.#title;
     frame.addClass(`claudian-widget-frame--${theme.colorScheme}`);
-    frame.srcdoc = buildWidgetShell({ title: this.#title, theme });
+    frame.srcdoc = buildWidgetShell({ title: this.#title, theme, noVisibleData: t('chat.widget.noVisibleData') });
     this.#replace({ phase: 'booting', element: frame });
   }
 

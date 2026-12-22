@@ -25,7 +25,7 @@ it('documents exactly the libraries a widget can declare', () => {
 });
 
 it('keeps the built-in class reference and examples in sync with the sandbox', () => {
-  const shell = buildWidgetShell({ title: 'Example', theme: { colorScheme: 'light', css: '' } });
+  const shell = buildWidgetShell({ title: 'Example', noVisibleData: 'No chart data visible', theme: { colorScheme: 'light', css: '' } });
   const available = new Set([...shell.matchAll(/\.(w-[a-z-]+)/g)].map(match => match[1]));
   const documented = new Set(html.match(/\bw-[a-z-]+/g));
   expect(available.size).toBeGreaterThan(0);

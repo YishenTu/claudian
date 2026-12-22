@@ -3,6 +3,7 @@
 export const WIDGET_MESSAGE_TAG = 'claudianWidget';
 /** Taller widgets scroll inside their frame instead of growing the transcript further. */
 export const WIDGET_MAX_HEIGHT = 2000;
+export const WIDGET_MAX_STATE_VALUES = 128;
 const MAX_ERROR_LENGTH = 300;
 
 export type WidgetFrameMessage =
@@ -41,7 +42,8 @@ export function decodeWidgetFrameMessage(data: unknown): WidgetFrameMessage | nu
       return { type: message.type };
     case 'state': {
       const values = message.values;
-      return Array.isArray(values) && values.length <= 128 && values.every((item): item is number => Number.isFinite(item))
+      return Array.isArray(values) && values.length <= WIDGET_MAX_STATE_VALUES
+        && values.every((item): item is number => Number.isFinite(item))
         ? { type: 'state', values } : null;
     }
     case 'height': {

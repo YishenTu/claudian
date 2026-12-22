@@ -16,7 +16,7 @@ const headless: Plugin = {
 let canvas: HTMLCanvasElement;
 beforeEach(() => {
   vi.resetModules();
-  vi.stubGlobal('widget', { format, wrapPlot });
+  vi.stubGlobal('widget', { format, wrapPlot, noVisibleData: 'No chart data visible' });
   vi.stubGlobal('Chart', Chart);
   Chart.register(headless);
   canvas = document.createElement('canvas');
@@ -107,6 +107,35 @@ it('shows doughnut categories and values with no Cartesian axes', async () => {
   await loadChart();
   expect(Object.keys(Chart.getChart(canvas)!.scales)).toEqual([]);
   expect(within(document.body).getByRole('img', { name: 'A 45, B 55' })).toBe(canvas);
+});
+
+it('names a doughnut with all slices hidden and restores only visible values', async () => {
+  Object.assign(canvas.dataset, { chart: 'doughnut', labels: 'A,B', values: '45,55' });
+  await loadChart();
+  const chart = Chart.getChart(canvas)!;
+  chart.toggleDataVisibility(0);
+  chart.toggleDataVisibility(1);
+  chart.update('none');
+  expect(within(document.body).getByRole('img', { name: 'No chart data visible' })).toBe(canvas);
+  expect(await axe(canvas)).toHaveNoViolations();
+  chart.toggleDataVisibility(1);
+  chart.update('none');
+  expect(within(document.body).getByRole('img', { name: 'B 55' })).toBe(canvas);
+});
+
+it('keeps the chart title while describing an empty legend selection', async () => {
+  canvas.setAttribute('aria-label', 'Hours');
+  Object.assign(canvas.dataset, { chart: 'bar', labels: 'A', series: JSON.stringify([
+    { label: 'Now', values: [10] }, { label: 'Before', values: [20] },
+  ]) });
+  await loadChart();
+  const chart = Chart.getChart(canvas)!;
+  chart.hide(0);
+  chart.hide(1);
+  const image = within(document.body).getByRole('img', { name: 'Hours' });
+  expect(image.getAttribute('aria-description')).toBe('No chart data visible');
+  chart.show(0);
+  expect(image.getAttribute('aria-description')).toBe('Now A 10');
 });
 
 it('fills an area from zero even when all observations are close together', async () => {

@@ -136,6 +136,7 @@
       "reset": "重置组件",
       "expand": "展开组件",
       "collapse": "收起组件",
+      "noVisibleData": "图表中没有可见数据",
       "scriptError": "组件脚本错误：{message}"
     },
     "backgroundTasks": {

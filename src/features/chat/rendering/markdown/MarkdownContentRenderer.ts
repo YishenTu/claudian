@@ -266,7 +266,10 @@ export class MarkdownContentRenderer {
     // A widget can settle before prose even without a blank line. A separator alone
     // stays with the active fence until the next block arrives.
     const widgetEnd = fence && tail.slice(fence.end).trim() ? start + fence.end : start;
+    // Preview selections are positional. Reuse them only as the raw fence grows, since
+    // recognizing a closing fence can shorten the parsed body even on an append.
     if (active?.outcome.kind === 'widget' && fence?.opener === active.outcome.opener
+      && tail.startsWith(active.source.trimEnd())
       && (streaming || fence.closed) && active.outcome.frame.update(fence.body, fence.closed)) {
       if (widgetEnd === start) {
         active.source = tail;

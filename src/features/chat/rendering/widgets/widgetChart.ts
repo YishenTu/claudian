@@ -5,11 +5,18 @@ import type { format as formatNumber, wrapPlot } from '@/features/chat/rendering
 // Compiled as a standalone script after the UMD bundle inside the sandbox. No host imports.
 declare const Chart: typeof ChartJS;
 
-declare const window: Window & { widget: { format: typeof formatNumber; wrapPlot: typeof wrapPlot } };
+declare const window: Window & { widget: { format: typeof formatNumber; wrapPlot: typeof wrapPlot; noVisibleData: string } };
 const helpers = window.widget;
 
+const chartTypes = ['line', 'bar', 'area', 'stacked', 'doughnut'] as const;
+type ChartType = typeof chartTypes[number];
+
+function isChartType(value: unknown): value is ChartType {
+  return chartTypes.some(type => type === value);
+}
+
 interface WidgetChartOptions {
-  type: 'line' | 'bar' | 'area' | 'stacked' | 'doughnut';
+  type: ChartType;
   labels: string[];
   values?: number[];
   series?: { label: string; values: number[] }[];
@@ -20,7 +27,7 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
   const doc = window.document;
   const canvas = typeof id === 'string' ? doc.getElementById(id) : id;
   if (!(canvas instanceof HTMLCanvasElement)) throw new Error('widget.chart expected a canvas with the supplied ID');
-  if (!['line', 'bar', 'area', 'stacked', 'doughnut'].includes(type)) throw new Error('Unknown chart type');
+  if (!isChartType(type)) throw new Error('Unknown chart type');
   const line = type === 'line' || type === 'area';
   const round = type === 'doughnut';
   const stacked = type === 'stacked';
@@ -132,12 +139,14 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
       },
       afterUpdate(chart) {
         const { data } = chart;
-        const descriptions = data.datasets.filter((_, i) => chart.isDatasetVisible(i)).map(dataset => {
+        const descriptions = data.datasets.flatMap((dataset, i) => {
+          if (!chart.isDatasetVisible(i)) return [];
           const points = dataset.data.flatMap((value, index) =>
             chart.getDataVisibility(index) ? [String(data.labels?.[index]) + ' ' + display(value)] : []);
-          return (dataset.label ? dataset.label + ' ' : '') + points.join(', ');
+          if (!points.length) return [];
+          return [(dataset.label ? dataset.label + ' ' : '') + points.join(', ')];
         });
-        canvas.setAttribute(alternative, descriptions.join('. '));
+        canvas.setAttribute(alternative, descriptions.join('. ') || helpers.noVisibleData);
       },
     }],
   });
@@ -156,9 +165,7 @@ function list(raw: string | undefined, name: string): unknown[] {
 function draw(canvas: HTMLCanvasElement) {
   const data = canvas.dataset;
   const type = data.chart;
-  if (type !== 'line' && type !== 'bar' && type !== 'area' && type !== 'stacked' && type !== 'doughnut') {
-    throw new Error('Unknown data-chart type');
-  }
+  if (!isChartType(type)) throw new Error('Unknown data-chart type');
   const labels = list(data.labels, 'data-labels');
   if (!labels.every((entry): entry is string => typeof entry === 'string' && !!entry.trim())) {
     throw new Error('Expected text in data-labels');

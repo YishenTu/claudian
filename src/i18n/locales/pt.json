@@ -136,6 +136,7 @@
       "reset": "Redefinir widget",
       "expand": "Expandir widget",
       "collapse": "Recolher widget",
+      "noVisibleData": "Nenhum dado visível no gráfico",
       "scriptError": "Erro de script do widget: {message}"
     },
     "backgroundTasks": {

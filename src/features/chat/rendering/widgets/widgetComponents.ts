@@ -243,6 +243,12 @@ function switcher(group: HTMLElement, settings: Settings): void {
   show();
 }
 
+function shareLabel(percent: number): string {
+  if (percent > 0 && percent < 0.1) return '<' + format(0.1) + '%';
+  if (percent > 99.9 && percent < 100) return '>' + format(99.9) + '%';
+  return format(Math.round(percent * 10) / 10) + '%';
+}
+
 /** Leave unfinished or invalid rows as text while a fence streams. */
 function bars(group: HTMLElement) {
   const { bars: mode, unit = '', targetLabel } = group.dataset;
@@ -282,7 +288,7 @@ function bars(group: HTMLElement) {
         const percent = 100 * value / total;
         mark.style.width = percent + '%';
         stack.append(mark);
-        amount.append(' ', element('span', 'w-caption', format(Math.round(percent * 10) / 10) + '%'));
+        amount.append(' ', element('span', 'w-caption', shareLabel(percent)));
       }
       return;
     }

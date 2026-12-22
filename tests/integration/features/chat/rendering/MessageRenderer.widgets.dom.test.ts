@@ -238,6 +238,7 @@ function contentMessage(html: string, final: boolean, libraries: unknown[] = [])
 
 it('grows a streaming widget in place and runs its scripts once, when its fence closes', async () => {
   const partial = '<div id="chart">$5 to $10</div>\n<scr';
+  const body = partial + 'ipt>draw()</script>';
   await renderer.renderStreamingContent(host, `Intro\n\n${chartOpener}\n<div id="ch`, STREAMING);
   const [frame] = widgetFrames();
   expect(frame.title).toBe('Chart');
@@ -254,16 +255,16 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   expect(post).toHaveBeenLastCalledWith(contentMessage(partial, false), '*');
   expect(within(host).getByText('Generating visual…')).toBe(cue);
 
-  const fence = `${chartOpener}\n${widgetBody}\n\`\`\``;
+  const fence = `${chartOpener}\n${body}\n\`\`\``;
   // A closer counts once its line ends: until then it could still turn into body text.
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}`, STREAMING);
-  expect(post).toHaveBeenLastCalledWith(contentMessage(`${widgetBody}\n\`\`\``, false), '*');
+  expect(post).toHaveBeenLastCalledWith(contentMessage(`${body}\n\`\`\``, false), '*');
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n`, STREAMING);
   expect(within(host).queryByText('Generating visual…')).toBeNull();
   expect(frame.closest('[aria-busy="true"]')).toBeNull();
   expect(post).toHaveBeenCalledTimes(3);
-  expect(post).toHaveBeenLastCalledWith(contentMessage(widgetBody, true, [expect.stringMatching(/Chart\.js v4/)]), '*');
-  expect(host.querySelector('.claudian-widget-source code')?.textContent).toBe(widgetBody);
+  expect(post).toHaveBeenLastCalledWith(contentMessage(body, true, [expect.stringMatching(/Chart\.js v4/)]), '*');
+  expect(host.querySelector('.claudian-widget-source code')?.textContent).toBe(body);
 
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n\nDone`, STREAMING);
   await renderer.finishStreamingContent(host, `Intro\n\n${fence}\n\nDone.`, { widgets: true });
@@ -287,7 +288,7 @@ it.each(['', 'Intro\n\n'])('finalizes a widget delivered in one snapshot ending 
 });
 
 it('keeps a widget whose fence closed and was followed in the same update', async () => {
-  await renderer.renderStreamingContent(host, `${chartOpener}\n<div>`, STREAMING);
+  await renderer.renderStreamingContent(host, `${chartOpener}\n<div`, STREAMING);
   const [frame] = widgetFrames();
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
@@ -326,6 +327,25 @@ it.each([true, false])('previews consecutive widgets with a separately streamed 
   await renderer.renderStreamingContent(host, first + '\n' + chartOpener + '\n<div>', STREAMING);
   expect(widgetFrames()[0]).toBe(frame);
   expect(within(host).getByTitle('Chart').localName).toBe('iframe');
+});
+
+it.each([true, false])('keeps positional preview state only when the same fence grows (append %s)', async append => {
+  const tabs = '<div class="w-tabs"><section data-tab="A">One</section><section data-tab="B">Two</section></div>';
+  const slider = '<script>widget.slider({label:"Rate",value:6.5,step:0.5}, n => ({label:"Rate",value:n}))</script>';
+  const opener = '~~~claudian-widget\n';
+  await renderer.renderStreamingContent(host, opener + tabs, STREAMING);
+  const [preview] = widgetFrames();
+  const previewPost = vi.spyOn(preview.contentWindow!, 'postMessage');
+  postFromFrame(preview, { claudianWidget: 1, type: 'ready' });
+  postFromFrame(preview, { claudianWidget: 1, type: 'state', values: [1] });
+  const body = (append ? tabs : '') + slider;
+  await renderer.finishStreamingContent(host, opener + body + '\n~~~', { widgets: true });
+  const [frame] = widgetFrames();
+  expect(preview.isConnected).toBe(append);
+  const post = append ? previewPost : vi.spyOn(frame.contentWindow!, 'postMessage');
+  if (!append) postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  const content = contentMessage(body, true);
+  expect(post).toHaveBeenLastCalledWith(append ? { ...content, values: [1] } : content, '*');
 });
 
 it('replaces a closed widget when a corrected snapshot changes its body under the same opener', async () => {
@@ -573,6 +593,7 @@ it('restores only numeric helper state from the current frame and clears it on r
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
   postFromFrame(frame, { claudianWidget: 1, type: 'state', values: [1, 4.5] });
   postFromFrame(frame, { claudianWidget: 1, type: 'state', values: ['bad'] });
+  postFromFrame(frame, { claudianWidget: 1, type: 'state', values: Array(129).fill(0) });
   postFromFrame(frame, { claudianWidget: 1, type: 'state', values: [2] }, window);
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
   postFromFrame(frame, { claudianWidget: 1, type: 'ready' });

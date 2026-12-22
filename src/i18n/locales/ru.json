@@ -136,6 +136,7 @@
       "reset": "Сбросить виджет",
       "expand": "Развернуть виджет",
       "collapse": "Свернуть виджет",
+      "noVisibleData": "На диаграмме нет видимых данных",
       "scriptError": "Ошибка скрипта виджета: {message}"
     },
     "backgroundTasks": {

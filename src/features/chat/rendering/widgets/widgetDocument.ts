@@ -1,6 +1,6 @@
 import { loadWidgetLibrary } from 'claudian:widget-libraries';
 
-import { WIDGET_MESSAGE_TAG } from '@/features/chat/rendering/widgets/widgetProtocol';
+import { WIDGET_MAX_STATE_VALUES, WIDGET_MESSAGE_TAG } from '@/features/chat/rendering/widgets/widgetProtocol';
 import { widgetStyles } from '@/features/chat/rendering/widgets/widgetStyles';
 import type { WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
 
@@ -51,7 +51,7 @@ const RELAY_SCRIPT = `(() => {
     const data = e.data;
     if (e.source === frame.contentWindow) {
       if (!finished && data?.[TAG] === 1 && data.type === 'state' && Array.isArray(data.values)
-        && data.values.every(Number.isFinite)) previewValues = data.values;
+        && data.values.length <= ${WIDGET_MAX_STATE_VALUES} && data.values.every(Number.isFinite)) previewValues = data.values;
       parent.postMessage(data, '*');
       return;
     }
@@ -87,7 +87,7 @@ const RELAY_SCRIPT = `(() => {
 })();`;
 
 /** Runs inside the inner sandbox, before any widget code or active markup. */
-function runtimeScript(): string {
+function runtimeScript(noVisibleData: string): string {
   return `(() => {
   ${loadWidgetLibrary('components')}
   // Remove direct WebRTC access before any preview markup. This cannot rule out WebRTC in
@@ -110,6 +110,7 @@ function runtimeScript(): string {
     slot.before(create(options, calculate, settings));
   };
   window.widget = {
+    noVisibleData: ${JSON.stringify(noVisibleData).replace(/</g, '\\u003c')},
     format: components.format,
     wrapPlot: components.wrapPlot,
     slider: insert(components.createSlider),
@@ -163,12 +164,12 @@ function htmlDocument(head: string, body: string): string {
  * The host sends the widget body only after the inner runtime reports ready. Both the preview
  * and final document use the same shell, with the same policy ahead of the widget content.
  */
-export function buildWidgetShell(options: { title: string; theme: WidgetTheme }): string {
+export function buildWidgetShell(options: { title: string; theme: WidgetTheme; noVisibleData: string }): string {
   const scheme = `:root, iframe { color-scheme: ${options.theme.colorScheme}; }`;
   const content = htmlDocument(
     `<style>${scheme}\n${options.theme.css}\n${widgetStyles}</style>`,
     `<div id="claudian-widget-root"><!--widget-body--></div>
-<script>${runtimeScript()}</script>
+<script>${runtimeScript(options.noVisibleData)}</script>
 <script>/*widget-libraries*/
 if (document.querySelector('canvas[data-chart]') && !window.widget.chart) {
   throw new Error('data-chart requires libs="chartjs"');

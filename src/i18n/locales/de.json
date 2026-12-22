@@ -136,6 +136,7 @@
       "reset": "Widget zurücksetzen",
       "expand": "Widget vergrößern",
       "collapse": "Widget verkleinern",
+      "noVisibleData": "Keine Diagrammdaten sichtbar",
       "scriptError": "Skriptfehler im Widget: {message}"
     },
     "backgroundTasks": {
