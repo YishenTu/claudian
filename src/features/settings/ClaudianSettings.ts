@@ -17,7 +17,7 @@ import { SettingsPostCommitError } from '@/core/types/settings';
 import { type SkillsSettingsHost, SkillsSettingsTab } from '@/features/agent-skills/SkillsSettingsTab';
 import type { FeatureHost } from '@/features/FeatureHost';
 import { buildNavMappingText, parseNavMappings } from '@/features/settings/keyboardNavigation';
-import { renderProfiles } from '@/features/settings/ProfilesSettings';
+import { createProfilesSettings, type ProfilesSettings } from '@/features/settings/ProfilesSettings';
 import { getAvailableLocales, getLocaleDisplayName, setLocale, t } from '@/i18n/i18n';
 import type { Locale } from '@/i18n/types';
 import { createProviderIconSvg } from '@/shared/icons';
@@ -37,6 +37,7 @@ interface SettingsPanel {
   readonly providers: Map<ProviderId, { phase: 'loading' } | { phase: 'rendered'; handle?: ProviderSettingsTabRenderHandle }>;
   readonly syncProviderEnablement: (providerId: ProviderId) => void;
   refreshTitleModelOptions?: () => void;
+  profiles?: ProfilesSettings;
   skills?: SkillsSettingsTab;
   stopEnvironment?: () => void;
 }
@@ -196,7 +197,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
         if (id === 'providers' && this.activeProviderTab) {
           void renderProviderTab(this.activeProviderTab);
         }
-        if (id === 'profiles') renderProfiles(tabContents.get('profiles')!, this.host);
+        if (id === 'profiles') panel.profiles?.render();
         if (id === 'skills') renderSkillsTab();
       });
       tabButtons.set(id, button);
@@ -212,6 +213,9 @@ export class ClaudianSettingTab extends PluginSettingTab {
     panel.stopEnvironment = this.renderGeneralTab(tabContents.get('general')!);
     frameSettingsGroups(tabContents.get('general')!);
 
+    // Rendered on each activation, since profiles can also be added from the chat toolbar.
+    panel.profiles = createProfilesSettings(tabContents.get('profiles')!, this.host);
+
     // Rendered on first activation so opening settings never touches skill folders.
     const renderSkillsTab = (): void => {
       if (panel !== this.panel || panel.skills) return;
@@ -223,7 +227,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
         this.textEdits,
       );
     };
-    if (this.activeTab === 'profiles') renderProfiles(tabContents.get('profiles')!, this.host);
+    if (this.activeTab === 'profiles') panel.profiles.render();
     if (this.activeTab === 'skills') renderSkillsTab();
 
     for (const providerId of providerTabs) {
@@ -727,6 +731,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
       if (provider.phase === 'rendered') provider.handle?.dispose();
     }
     panel.stopEnvironment?.();
+    panel.profiles?.dispose();
     panel.skills?.dispose();
   }
 

@@ -920,6 +920,7 @@
       "add": "Añadir perfil",
       "edit": "Editar {name}",
       "duplicate": "Duplicar {name}",
+      "reorder": "Reordenar {name}; arrastra o usa las teclas de flecha",
       "delete": "Eliminar {name}",
       "confirm": "¿Eliminar «{name}»? Sus chats dejarán de usar las instrucciones del perfil.",
       "title": "Editar perfil",

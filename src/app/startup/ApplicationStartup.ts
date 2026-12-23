@@ -189,7 +189,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     nativeSessionArchives,
     runtimeSettings,
     sessionMetadata,
-    profiles: new ProfileService(loadedProfiles.records, storage.profiles),
+    profiles: new ProfileService(loadedProfiles.records, storage.profiles, settingsCoordinator),
     projects,
     deferredReconciliation,
   };

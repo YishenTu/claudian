@@ -197,6 +197,8 @@ export interface ClaudianSettings {
    * newest first.
    */
   projectOrder?: string[];
+  /** Profile ids in the user's dragged order. Profiles missing from it follow, by name. */
+  profileOrder?: string[];
   /** Project folders expanded in the session sidebar and compact history. */
   expandedProjectIds?: string[];
   pinnedLinkedContentPaths?: string[];

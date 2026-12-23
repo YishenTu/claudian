@@ -920,6 +920,7 @@
       "add": "添加配置档",
       "edit": "编辑{name}",
       "duplicate": "复制{name}",
+      "reorder": "调整 {name} 的顺序；拖动或使用方向键",
       "delete": "删除{name}",
       "confirm": "删除“{name}”？相关聊天将不再使用此配置档的提示词。",
       "title": "编辑配置档",

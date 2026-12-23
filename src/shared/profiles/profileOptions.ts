@@ -30,7 +30,7 @@ export function describeProfile(
   const result = resolveProfile(settings, profile);
   if (result.status === 'unavailable') {
     const reason = result.reason === 'provider-disabled' ? t('settings.profiles.disabled') : t('chat.modelPicker.unavailable');
-    return { icon, detail: `${reason} · ${profile.model}`, setup: null };
+    return { icon, detail: `${reason} · ${profile.model}`, model: profile.model, choices: reason, setup: null };
   }
 
   const { model } = result.setup;
@@ -38,8 +38,9 @@ export function describeProfile(
   const setup = profileChoices(settings, providerId, model, result.setup);
   const effort = setup.efforts.find(item => item.value === setup.reasoning);
   const mode = setup.modes.find(item => item.value === setup.permissionMode);
-  const detail = [option ? profileModelLabel(option) : model, effort?.ariaLabel ?? effort?.label, mode?.label].filter(Boolean).join(' · ');
-  return { icon, detail, setup };
+  const label = option ? profileModelLabel(option) : model;
+  const choices = [effort?.ariaLabel ?? effort?.label, mode?.label].filter(Boolean).join(' · ');
+  return { icon, detail: [label, choices].filter(Boolean).join(' · '), model: label, choices, setup };
 }
 
 export function profileChoices(

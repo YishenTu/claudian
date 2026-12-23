@@ -8,21 +8,131 @@
   color: var(--text-muted);
 }
 
-.claudian-settings-profiles .claudian-sp-info {
-  overflow-wrap: anywhere;
+/* Up to four square cards per row, fewer when the pane is narrow; rows share one height, which the grid sorter relies on. */
+.claudian-profile-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(130px, (100% - 24px) / 4), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 8px;
 }
 
-.claudian-settings-profiles .claudian-sp-item-name {
-  font-family: inherit;
-}
-
-.claudian-profile-setup {
+.claudian-profile-item {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  flex-direction: column;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.claudian-profile-item-top {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
+
+.claudian-profile-item-actions {
+  display: flex;
+  margin-block-start: -2px;
+  margin-inline: auto -6px;
+}
+
+.claudian-profile-item-actions > .claudian-settings-action-btn {
+  width: 24px;
+  height: 24px;
+}
+
+/*
+ * Takes the height the square leaves. A description that no longer fits below a two-line name wraps into a second,
+ * clipped column, so it disappears whole.
+ */
+.claudian-profile-item-info {
+  display: flex;
+  flex: 1;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  min-height: 0;
+  margin: -2px -4px;
+  overflow: hidden;
+}
+
+/* Reads as plain text; the padding only gives the focus ring room. */
+.claudian-profile-item-info > .claudian-profile-item-edit {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  padding: 2px 4px;
+  text-align: start;
+  white-space: normal;
+  cursor: inherit;
+}
+
+.claudian-profile-item-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-medium);
+  line-height: var(--line-height-tight);
+  color: var(--text-normal);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.claudian-profile-item-desc {
+  width: 100%;
+  padding-inline: 4px;
+  overflow: hidden;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Along the bottom; always two lines high, so models line up across a row of cards. */
+.claudian-profile-item-setup {
+  flex-shrink: 0;
+  min-height: 2lh;
+  padding-top: 4px;
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
+}
+
+.claudian-profile-item-setup > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * With a pointer, a card's actions show while it is hovered. They turn transparent rather than hidden, so they stay
+ * in the tab order and appear when focused.
+ */
+@media (hover: hover) {
+  .claudian-profile-item-actions:not(:focus-within) {
+    opacity: 0;
+  }
+
+  .claudian-profile-list:not(.claudian-live-sorting) > .claudian-profile-item:hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .claudian-profile-list:not(.claudian-live-sorting) > .claudian-profile-item:hover .claudian-profile-item-actions {
+    opacity: 1;
+  }
+}
+
+/* Covers the cards sliding under it; secondary stays opaque when translucent themes clear the primary background. */
+.claudian-profile-list.claudian-live-sorting > .claudian-live-sort-lifted {
+  background: var(--background-secondary);
+  box-shadow: var(--shadow-s);
+}
+
+/* The list's grabbing cursor holds over every card during a drag. */
+.claudian-profile-list.claudian-live-sorting > .claudian-profile-item {
+  cursor: inherit;
 }
 
 .claudian-profile-icon {

@@ -920,6 +920,7 @@
       "add": "Add profile",
       "edit": "Edit {name}",
       "duplicate": "Duplicate {name}",
+      "reorder": "Reorder {name}; drag or use the arrow keys",
       "delete": "Delete {name}",
       "confirm": "Delete “{name}”? Its chats will stop using the profile prompt.",
       "title": "Edit profile",

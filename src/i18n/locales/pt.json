@@ -920,6 +920,7 @@
       "add": "Adicionar perfil",
       "edit": "Editar {name}",
       "duplicate": "Duplicar {name}",
+      "reorder": "Reordenar {name}; arraste ou use as teclas de seta",
       "delete": "Excluir {name}",
       "confirm": "Excluir “{name}”? As conversas associadas deixarão de usar as instruções do perfil.",
       "title": "Editar perfil",
