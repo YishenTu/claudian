@@ -254,6 +254,14 @@ export class ChatSessionRuntime {
     return this.coordinator.isWritingNativeHistory || this.hasActiveTurn || this.hasPendingTurnWork || !!this.currentModel?.hasQueuedInput;
   }
 
+  /**
+   * Main work that Stop would cancel now. Narrower than `isMainWorking`, which also counts work that only
+   * settles by itself, such as history recovery or a subagent the provider no longer lists.
+   */
+  get hasStoppableMainWork(): boolean {
+    return this.hasActiveTurn || this.hasMainBackgroundWork || !!this.currentModel?.inputController.isPreparingMainTurn;
+  }
+
   /** Any foreground or background work a user can see. */
   get isWorking(): boolean {
     return this.isMainWorking || !!this.childOwner?.isWorking;

@@ -33,6 +33,7 @@ interface SessionStatus {
   readonly conversationId: string | null;
   readonly isWorking: boolean;
   readonly isMainWorking: boolean;
+  readonly hasStoppableMainWork: boolean;
   // The next turn can start before the previous turn's background work finishes.
   readonly hasActiveTurn: boolean;
   readonly hasPendingTurnWork: boolean;
@@ -86,6 +87,7 @@ function readStatus(runtime: ChatSessionRuntime): SessionStatus {
     conversationId: runtime.conversationId,
     isWorking: runtime.isWorking,
     isMainWorking: runtime.isMainWorking,
+    hasStoppableMainWork: runtime.hasStoppableMainWork,
     hasActiveTurn: runtime.hasActiveTurn,
     hasPendingTurnWork: runtime.hasPendingTurnWork,
     attention: runtime.statusAttention,
@@ -110,7 +112,7 @@ export class SessionRuntimePool {
     retainedDetachedSessions?: number;
     /** A session bound or rebound its conversation, changing the sessions listed. */
     onChanged(): void;
-    /** A session started or stopped working, or its attention changed; the sessions listed are unchanged. */
+    /** A session's work, whether Stop applies to it, or its attention changed; the sessions listed are unchanged. */
     onStatusChanged(): void;
     /** One completed main turn, once its background work has settled. */
     onTurnEnded?(conversationId: string): void;
@@ -385,7 +387,8 @@ export class SessionRuntimePool {
     record.status = status;
     // Streaming, usage and presentation changes leave session lists untouched.
     if (promoted) this.deps.onChanged();
-    else if (status.isWorking !== previous.isWorking || status.attention !== previous.attention) this.deps.onStatusChanged();
+    else if (status.isWorking !== previous.isWorking || status.attention !== previous.attention
+      || status.hasStoppableMainWork !== previous.hasStoppableMainWork) this.deps.onStatusChanged();
     // Only main work reconciles the cached main transcript and provider context.
     if (!previous.isMainWorking && status.isMainWorking && status.conversationId) this.checkBeforeOwnWork(record);
     if (previous.isMainWorking && !status.isMainWorking && status.conversationId) {

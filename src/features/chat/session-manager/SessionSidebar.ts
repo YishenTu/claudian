@@ -27,6 +27,7 @@ import {
   type ScheduledAnimationFrame,
   scheduleDelayedFrame,
 } from '@/features/chat/utils/animationFrame';
+import { getConversationModelLabel } from '@/features/chat/utils/conversationModelLabel';
 
 /** Typing pauses this long before the list filters; a committed IME composition filters at once. */
 const SEARCH_DEBOUNCE_MS = 75;
@@ -271,7 +272,7 @@ export class SessionSidebar {
           return undefined;
         }
       },
-      getModelLabel: (conversation: ConversationMeta) => this.getModelLabel(conversation),
+      getModelLabel: (conversation: ConversationMeta) => getConversationModelLabel(conversation, this.deps.plugin.settings),
       signal,
     });
   }
@@ -540,23 +541,6 @@ export class SessionSidebar {
 
   private isSearchFiltering(): boolean {
     return (this.#search?.query.trim().length ?? 0) > 0;
-  }
-
-  private getModelLabel(conversation: ConversationMeta): string {
-    const selectedModel = typeof conversation.selectedModel === 'string'
-      ? conversation.selectedModel.trim()
-      : '';
-    if (!selectedModel) return '';
-
-    try {
-      return ProviderRegistry
-        .getChatUIConfig(conversation.providerId)
-        .getModelOptions(this.deps.plugin.settings)
-        .find(option => option.value === selectedModel)
-        ?.label ?? selectedModel;
-    } catch {
-      return selectedModel;
-    }
   }
 
   private contentIsNote(contentPath: string): boolean {

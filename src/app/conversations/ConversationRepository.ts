@@ -22,6 +22,7 @@ import {
   type ChatMessage,
   type Conversation,
   type ConversationCreateInput,
+  type ConversationMatchFields,
   type ConversationMeta,
   type ConversationMetadataSnapshot,
   type ConversationMutablePatch,
@@ -1124,6 +1125,11 @@ export class ConversationRepository {
 
   list(): ConversationMeta[] {
     return this.conversations.map(conversation => this.#toMeta(conversation));
+  }
+
+  /** The listed conversations that match, copying only those. */
+  find(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[] {
+    return this.conversations.filter(matches).map(conversation => this.#toMeta(conversation));
   }
 
   #toMeta(conversation: Conversation): ConversationMeta {

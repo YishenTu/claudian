@@ -4,6 +4,14 @@ import type { TabAttention } from '@/features/chat/state/types';
 const STATUS_KINDS = ['action-required', 'running', 'error', 'unread'] as const;
 export type SessionStatusKind = typeof STATUS_KINDS[number];
 
+/** Null where the indicator's own styles draw it. */
+export const SESSION_STATUS_ICONS: Readonly<Record<SessionStatusKind, string | null>> = {
+  'action-required': 'alert-circle',
+  running: 'loader-2',
+  error: 'x-circle',
+  unread: null,
+};
+
 /** What a session shows while idle (null), working, or holding attention. */
 export function sessionStatusKind(isRunning: boolean, attention: TabAttention | undefined): SessionStatusKind | null {
   if (attention?.kind === 'action-required') return 'action-required';
