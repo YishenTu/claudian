@@ -371,16 +371,21 @@ describe('loadAntigravityHistory', () => {
     const call = replyStep(1, { created_at: clock().toISOString(), tool_calls: ['ONE', 'TWO', 'THREE']
       .map(word => ({ args: { CommandLine: `echo ${word}` }, name: 'run_command' })) });
     clock.advance({ seconds: 2 });
-    const deniedAt = clock().getTime();
-    const createdAt = clock().toISOString();
+    const startedAt = clock().toISOString();
     const results: Record<string, Record<string, unknown>> = {
-      canceled: { content: `Created At: ${createdAt}\nCompleted At: ${createdAt}\nStep was canceled`, status: 'CANCELED' },
+      canceled: { content: `Created At: ${startedAt}\nCompleted At: ${startedAt}\nStep was canceled`, status: 'CANCELED' },
       denied: { content: 'Encountered error in step execution: permission check failed', status: 'ERROR',
         error: 'permission check failed for unsandboxed "echo ONE": user denied permission to run command' },
       done: { content: 'Command exited with code 0.\n\nCommand output:\nok', status: 'DONE' },
     };
-    await installSteps([request, call, ...outcomes.map((outcome, index) => (
-      { ...results[outcome], created_at: createdAt, step_index: index + 2, type: 'GENERIC' }))]);
+    // Each result starts a second after the one before it, so only the denial's own time gives the expected completion.
+    const steps = outcomes.map((outcome, index) => {
+      const step = { ...results[outcome], created_at: clock().toISOString(), step_index: index + 2, type: 'GENERIC' };
+      clock.advance({ seconds: 1 });
+      return step;
+    });
+    const deniedIndex = outcomes.indexOf('denied');
+    await installSteps([request, call, ...steps]);
 
     const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
     const response = messages[1];
@@ -393,8 +398,8 @@ describe('loadAntigravityHistory', () => {
     expect(response.toolCalls?.map(tool => [tool.status, tool.result])).toEqual(outcomes.map(outcome => shown[outcome]));
     // A denial settles session/prompt successfully, as in live chat.
     expect(isInterruptedResponse(response, messages)).toBe(false);
-    expect(response.completedAt).toBe(deniedAt);
-    expect(response.durationSeconds).toBe(3);
+    expect(response.completedAt).toBe(Date.parse(steps[deniedIndex].created_at));
+    expect(response.durationSeconds).toBe(3 + deniedIndex);
   });
 
   it.each([
@@ -667,8 +672,10 @@ describe('loadAntigravityHistory', () => {
   });
 
   it('shows the call a pre-tool hook rewrote, with its own outcome', async () => {
+    const now = testClock()().toISOString();
     const notice = 'A pre-tool hook changed the arguments of this tool call before it ran. Changed: CommandLine.\n\n';
-    const header = 'Created At: 2026-01-01T00:00:02+00:00\nCompleted At: 2026-01-01T00:00:03+00:00\n';
+    const header = `Created At: ${now}\nCompleted At: ${now}\n`;
+    const launch = 'Tool is running as a background task with task id: s/task-3';
     const failed = 'Command exited with code 3.\n\nCommand output:\nREWRITTEN\r\n';
     await installSteps([
       userStep(0, 'Run them.'),
@@ -679,7 +686,7 @@ describe('loadAntigravityHistory', () => {
         { args: { CommandLine: 'echo hi; exit 3' }, name: 'run_command' },
       ] }),
       { content: `${header}${notice}${failed}`, exit_code: 3, status: 'DONE', step_index: 2, type: 'GENERIC' },
-      { content: `${header}Tool is running as a background task with task id: s/task-3`, status: 'RUNNING', step_index: 3, type: 'GENERIC' },
+      { content: `${header}${launch}`, status: 'RUNNING', step_index: 3, type: 'GENERIC' },
       { content: `${header}${notice.replace('CommandLine', 'Path')}BBB`, status: 'DONE', step_index: 4, type: 'GENERIC' },
       // A post-tool hook can replace the text that names the exit code.
       { content: `${header}[redacted]`, exit_code: 3, status: 'DONE', step_index: 5, type: 'GENERIC' },
@@ -693,12 +700,23 @@ describe('loadAntigravityHistory', () => {
       resultStep(5, 'call_d', 'run_command', '[redacted]'),
     ]);
 
-    const [, reply] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    const load = async () => {
+      const [, reply] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+      return reply.toolCalls?.map(tool => [tool.input.command ?? tool.input.file_path, tool.status, tool.result]);
+    };
 
-    expect(reply.toolCalls?.map(tool => [tool.input.command ?? tool.input.file_path, tool.status, tool.result])).toEqual([
+    expect(await load()).toEqual([
       ['echo REWRITTEN; exit 3', 'error', 'exit: 3\nREWRITTEN'],
       ['sleep 4; exit 3', 'error', 'exit: 3\nREWRITTEN'],
       ['/vault/b.md', 'completed', 'BBB'],
+      ['echo hi; exit 3', 'error', 'exit: 3\n[redacted]'],
+    ]);
+    // Only agy's database records the rewrite. Without it, the notice explains why a result does not match its call.
+    await fs.rm(path.join(storeRoot, 'conversations'), { recursive: true });
+    expect(await load()).toEqual([
+      ['echo ORIGINAL', 'error', `${notice}exit: 3\nREWRITTEN`],
+      ['sleep 5', 'completed', launch],
+      ['/vault/a.md', 'completed', `${notice.replace('CommandLine', 'Path')}BBB`],
       ['echo hi; exit 3', 'error', 'exit: 3\n[redacted]'],
     ]);
   });

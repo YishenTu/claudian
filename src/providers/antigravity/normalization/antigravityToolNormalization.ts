@@ -70,11 +70,12 @@ const HIDDEN_RESULT_PATTERNS: Readonly<Record<string, RegExp>> = {
   send_message: /^Message sent to "[^"]*"\.\s*$/,
 };
 /**
- * agy prefixes every transcript result, and a foreground command's live result, with these lines, then a notice to the
- * model when a pre-tool hook rewrote the call. Other live results (MCP text) are passed through verbatim, so only
- * commands strip them live.
+ * agy prefixes every transcript result, and a foreground command's live result, with these lines. Other live results
+ * (MCP text) are passed through verbatim, so only commands strip them live.
  */
-const RESULT_HEADER_PATTERN = /^(?:(?:Created|Completed) At: [^\n]*\r?\n)*(?:A pre-tool hook changed the arguments of this tool call before it ran\. Changed: [^\n]*\r?\n(?:\r?\n)?)?/;
+const RESULT_HEADER_PATTERN = /^(?:(?:Created|Completed) At: [^\n]*\r?\n)+/;
+/** Follows the header when a pre-tool hook rewrote the call. */
+const HOOK_NOTICE_PATTERN = /^(A pre-tool hook changed the arguments of this tool call before it ran\. Changed: [^\r\n]*)(?:\r?\n){0,2}/;
 const SUBAGENT_LIST_PATTERN = /^You have \d+ active subagent\(s\):\s*(\[[\s\S]*\])\s*$/;
 
 const COMMAND_OUTPUT_PATTERN = /^(?:Duration: [^\n]+\n)?Command exited with code (-?\d+)\.\s*(?:Command output:\n?|No output from the command\.\s*$)?([\s\S]*)$/;
@@ -143,7 +144,11 @@ export function normalizeAntigravityToolInput(rawName: string, input: Record<str
 }
 
 export function stripAntigravityResultHeader(text: string): string {
-  return text.replace(RESULT_HEADER_PATTERN, '');
+  return text.replace(RESULT_HEADER_PATTERN, '').replace(HOOK_NOTICE_PATTERN, '');
+}
+
+export function readAntigravityHookNotice(text: string): string | undefined {
+  return HOOK_NOTICE_PATTERN.exec(text.replace(RESULT_HEADER_PATTERN, ''))?.[1];
 }
 
 /**

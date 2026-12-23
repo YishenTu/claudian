@@ -24,6 +24,7 @@ import {
   normalizeAntigravityToolInput,
   normalizeAntigravityToolName,
   normalizeAntigravityToolResult,
+  readAntigravityHookNotice,
   stripAntigravityResultHeader,
 } from '../normalization/antigravityToolNormalization';
 import type { AntigravityInheritedHistory } from '../types';
@@ -47,7 +48,6 @@ interface TranscriptStep {
 
 interface PendingTool {
   readonly call: ToolCallInfo;
-  rawInput: Record<string, unknown>;
   readonly rawName: string;
   readonly nativeId?: string;
 }
@@ -228,8 +228,8 @@ function parseAntigravityTranscript(
   const pending: PendingTool[] = [];
   const unmatched: { step: TranscriptStep; id?: string }[] = [];
 
-  const complete = (tool: PendingTool, step: TranscriptStep): void => {
-    completeTool(tool, step);
+  const complete = (tool: PendingTool, step: TranscriptStep, showsRewrite = false): void => {
+    completeTool(tool, step, showsRewrite);
     if (tool.rawName !== 'invoke_subagent' || tool.call.status !== 'completed') return;
     const child = /^Created the following subagent:\s*\{\s*"conversationId":\s*"([\w-]+)"/.exec(stripAntigravityResultHeader(step.content ?? ''));
     if (child) children.set(child[1], { phase: 'launched', call: tool.call });
@@ -378,7 +378,7 @@ function parseAntigravityTranscript(
           };
           current.toolCalls.push(call);
           current.blocks.push({ toolId: call.id, type: 'tool_use' });
-          pending.push({ call, rawInput, rawName, nativeId });
+          pending.push({ call, rawName, nativeId });
         }
         break;
       }
@@ -392,12 +392,9 @@ function parseAntigravityTranscript(
         }
         const [tool] = pending.splice(index, 1);
         const rewritten = parseArguments(result.rewrittenArguments);
-        if (rewritten) {
-          tool.rawInput = mapAntigravityArgumentPaths(rewritten, pathMapper);
-          Object.assign(tool.call, presentCall(tool.rawName, tool.rawInput));
-        }
+        if (rewritten) Object.assign(tool.call, presentCall(tool.rawName, mapAntigravityArgumentPaths(rewritten, pathMapper)));
         const output = result.background?.name === tool.rawName && result.background.output;
-        complete(tool, output ? { ...step, content: output, status: 'DONE' } : step);
+        complete(tool, output ? { ...step, content: output, status: 'DONE' } : step, Boolean(rewritten));
         break;
       }
       default:
@@ -472,14 +469,15 @@ function presentCall(rawName: string, rawInput: Record<string, unknown>): Pick<T
   };
 }
 
-function completeTool(pending: PendingTool, step: TranscriptStep): void {
-  const { call, rawName } = pending;
+/** `showsRewrite`: the call already presents the arguments a hook gave it, so the result needs no notice of the change. */
+function completeTool({ call, rawName }: PendingTool, step: TranscriptStep, showsRewrite: boolean): void {
   const text = (step.status === 'ERROR' ? step.error ?? step.content : step.content) ?? '';
   const body = stripAntigravityResultHeader(text).replace(BACKGROUND_INSTRUCTIONS_PATTERN, '');
   const result = normalizeAntigravityToolResult(rawName, body, { exit_code: step.exit_code, output: body });
-  if (result.content) call.result = result.content;
+  const content = [showsRewrite ? undefined : readAntigravityHookNotice(text), result.content].filter(Boolean).join('\n\n');
+  if (content) call.result = content;
   if (rawName === 'ask_question') {
-    const answers = decodeQuestionAnswers(pending.rawInput, body);
+    const answers = decodeQuestionAnswers(call.input, body);
     if (answers) call.resolvedAnswers = answers;
   }
   // A RUNNING command, workflow or timer step is one agy moved to the background; the step keeps that status after
