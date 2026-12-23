@@ -78,13 +78,13 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     projects: createProjectsFake(),
   });
   const workspace = await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude');
-  const attach = async (options: { blank?: boolean; openConversation?: (id: string) => Promise<void> } = {}) => {
+  const attach = async (options: { blank?: boolean; hydrate?: boolean; openConversation?: (id: string) => Promise<void> } = {}) => {
     const tab = await createTabRuntime({
       plugin, conversation: options.blank ? undefined : conversation, component: new Component(), containerEl: document.body.createDiv(),
       mentionDataProvider: new VaultMentionDataProvider(app), getProviderCatalogConfig: () => null,
       isRuntimeLive: () => true, openConversation: options.openConversation ?? (async () => undefined), startNewConversation: async () => undefined,
     });
-    await tab.session.runtime.model.hydrate();
+    if (options.hydrate !== false) await tab.session.runtime.model.hydrate();
     activateTab(tab);
     return tab;
   };
@@ -1875,6 +1875,58 @@ it('keeps an edited prompt as ordinary text when its branch fails after the tab 
   expect(second.dom.messagesEl.textContent).toContain('Second answer');
   second.controllers.conversationController.cancelBranchDraft();
   expect(second.dom.inputEl.value).toBe('Edited prompt');
+  await destroyTab(second);
+});
+
+it.each([false, true])('keeps an edited prompt an edit when its reference is missing (typed meanwhile: %s)', async typesMeanwhile => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const tab = await h.attach();
+  const { conversationController, inputController } = tab.controllers;
+  await conversationController.navigateBranch('u2');
+  const edited = '@[Gone](claudian-session:conv-9-gone) edited';
+  tab.dom.inputEl.value = edited;
+  const sending = inputController.sendMessage();
+  if (typesMeanwhile) tab.dom.inputEl.value = 'Typed meanwhile';
+  await sending;
+
+  expect(tab.dom.inputEl.value).toBe(edited);
+  expect(conversationController.hasBranchDraft).toBe(true);
+  conversationController.cancelBranchDraft();
+  expect(tab.dom.inputEl.value).toBe(typesMeanwhile ? 'Typed meanwhile' : '');
+  await destroyTab(tab);
+});
+
+it('refuses a restored draft until the reopened conversation has loaded its history', async () => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const first = await h.attach();
+  first.dom.inputEl.value = 'Follow-up';
+  const { runtime } = first.session;
+  await destroyTab(first);
+  await waitFor(() => expect(runtime.peekModel).toBeNull());
+
+  const rename = vi.spyOn(h.plugin, 'renameConversation');
+  const history = deferred<void>();
+  const load = h.plugin.getConversationById;
+  h.plugin.getConversationById = async id => { await history.promise; return load(id); };
+  const second = await h.attach({ hydrate: false });
+  const hydrating = runtime.model.hydrate();
+  expect(second.dom.inputEl.value).toBe('Follow-up');
+  const early = second.controllers.inputController.sendMessage();
+  await Promise.race([early, waitFor(() => expect(h.backend.latest?.requests).toHaveLength(1))]);
+  expect(second.dom.inputEl.value).toBe('Follow-up');
+  expect(h.backend.sessions.flatMap(session => session.requests)).toHaveLength(0);
+
+  history.resolve();
+  await hydrating;
+  const sending = second.controllers.inputController.sendMessage();
+  await waitFor(() => expect(h.backend.latest?.requests).toHaveLength(1));
+  h.backend.latest.complete();
+  await sending;
+  expect(second.state.messages.filter(message => message.role === 'user').map(message => message.content))
+    .toEqual(['First prompt', 'Second prompt', 'Follow-up']);
+  expect(rename).not.toHaveBeenCalled();
   await destroyTab(second);
 });
 

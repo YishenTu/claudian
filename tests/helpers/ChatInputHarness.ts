@@ -172,7 +172,7 @@ export async function createFixture(overrides: ChatInputFixtureOptions = {}) {
     }),
     canStartTurn: () => true,
     isClosing: () => false,
-    historyRefresh: () => null,
+    historyRefresh: () => null, hydrationState: () => 'ready',
     ...dependencyOverrides,
     ...(typeof onReviewableSettlement === 'function'
       ? {

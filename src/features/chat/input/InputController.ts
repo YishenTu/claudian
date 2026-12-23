@@ -16,7 +16,7 @@ import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { AskUserAnswers, ChatMessage, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
+import type { ComposerDestination, ComposerDraft, ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { type ComposerKeyIntent, composerSteerShortcut } from '@/features/chat/composer/ComposerKeyIntent';
 import { findComposerMentions } from '@/features/chat/composer/composerMentions';
 import { resolveComposerMentions } from '@/features/chat/composer/resolveComposerMentions';
@@ -75,6 +75,8 @@ export interface InputControllerDeps {
   getTabProviderId: () => ProviderId | null;
   /** Returns true if ready. */
   ensureExecutionInitialized: () => Promise<boolean>;
+  /** Whether the shown conversation's transcript has loaded; a send needs it to continue the conversation. */
+  hydrationState: () => 'idle' | 'loading' | 'ready' | 'failed';
   /** The shown history is being checked, or reloaded after a change outside Claudian. */
   historyRefresh: () => 'checking' | 'reloading' | null;
   builtInCommands: Pick<BuiltInCommandController, 'execute'>;
@@ -417,6 +419,13 @@ export class InputController {
       return 'handled';
     }
 
+    // The draft stays for the user to send again; it can be restored before the transcript is.
+    const hydrationState = this.deps.hydrationState();
+    if (destination === 'main' && hydrationState !== 'ready') {
+      new Notice(t(hydrationState === 'failed' ? 'chat.sessions.loadFailed' : 'chat.sessions.loading'));
+      return 'rejected';
+    }
+
     // Reserve busy-main admission order before any hydration can yield.
     const previousMainAdmission = this.preparations.pendingMainAdmission;
     if (destination === 'main' && previousMainAdmission && !skipPreparationBarrier) {
@@ -437,11 +446,11 @@ export class InputController {
         await previousMainAdmission;
         options?.assertBeforeHandoff?.();
         if (controller.signal.aborted || state.currentConversationId !== conversationId || !this.deps.canStartTurn()) {
-          this.deps.drafts.restore('main', original, { merge: true });
+          this.#returnUnsent('main', original);
           return;
         }
         const result = await this.#dispatchMessage(capturedOptions, true, releaseAdmission);
-        if (result === 'rejected') this.deps.drafts.restore('main', original, { merge: true });
+        if (result === 'rejected') this.#returnUnsent('main', original);
         queued = result === 'queued';
       })();
       try {
@@ -504,12 +513,12 @@ export class InputController {
           } else {
             submission.phase = 'handled';
             const result = await this.#dispatchMessage({ ...options, destination: 'main', content: resolved.text, images, turnRequestOverride: turnRequest }, true, releaseAdmission);
-            if (result === 'rejected') this.deps.drafts.restore(destination, original, { merge: true });
+            if (result === 'rejected') this.#returnUnsent(destination, original);
             if (result === 'queued') submission.phase = 'queued';
           }
         } catch (error) {
           if (submission.phase === 'preparing') {
-            this.deps.drafts.restore(destination, original, { merge: true });
+            this.#returnUnsent(destination, original);
             if (!signal.aborted) new Notice(error instanceof Error ? error.message : String(error));
           } else throw error;
         } finally {
@@ -567,6 +576,12 @@ export class InputController {
       return this.execution.run(this.#resolveMainTurn(content, options), signal);
     });
     return 'handled';
+  }
+
+  /** An edit of an earlier prompt comes back as one only while its preview is still open. */
+  #returnUnsent(destination: ComposerDestination, { content, images, editsPrompt }: ComposerDraft): void {
+    const isEdit = editsPrompt && this.deps.conversationController.isPreviewingBranch;
+    this.deps.drafts.restore(destination, { content, images, ...(isEdit ? { editsPrompt } : {}) }, { merge: true });
   }
 
   /** Captures a main turn when it is admitted to run now. */

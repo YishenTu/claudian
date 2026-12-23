@@ -156,6 +156,7 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
     openConversation: async () => {}, startNewConversation: async () => {},
     });
     if (conversation) {
+      await tab.session.runtime.model.hydrate();
       tab.state.currentConversationId = conversation.id;
       tab.state.messages = conversation.messages;
     }

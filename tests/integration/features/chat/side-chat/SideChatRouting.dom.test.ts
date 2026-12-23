@@ -115,7 +115,7 @@ function createRouting(
     }),
     drafts: harness.drafts,
     getSettings: () => ({ model: 'claude-model', reasoning: 'high', permissionMode: 'normal', serviceTier: 'default' }),
-    conversationController, ensureExecutionInitialized, historyRefresh: () => null, getExecutionCoordinator,
+    conversationController, ensureExecutionInitialized, historyRefresh: () => null, hydrationState: () => 'ready', getExecutionCoordinator,
     getInputEl: () => harness.inputEl, getSideChatController: () => harness.controller,
     getTabProviderId: () => 'claude', generateId: () => `main-${++nextId}`,
     getLinkedContentController: () => linkedContent,

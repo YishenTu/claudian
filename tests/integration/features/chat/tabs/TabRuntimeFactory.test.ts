@@ -1477,6 +1477,7 @@ describe('Tab provider execution ownership', () => {
       containerEl: document.createElement('div'),
       conversation,
     }, { startNewConversation });
+    await tab.session.runtime.model.hydrate();
     tab.dom.inputEl.value = '/clear\nExplain this command';
 
     await tab.controllers.inputController.sendMessage();

@@ -44,6 +44,7 @@ beforeEach(async () => {
     getActiveEnvironmentVariables: () => '',
     getConversationSummary: () => conversation,
     getConversationMetadata: () => conversation,
+    getConversationById: async () => conversation,
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }],
     renameConversation: async () => undefined,
     updateConversation: async () => undefined,
@@ -60,6 +61,7 @@ beforeEach(async () => {
     getProviderCatalogConfig: () => null, isRuntimeLive: () => true,
     openConversation: async () => {}, startNewConversation: async () => {},
   });
+  await tab.session.runtime.model.hydrate();
   vi.useFakeTimers();
   releaseResponse = holdResponse(tab.session.runtime.turns);
   Object.defineProperties(tab.dom.messagesEl, {

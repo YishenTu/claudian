@@ -24,7 +24,7 @@ function isBlank(draft: ComposerDraft): boolean {
   return !draft.editsPrompt && !draft.content.trim() && draft.images.length === 0;
 }
 
-/** In main, an edit or a side command keeps the composer to itself, and an edit wins over a command. */
+/** In main, an edit or a side command keeps the composer to itself, and an edit wins over a command. 0 shares it. */
 function precedence(destination: ComposerDestination, draft: UnsentDraft): number {
   if (destination === 'side') return 0;
   if (draft.editsPrompt) return 2;
@@ -33,19 +33,21 @@ function precedence(destination: ComposerDestination, draft: UnsentDraft): numbe
 
 /**
  * Puts `draft` ahead of what is already there, unless one of them keeps the composer to itself: the other is then
- * set aside, whichever arrives first, so neither a side chat nor an edited prompt receives it.
+ * set aside, whichever arrives first, so neither a side chat nor an edited prompt receives it. Between two commands,
+ * the one already shown stays.
  */
 export function mergeDrafts(destination: ComposerDestination, draft: UnsentDraft, existing: ComposerDraft): ComposerDraft {
   const { displaced = BLANK, ...rest } = draft;
   const incoming = { ...rest, images: rest.images ?? [] };
   const { displaced: existingDisplaced = BLANK, ...shown } = existing;
-  const order = precedence(destination, incoming) - precedence(destination, shown);
+  const incomingPrecedence = precedence(destination, incoming);
+  const shownPrecedence = precedence(destination, shown);
   let next: ComposerDraft;
   let aside: ComposerDraft;
-  if (order > 0) {
+  if (incomingPrecedence > shownPrecedence) {
     next = incoming;
     aside = mergeDrafts(destination, displaced, existing);
-  } else if (order < 0) {
+  } else if (shownPrecedence > 0) {
     next = shown;
     aside = mergeDrafts(destination, draft, existingDisplaced);
   } else {
@@ -94,11 +96,11 @@ export class ComposerDraftController {
     return { ...stored, content: this.#view.getInput().value, images: [...this.#view.getImages()?.getAttachedImages() ?? []] };
   }
 
+  /** Takes the shown draft to send it. An edit stays marked, for a caller that has to return it. */
   consume(destination: ComposerDestination = this.destination): ComposerDraft {
-    const { content, images } = this.capture(destination);
-    // Brings back a displaced draft, which therefore stays out of the consumed one.
+    const { displaced: _returns, ...draft } = this.capture(destination);
     this.restore(destination, BLANK);
-    return { content, images };
+    return draft;
   }
 
   /** Once the user has emptied the composer, the draft set aside comes back. */
@@ -140,8 +142,16 @@ export class ComposerDraftController {
   }
 
   #replace(destination: ComposerDestination, draft: ComposerDraft, options: { focus?: boolean; notify?: boolean } = {}): void {
+    const shown = this.capture(destination);
     this.#drafts[destination] = draft;
-    if (destination === this.destination) this.#show(options);
+    if (destination !== this.destination) return;
+    // A change behind the composer leaves its caret, undo history and pending pastes alone.
+    if (draft.content === shown.content && draft.images.length === shown.images.length
+      && draft.images.every((image, index) => image === shown.images[index])) {
+      if (options.focus) this.#view?.getInput().focus();
+      return;
+    }
+    this.#show(options);
   }
 
   #save(): void {

@@ -135,7 +135,12 @@ it('keeps main input returned by the queue out of a pending side command', async
   queue.enqueue(createQueuedMessage('Queued follow-up', { text: 'Queued follow-up', images: [image] }));
   askInSideChat();
 
+  // The command being written is left alone, caret and undo history included.
+  input.replaceText!(6, 6, 'Explain ');
+  const caret = input.selectionStart;
   queue.withdrawToComposer();
+  expect(input.selectionStart).toBe(caret);
+  fireEvent.keyDown(input.getAccessibleTextbox!(), { key: 'z', ctrlKey: true });
   expect(tab.controllers.drafts.capture('main')).toMatchObject({ content: '/side > Noted A\n\n', images: [] });
   type(input, '');
   expect(tab.controllers.drafts.capture('main')).toEqual({ content: 'Queued follow-up', images: [image] });
@@ -221,6 +226,17 @@ it('colours the main composer exactly while it shows a side command', async () =
   await sideChat.discard();
   expect([input.value, isColoured()]).toEqual(['/side Next question', true]);
   await sending;
+});
+
+it('colours the main composer once a completed suggestion makes it a side command', async () => {
+  const { input, tab } = await mountTab();
+  type(input, '/sid');
+  input.selectionStart = input.selectionEnd = 4;
+  fireEvent.input(input);
+  await within(tab.dom.inputComposerEl).findByRole('option', { name: /side/ });
+  fireEvent.keyDown(input.getAccessibleTextbox?.() ?? input, { key: 'Tab' });
+  expect(input.value).toBe('/side ');
+  expect(tab.dom.inputWrapper.classList.contains('claudian-input-side-chat-preview')).toBe(true);
 });
 
 it('sets returned input aside while an earlier prompt is edited, then gives it back', async () => {

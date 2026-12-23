@@ -26,6 +26,12 @@ function createRuntime(host: ForkTestEnvironment['host']): CodexAppServerRuntime
 }
 afterEach(async () => { await Promise.all(runtimes.splice(0).map(runtime => runtime.dispose())); });
 
+/** How the native session file records the end of a turn; a failed one leaves no completion. */
+function nativeEnding(turnId: string, ending?: 'interrupted' | 'failed') {
+  if (ending === 'failed') return [];
+  return [{ payload: { turn_id: turnId, type: ending ? 'turn_aborted' : 'task_complete' }, type: 'event_msg' }];
+}
+
 /** `endings` settles the prompt with that text early, after its reply has started streaming. */
 function createNativeCodex(env: ForkTestEnvironment, endings: Record<string, 'interrupted' | 'failed'> = {}) {
   const threads = new Map<string, string[]>([['codex-source', []]]);
@@ -64,7 +70,7 @@ function createNativeCodex(env: ForkTestEnvironment, endings: Record<string, 'in
           { payload: { model: 'gpt-5', turn_id: id }, type: 'turn_context' },
           { payload: { content: [{ text: input[0].text, type: 'input_text' }], role: 'user', type: 'message' }, type: 'response_item' },
           { payload: { content: [{ text: `Reply ${ordinal}`, type: 'output_text' }], id: itemId, role: 'assistant', type: 'message' }, type: 'response_item' },
-          { payload: { turn_id: id, type: 'task_complete' }, type: 'event_msg' },
+          ...nativeEnding(id, endings[input[0].text]),
         ];
         await fs.appendFile(sourceFile, records.map(record => JSON.stringify(record)).join('\n') + '\n');
       }
@@ -121,7 +127,7 @@ describe('Codex side-chat native child', () => {
   it.each([['interrupted', 'cancelled'], ['failed', 'error']] as const)('forks from the last completed reply when a later one is %s', async (ending, status) => {
     const native = createNativeCodex(env, { 'Never finishes': ending });
     const source = await env.open(native.backend);
-    await env.send(source, 'Remember A');
+    const completed = await env.send(source, 'Remember A');
     const partial = await env.send(source, 'Never finishes', status);
     expect(native.prompts).toHaveLength(2);
     // Codex forks only at turn ids, so a reply without a completed turn offers no checkpoint.
@@ -129,6 +135,11 @@ describe('Codex side-chat native child', () => {
 
     const capture = await captureLatestCompletedForkSource(idleForkSource(source), env.plugin, () => true);
     expect(capture).toMatchObject({ ok: true, context: { resumeAt: 'codex-turn-1' } });
+
+    const child = await traceSideChild(env, source, completed, native.backend);
+    await child!.send('Also remember B');
+    expect(native.prompts.at(-1)).toEqual({ context: ['codex-turn-1'], threadId: 'codex-child' });
+    await child!.dispose();
   });
 
   it('fails without creating the child when the captured checkpoint left native history', async () => {

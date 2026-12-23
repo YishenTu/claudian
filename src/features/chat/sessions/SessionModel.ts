@@ -206,6 +206,7 @@ export class SessionModel {
       isClosing: () => session.isDisposed,
       getSideChatController: () => session.sideChat,
       ensureExecutionInitialized: () => this.ensureExecutionInitialized(),
+      hydrationState: () => this.hydrationState,
       historyRefresh: () => this.historyRefresh,
       captureReviewableSettlement: outcome => this.captureReview(outcome),
     });

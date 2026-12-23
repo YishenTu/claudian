@@ -192,6 +192,20 @@ it.each(['a chat that was never sent', 'a deleted conversation'])('moves the mai
   expect(drafts().capture('main').content).toBe('unsent draft');
 });
 
+it('keeps two side commands and their images apart when one moves in with the other', async () => {
+  const { manager } = await createManager();
+  const image = { id: 'draft-image', name: 'draft.png', mediaType: 'image/png' as const, data: 'aW1hZ2U=', size: 5, source: 'paste' as const };
+  const drafts = () => manager.getActiveTab()!.controllers.drafts;
+  await manager.createTab('one');
+  drafts().restore('main', { content: '/side > saved quote' });
+  await manager.createNewConversation();
+  drafts().restore('main', { content: '/side follow-up', images: [image] });
+
+  await manager.openConversation('one');
+  expect(drafts().consume('main')).toEqual({ content: '/side follow-up', images: [image] });
+  expect(drafts().capture('main')).toEqual({ content: '/side > saved quote', images: [] });
+});
+
 it('shows the side chat colour when a side command moves with the tab', async () => {
   const { manager } = await createManager();
   const blank = (await manager.createTab())!;

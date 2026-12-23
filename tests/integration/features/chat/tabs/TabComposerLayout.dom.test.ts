@@ -68,6 +68,7 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
     getConversationSummary: () => conversation,
     getConversationMetadata: () => conversation,
     getConversationById: async () => conversation,
+    updateConversation: async () => undefined,
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }],
   });
   host = plugin;
@@ -81,6 +82,7 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
     openConversation: async () => {}, startNewConversation: async () => {},
     mentionDataProvider: new VaultMentionDataProvider(app),
   });
+  await tab.session.runtime.model.hydrate();
   tab.state.messages = conversation.messages;
   return tab;
 }

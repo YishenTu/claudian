@@ -140,7 +140,8 @@ export class SideChatController {
     const original = detectSideChatCommand(this.deps.drafts.capture('main').content)
       ? this.deps.drafts.consume('main') : null;
     const command = new SideChatCommandSubmission(this.deps.plugin, { content: argument, images, context }, error => {
-      if (original) this.deps.drafts.restore('main', original, { merge: true });
+      // Whatever it was typed over, a command comes back as a command.
+      if (original) this.deps.drafts.restore('main', { content: original.content, images: original.images }, { merge: true });
       if (error) new Notice(error instanceof Error ? error.message : 'Could not prepare the side command.');
     });
     if (this.#runtime) {
