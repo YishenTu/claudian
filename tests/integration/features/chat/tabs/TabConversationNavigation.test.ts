@@ -192,6 +192,16 @@ it.each(['a chat that was never sent', 'a deleted conversation'])('moves the mai
   expect(drafts().capture('main').content).toBe('unsent draft');
 });
 
+it('shows the side chat colour when a side command moves with the tab', async () => {
+  const { manager } = await createManager();
+  const blank = (await manager.createTab())!;
+  blank.controllers.drafts.restore('main', { content: '/side question' });
+  await manager.openConversation('one');
+  const { inputEl, inputWrapper } = manager.getActiveTab()!.dom;
+  expect(inputEl.value).toBe('/side question');
+  expect(inputWrapper.classList.contains('claudian-input-side-chat-preview')).toBe(true);
+});
+
 it('reuses an inactive conversation locally and closes another restored tab without assembling it', async () => {
   const { manager, root } = await createManager();
   await manager.restoreState({ openTabs: ['one', 'two', 'three'].map(id => ({ tabId: id, conversationId: id })), activeTabId: 'one' });

@@ -6,7 +6,7 @@ import {
   createHarness,
   releaseSideChatHarnesses,
 } from '@test/helpers/features/chat/SideChatDOMHarness';
-import { fireEvent, within } from '@testing-library/dom';
+import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import type { ImageAttachment } from '@/core/types';
 import { createQueuedMessage } from '@/features/chat/state/chatTurnRequest';
@@ -185,4 +185,78 @@ it('offers only Quote when the provider has no side chat', async () => {
   selectReply();
   expect(transcript.getByRole('button', { name: 'Quote' })).toBeTruthy();
   expect(transcript.queryByRole('button', { name: 'Side chat' })).toBeNull();
+});
+
+/** Starts a side chat that stays busy, and shows main again. */
+async function startBusySideChat({ input, sideChat, tab, collapse }: Awaited<ReturnType<typeof mountTab>>) {
+  type(input, '/side Explore B');
+  const sending = tab.controllers.inputController.sendMessage();
+  await waitFor(() => expect(sideChat.runtime?.isWorking).toBe(true));
+  collapse();
+  void sending.catch(() => undefined);
+}
+
+it('colours the main composer exactly while it shows a side command', async () => {
+  const mounted = await mountTab();
+  const { collapse, input, sideChat, tab } = mounted;
+  const isColoured = () => tab.dom.inputWrapper.classList.contains('claudian-input-side-chat-preview');
+  type(input, 'Unsent main draft');
+  tab.controllers.drafts.restore('main', { content: '/side Explore B' }, { merge: true });
+  expect(isColoured()).toBe(true);
+
+  const sending = tab.controllers.inputController.sendMessage();
+  // The side chat is still starting; main shows the draft that was set aside.
+  expect([sideChat.destination, input.value, isColoured()]).toEqual(['main', 'Unsent main draft', false]);
+  await waitFor(() => expect(sideChat.runtime?.isWorking).toBe(true));
+  collapse();
+
+  type(input, '/side Next question');
+  sideChat.expand();
+  expect(isColoured()).toBe(false);
+  collapse();
+  expect([input.value, isColoured()]).toEqual(['/side Next question', true]);
+  sideChat.expand();
+  type(input, 'Side draft');
+  collapse();
+  await sideChat.discard();
+  expect([input.value, isColoured()]).toEqual(['/side Next question', true]);
+  await sending;
+});
+
+it('sets returned input aside while an earlier prompt is edited, then gives it back', async () => {
+  const mounted = await mountTab();
+  const { input, sideChat, tab } = mounted;
+  await startBusySideChat(mounted);
+  type(input, '/side Queued question');
+  await tab.controllers.inputController.sendMessage();
+  expect(input.value).toBe('');
+  tab.state.messages = [
+    ...tab.state.messages.map(message => message.role === 'user' ? { ...message, userMessageId: 'native-first' } : message),
+    { id: 'u2', role: 'user', content: 'Second prompt', timestamp: 3, userMessageId: 'native-second' },
+  ];
+  await tab.controllers.conversationController.navigateBranch('u2');
+  type(input, 'Second prompt, edited');
+
+  await sideChat.discard();
+  expect(input.value).toBe('Second prompt, edited');
+  // Emptying the edit keeps it an edit, so the question cannot be sent in place of the prompt.
+  type(input, '');
+  expect(input.value).toBe('');
+  fireEvent.focusOut(input, { relatedTarget: null });
+  expect(tab.controllers.conversationController.hasBranchDraft).toBe(false);
+  expect(input.value).toBe('/side Queued question');
+});
+
+it('ends an edit when a selection is asked about in a side chat', async () => {
+  const { askInSideChat, input, tab } = await mountTab();
+  tab.state.messages = [
+    ...tab.state.messages,
+    { id: 'u2', role: 'user', content: 'Second prompt', timestamp: 3, userMessageId: 'native-second' },
+  ];
+  await tab.controllers.conversationController.navigateBranch('u2');
+  askInSideChat();
+  expect(tab.controllers.conversationController.hasBranchDraft).toBe(false);
+  expect(input.value).toBe('/side > Noted A\n\n');
+  type(input, '');
+  expect(input.value).toBe('');
 });

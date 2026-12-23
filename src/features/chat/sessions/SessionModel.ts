@@ -435,7 +435,6 @@ export class SessionModel {
       this.inlinePrompts.setActive(this.session.sideChat.destination === 'main');
       // After the side chat settles its panel, which decides the destination shown.
       this.session.drafts.attach(presentation.composer);
-      this.session.sideChat.handleComposerInput();
       this.inputController.queue.updateIndicator();
     } catch (error) {
       this.detach();

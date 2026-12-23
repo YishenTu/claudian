@@ -8,36 +8,48 @@ export type ComposerDestination = 'main' | 'side';
 export interface ComposerDraft {
   readonly content: string;
   readonly images: NonNullable<ChatMessage['images']>;
-  /** Main only: the draft set aside while a side command has the composer. It returns when the command leaves. */
+  /** Main only: the text edits an earlier prompt. It stays an edit however it changes, until it is sent or dropped. */
+  readonly editsPrompt?: true;
+  /**
+   * Main only: the draft set aside when a side command or an edit took the composer. It returns once the composer is
+   * sent or emptied, or the edit is dropped, even if the command was meanwhile edited into ordinary text.
+   */
   readonly displaced?: ComposerDraft;
 }
-export type UnsentDraft = Pick<ChatMessage, 'content' | 'images'> & Pick<ComposerDraft, 'displaced'>;
+export type UnsentDraft = Pick<ChatMessage, 'content' | 'images'> & Pick<ComposerDraft, 'editsPrompt' | 'displaced'>;
 
 const BLANK: ComposerDraft = { content: '', images: [] };
 
 function isBlank(draft: ComposerDraft): boolean {
-  return !draft.content.trim() && draft.images.length === 0;
+  return !draft.editsPrompt && !draft.content.trim() && draft.images.length === 0;
+}
+
+/** In main, an edit or a side command keeps the composer to itself, and an edit wins over a command. */
+function precedence(destination: ComposerDestination, draft: UnsentDraft): number {
+  if (destination === 'side') return 0;
+  if (draft.editsPrompt) return 2;
+  return detectSideChatCommand(draft.content) ? 1 : 0;
 }
 
 /**
- * Puts `draft` ahead of what is already there. In main, a side command keeps the composer to itself: whichever
- * arrives first, the other input is set aside, so the side chat never receives it.
+ * Puts `draft` ahead of what is already there, unless one of them keeps the composer to itself: the other is then
+ * set aside, whichever arrives first, so neither a side chat nor an edited prompt receives it.
  */
 export function mergeDrafts(destination: ComposerDestination, draft: UnsentDraft, existing: ComposerDraft): ComposerDraft {
-  const { content, images = [], displaced = BLANK } = draft;
-  const incoming = { content, images };
-  const isCommand = (text: string) => destination === 'main' && detectSideChatCommand(text) !== null;
-  const existingDisplaced = existing.displaced ?? BLANK;
+  const { displaced = BLANK, ...rest } = draft;
+  const incoming = { ...rest, images: rest.images ?? [] };
+  const { displaced: existingDisplaced = BLANK, ...shown } = existing;
+  const order = precedence(destination, incoming) - precedence(destination, shown);
   let next: ComposerDraft;
   let aside: ComposerDraft;
-  if (isCommand(content) && !isCommand(existing.content)) {
+  if (order > 0) {
     next = incoming;
     aside = mergeDrafts(destination, displaced, existing);
-  } else if (isCommand(existing.content) && !isCommand(content)) {
-    next = { content: existing.content, images: existing.images };
+  } else if (order < 0) {
+    next = shown;
     aside = mergeDrafts(destination, draft, existingDisplaced);
   } else {
-    next = { content: appendRawDraftSuffix(content, existing.content), images: [...images, ...existing.images] };
+    next = { ...shown, content: appendRawDraftSuffix(incoming.content, shown.content), images: [...incoming.images, ...shown.images] };
     aside = isBlank(displaced) ? existingDisplaced : mergeDrafts(destination, displaced, existingDisplaced);
   }
   return isBlank(aside) ? next : { ...next, displaced: aside };
@@ -48,6 +60,8 @@ export interface ComposerDraftView {
   getInput(): ComposerInputElement;
   getImages(): ImageContextManager | null;
   getDestination(): ComposerDestination;
+  /** The shown draft was replaced by something other than the user's typing. */
+  onShown(): void;
 }
 
 /**
@@ -75,11 +89,9 @@ export class ComposerDraftController {
   }
 
   capture(destination: ComposerDestination = this.destination): ComposerDraft {
-    const { displaced, ...stored } = this.#drafts[destination];
-    const { content, images } = this.#view && destination === this.destination
-      ? { content: this.#view.getInput().value, images: this.#view.getImages()?.getAttachedImages() ?? [] }
-      : stored;
-    return { content, images: [...images], ...(displaced ? { displaced } : {}) };
+    const stored = this.#drafts[destination];
+    if (!this.#view || destination !== this.destination) return { ...stored, images: [...stored.images] };
+    return { ...stored, content: this.#view.getInput().value, images: [...this.#view.getImages()?.getAttachedImages() ?? []] };
   }
 
   consume(destination: ComposerDestination = this.destination): ComposerDraft {
@@ -101,6 +113,11 @@ export class ComposerDraftController {
     const displaced = next.displaced ?? this.#drafts[destination].displaced;
     if (displaced) next = isBlank(next) ? displaced : { ...next, displaced };
     this.#replace(destination, next, options);
+  }
+
+  /** Drops an edited prompt that was not sent; the draft set aside for it comes back. */
+  dropEdit(): void {
+    if (this.#drafts.main.editsPrompt) this.restore('main', BLANK);
   }
 
   /** Moves the whole main draft here from another session. The returned function puts both back as they were. */
@@ -139,6 +156,7 @@ export class ComposerDraftController {
     input.value = draft.content;
     if (draft.images.length) images?.setImages([...draft.images]);
     else images?.clearImages();
+    this.#view.onShown();
     if (focus) input.focus();
     if (notify) {
       const EventConstructor = input.ownerDocument?.defaultView?.Event ?? Event;

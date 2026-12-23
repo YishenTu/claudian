@@ -202,6 +202,10 @@ export class ConversationController {
     return this.#branching.hasDraft;
   }
 
+  get isPreviewingBranch(): boolean {
+    return this.#branching.isPreviewing;
+  }
+
   /** Runs inside the already admitted main turn, without taking a second operation. */
   commitBranchDraft(signal?: AbortSignal): Promise<ConversationBranchResult> {
     return this.#branching.commitDraft(signal);

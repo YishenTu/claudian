@@ -20,6 +20,7 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, Menu, Notice, TFile, TFolder } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import type { ConversationBranchResult } from '@/core/execution';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
@@ -1810,6 +1811,49 @@ it('leaves a branch preview when its presentation detaches from a retained model
   await sending;
   expect(second.state.messages.filter(message => message.role === 'user').map(message => message.content))
     .toEqual(['First prompt', 'Second prompt', 'Continue normally']);
+  await destroyTab(second);
+});
+
+it('keeps an edited prompt apart from text typed while its branch fails', async () => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const tab = await h.attach();
+  const branch = deferred<ConversationBranchResult>();
+  const navigate = vi.spyOn(tab.executionCoordinator, 'navigateConversationBranch').mockReturnValueOnce(branch.promise);
+  const { conversationController, inputController } = tab.controllers;
+  await conversationController.navigateBranch('u2');
+  tab.dom.inputEl.value = 'Edited prompt';
+  const sending = inputController.sendMessage();
+  await waitFor(() => expect(navigate).toHaveBeenCalled());
+  tab.dom.inputEl.value = 'Typed meanwhile';
+  branch.resolve({ status: 'failed', error: 'Branch refused' });
+  await sending;
+
+  expect(tab.dom.inputEl.value).toBe('Edited prompt');
+  expect(conversationController.hasBranchDraft).toBe(true);
+  conversationController.cancelBranchDraft();
+  expect(tab.dom.inputEl.value).toBe('Typed meanwhile');
+  await destroyTab(tab);
+});
+
+it('keeps an edited prompt as ordinary text when its branch fails after the tab closes', async () => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const first = await h.attach();
+  const branch = deferred<ConversationBranchResult>();
+  const navigate = vi.spyOn(first.executionCoordinator, 'navigateConversationBranch').mockReturnValueOnce(branch.promise);
+  await first.controllers.conversationController.navigateBranch('u2');
+  first.dom.inputEl.value = 'Edited prompt';
+  const sending = first.controllers.inputController.sendMessage();
+  await waitFor(() => expect(navigate).toHaveBeenCalled());
+  await destroyTab(first);
+  branch.resolve({ status: 'failed', error: 'Branch refused' });
+  await sending;
+
+  const second = await h.attach();
+  expect(second.dom.messagesEl.textContent).toContain('Second answer');
+  second.controllers.conversationController.cancelBranchDraft();
+  expect(second.dom.inputEl.value).toBe('Edited prompt');
   await destroyTab(second);
 });
 

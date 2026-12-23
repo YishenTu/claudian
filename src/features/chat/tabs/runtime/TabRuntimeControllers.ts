@@ -97,6 +97,7 @@ export function buildTabRuntimeControllers(
       onAsk: (text) => {
         runtimeRef.requirePublished().session.claimUserOwnership();
         const quote = formatSelectionQuote(text);
+        conversationController.cancelBranchDraft();
         sideChatController.expand();
         // Without a side chat the command starts one when sent; a pending command takes further quotes.
         if (sideChatController.destination === 'side' || detectSideChatCommand(dom.inputEl.value)) {
@@ -263,6 +264,7 @@ export function buildTabRuntimeControllers(
         getInput: () => dom.inputEl,
         getImages: () => ui.imageContextManager,
         getDestination: () => sideChatController.destination,
+        onShown: () => sideChatController.handleComposerInput(),
       },
       selections: composerSelections, builtInCommands: builtInCommandController,
       suggestions: ui.promptSuggestion,

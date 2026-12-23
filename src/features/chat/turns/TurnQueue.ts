@@ -63,25 +63,26 @@ export class TurnQueue {
     if (!message) return;
 
     this.#write(null);
-    this.returnMessageToComposer(message, { merge: true });
+    this.returnMessageToComposer(message);
     this.updateIndicator();
   }
 
   restoreToComposer(): void {
     this.cancelScheduled();
-    this.returnMessageToComposer(this.message, { merge: true });
+    this.returnMessageToComposer(this.message);
     this.#write(null);
     this.updateIndicator();
   }
 
-  /** Unsent input goes back to the main composer as its original draft text. */
-  returnMessageToComposer(message: QueuedMessage | null, options: { merge?: boolean } = {}): void {
+  /** Unsent input goes back to the main composer as its original draft text, or as the edit it was. */
+  returnMessageToComposer(message: QueuedMessage | null, editsPrompt = false): void {
     if (!message) return;
     message.onDelivery?.(false);
     this.deps.drafts.restore('main', {
       content: message.turnRequest.draftContent ?? message.content,
       images: message.turnRequest.images,
-    }, { merge: options.merge, focus: true, notify: true });
+      ...(editsPrompt ? { editsPrompt } : {}),
+    }, { merge: true, focus: true, notify: true });
   }
 
   /** Unsent steering rejoins the queue while its turn still runs, otherwise the composer. */
@@ -90,7 +91,7 @@ export class TurnQueue {
     if (turns.isInFlight && !turns.cancelRequested) {
       this.#write(this.message ? mergeQueuedMessages(message, this.message) : message);
     } else {
-      this.returnMessageToComposer(message, { merge: true });
+      this.returnMessageToComposer(message);
     }
   }
 

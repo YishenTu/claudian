@@ -106,7 +106,7 @@ export class SideChatController {
     this.#presentation?.panel?.setCollapsedHost(host);
   }
 
-  /** Draft-only colour preview; it never captures a source or starts work. */
+  /** Draft-only colour preview of what the composer shows; it never captures a source or starts work. */
   handleComposerInput(): void {
     const isPreview = this.destination === 'main'
       && detectSideChatCommand(this.#presentation?.getInputEl().value ?? '') !== null;
@@ -148,7 +148,6 @@ export class SideChatController {
       const runtime = this.#runtime;
       if (runtime.isWorking) {
         if (!runtime.enqueue(command)) { command.cancel(); return false; }
-        this.handleComposerInput();
         new Notice(t('chat.sideChat.queued'));
         return true;
       }
@@ -368,7 +367,6 @@ export class SideChatController {
     presentation.composerEl.removeClass('claudian-side-chat-prompt');
     presentation.panel?.destroy();
     delete presentation.panel;
-    presentation.inputWrapperEl.removeClass('claudian-input-side-chat-preview');
   }
 
   #setExpanded(expanded: boolean): void {
@@ -387,7 +385,6 @@ export class SideChatController {
     this.#runtime?.setPromptActive(isSide);
     this.#presentation?.composerEl.toggleClass('claudian-side-chat-expanded', isSide);
     this.#syncPromptPresentation();
-    this.#presentation?.inputWrapperEl.removeClass('claudian-input-side-chat-preview');
 
     const presentation = this.#presentation;
     if (!presentation) return;

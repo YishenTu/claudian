@@ -3,7 +3,7 @@ import { Notice } from 'obsidian';
 import type { ConversationBranchResult, ProviderSystemInstructions } from '@/core/execution';
 import { getUserDisplayText } from '@/core/prompt/promptContext';
 import type { ChatMessage } from '@/core/types';
-import type { ComposerDraft, ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
+import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ConversationSession } from '@/features/chat/conversation/ConversationController';
 import { buildChatExecutionConfiguration } from '@/features/chat/execution/chatExecutionConfiguration';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -15,7 +15,7 @@ export interface ConversationBranchingDeps {
   state: ChatState;
   setRewinding(value: boolean): void;
   renderer: Pick<MessageRenderer, 'refreshBranchButtons' | 'refreshBranchButtonState' | 'captureReadingAnchor' | 'restoreReadingAnchor'> | null;
-  drafts: Pick<ComposerDraftController, 'destination' | 'capture' | 'restore'>;
+  drafts: Pick<ComposerDraftController, 'destination' | 'capture' | 'restore' | 'dropEdit'>;
   session: Pick<ConversationSession, 'canNavigateConversation' | 'runConversationNavigation'>;
   getExecutionCoordinator: () => ChatExecutionCoordinator | null;
   ensureExecutionInitialized?: () => Promise<boolean>;
@@ -29,7 +29,7 @@ export interface ConversationBranchingDeps {
   renderTranscript: (messages: ChatMessage[], syncWelcomeVisibility: boolean) => void;
 }
 
-type BranchDraft = { conversationId: string; message: ChatMessage; previousDraft: ComposerDraft; readingAnchor: ReadingAnchor | null };
+type BranchDraft = { conversationId: string; message: ChatMessage; readingAnchor: ReadingAnchor | null };
 type BranchState =
   | { kind: 'idle' }
   | { kind: 'preview'; draft: BranchDraft }
@@ -49,6 +49,11 @@ export class ConversationBranching {
 
   get hasDraft(): boolean {
     return this.#state.kind !== 'idle';
+  }
+
+  /** The composer holds the edit of an earlier prompt; a branch awaiting recovery has already taken it. */
+  get isPreviewing(): boolean {
+    return this.#state.kind === 'preview';
   }
 
   /** The transcript the user sees: a preview shows only the messages before the edited prompt. */
@@ -84,24 +89,24 @@ export class ConversationBranching {
       new Notice(t('chat.branching.savedRequired'));
       return;
     }
-    const previousDraft = drafts.capture('main');
-    if (previousDraft.content.trim() || previousDraft.images.length) {
+    const unsent = drafts.capture('main');
+    if (unsent.content.trim() || unsent.images.length) {
       new Notice(t('chat.branching.clearDraft'));
       return;
     }
     if (!branchMessageId) {
-      this.#state = { kind: 'preview', draft: { conversationId, message, previousDraft,
+      this.#state = { kind: 'preview', draft: { conversationId, message,
         readingAnchor: this.deps.renderer?.captureReadingAnchor() ?? null } };
       const content = getUserDisplayText(message);
       this.deps.renderTranscript(messages.slice(0, messages.indexOf(message)), false);
-      drafts.restore('main', { content, images: message.images }, { focus: true, notify: true });
+      drafts.restore('main', { content, images: message.images, editsPrompt: true }, { focus: true, notify: true });
       return;
     }
     await navigation.runConversationNavigation(signal => this.#changeBranch(message, branchMessageId, signal));
   }
 
   /**
-   * Leaves a branch preview, restoring the prior draft and, unless the presentation is going away
+   * Leaves a branch preview, dropping its unsent edit and, unless the presentation is going away
    * (`render: false`), the full transcript and reading position.
    */
   cancelDraft(options: { render?: boolean } = {}): void {
@@ -110,7 +115,7 @@ export class ConversationBranching {
     this.#state = { kind: 'idle' };
     const { state } = this.deps;
     if (this.deps.isClosing?.() || state.currentConversationId !== draft.conversationId) return;
-    this.deps.drafts.restore('main', draft.previousDraft);
+    this.deps.drafts.dropEdit();
     if (options.render === false) return;
     this.deps.renderTranscript(state.messages, true);
     if (draft.readingAnchor) this.deps.renderer?.restoreReadingAnchor(draft.readingAnchor);
@@ -202,7 +207,10 @@ export class ConversationBranching {
       else if (result.status === 'committed') this.#state = { kind: 'idle' };
       else if (result.status === 'recovery-required' || (previous.kind === 'recovery' && result.status === 'failed')) {
         this.#state = { kind: 'recovery', draft };
-      } else this.#state = draft ? { kind: 'preview', draft } : { kind: 'idle' };
+      } else {
+        // Only an attached presentation can still show the preview.
+        this.#state = draft && this.deps.renderer ? { kind: 'preview', draft } : { kind: 'idle' };
+      }
       this.deps.setRewinding(false);
       renderer?.refreshBranchButtonState();
     }

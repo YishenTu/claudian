@@ -83,7 +83,7 @@ export function createConversationPorts(deps: Pick<ConversationControllerDeps, '
 }): Pick<ConversationControllerDeps, 'drafts' | 'session'> {
   const session = deps.session ?? createTestSession({ getState: () => deps.state });
   const { drafts } = session;
-  drafts.attach({ getInput: deps.getInputEl, getImages: deps.getImageContextManager, getDestination: () => 'main' });
+  drafts.attach({ getInput: deps.getInputEl, getImages: deps.getImageContextManager, getDestination: () => 'main', onShown: () => undefined });
   return { drafts, session };
 }
 

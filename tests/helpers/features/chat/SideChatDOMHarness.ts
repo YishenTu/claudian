@@ -128,7 +128,10 @@ export async function createHarness(options: {
     onDestinationChanged: () => { destinationChanges.push(controller.destination); options.onDestinationChanged?.(); },
     plugin,
   });
-  drafts.attach({ getInput: () => inputEl, getImages: () => imageContextManager, getDestination: () => controller.destination });
+  drafts.attach({
+    getInput: () => inputEl, getImages: () => imageContextManager, getDestination: () => controller.destination,
+    onShown: () => controller.handleComposerInput(),
+  });
   const fullHeight = new FullHeightLease();
   controller.attachPresentation({ component: new Component(), composerEl, inputWrapperEl, getInputEl: () => inputEl, fullHeight });
   cleanups.push(async () => {

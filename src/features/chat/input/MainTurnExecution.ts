@@ -155,7 +155,7 @@ export class MainTurnExecution {
     const { state, streamController, conversationController } = this.deps;
     const { displayContent, request: turnRequest, images: imagesForMessage } = turn;
     const isCompact = parseCompactCommand(turnRequest.text) !== null;
-    const restoreUnsentInput = (request: ChatTurnRequest, merge = true, unsentReason: SessionMessageUnsentReason = 'failed'): void => {
+    const restoreUnsentInput = (request: ChatTurnRequest, unsentReason: SessionMessageUnsentReason = 'failed'): void => {
       if (turn.origin === 'session-message') {
         const reason: unknown = signal.aborted ? signal.reason : unsentReason;
         turn.onUnsent?.(reason === 'user' || reason === 'shutdown' || reason === 'new-conversation' || reason === 'deferred' ? reason : 'failed');
@@ -165,7 +165,7 @@ export class MainTurnExecution {
       if (turn.assertBeforeHandoff) return;
       // Restore later submissions first so this turn precedes them and any newer unsent draft.
       this.deps.queue.restoreToComposer();
-      this.deps.queue.returnMessageToComposer(createQueuedMessage(displayContent, request), { merge });
+      this.deps.queue.returnMessageToComposer(createQueuedMessage(displayContent, request), conversationController.isPreviewingBranch);
     };
     // Capture and consume the main submission before native navigation can yield
     // and the shared composer can switch to another destination.
@@ -343,7 +343,7 @@ export class MainTurnExecution {
       if (error instanceof ChatExecutionPreHandoffError) {
         if (!turn.assertBeforeHandoff && (turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id))) return;
         const deferred = error.cause instanceof SessionMessageDeferredError;
-        restoreUnsentInput(admittedTurnRequest, true, deferred ? 'deferred' : 'failed');
+        restoreUnsentInput(admittedTurnRequest, deferred ? 'deferred' : 'failed');
         rollbackFailedTurn(assistantMsg);
         end = { kind: 'unsent', invalidated: end.kind === 'invalidated' };
         if (deferred) scheduledContinuation = this.deps.queue.scheduleContinuation();
@@ -384,7 +384,7 @@ export class MainTurnExecution {
             // Stop restored queued input already; the withdrawn prompt goes back ahead of it, as unsent input does.
             const draft = createQueuedMessage(displayContent, admittedTurnRequest);
             await conversationController.withdrawStoppedPrompt(userMsg.id, () => {
-              this.deps.queue.returnMessageToComposer(draft, { merge: true });
+              this.deps.queue.returnMessageToComposer(draft);
             });
           }
           scheduledContinuation = this.deps.queue.scheduleContinuation();
