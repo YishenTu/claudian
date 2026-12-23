@@ -31,6 +31,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ACPRequestPermissionRequest } from '@/providers/acp';
 import { AntigravitySessionForker } from '@/providers/antigravity/app/AntigravitySessionForker';
+import { ANTIGRAVITY_PROVIDER_CAPABILITIES } from '@/providers/antigravity/capabilities';
 import { AntigravityExecutionBackend } from '@/providers/antigravity/execution/AntigravityExecutionBackend';
 import type { AntigravityExecutionSessionOptions } from '@/providers/antigravity/execution/AntigravityExecutionSession';
 import { resolveAntigravityTranscriptPaths } from '@/providers/antigravity/history/AntigravityHistoryPaths';
@@ -2133,11 +2134,81 @@ describe('AntigravityExecutionSession', () => {
   });
 });
 
+describe('Antigravity sessions Claudian does not keep', () => {
+  /** Every agy process reads the native store its HOME selects. */
+  async function createStoredSession(overrides: Partial<ProviderSessionConfig>) {
+    const stores = new Map<string, Set<string>>();
+    const storeAt = (home: string) => {
+      const store = stores.get(home) ?? new Set(['session-existing']);
+      stores.set(home, store);
+      return store;
+    };
+    const host = await createHost();
+    vi.mocked(spawn).mockImplementation((_command, args = [], options = {}) => {
+      const peer = new AntigravityNativeProcess(undefined, agents, storeAt(options.env!.HOME!));
+      peer.finishPromptsOnReceipt = true;
+      if (args[0] === 'conversations') return peer.cleanConversations(args);
+      spawned.push(peer);
+      return peer.child;
+    });
+    const session = new AntigravityExecutionBackend(host.getRuntimeHost('antigravity')).createSession({
+      interactionPort: createInteractionPort(), lifecycle: 'persistent', nativePersistence: 'enabled', workingDirectory: vault, ...overrides,
+    });
+    sessions.push(session);
+    return { host, session, store: storeAt(vault) };
+  }
+
+  it.each([
+    ['an auxiliary query', { lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported' }, titleRequest, []],
+    ['an ephemeral session by default', { lifecycle: 'ephemeral', nativePersistence: 'provider-default' }, titleRequest, []],
+    ['a kept conversation', {}, request, ['session-new']],
+    ['a persistent session by default', { nativePersistence: 'provider-default' }, request, ['session-new']],
+  ] as const)('leaves %s in agy\'s store only if it is kept', async (_label, retention, createRequest, kept) => {
+    const { session, store } = await createStoredSession(retention);
+    expect((await collect(session.execute(createRequest()).events)).at(-1)?.type).toBe('turn_completed');
+    expect([...store]).toEqual(['session-existing', 'session-new']);
+
+    await session.dispose();
+
+    expect([...store]).toEqual(['session-existing', ...kept]);
+  });
+
+  it('removes a side chat\'s fork but not its source, from the store it was created in', async () => {
+    // As side chats choose it.
+    const ephemeral = ANTIGRAVITY_PROVIDER_CAPABILITIES.supportsEphemeralFork ?? ANTIGRAVITY_PROVIDER_CAPABILITIES.supportsEphemeralSessions;
+    const { host, session, store } = await createStoredSession({
+      lifecycle: ephemeral ? 'ephemeral' : 'persistent',
+      nativePersistence: ephemeral ? 'disabled-if-supported' : 'enabled',
+      resumeSeed: { providerState: { forkSource: { resumeAt: 'step-1', sessionId: 'session-existing' } } },
+    });
+    await collect(session.execute(request('Explore')).events);
+    expect([...store]).toEqual(['session-existing', 'session-fork']);
+
+    // Changing the environment retires the session after the new settings apply.
+    updateAntigravityProviderSettings(host.settings, { environmentVariables: `HOME=${vault}/other\nUSERPROFILE=${vault}/other` });
+    await session.dispose();
+
+    expect([...store]).toEqual(['session-existing']);
+  });
+
+  it('never removes a session it only resumed', async () => {
+    const { session, store } = await createStoredSession({
+      lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported', resumeSeed: { providerSessionId: 'session-existing', providerState: {} },
+    });
+    await collect(session.execute(request('Continue')).events);
+    await session.dispose();
+
+    expect([...store]).toEqual(['session-existing']);
+  });
+});
+
 // `\\wsl$` UNC paths exist only on Windows hosts, so the host filesystem is the external boundary.
 describe.skipIf(path.sep === '\\')('Antigravity WSL installations', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   let wsl: WSLProcessFixture;
+  let wslSessions: Set<string>;
   beforeEach(() => {
+    wslSessions = new Set();
     wsl = new WSLProcessFixture();
     wsl.environment = { HOME: '/home/alice' };
     vi.stubEnv('SystemRoot', 'C:\\Windows');
@@ -2150,7 +2221,9 @@ describe.skipIf(path.sep === '\\')('Antigravity WSL installations', () => {
     vi.mocked(spawn).mockImplementation((command, args = [], options = {}) => {
       if (readWSLExec({ args: [...args] }).args[3] !== 'agy') return wsl.spawn(command, args, options);
       launches.push([...args]);
-      const peer = new AntigravityNativeProcess(undefined, agents);
+      const peer = new AntigravityNativeProcess(undefined, agents, wslSessions);
+      const agyArgs = readWSLExec({ args: [...args] }).args.slice(4);
+      if (agyArgs[0] === 'conversations') return peer.cleanConversations(agyArgs);
       spawned.push(peer);
       spawnWaiters = spawnWaiters.filter(waiter => (spawned.length >= waiter.count ? (waiter.resolve(), false) : true));
       return peer.child;
@@ -2209,6 +2282,20 @@ describe.skipIf(path.sep === '\\')('Antigravity WSL installations', () => {
     expect(launches).toHaveLength(1);
     expect(launches[0]).toEqual(expect.arrayContaining(['--distribution', 'Ubuntu', '--cd', '/mnt/c/vault']));
     expect(readWSLExec({ args: launches[0] }).args.slice(3)).toEqual(['agy', 'acp']);
+  });
+
+  it('removes a session Claudian does not keep from the distro\'s store', async () => {
+    const { session } = await createWSLSession({ lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported' });
+    const run = session.execute(request());
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    peer.finishPrompt();
+    await collect(run.events);
+    expect([...wslSessions]).toEqual(['session-new']);
+
+    await session.dispose();
+
+    expect([...wslSessions]).toEqual([]);
   });
 
   it('does not start agy when the distro reports no Linux home for its store', async () => {
