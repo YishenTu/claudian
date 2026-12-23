@@ -158,6 +158,7 @@
       "collapse": "收起",
       "fullHeight": "全高显示",
       "discard": "放弃",
+      "statusPreparing": "准备中",
       "statusQueued": "{count} 条排队中",
       "statusWorking": "处理中",
       "statusError": "需要处理",

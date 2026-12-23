@@ -158,6 +158,7 @@
       "collapse": "Einklappen",
       "fullHeight": "Volle Höhe",
       "discard": "Verwerfen",
+      "statusPreparing": "Wird vorbereitet",
       "statusQueued": "{count} in Warteschlange",
       "statusWorking": "Arbeitet",
       "statusError": "Benötigt Aufmerksamkeit",

@@ -2,12 +2,14 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
-import { deferred } from '@test/helpers/async';
 import {
   createHarness,
   releaseSideChatHarnesses,
 } from '@test/helpers/features/chat/SideChatDOMHarness';
-import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
+import { fireEvent, screen, within } from '@testing-library/dom';
+
+import type { ImageAttachment } from '@/core/types';
+import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
 afterEach(() => {
   document.getSelection()?.removeAllRanges();
@@ -44,90 +46,92 @@ async function mountTab(options: Parameters<typeof createHarness>[0] = {}) {
   };
 }
 
-it('opens a side chat holding only the quote, then forks from the reply that was latest at the click', async () => {
-  const buildForkProviderState = vi.fn((sessionId: string, resumeAt: string) => ({ forkSource: { resumeAt, sessionId } }));
-  const { askInSideChat, backend, collapse, composer, input, sideChat, tab } = await mountTab({ buildForkProviderState });
-  input.value = 'Unsent main draft';
+const image: ImageAttachment = { id: 'draft-image', name: 'draft.png', mediaType: 'image/png', data: 'aW1hZ2U=', size: 5, source: 'paste' };
+
+/** Replaces the composer text the way typing does. */
+function type(input: ComposerInputElement, text: string): void {
+  input.value = text;
+  fireEvent.input(input);
+}
+
+it('prefills a side command with only the quote, then gives the main draft back when it is sent', async () => {
+  const { askInSideChat, backend, collapse, composer, input, sideChat, tab } = await mountTab();
+  tab.controllers.drafts.restore('main', { content: 'Unsent main draft', images: [image] });
 
   askInSideChat();
-  await waitFor(() => expect(input.value).toBe('> Noted A\n\n'));
-  expect(composer.getByRole('heading', { name: 'Side chat' })).toBeTruthy();
-  expect(document.activeElement).toBe(composer.getByRole('textbox', { name: 'Side chat message' }));
-  expect(sideChat.isWorking).toBe(false);
-  expect(backend.sessions).toHaveLength(0);
+  expect(input.value).toBe('/side > Noted A\n\n');
+  expect(tab.controllers.drafts.capture('main').images).toEqual([]);
+  expect(document.activeElement).toBe(composer.getByRole('textbox', { name: 'Message' }));
+  expect(sideChat.runtime).toBeNull();
 
-  collapse();
-  expect(input.value).toBe('Unsent main draft');
-  expect(composer.getByRole('textbox', { name: 'Message' })).toBeTruthy();
-  // An unused side chat is waiting for its first question, not busy.
-  expect(screen.getByRole('button', { name: 'Side chat' }).getAttribute('title')).toBe('Side chat');
-
-  tab.state.messages = [...tab.state.messages,
-    { ...tab.state.messages[0], id: 'u2', content: 'Later question' },
-    { ...tab.state.messages[1], id: 'a2', content: 'Later reply', assistantMessageId: 'checkpoint-2' }];
-  sideChat.expand();
-  input.value += 'What does this mean?';
+  type(input, `${input.value}What does this mean?`);
   const request = backend.nextRequest(candidate => candidate.toolPolicy.kind === 'provider-default');
   const sent = tab.controllers.inputController.sendMessage();
   expect((await request).input).toEqual([{ text: '> Noted A\n\nWhat does this mean?', type: 'text' }]);
-  expect(backend.latest.config.resumeSeed).toEqual({
-    providerState: { forkSource: { resumeAt: 'checkpoint-1', sessionId: 'main-session' } },
-  });
   backend.latest.establishChild('child-session');
   backend.latest.complete();
   await sent;
-});
 
-it('names the composer for its destination before it has been focused', async () => {
-  const { composer, sideChat } = await mountTab();
-  await sideChat.open();
+  expect(sideChat.destination).toBe('side');
+  expect(input.value).toBe('');
   expect(composer.getByRole('textbox', { name: 'Side chat message' })).toBeTruthy();
-  sideChat.collapse();
+  collapse();
+  expect(tab.controllers.drafts.capture('main')).toEqual({ content: 'Unsent main draft', images: [image] });
   expect(composer.getByRole('textbox', { name: 'Message' })).toBeTruthy();
 });
 
-it('reopens the existing side chat and adds the quote to its draft', async () => {
-  const { askInSideChat, collapse, composer, input, sideChat } = await mountTab();
+it('gives the main draft back when the prefilled command is cleared', async () => {
+  const { askInSideChat, input } = await mountTab();
+  input.value = 'Unsent main draft';
   askInSideChat();
-  await waitFor(() => expect(input.value).toBe('> Noted A\n\n'));
-  const child = sideChat.runtime;
+
+  type(input, '');
+  expect(input.value).toBe('Unsent main draft');
+  type(input, '');
+  expect(input.value).toBe('');
+});
+
+it('collects further quotes in a side command that has not been sent', async () => {
+  const { askInSideChat, input } = await mountTab();
+  input.value = 'Unsent main draft';
+  askInSideChat();
+  askInSideChat();
+  expect(input.value).toBe('/side > Noted A\n\n> Noted A\n\n');
+
+  type(input, '');
+  expect(input.value).toBe('Unsent main draft');
+});
+
+it('keeps the main draft out of a side command that could not start', async () => {
+  const { askInSideChat, input, sideChat, tab } = await mountTab({ checkpoint: null });
+  input.value = 'Unsent main draft';
+  askInSideChat();
+
+  await tab.controllers.inputController.sendMessage();
+  expect(sideChat.runtime).toBeNull();
+  expect(input.value).toBe('/side > Noted A\n\n');
+  type(input, '');
+  expect(input.value).toBe('Unsent main draft');
+});
+
+it('adds the quote to the draft of an existing side chat', async () => {
+  const { askInSideChat, backend, collapse, input, sideChat, tab } = await mountTab();
+  const request = backend.nextRequest(candidate => candidate.toolPolicy.kind === 'provider-default');
+  input.value = '/side Explore B';
+  const sent = tab.controllers.inputController.sendMessage();
+  await request;
+  backend.latest.establishChild('child-session');
+  backend.latest.complete();
+  await sent;
   input.value = 'Unsent side draft';
   collapse();
   input.value = 'Unsent main draft';
 
   askInSideChat();
-  await waitFor(() => expect(input.value).toBe('Unsent side draft\n\n> Noted A\n\n'));
-  expect(sideChat.runtime).toBe(child);
-  expect(composer.getAllByRole('heading', { name: 'Side chat' })).toHaveLength(1);
+  expect(sideChat.destination).toBe('side');
+  expect(input.value).toBe('Unsent side draft\n\n> Noted A\n\n');
   collapse();
   expect(input.value).toBe('Unsent main draft');
-});
-
-it('leaves the main composer alone when the conversation has no completed reply', async () => {
-  const { askInSideChat, input, sideChat } = await mountTab({ checkpoint: null });
-  const opening = vi.spyOn(sideChat, 'open');
-  input.value = 'Unsent main draft';
-
-  askInSideChat();
-  await expect(opening.mock.results[0].value).resolves.toBe(false);
-  expect(sideChat.runtime).toBeNull();
-  expect(input.value).toBe('Unsent main draft');
-});
-
-it('opens nothing when its composer goes away while the source is captured', async () => {
-  const { controller, tab } = await createHarness();
-  const held = deferred<void>();
-  const coordinator = tab.executionCoordinator;
-  const resolveForkSource = coordinator.resolveForkSource.bind(coordinator);
-  vi.spyOn(coordinator, 'resolveForkSource')
-    .mockImplementationOnce(async (...args) => { await held.promise; return resolveForkSource(...args); });
-
-  const opening = controller.open();
-  controller.detachPresentation();
-  held.resolve();
-
-  expect(await opening).toBe(false);
-  expect(controller.runtime).toBeNull();
 });
 
 it('offers both actions accessibly beside each other', async () => {

@@ -158,6 +158,7 @@
       "collapse": "Réduire",
       "fullHeight": "Pleine hauteur",
       "discard": "Abandonner",
+      "statusPreparing": "Préparation",
       "statusQueued": "{count} en attente",
       "statusWorking": "En cours",
       "statusError": "Attention requise",

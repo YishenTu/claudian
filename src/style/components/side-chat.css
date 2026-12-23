@@ -77,12 +77,14 @@
   text-overflow: ellipsis;
 }
 
-.claudian-side-chat[data-side-chat-status="working"] .claudian-side-chat-status-icon svg {
+.claudian-side-chat[data-side-chat-status="working"] .claudian-side-chat-status-icon svg,
+.claudian-side-chat[data-side-chat-status="preparing"] .claudian-side-chat-status-icon svg {
   animation: claudian-spin 1.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .claudian-side-chat[data-side-chat-status="working"] .claudian-side-chat-status-icon svg {
+  .claudian-side-chat[data-side-chat-status="working"] .claudian-side-chat-status-icon svg,
+  .claudian-side-chat[data-side-chat-status="preparing"] .claudian-side-chat-status-icon svg {
     animation: none;
   }
 }

@@ -1,6 +1,4 @@
-import type { ChatMessage } from '@/core/types';
-import { type ComposerDestination, type ComposerDraft, type ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
-import { appendRawDraftSuffix } from '@/features/chat/utils/draftText';
+import { type ComposerDestination, type ComposerDraft, type ComposerDraftController, mergeDrafts, type UnsentDraft } from '@/features/chat/composer/ComposerDraftController';
 
 export type SessionComposerPort = Pick<ComposerDraftController, 'destination' | 'capture' | 'consume' | 'restore' | 'changeDestination'>;
 
@@ -21,7 +19,7 @@ export class SessionComposer implements SessionComposerPort {
     return this.getPresentation()?.consume(destination) ?? { content: '', images: [] };
   }
 
-  restore(destination: ComposerDestination, draft: Pick<ChatMessage, 'content' | 'images'>,
+  restore(destination: ComposerDestination, draft: UnsentDraft,
     options: Parameters<ComposerDraftController['restore']>[2] = {}): void {
     const presentation = this.getPresentation();
     if (presentation) {
@@ -29,9 +27,8 @@ export class SessionComposer implements SessionComposerPort {
       return;
     }
     const previous = options.merge ? this.recovered.get(destination) : undefined;
-    const content = appendRawDraftSuffix(draft.content, previous?.content ?? '');
-    const images = [...(draft.images ?? []), ...(previous?.images ?? [])];
-    if (content || images.length) this.recovered.set(destination, { content, images });
+    const next = mergeDrafts(draft, previous ?? { content: '', images: [] });
+    if (next.content || next.images.length) this.recovered.set(destination, next);
     else this.recovered.delete(destination);
   }
 

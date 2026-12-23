@@ -158,6 +158,7 @@
       "collapse": "Recolher",
       "fullHeight": "Altura total",
       "discard": "Descartar",
+      "statusPreparing": "Preparando",
       "statusQueued": "{count} na fila",
       "statusWorking": "Trabalhando",
       "statusError": "Requer atenção",

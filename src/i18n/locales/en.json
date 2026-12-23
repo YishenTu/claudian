@@ -158,6 +158,7 @@
       "collapse": "Collapse",
       "fullHeight": "Full height",
       "discard": "Discard",
+      "statusPreparing": "Preparing",
       "statusQueued": "{count} queued",
       "statusWorking": "Working",
       "statusError": "Needs attention",

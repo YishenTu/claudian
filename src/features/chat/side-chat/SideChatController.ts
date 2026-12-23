@@ -43,13 +43,6 @@ export interface SideChatControllerPresentation {
   readonly fullHeight: FullHeightLease;
 }
 
-interface SideChatStart {
-  phase: 'starting' | 'discarded';
-  /** Null when the child opens for the user to write in. */
-  readonly command: SideChatCommandSubmission | null;
-  pending: Promise<boolean>;
-}
-
 /**
  * Per-main-conversation owner of at most one temporary side chat.
  *
@@ -61,7 +54,11 @@ export class SideChatController {
   #runtime: SideChatRuntime | null = null;
   #presentation: (SideChatControllerPresentation & { panel?: SideChatPanel; mainPlaceholder?: string }) | null = null;
   #collapsedHost: HTMLElement | null = null;
-  #start: SideChatStart | null = null;
+  #start: {
+    phase: 'starting' | 'discarded';
+    command: SideChatCommandSubmission;
+    pending: Promise<boolean>;
+  } | null = null;
   readonly #disposal = new AsyncDisposal();
 
   constructor(private readonly deps: SideChatControllerDeps) {}
@@ -140,11 +137,10 @@ export class SideChatController {
     }
 
     // Capture and consume before any await; recovery belongs to the original main draft.
-    const original = this.deps.drafts.capture('main');
-    const consumed = detectSideChatCommand(original.content) !== null;
-    if (consumed) this.#clearComposer();
+    const original = detectSideChatCommand(this.deps.drafts.capture('main').content)
+      ? this.deps.drafts.consume('main') : null;
     const command = new SideChatCommandSubmission(this.deps.plugin, { content: argument, images, context }, error => {
-      if (consumed) this.deps.drafts.restore('main', original, { merge: true });
+      if (original) this.deps.drafts.restore('main', original, { merge: true });
       if (error) new Notice(error instanceof Error ? error.message : 'Could not prepare the side command.');
     });
     if (this.#runtime) {
@@ -161,25 +157,15 @@ export class SideChatController {
       return true;
     }
 
-    return this.#admitStart(command);
-  }
-
-  /**
-   * Shows the side composer, first creating a child that waits for its first question if there is none.
-   * Returns whether the attached composer now writes to it.
-   */
-  async open(): Promise<boolean> {
-    if (this.#runtime) {
-      this.#setExpanded(true);
-    } else {
-      if (this.#disposal.started) return false;
-      if (this.#isStarting) {
-        new Notice(t('chat.sideChat.alreadyExists'));
-        return false;
-      }
-      await this.#admitStart(null);
+    const pending = this.#startSideChat(command);
+    this.#start = { phase: 'starting', command, pending };
+    this.deps.onStatusChanged?.();
+    try {
+      return await pending;
+    } finally {
+      if (this.#start?.command === command) this.#start = null;
+      this.deps.onStatusChanged?.();
     }
-    return this.destination === 'side';
   }
 
   /** Returns false when the child could not accept the turn, so the draft survives. */
@@ -200,7 +186,7 @@ export class SideChatController {
   }
 
   cancelSide(): void {
-    this.#start?.command?.cancel();
+    this.#start?.command.cancel();
     this.#runtime?.cancel();
   }
 
@@ -264,33 +250,18 @@ export class SideChatController {
     const start = this.#start;
     if (!start) return;
     start.phase = 'discarded';
-    start.command?.cancel();
+    start.command.cancel();
     return start.pending;
   }
 
-  async #admitStart(command: SideChatCommandSubmission | null): Promise<boolean> {
-    const start: SideChatStart = { phase: 'starting', command, pending: Promise.resolve(false) };
-    this.#start = start;
-    start.pending = this.#startSideChat(start);
-    this.deps.onStatusChanged?.();
-    try {
-      return await start.pending;
-    } finally {
-      if (this.#start === start) this.#start = null;
-      this.deps.onStatusChanged?.();
-    }
-  }
-
-  async #startSideChat(start: SideChatStart): Promise<boolean> {
-    const { command } = start;
+  async #startSideChat(
+    command: SideChatCommandSubmission,
+  ): Promise<boolean> {
     const parent = this.deps.parent;
-    const presentation = this.#presentation;
     let transferred = false;
     try {
       const capture = await parent.captureForkSource();
-      if (this.#start !== start || start.phase === 'discarded') return false;
-      // Without a command, only the composer that asked has a use for the child.
-      if (!command && this.#presentation !== presentation) return false;
+      if (this.#start?.command !== command || this.#start.phase === 'discarded') return false;
       if (!capture.ok) {
         new Notice(describeUnavailable(capture.reason));
         return false;
@@ -310,7 +281,7 @@ export class SideChatController {
       this.deps.drafts.changeDestination(() => this.#createRuntime(source));
       this.deps.onDestinationChanged();
       transferred = true;
-      if (command) await this.#runtime!.submit(command);
+      await this.#runtime!.submit(command);
       return true;
     } catch (error) {
       new Notice(t('chat.sideChat.startFailed', {
@@ -318,7 +289,7 @@ export class SideChatController {
       }));
       return false;
     } finally {
-      if (command && !transferred) {
+      if (!transferred) {
         command.cancel();
         await command.settled;
       }
@@ -449,10 +420,6 @@ export class SideChatController {
       error: runtime.lastError,
     });
     this.deps.onStatusChanged?.();
-  }
-
-  #clearComposer(): void {
-    this.deps.drafts.consume();
   }
 }
 

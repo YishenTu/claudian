@@ -53,6 +53,7 @@ export function buildTabRuntimeInputBindings(
   const inputHandler = () => {
     const tab = runtimeRef.requirePublished();
     tab.session.claimUserOwnership();
+    controllers.drafts.handleInput();
     controllers.sideChatController.handleComposerInput();
     ui.composerDropdown.handleInputChange();
   };

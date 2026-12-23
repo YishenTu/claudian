@@ -158,6 +158,7 @@
       "collapse": "Свернуть",
       "fullHeight": "Во всю высоту",
       "discard": "Сбросить",
+      "statusPreparing": "Подготовка",
       "statusQueued": "В очереди: {count}",
       "statusWorking": "Работает",
       "statusError": "Требует внимания",

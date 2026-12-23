@@ -1,6 +1,6 @@
 import type { Component } from 'obsidian';
 
-import { isSideChatCommandSupported } from '@/core/commands/builtInCommands';
+import { detectSideChatCommand, isSideChatCommandSupported } from '@/core/commands/builtInCommands';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
@@ -97,9 +97,14 @@ export function buildTabRuntimeControllers(
       isAvailable: () => isSideChatCommandSupported(getSessionCapabilities(core, plugin)),
       onAsk: (text) => {
         runtimeRef.requirePublished().session.claimUserOwnership();
-        void sideChatController.open().then(opened => {
-          if (opened) appendQuoteToComposer(dom.inputEl, formatSelectionQuote(text));
-        });
+        const quote = formatSelectionQuote(text);
+        sideChatController.expand();
+        // Without a side chat the command starts one when sent; a prefilled command takes further quotes.
+        if (sideChatController.destination === 'side' || detectSideChatCommand(dom.inputEl.value)) {
+          appendQuoteToComposer(dom.inputEl, quote);
+        } else {
+          drafts.prefillCommand(`/side ${quote}\n\n`);
+        }
       },
     },
   });

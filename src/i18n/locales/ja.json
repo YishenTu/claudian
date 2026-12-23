@@ -158,6 +158,7 @@
       "collapse": "折りたたむ",
       "fullHeight": "高さを最大化",
       "discard": "破棄",
+      "statusPreparing": "準備中",
       "statusQueued": "{count} 件待機中",
       "statusWorking": "実行中",
       "statusError": "要確認",

@@ -85,6 +85,19 @@ it('carries the main draft to the next conversation and keeps the side draft wit
   expect(drafts().capture('side')).toEqual({ content: 'side draft', images: [image] });
 });
 
+it('carries the draft a prefilled command set aside to the next conversation', async () => {
+  const { manager } = await createManager();
+  await manager.createTab('one');
+  const drafts = () => manager.getActiveTab()!.controllers.drafts;
+  drafts().restore('main', { content: 'main draft' });
+  drafts().prefillCommand('/side > quote');
+
+  await manager.openConversation('two');
+  expect(manager.getActiveTab()?.conversationId).toBe('two');
+  expect(drafts().consume('main').content).toBe('/side > quote');
+  expect(drafts().capture('main').content).toBe('main draft');
+});
+
 it('reuses an inactive conversation locally and closes another restored tab without assembling it', async () => {
   const { manager, root } = await createManager();
   await manager.restoreState({ openTabs: ['one', 'two', 'three'].map(id => ({ tabId: id, conversationId: id })), activeTabId: 'one' });
