@@ -12,8 +12,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .claudian-thinking,
   .claudian-container .claudian-widget-generating {
-    /* Stop at the full-opacity midpoint of the pulse. */
-    animation: thinking-pulse 1.5s ease-in-out 0.5;
+    animation: thinking-pulse 1.5s ease-in-out infinite;
   }
 }
 

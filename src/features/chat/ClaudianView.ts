@@ -789,6 +789,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.composer.invalidateSessionMentions();
       tab.composer.refreshProject();
+      tab.controllers.backgroundTasks.refresh();
     }
     // A held draft session may have created its conversation while its blank tab was unloaded.
     this.tabManager?.reconcileUnloadedSessions();
@@ -798,6 +799,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   notifySessionStatusChanged(): void {
+    // Background-task pills show the sessions linked to their own.
+    for (const tab of this.tabManager?.getAllTabs() ?? []) tab.controllers.backgroundTasks.refresh();
     this.sessions.refreshStatus();
     // Unloaded tabs read their running and attention state from session status changes.
     this.updateTabBar();

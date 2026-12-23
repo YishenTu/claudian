@@ -15,7 +15,10 @@
 
 button.claudian-background-tasks-pill {
   display: inline-flex;
-  flex: 0 0 auto;
+  /* A narrow row shortens the text rather than running under the navigation buttons. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   align-self: flex-start;
   gap: 4px;
@@ -45,10 +48,22 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
   margin-bottom: 0;
 }
 
+.claudian-background-tasks-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* Obsidian's own accent, the same for every provider. */
 .claudian-background-tasks-pill-icon {
   display: inline-flex;
+  flex: 0 0 auto;
   color: var(--interactive-accent);
+}
+
+.claudian-background-tasks-pill[data-state="waiting"] .claudian-background-tasks-pill-icon {
+  color: var(--claudian-warning-text, var(--color-orange));
 }
 
 /* Matches the side-chat chip's icon. */
@@ -280,6 +295,10 @@ button.claudian-background-tasks-action[hidden] {
   flex: 0 0 auto;
   color: var(--text-faint);
   font-size: calc(11 * var(--claudian-font-px));
+}
+
+.claudian-background-task-status--waiting {
+  color: var(--claudian-warning-text, var(--color-orange));
 }
 
 /* One agent's history; it replaces the list, so the panel's border is its only frame. */

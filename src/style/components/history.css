@@ -451,7 +451,7 @@
   .claudian-session-group-running-indicator svg,
   .claudian-session-running-indicator svg,
   .claudian-history-item.running .claudian-history-item-icon svg {
-    animation: claudian-spin 1s linear;
+    animation: claudian-spin 1s linear infinite;
   }
 }
 

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { isInaccessible } from '@testing-library/dom';
 
 describe('active chat status indicators', () => {
-  const css = ['components/history', 'components/thinking', 'components/widgets', 'accessibility']
+  const css = ['components/history', 'components/background-tasks', 'components/thinking', 'components/widgets', 'accessibility']
     .map(name => readFileSync(`src/style/${name}.css`, 'utf8')).join('\n');
 
   afterEach(() => {
@@ -14,7 +14,7 @@ describe('active chat status indicators', () => {
     document.body.replaceChildren();
   });
 
-  it.each(['reduce', 'no-preference'])('avoids continuous animation with motion set to %s', preference => {
+  it.each(['reduce', 'no-preference'])('keeps moving while work runs, but not under reduced motion, with motion set to %s', preference => {
     // jsdom matches screen media but does not evaluate the OS motion preference.
     const style = document.createElement('style');
     style.textContent = css.replaceAll(`(prefers-reduced-motion: ${preference})`, 'screen');
@@ -25,6 +25,9 @@ describe('active chat status indicators', () => {
       <span class="claudian-session-running-indicator"><svg></svg></span>
       <span class="claudian-session-group-running-indicator claudian-session-group-running-indicator--visible"><svg></svg></span>
       <div class="claudian-history-item running"><div class="claudian-history-item-icon"><svg></svg></div></div>
+      <button class="claudian-background-tasks-pill" data-state="running"><span class="claudian-background-tasks-pill-icon"><svg></svg></span></button>
+      <span class="claudian-background-task-spinner"><svg></svg></span>
+      <button class="claudian-background-task-stop" aria-disabled="true"><svg></svg></button>
     `;
 
     const indicators = document.querySelectorAll('.claudian-widget-generating, .claudian-thinking, .claudian-thinking-hint, svg');
@@ -33,8 +36,9 @@ describe('active chat status indicators', () => {
       const { animation, animationIterationCount } = getComputedStyle(element);
       const shouldAnimate = preference === 'no-preference' && !element.matches('.claudian-thinking-hint');
       expect(Boolean(animation && animation !== 'none')).toBe(shouldAnimate);
-      expect(animation).not.toContain('infinite');
-      expect(animationIterationCount).not.toBe('infinite');
+      // Work can run for minutes: an indicator that stops looks stuck.
+      const continuous = animation.includes('infinite') || animationIterationCount === 'infinite';
+      expect(continuous).toBe(shouldAnimate);
     }
   });
 });

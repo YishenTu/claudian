@@ -1,6 +1,7 @@
 import type {
   Conversation,
   ConversationCreateInput,
+  ConversationMatchFields,
   ConversationMeta,
   ConversationMetadataSnapshot,
   ConversationMutablePatch,
@@ -199,6 +200,10 @@ export class ConversationService {
 
   getConversationList(): ConversationMeta[] {
     return this.deps.repository.list();
+  }
+
+  findConversations(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[] {
+    return this.deps.repository.find(matches);
   }
 
   /** One-shot reads join the scan. Known rows remain available if storage is incomplete. */

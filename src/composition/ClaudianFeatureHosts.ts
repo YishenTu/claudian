@@ -15,6 +15,7 @@ import type {
   ClaudianSettings,
   Conversation,
   ConversationCreateInput,
+  ConversationMatchFields,
   ConversationMeta,
   ConversationMetadataSnapshot,
   ConversationMutablePatch,
@@ -207,6 +208,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   getConversationList(): ConversationMeta[] {
     return this.domains.conversations.getConversationList();
+  }
+
+  findConversations(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[] {
+    return this.domains.conversations.findConversations(matches);
   }
 
   loadConversationList(): Promise<ConversationMeta[]> {

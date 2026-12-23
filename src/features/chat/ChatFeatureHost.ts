@@ -1,5 +1,6 @@
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  ConversationMatchFields,
   ConversationMeta,
   ConversationSummary,
   ProjectMemoryOperations,
@@ -104,6 +105,8 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   getWorkspaceConversationIds(): ReadonlySet<string>;
   /** Use the recovered model for admission without retaining a binding on validation failure. */
   withRecoveredModel<T>(id: string, accept: (summary: ConversationSummary | null) => Promise<T>): Promise<T>;
+  /** The known sessions that match, for frequent reads: unlike the list, only matches are copied. */
+  findConversations(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[];
   /** Joins the startup scan for a one-shot list, returning known rows on a read failure. */
   loadConversationList(): Promise<ConversationMeta[]>;
 

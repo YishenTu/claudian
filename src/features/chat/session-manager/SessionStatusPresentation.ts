@@ -1,4 +1,4 @@
-import { mostUrgentStatus, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
+import { mostUrgentStatus, SESSION_STATUS_ICONS, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { TabAttention } from '@/features/chat/state/types';
 
 export type HistoryConversationOpenState = 'closed' | 'open' | 'current';
@@ -18,15 +18,11 @@ export interface SessionStatusDisplay {
   sessionScope?: 'active' | 'archived';
 }
 
-/** A null icon is drawn by the indicator's own styles. */
-const INDICATOR_PRESENTATION: Readonly<Record<SessionStatusKind, {
-  icon: string | null;
-  label: string;
-}>> = {
-  'action-required': { icon: 'alert-circle', label: 'Needs your input' },
-  error: { icon: 'x-circle', label: 'Stopped with an error' },
-  running: { icon: 'loader-2', label: 'Running' },
-  unread: { icon: null, label: 'Unread' },
+const INDICATOR_LABELS: Readonly<Record<SessionStatusKind, string>> = {
+  'action-required': 'Needs your input',
+  error: 'Stopped with an error',
+  running: 'Running',
+  unread: 'Unread',
 };
 
 /** Archived rows never present attention, even when their tab still carries it. */
@@ -63,7 +59,7 @@ export function indicatorPresentation(kind: SessionStatusKind): {
   icon: string | null;
   label: string;
 } {
-  return INDICATOR_PRESENTATION[kind];
+  return { icon: SESSION_STATUS_ICONS[kind], label: INDICATOR_LABELS[kind] };
 }
 
 export function sessionItemIcon(
