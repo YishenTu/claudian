@@ -14,7 +14,7 @@ export class WidgetActions {
   readonly source: HTMLButtonElement;
   readonly #reset: HTMLButtonElement;
 
-  constructor(container: HTMLElement, actions: { source: () => void; reset: () => void }) {
+  constructor(container: HTMLElement, actions: { source: () => void; reset: () => void; expanded: (open: boolean) => void }) {
     const toolbar = this.toolbar = container.createDiv({ cls: 'claudian-widget-toolbar' });
     this.#reset = iconButton(toolbar, t('chat.widget.reset'), 'rotate-ccw', actions.reset);
     this.source = iconButton(toolbar, t('chat.widget.showSource'), 'code-2', actions.source);
@@ -42,6 +42,7 @@ export class WidgetActions {
         const label = open ? t('chat.widget.collapse') : t('chat.widget.expand');
         expand.setAttribute('aria-label', label);
         setIcon(expand, open ? 'minimize-2' : 'maximize-2');
+        actions.expanded(open);
       });
     }
   }

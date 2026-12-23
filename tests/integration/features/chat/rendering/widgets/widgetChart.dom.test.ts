@@ -18,6 +18,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal('widget', { element, format, shareLabel, wrapPlot, noVisibleData: 'No chart data visible' });
   vi.stubGlobal('Chart', Chart);
+  // jsdom has no media queries; without motion a chart settles on its first update.
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
   Chart.register(headless);
   canvas = document.createElement('canvas');
   canvas.width = 400;
@@ -25,6 +27,7 @@ beforeEach(() => {
   const context = {
     canvas,
     save() {}, restore() {}, setTransform() {}, resetTransform() {}, clearRect() {},
+    createLinearGradient: () => ({ addColorStop() {} }),
     measureText: (text: string) => ({ width: text.length * 6 }),
   } satisfies Partial<Omit<CanvasRenderingContext2D, 'measureText'>> & {
     measureText(text: string): Pick<TextMetrics, 'width'>;
@@ -100,6 +103,46 @@ it.each(['line', 'area', 'bar', 'stacked'])('keeps both %s series readable after
   expect(within(document.body).getByRole('img', { name: /Now.*A 36 h.*B 0 h.*Before.*B 15 h/ })).toBe(canvas);
   chart.hide(1);
   expect(within(document.body).getByRole('img', { name: 'Now A 36 h, B 0 h' })).toBe(canvas);
+});
+
+it('gives a hand-written chart the chat font and theme colors', async () => {
+  const root = document.documentElement;
+  const theme = { '--font': 'Chat Sans', '--font-size': '16px', '--text-muted': 'rgb(90, 90, 90)', '--border': 'rgb(220, 220, 220)' };
+  for (const [name, value] of Object.entries(theme)) root.style.setProperty(name, value);
+  onTestFinished(() => root.removeAttribute('style'));
+  await loadChart();
+  const chart = new Chart(canvas, { type: 'scatter', data: { datasets: [{ label: 'Sleep', data: [{ x: 5, y: 52 }, { x: 9, y: 74 }] }] } });
+  expect(chart.options.font).toMatchObject({ family: 'Chat Sans', size: 12 });
+  expect(chart.scales.x.options).toMatchObject({ ticks: { color: 'rgb(90, 90, 90)' }, grid: { color: 'rgb(220, 220, 220)' } });
+  expect(chart.legend?.options.position).toBe('bottom');
+});
+
+it('keeps values set while the opening animation still runs', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  Chart.unregister(headless);
+  // Animation needs a painted chart; drawing calls have nothing to show here.
+  Object.setPrototypeOf(canvas.getContext('2d'), new Proxy({}, { get: () => () => undefined }));
+  let animating!: () => void;
+  let settled!: () => void;
+  const started = new Promise<void>(resolve => { animating = resolve; });
+  const finished = new Promise<void>(resolve => { settled = resolve; });
+  const observer: Plugin = {
+    id: 'observer',
+    beforeInit(chart) {
+      chart.options.responsive = false;
+      Object.assign(chart.options.animation as object, { onProgress: animating, onComplete: settled });
+    },
+  };
+  Chart.register(observer);
+  onTestFinished(() => Chart.unregister(observer));
+  Object.assign(canvas.dataset, { chart: 'bar', labels: 'A,B', values: '10,100' });
+  await loadChart();
+  const chart = Chart.getChart(canvas)!;
+  await started;
+  chart.data.datasets[0].data = [100, 10];
+  chart.update('none');
+  await finished;
+  expect(chart.getDatasetMeta(0).data.map(bar => bar.y)).toEqual([100, 10].map(value => chart.scales.y.getPixelForValue(value)));
 });
 
 it('shows doughnut categories and values with no Cartesian axes', async () => {

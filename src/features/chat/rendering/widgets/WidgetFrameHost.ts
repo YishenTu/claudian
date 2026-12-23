@@ -17,6 +17,7 @@ export interface HostedWidget {
   readonly container: HTMLElement;
   readonly running: boolean;
   setEnabled(enabled: boolean): void;
+  setHovered(hovered: boolean): void;
   receives(source: MessageEventSource | null): boolean;
   receive(data: unknown): void;
   boot(theme: WidgetTheme): void;
@@ -33,6 +34,8 @@ export class WidgetFrameHost extends Component {
   /** Insertion order is exit order. Re-entering the viewport withdraws a frame from eviction. */
   readonly #offscreen = new Set<HostedWidget>();
   #observer: IntersectionObserver | null = null;
+  /** The widget whose frame the pointer is over; the page may see neither its entry nor its exit. */
+  #hovered: HostedWidget | null = null;
   /** The theme of the last boot or change; null until a widget needs one. */
   #theme: WidgetTheme | null = null;
 
@@ -73,7 +76,16 @@ export class WidgetFrameHost extends Component {
     if (this.enabled()) widget.boot(this.#currentTheme(widget));
   }
 
+  /** Takes a frame's report that the pointer is over it, or no longer is. */
+  point(widget: HostedWidget, over: boolean): void {
+    if (over ? this.#hovered === widget : this.#hovered !== widget) return;
+    this.#hovered?.setHovered(false);
+    this.#hovered = over ? widget : null;
+    this.#hovered?.setHovered(true);
+  }
+
   remove(widget: HostedWidget): void {
+    this.point(widget, false);
     this.#widgets.delete(widget.container);
     this.#offscreen.delete(widget);
     this.#observer?.unobserve(widget.container);
@@ -92,6 +104,9 @@ export class WidgetFrameHost extends Component {
       }
     };
     win.addEventListener('message', onMessage);
+    // A frame can miss the pointer leaving, but the page sees it only while it is outside every frame.
+    const onPointerMove = () => { if (this.#hovered) this.point(this.#hovered, false); };
+    doc.addEventListener('pointermove', onPointerMove, { passive: true });
     const onFontScaleChange = () => this.#refreshTheme();
     doc.addEventListener(CHAT_FONT_SCALE_CHANGE, onFontScaleChange);
     // A widget's viewport is its window's, so a moved transcript is observed again from scratch.
@@ -104,6 +119,7 @@ export class WidgetFrameHost extends Component {
     this.#refreshTheme();
     return () => {
       win.removeEventListener('message', onMessage);
+      doc.removeEventListener('pointermove', onPointerMove);
       doc.removeEventListener(CHAT_FONT_SCALE_CHANGE, onFontScaleChange);
       this.#observer?.disconnect();
       this.#observer = null;

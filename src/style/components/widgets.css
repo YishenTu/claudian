@@ -2,15 +2,11 @@
 .claudian-container .claudian-widget {
   position: relative;
   margin: 0.75em 0;
-  padding-top: 28px;
 }
 
 .claudian-container .claudian-widget-generating {
-  position: absolute;
-  top: 12px;
-  transform: translateY(-50%);
-  left: 4px;
-  right: 86px;
+  display: block;
+  margin-top: 8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -45,12 +41,58 @@
   display: none;
 }
 
+/* Floats above the widget while it is in use, over the end of the text before it, so it needs an opaque base. */
 .claudian-container .claudian-widget-toolbar {
   position: absolute;
-  top: 0;
+  z-index: 1;
+  bottom: 100%;
   right: 0;
   display: flex;
   gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-m);
+  background: linear-gradient(var(--background-primary), var(--background-primary)), light-dark(white, #1e1e1e);
+  opacity: 0;
+  /* Hidden, it must not take clicks meant for the text beneath. */
+  pointer-events: none;
+  /* The delay outlasts the pointer's way from the frame to the controls. */
+  transition: opacity 120ms ease 150ms;
+}
+
+.claudian-container .claudian-widget:is(:hover, :focus-within, :popover-open, .claudian-widget--hovered) .claudian-widget-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+/* The message content clips what rises above its first line, so a leading widget keeps the controls' row inside. */
+.claudian-message-content > .claudian-text-block:first-child > .claudian-widget:first-child:not(:popover-open) {
+  padding-top: 32px;
+}
+
+.claudian-message-content > .claudian-text-block:first-child > .claudian-widget:first-child:not(:popover-open) .claudian-widget-toolbar {
+  top: 0;
+  bottom: auto;
+}
+
+/* Without hover the controls stay visible in a row of their own. */
+@media (hover: none) {
+  .claudian-container .claudian-widget {
+    padding-top: 32px;
+  }
+
+  .claudian-container .claudian-widget-toolbar {
+    top: 0;
+    bottom: auto;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .claudian-container .claudian-widget-toolbar {
+    transition: none;
+  }
 }
 
 .claudian-container .claudian-widget-toolbar[hidden] {
@@ -108,6 +150,8 @@
 .claudian-container .claudian-widget:popover-open .claudian-widget-toolbar {
   right: 10px;
   top: 8px;
+  bottom: auto;
+  background: none;
 }
 
 .claudian-container .claudian-widget-error {

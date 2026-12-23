@@ -55,7 +55,12 @@ const RELAY_SCRIPT = `(() => {
       parent.postMessage(data, '*');
       return;
     }
-    if (finished || e.source !== parent || data?.[TAG] !== 1 || data.type !== 'content') return;
+    if (e.source !== parent || data?.[TAG] !== 1) return;
+    if (data.type === 'expanded') {
+      frame.contentWindow.postMessage(data, '*');
+      return;
+    }
+    if (finished || data.type !== 'content') return;
     if (!data.final) {
       frame.contentWindow.postMessage(data, '*');
       return;
@@ -102,6 +107,10 @@ function runtimeScript(noVisibleData: string): string {
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) post('collapse');
   });
+  // The host page may not see a pointer that is over a frame running in its own process.
+  // Report movement, not entry: after a missed leave, coming back is no entry.
+  addEventListener('pointermove', () => post('hover', { value: true }));
+  document.documentElement.addEventListener('mouseleave', () => post('hover', { value: false }));
   const publish = values => post('state', { values });
   const settings = components.createSettings(JSON.parse(body?.dataset.controls || '[]'), publish);
   const insert = create => (options, calculate) => {
@@ -120,13 +129,24 @@ function runtimeScript(noVisibleData: string): string {
   };
   const describe = value => String(value && value.message ? value.message : value);
   // Keep the preview from bouncing as partial markup reflows. The final document measures afresh.
+  // At another width the same markup has another height, so only shrinking at one width is held back.
   let peak = 0;
+  let peakWidth = 0;
   const observer = new ResizeObserver(() => {
-    const value = document.body.getBoundingClientRect().height;
-    if (!body && value < peak) return;
+    const { width, height: value } = document.body.getBoundingClientRect();
+    if (!body && width === peakWidth && value < peak) return;
     peak = value;
+    peakWidth = width;
     post('height', { value });
   });
+  addEventListener('message', e => {
+    const data = e.data;
+    if (e.source !== parent || data?.[TAG] !== 1 || data.type !== 'expanded') return;
+    // The other view has its own height, so a preview may shrink to it.
+    peak = 0;
+    root.toggleAttribute('data-expanded', data.value === true);
+  });
+  components.followRanges(root);
   // A navigation could only blank the frame; links open nothing here.
   document.addEventListener('click', e => {
     if (e.target instanceof Element && e.target.closest('a[href]')) e.preventDefault();

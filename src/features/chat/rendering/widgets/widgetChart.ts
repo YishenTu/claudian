@@ -1,4 +1,4 @@
-import type { Chart as ChartJS } from 'chart.js';
+import type { Chart as ChartJS, ScriptableContext } from 'chart.js';
 
 import type * as components from '@/features/chat/rendering/widgets/widgetComponents';
 
@@ -25,6 +25,47 @@ interface WidgetChartOptions {
 }
 
 type PlotType = 'line' | 'bar' | 'doughnut';
+
+const style = getComputedStyle(window.document.documentElement);
+const token = (name: string) => style.getPropertyValue(name).trim();
+const baseSize = parseFloat(token('--font-size'));
+const font = { family: token('--font'), size: Math.max(11, Math.round(baseSize * 0.75)) };
+const muted = token('--text-muted');
+const surface = token('--surface');
+
+// The look every chart starts from, including ones a widget configures itself with `new Chart`.
+const { defaults } = Chart;
+Object.assign(defaults.font, font);
+defaults.color = muted;
+defaults.borderColor = token('--border');
+defaults.animation = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ? false : Object.assign(defaults.animation || {}, { duration: 500, easing: 'easeOutQuart' });
+// An animation still running would put back the values an update just replaced.
+Chart.register({ id: 'widget-settle', beforeUpdate(chart) { chart.stop(); } });
+// Points on the first or last value would otherwise be cut in half by the plot's edge.
+Object.assign(defaults.datasets.scatter, { clip: 8 });
+Object.assign(defaults.datasets.bubble, { clip: 8 });
+defaults.plugins.legend.position = 'bottom';
+Object.assign(defaults.plugins.legend.labels, { usePointStyle: true, boxHeight: 8, padding: 16 });
+Object.assign(defaults.plugins.tooltip, {
+  backgroundColor: surface, borderColor: token('--border'), borderWidth: 1,
+  cornerRadius: 6, padding: { x: 10, y: 6 }, caretSize: 0, caretPadding: 10, usePointStyle: true,
+  titleColor: muted, titleFont: { weight: 400 }, titleMarginBottom: 2,
+  bodyColor: token('--text'), bodyFont: { size: font.size + 1, weight: 600 },
+});
+
+const dashes = [[], [5, 3], [2, 3]];
+const tint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
+
+/** A wash under a line that fades out toward the axis. */
+function wash({ chart: { ctx, chartArea } }: ScriptableContext<'line'>, color: string, end: number) {
+  // There is no plot area before the first layout.
+  if (!chartArea) return 'transparent';
+  const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+  gradient.addColorStop(0, tint(color, 20));
+  gradient.addColorStop(1, tint(color, end));
+  return gradient;
+}
 
 function updateLegend(legend: HTMLElement, chart: ChartJS<PlotType>, display: (n: number) => string) {
   const values = chart.data.datasets[0].data.map(Number);
@@ -77,18 +118,14 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
     if (typeof value !== 'number') return '—';
     return typeof format === 'function' ? format(value) : helpers.format(value, format);
   };
-  const style = getComputedStyle(doc.documentElement);
-  const token = (name: string) => style.getPropertyValue(name).trim();
   const palette = (i: number) => token('--palette-' + (i % 6 + 1));
-  const font = { family: token('--font'), size: Math.max(11, Math.round(parseFloat(token('--font-size')) * 0.75)) };
-  const muted = token('--text-muted');
-  const surface = token('--surface');
 
   const plot = helpers.wrapPlot(canvas);
   const legend = round ? helpers.element('div', 'w-legend') : null;
   if (legend) {
     // Keep the plot and its legend together in a single grid cell.
     const group = helpers.element('div');
+    group.dataset.doughnut = '';
     plot.replaceWith(group);
     group.append(plot, legend);
   }
@@ -103,34 +140,38 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
       datasets: groups.map(({ label, values }, i) => {
         const color = palette(i);
         const common = { label, data: values! };
-        if (round) return { ...common, backgroundColor: labels.map((_, j) => palette(j)), borderColor: surface, borderWidth: 2 };
+        if (round) return { ...common, backgroundColor: labels.map((_, j) => palette(j)), borderWidth: 0, borderRadius: 4, spacing: 3, hoverOffset: 3 };
         if (line) return {
-          ...common, borderColor: color, borderWidth: 2, borderDash: [[], [5, 3], [2, 3]][i % 3],
-          fill: type === 'area', backgroundColor: type === 'area' ? 'color-mix(in srgb, ' + color + ' 15%, transparent)' : color,
+          ...common, borderColor: color, borderWidth: 2, borderDash: dashes[i % 3],
+          cubicInterpolationMode: 'monotone', borderCapStyle: 'round', borderJoinStyle: 'round',
+          fill: type === 'area' ? 'origin' : multiple ? false : 'start',
+          backgroundColor: type === 'line' && multiple ? color : (context: ScriptableContext<'line'>) => wash(context, color, type === 'area' ? 8 : 0),
           pointRadius: point => point.dataIndex === point.dataset.data.length - 1 ? 4 : 0,
           pointHoverRadius: 5, pointBackgroundColor: color, pointBorderColor: surface, pointBorderWidth: 2,
         };
         return {
-          ...common, backgroundColor: color, borderRadius: stacked ? 0 : 4, maxBarThickness: 36,
-          categoryPercentage: 0.72, barPercentage: 0.9,
+          ...common, backgroundColor: color, hoverBackgroundColor: `color-mix(in srgb, ${color} 82%, ${token('--text')})`,
+          borderRadius: 4, maxBarThickness: 24, categoryPercentage: 0.56, barPercentage: 0.92,
+          // A hairline of surface keeps stacked parts apart.
+          ...(stacked ? { borderColor: surface, borderWidth: 1, borderSkipped: false } : {}),
         };
       }),
     },
     options: {
-      responsive: true, maintainAspectRatio: false, animation: false,
+      responsive: true, maintainAspectRatio: false, ...(round ? { cutout: '72%' } : {}),
       layout: { padding: { top: 6, right: 6 } },
       interaction: round ? { mode: 'nearest', intersect: true } : { mode: 'index', intersect: false },
       scales: round ? {} : {
         x: {
           stacked,
-          grid: { display: false }, border: { display: !line, color: token('--border') },
-          ticks: { color: muted, font, padding: 8, maxRotation: 0, autoSkipPadding: 12, maxTicksLimit: 8 },
+          grid: { display: false }, border: { display: !line },
+          ticks: { padding: 8, maxRotation: 0, autoSkipPadding: 12, maxTicksLimit: 8 },
         },
         y: {
           stacked,
-          beginAtZero: type !== 'line', border: { display: false }, grid: { color: token('--border'), drawTicks: false },
+          beginAtZero: type !== 'line', border: { display: false }, grid: { drawTicks: false },
           ticks: {
-            color: muted, font, padding: 8, maxTicksLimit: 5,
+            padding: 10, maxTicksLimit: 4,
             callback(value, index, ticks) {
               const n = Number(value);
               if (typeof format === 'function' || Math.abs(n) < 1000) return display(n);
@@ -144,14 +185,17 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
       },
       plugins: {
         legend: {
-          display: multiple, position: 'bottom',
-          labels: { color: muted, font, boxWidth: 14, boxHeight: 8, padding: 12 },
+          display: multiple,
+          labels: type === 'line' ? {
+            pointStyleWidth: 22,
+            // Show each line as drawn: its dashes tell it apart without color. The default copies the end point instead.
+            generateLabels: chart => defaults.plugins.legend.labels.generateLabels(chart).map((item, i) => ({
+              ...item, pointStyle: 'line', strokeStyle: palette(i), lineWidth: 2, lineDash: dashes[i % 3],
+            })),
+          } : { pointStyle: 'rectRounded' },
         },
         tooltip: {
-          backgroundColor: surface, borderColor: token('--border'), borderWidth: 1,
-          cornerRadius: 6, padding: { x: 10, y: 6 }, caretSize: 0, caretPadding: 10, displayColors: multiple,
-          titleColor: muted, titleFont: { ...font, weight: 400 }, titleMarginBottom: 2,
-          bodyColor: token('--text'), bodyFont: { ...font, size: font.size + 1, weight: 600 },
+          displayColors: multiple,
           callbacks: { label: item => {
             const label = round ? item.label : item.dataset.label;
             return (label ? label + ' ' : '') + display(round ? item.raw : item.parsed.y);
@@ -173,6 +217,20 @@ function chart(id: string | HTMLCanvasElement, { type, labels, values, series, f
         ctx.moveTo(x, chartArea.top);
         ctx.lineTo(x, chartArea.bottom);
         ctx.stroke();
+        ctx.restore();
+      },
+      afterDraw(chart) {
+        if (!round) return;
+        const { ctx, chartArea: { left, right, top, bottom } } = chart;
+        const values = chart.data.datasets[0].data.map(Number);
+        const total = display(values.reduce((sum, n, i) => chart.getDataVisibility(i) ? sum + n : sum, 0));
+        ctx.save();
+        ctx.fillStyle = token('--text');
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        // Long totals shrink to stay inside the ring.
+        ctx.font = `600 ${Math.min(baseSize * 1.6, (right - left) * 0.95 / total.length)}px ${font.family}`;
+        ctx.fillText(total, (left + right) / 2, (top + bottom) / 2 + 1);
         ctx.restore();
       },
       afterDestroy() { legend?.parentElement?.replaceWith(plot); },

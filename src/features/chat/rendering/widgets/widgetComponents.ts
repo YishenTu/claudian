@@ -177,7 +177,6 @@ function range(parent: HTMLElement, options: SliderOptions, settings: Settings, 
     const n = input.valueAsNumber;
     if (field.valueAsNumber !== n) field.value = input.value;
     input.setAttribute('aria-valuetext', n + unit);
-    input.style.setProperty('--fill', (max > min ? 100 * (n - min) / (max - min) : 0) + '%');
     setting.set(n);
   }
   input.value = String(setting.value);
@@ -248,6 +247,31 @@ export function shareLabel(percent: number): string {
   if (percent > 0 && percent < 0.1) return '<' + format(0.1) + '%';
   if (percent > 99.9 && percent < 100) return '>' + format(99.9) + '%';
   return format(Math.round(percent * 10) / 10) + '%';
+}
+
+function fillRanges(root: HTMLElement) {
+  root.querySelectorAll<HTMLInputElement>('input[type=range].w-control').forEach(input => {
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 100);
+    input.style.setProperty('--fill', (max > min ? 100 * (input.valueAsNumber - min) / (max - min) : 0) + '%');
+  });
+}
+
+/**
+ * Keeps every slider's track filled to its value, hand-written ones included. A script that sets a slider's value
+ * fires no event on it, so all are read again in the frame after the reader's own event, once every handler and the
+ * browser's own response to it are done.
+ */
+export function followRanges(root: HTMLElement) {
+  let pending = 0;
+  const update = () => {
+    window.cancelAnimationFrame(pending);
+    pending = window.requestAnimationFrame(() => fillRanges(root));
+  };
+  // Captured, so a widget that stops an event cannot hide it. Leaving a number field can round its paired slider.
+  for (const type of ['input', 'change', 'click', 'focusout']) root.addEventListener(type, update, true);
+  // Covers sliders the widget's scripts create.
+  root.ownerDocument.addEventListener('DOMContentLoaded', update);
 }
 
 /** Leave unfinished or invalid rows as text while a fence streams. */
@@ -364,4 +388,5 @@ export function prepare(root: HTMLElement, settings = createSettings([], () => {
   root.querySelectorAll<HTMLElement>('.w-tabs').forEach(group => switcher(group, settings));
   root.querySelectorAll<HTMLElement>('div[data-bars]').forEach(bars);
   root.querySelectorAll<HTMLCanvasElement>('canvas[data-chart]').forEach(wrapPlot);
+  fillRanges(root);
 }
