@@ -187,7 +187,7 @@ describe('MentionSource', () => {
   });
 });
 
-it('ranks exact and prefix profiles before vault items and substring profiles after them', () => {
+it('ranks exact and prefix profiles before vault items and substring profiles after them, in the given order', () => {
   const now = testDate().getTime();
   const names = ['Code Reviewer'];
   const { source: value } = source({
@@ -203,10 +203,10 @@ it('ranks exact and prefix profiles before vault items and substring profiles af
 
   names.push('Book Reviewer', 'Review Pro', 'Review', 'Review Lite', 'Writer');
   expect(labels('@review')).toEqual([
-    'Review', 'Review Lite', 'Review Pro', 'review-notes.md', '@Reviews/', 'Team review', 'Book Reviewer', 'Code Reviewer',
+    'Review', 'Review Pro', 'Review Lite', 'review-notes.md', '@Reviews/', 'Team review', 'Code Reviewer', 'Book Reviewer',
   ]);
   expect(labels('@').slice(0, names.length)).toEqual([
-    'Book Reviewer', 'Code Reviewer', 'Review', 'Review Lite', 'Review Pro', 'Writer',
+    'Code Reviewer', 'Book Reviewer', 'Review Pro', 'Review', 'Review Lite', 'Writer',
   ]);
 });
 

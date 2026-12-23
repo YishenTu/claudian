@@ -920,6 +920,7 @@
       "add": "新增設定檔",
       "edit": "編輯{name}",
       "duplicate": "複製{name}",
+      "reorder": "調整 {name} 的順序；拖曳或使用方向鍵",
       "delete": "刪除{name}",
       "confirm": "刪除「{name}」？相關聊天將不再使用此設定檔的提示詞。",
       "title": "編輯設定檔",

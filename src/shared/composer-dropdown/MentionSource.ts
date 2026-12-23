@@ -159,9 +159,8 @@ export class MentionSource implements ComposerDropdownSource {
       else if (name.startsWith(query)) prefixes.push(item);
       else if (name.includes(query)) substrings.push(item);
     }
-    const byName = (a: ComposerDropdownValueItem, b: ComposerDropdownValueItem) => a.label.localeCompare(b.label);
     const vault = this.#vaultItems(query, this.options.getSessionItems?.() ?? []);
-    return [...exact.sort(byName), ...prefixes.sort(byName), ...vault, ...substrings.sort(byName)];
+    return [...exact, ...prefixes, ...vault, ...substrings];
   }
 
   match(input: string, cursor: number): ComposerTriggerMatch | null {

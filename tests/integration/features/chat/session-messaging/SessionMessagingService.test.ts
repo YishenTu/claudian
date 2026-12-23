@@ -116,7 +116,7 @@ async function setup(options: {
     sessionRuntimes: pool, bindSessionTools: id => service.bindSessionTools(id),
     fixture,
     profiles: options.syncedProfiles
-      ? new ProfileService(options.syncedProfiles, new ProfileStore(fixture.vault.files))
+      ? new ProfileService(options.syncedProfiles, new ProfileStore(fixture.vault.files), fixture.coordinator)
       : fixture.host.profiles,
     projects: options.projects ?? createProjectsFake(),
     getConversationSummary: id => repository.getSummary(id),
@@ -680,7 +680,14 @@ it('lists public profile choices and rejects unusable names before opening a dra
     { name: 'Reviewer', description: 'Reviews notes', provider: 'claude', ...setupOptions },
     { name: 'Writer', description: 'Reviews notes', provider: 'pi', model: pi.selected, reasoning: 'high', permissionMode: null },
   ] });
-  expect(await createReadingClaudianAPI(h.service).listProfiles()).toEqual(JSON.parse(list.text).profiles);
+  const client = createReadingClaudianAPI(h.service);
+  const byName = JSON.parse(list.text).profiles;
+  expect(await client.listProfiles()).toEqual(byName);
+  // Agents see the user's own order; the plugin API documents name order.
+  await h.host.profiles.move(profile.id, { offset: -1 });
+  const reordered = JSON.parse((await invoke('claudian_list_profiles', {})).text).profiles;
+  expect(reordered.map((item: { name: string }) => item.name)).toEqual(['Disabled', 'Reviewer', 'Retired', 'Writer']);
+  expect(await client.listProfiles()).toEqual(byName);
   const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
   for (const [name, error] of [
     ['unknown', /Unknown profile "unknown".*Available: Reviewer, Writer$/],

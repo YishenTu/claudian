@@ -920,6 +920,7 @@
       "add": "Ajouter un profil",
       "edit": "Modifier {name}",
       "duplicate": "Dupliquer {name}",
+      "reorder": "Réordonner {name} ; faites glisser ou utilisez les touches fléchées",
       "delete": "Supprimer {name}",
       "confirm": "Supprimer « {name} » ? Les discussions associées n’utiliseront plus les instructions du profil.",
       "title": "Modifier le profil",

@@ -141,8 +141,10 @@ export class SessionMessagingService {
     });
   }
 
+  /** Sorted by name, as the plugin API documents, whatever order the user keeps. */
   listProfiles(): Promise<readonly SessionToolProfile[]> {
-    return this.track(this.shutdown.signal, async () => listSessionProfiles(this.deps.getHost()));
+    return this.track(this.shutdown.signal, async () => listSessionProfiles(this.deps.getHost())
+      .sort((a, b) => a.name.localeCompare(b.name)));
   }
 
   listSessions(options: ClientSessionListOptions = {}): Promise<ClientSessionList> {
