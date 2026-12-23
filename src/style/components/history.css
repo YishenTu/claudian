@@ -451,8 +451,7 @@
   .claudian-session-group-running-indicator svg,
   .claudian-session-running-indicator svg,
   .claudian-history-item.running .claudian-history-item-icon svg {
-    /* In steps, so a long wait draws a few frames a second instead of every one. */
-    animation: claudian-spin 1s steps(8) infinite;
+    animation: claudian-spin 1s linear infinite;
   }
 }
 
