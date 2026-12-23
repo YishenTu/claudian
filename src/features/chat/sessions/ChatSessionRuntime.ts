@@ -2,6 +2,7 @@ import type { ProviderBackgroundTask } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
 import type { ConversationSelections } from '@/core/types';
 import type { ProfileSelection } from '@/core/types/Profile';
+import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 import type { SessionChange, SessionModel } from '@/features/chat/sessions/SessionModel';
@@ -46,6 +47,8 @@ export class ChatSessionRuntime {
   /** Stable for the session's lifetime; how a held draft is reattached before it has a conversation. */
   readonly sessionKey = `session-${++nextSessionKey}`;
   readonly attention = new SessionAttention();
+  /** Unsent composer input, shown by whichever view presents this session; it outlives the evictable model. */
+  readonly drafts = new ComposerDraftController();
   private binding: SessionBinding;
   private currentModel: SessionModel | null = null;
   private mailboxOwner: SessionMailbox | null = null;

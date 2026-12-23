@@ -56,7 +56,8 @@ describe('findRewindContext', () => {
   it.each<[string, ChatMessage]>([
     ['a reply stopped before any native id', { id: 'a1', role: 'assistant', content: 'partial', timestamp: 2, isInterrupt: true }],
     ['a replayed interrupt record', { id: 'i1', role: 'user', content: '[Request interrupted by user]', timestamp: 2, isInterrupt: true }],
-  ])('binds a stopped prompt followed by %s', (_case, stopped) => {
+    ['a reply that failed before any native id', { id: 'a1', role: 'assistant', content: 'partial', timestamp: 2, turnId: 'turn-1' }],
+  ])('binds an unfinished prompt followed by %s', (_case, stopped) => {
     const messages: ChatMessage[] = [
       { id: 'u1', role: 'user', content: 'user', timestamp: 1, userMessageId: 'user-u' },
       stopped,

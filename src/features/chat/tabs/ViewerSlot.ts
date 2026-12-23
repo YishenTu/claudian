@@ -20,7 +20,7 @@ export interface ViewerSlotHost {
   switchToTab(tabId: TabId): Promise<void>;
   closeTab(tabId: TabId): Promise<boolean>;
   discardTab(tabId: TabId): Promise<boolean>;
-  /** Rebinds a preview, parking its unsent text with the session it leaves. */
+  /** Rebinds a preview, leaving its unsent text with the session it showed. */
   rebind(tab: AssembledTabRuntime, conversationId: string, isCurrent: NavigationRequestCheck): Promise<AssembledTabRuntime | null>;
   /** Unloads a narrow tab to its identity; its session keeps running unattached. */
   unloadTab(tab: AssembledTabRuntime): Promise<void>;
@@ -70,7 +70,7 @@ export class ViewerSlot {
   }
 
   /**
-   * Enters the wide layout: unloads every narrow tab, parking its unsent input, then shows the
+   * Enters the wide layout: unloads every narrow tab, then shows the
    * selected tab's session in the preview (a blank tab's held draft, or a new one it adopts).
    * Without an explicit `selected`, the selection is read after any in-flight release settles. A
    * newer enter or release replaces a request still waiting for that.
@@ -120,7 +120,6 @@ export class ViewerSlot {
       const active = this.#activePreview();
       const narrowTab = active ? drafts.compactOwner(active.session.runtime) : null;
       if (active && narrowTab) {
-        drafts.park(active);
         await this.host.handOver(active.id, narrowTab.id);
       } else if (active) {
         commitProvisionalTab(active);
@@ -198,7 +197,7 @@ export class ViewerSlot {
       }
     }
     drafts.resumePreview(tab);
-    for (const preview of previous) drafts.leavePreview(preview);
+    for (const preview of previous) drafts.leaveSession(preview);
     await this.#closePreviews(tab.id);
     return tab;
   }
@@ -206,7 +205,6 @@ export class ViewerSlot {
   async #rollbackDraft(tab: AssembledTabRuntime, previous?: AssembledTabRuntime): Promise<void> {
     // Closing an active preview would create a second blank replacement.
     if (previous) {
-      this.host.drafts.park(tab);
       await this.host.handOver(tab.id, previous.id);
     } else {
       await this.host.discardTab(tab.id);

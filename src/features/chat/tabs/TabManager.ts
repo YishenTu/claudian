@@ -201,7 +201,7 @@ export class TabManager implements TabManagerInterface {
       switchToTab: tabId => this.switchToTab(tabId),
       closeTab: tabId => this.closeTab(tabId),
       discardTab: tabId => this.#discardSuperseded(tabId),
-      rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent, { parkSourceDrafts: true }),
+      rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent, { keepSourceDrafts: true }),
       unloadTab: tab => this.#unloadTab(tab),
       handOver: (tabId, successorId) => this.closePolicy.handOver(tabId, successorId),
     });
@@ -398,7 +398,7 @@ export class TabManager implements TabManagerInterface {
     }
 
     membership.admit(tab.id);
-    this.drafts.commit(tab);
+    this.drafts.releaseCompact(tab.id);
     this.providerPresence.startForTab(tab);
     if (membership.getActiveTabId() === tab.id) membership.recordCommittedActivation(tab.id);
 
@@ -486,12 +486,12 @@ export class TabManager implements TabManagerInterface {
     source: AssembledTabRuntime,
     conversationId: string | null,
     isCurrent: () => boolean = () => this.membership.isTabAlive(source),
-    options: { parkSourceDrafts?: boolean; seed?: DraftSeed } = {},
+    options: { keepSourceDrafts?: boolean; seed?: DraftSeed } = {},
   ): Promise<AssembledTabRuntime | null> {
     const canProceed = () => isCurrent() && this.membership.isTabStateMutable(source);
     if (!canProceed()) return null;
     if (conversationId && source.conversationId === conversationId) return source;
-    const keepSource = () => !options.parkSourceDrafts && this.drafts.needsFirstTurnOwner(source);
+    const keepSource = () => !options.keepSourceDrafts && this.drafts.needsFirstTurnOwner(source);
     const openSeparately = async () => {
       const created = await this.createTab(conversationId, undefined, { seed: options.seed });
       if (created && !isCurrent() && !created.session.isUserClaimed) {
@@ -529,14 +529,22 @@ export class TabManager implements TabManagerInterface {
       target.session.setLabel(source.label ?? null);
       // A branch preview's prefilled prompt belongs to the source transcript; restore the user's own draft first.
       source.controllers.conversationController.cancelBranchDraft();
-      this.drafts.prepare(target, { kind: 'new', seed: options.seed }, options.parkSourceDrafts ? undefined : source);
+      // Unsent text stays with its conversation. A main draft moves along only when nothing could show it
+      // again: compact keeps no way back to a never-sent blank session, and a deleted conversation has none.
+      const carriesDraft = !options.keepSourceDrafts
+        && !(source.conversationId && this.plugin.getConversationMetadata(source.conversationId));
+      this.drafts.prepare(target, { kind: 'new', seed: options.seed });
       const wasActive = this.membership.getActiveTabId() === source.id;
       if (wasActive) deactivateTab(source);
       this.membership.install(target);
+      let undoCarry: (() => void) | null = null;
       try {
+        // A side draft never moves: it was written for the source session's side chat.
+        if (carriesDraft) undoCarry = target.controllers.drafts.takeMainFrom(source.controllers.drafts);
         this.commandDiscovery.invalidateTab(source.id);
         if (wasActive) await this.activation.activateAdmitted(target.id, null, () => undefined);
       } catch (error) {
+        undoCarry?.();
         this.membership.install(source);
         if (wasActive) {
           activateTab(source);
@@ -544,8 +552,8 @@ export class TabManager implements TabManagerInterface {
         }
         throw error;
       }
-      if (options.parkSourceDrafts) this.drafts.leavePreview(source);
-      this.drafts.commit(target);
+      if (!carriesDraft) this.drafts.leaveSession(source);
+      this.drafts.releaseCompact(target.id);
       // Membership has committed. Cleanup or observer failures cannot retract the new binding.
       try { await destroyTab(source); } catch (error) {
         new Notice(error instanceof Error ? error.message : 'Failed to release the previous tab presentation');
@@ -560,10 +568,8 @@ export class TabManager implements TabManagerInterface {
     }
   }
 
-  /** Even an unclaimed tab may have received parked or recovered input at admission. */
   #discardSuperseded(tabId: TabId): Promise<boolean> {
     const tab = this.getTab(tabId);
-    if (tab) this.drafts.park(tab);
     // A cancelled compact admission returns to the previous selection, not its nearest neighbour.
     if (tab?.lifecycleState === 'open' && this.membership.getActiveTabId() === tabId) {
       const previous = this.membership.getRetainedActiveTabId(tabId, true);
@@ -798,7 +804,6 @@ export class TabManager implements TabManagerInterface {
   async #unloadTab(tab: AssembledTabRuntime): Promise<void> {
     const { membership } = this;
     if (membership.getTab(tab.id) !== tab || !membership.isTabAlive(tab) || tab.lifecycleState !== 'open') return;
-    this.drafts.park(tab);
     if (!tab.conversationId) this.drafts.holdCompact(tab.id, tab);
     if (membership.getActiveTabId() === tab.id) {
       deactivateTab(tab);

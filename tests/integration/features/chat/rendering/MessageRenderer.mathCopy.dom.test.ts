@@ -66,7 +66,7 @@ describe('copying and quoting rendered math', () => {
       messagesEl,
     );
     onQuote = vi.fn();
-    quote = new MessageQuoteController({ messagesEl, label: 'Quote', onQuote });
+    quote = new MessageQuoteController({ messagesEl, label: 'Quote', onQuote, sideChat: { label: 'Side chat', isAvailable: () => false, onAsk: () => undefined } });
     renderParsedLikeObsidian();
     await renderer.renderContent(contentEl, 'Area $x^2 < \\alpha$ here.\n\n$$\ny = 1\n$$\n\nAfter');
   });

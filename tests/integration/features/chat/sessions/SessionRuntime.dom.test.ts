@@ -20,6 +20,7 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, Menu, Notice, TFile, TFolder } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import type { ConversationBranchResult } from '@/core/execution';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
@@ -77,15 +78,14 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     projects: createProjectsFake(),
   });
   const workspace = await ProviderWorkspaceRegistry.ensureInitialized(plugin.providerHost, 'claude');
-  const attach = async (options: { blank?: boolean; openConversation?: (id: string) => Promise<void> } = {}) => {
+  const attach = async (options: { blank?: boolean; hydrate?: boolean; openConversation?: (id: string) => Promise<void> } = {}) => {
     const tab = await createTabRuntime({
       plugin, conversation: options.blank ? undefined : conversation, component: new Component(), containerEl: document.body.createDiv(),
       mentionDataProvider: new VaultMentionDataProvider(app), getProviderCatalogConfig: () => null,
       isRuntimeLive: () => true, openConversation: options.openConversation ?? (async () => undefined), startNewConversation: async () => undefined,
     });
-    await tab.session.runtime.model.hydrate();
+    if (options.hydrate !== false) await tab.session.runtime.model.hydrate();
     activateTab(tab);
-    tab.session.runtime.model.composer.commitRecovery();
     return tab;
   };
   return { attach, pool, plugin, backend, workspace, messaging, saves, statusChanges, mentionable, setNativeHistory: (messages: Conversation['messages']) => { nativeHistory = messages; } };
@@ -1264,7 +1264,7 @@ it('retains failed queued reference preparation as session recovery after its ta
   try { expect(h.pool.isRunning('conversation')).toBe(true); }
   finally { reference.resolve(); }
   await preparing;
-  expect(first.session.runtime.model.composer.hasRecovery).toBe(true);
+  expect(first.session.runtime.drafts.capture('main').content).toBe(original);
   expect(h.pool.isRunning('conversation')).toBe(false);
   expect(h.backend.latest.requests).toHaveLength(1);
   const second = await h.attach();
@@ -1294,7 +1294,6 @@ it('preserves raw drafts when multiple reference preparations recover after deta
   reference.resolve();
   await Promise.all([preparingFirst, preparingSecond]);
 
-  expect(first.session.runtime.model.composer.hasRecovery).toBe(true);
   const second = await h.attach();
   expect(second.controllers.drafts.capture('main').content).toBe(`${secondDraft}\n\n${firstDraft}`);
   expect(h.backend.latest.requests).toHaveLength(1);
@@ -1833,6 +1832,101 @@ it('leaves a branch preview when its presentation detaches from a retained model
   await sending;
   expect(second.state.messages.filter(message => message.role === 'user').map(message => message.content))
     .toEqual(['First prompt', 'Second prompt', 'Continue normally']);
+  await destroyTab(second);
+});
+
+it('keeps an edited prompt apart from text typed while its branch fails', async () => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const tab = await h.attach();
+  const branch = deferred<ConversationBranchResult>();
+  const navigate = vi.spyOn(tab.executionCoordinator, 'navigateConversationBranch').mockReturnValueOnce(branch.promise);
+  const { conversationController, inputController } = tab.controllers;
+  await conversationController.navigateBranch('u2');
+  tab.dom.inputEl.value = 'Edited prompt';
+  const sending = inputController.sendMessage();
+  await waitFor(() => expect(navigate).toHaveBeenCalled());
+  tab.dom.inputEl.value = 'Typed meanwhile';
+  branch.resolve({ status: 'failed', error: 'Branch refused' });
+  await sending;
+
+  expect(tab.dom.inputEl.value).toBe('Edited prompt');
+  expect(conversationController.hasBranchDraft).toBe(true);
+  conversationController.cancelBranchDraft();
+  expect(tab.dom.inputEl.value).toBe('Typed meanwhile');
+  await destroyTab(tab);
+});
+
+it('keeps an edited prompt as ordinary text when its branch fails after the tab closes', async () => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const first = await h.attach();
+  const branch = deferred<ConversationBranchResult>();
+  const navigate = vi.spyOn(first.executionCoordinator, 'navigateConversationBranch').mockReturnValueOnce(branch.promise);
+  await first.controllers.conversationController.navigateBranch('u2');
+  first.dom.inputEl.value = 'Edited prompt';
+  const sending = first.controllers.inputController.sendMessage();
+  await waitFor(() => expect(navigate).toHaveBeenCalled());
+  await destroyTab(first);
+  branch.resolve({ status: 'failed', error: 'Branch refused' });
+  await sending;
+
+  const second = await h.attach();
+  expect(second.dom.messagesEl.textContent).toContain('Second answer');
+  second.controllers.conversationController.cancelBranchDraft();
+  expect(second.dom.inputEl.value).toBe('Edited prompt');
+  await destroyTab(second);
+});
+
+it.each([false, true])('keeps an edited prompt an edit when its reference is missing (typed meanwhile: %s)', async typesMeanwhile => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const tab = await h.attach();
+  const { conversationController, inputController } = tab.controllers;
+  await conversationController.navigateBranch('u2');
+  const edited = '@[Gone](claudian-session:conv-9-gone) edited';
+  tab.dom.inputEl.value = edited;
+  const sending = inputController.sendMessage();
+  if (typesMeanwhile) tab.dom.inputEl.value = 'Typed meanwhile';
+  await sending;
+
+  expect(tab.dom.inputEl.value).toBe(edited);
+  expect(conversationController.hasBranchDraft).toBe(true);
+  conversationController.cancelBranchDraft();
+  expect(tab.dom.inputEl.value).toBe(typesMeanwhile ? 'Typed meanwhile' : '');
+  await destroyTab(tab);
+});
+
+it('refuses a restored draft until the reopened conversation has loaded its history', async () => {
+  const h = (await setup());
+  h.setNativeHistory(branchHistory());
+  const first = await h.attach();
+  first.dom.inputEl.value = 'Follow-up';
+  const { runtime } = first.session;
+  await destroyTab(first);
+  await waitFor(() => expect(runtime.peekModel).toBeNull());
+
+  const rename = vi.spyOn(h.plugin, 'renameConversation');
+  const history = deferred<void>();
+  const load = h.plugin.getConversationById;
+  h.plugin.getConversationById = async id => { await history.promise; return load(id); };
+  const second = await h.attach({ hydrate: false });
+  const hydrating = runtime.model.hydrate();
+  expect(second.dom.inputEl.value).toBe('Follow-up');
+  const early = second.controllers.inputController.sendMessage();
+  await Promise.race([early, waitFor(() => expect(h.backend.latest?.requests).toHaveLength(1))]);
+  expect(second.dom.inputEl.value).toBe('Follow-up');
+  expect(h.backend.sessions.flatMap(session => session.requests)).toHaveLength(0);
+
+  history.resolve();
+  await hydrating;
+  const sending = second.controllers.inputController.sendMessage();
+  await waitFor(() => expect(h.backend.latest?.requests).toHaveLength(1));
+  h.backend.latest.complete();
+  await sending;
+  expect(second.state.messages.filter(message => message.role === 'user').map(message => message.content))
+    .toEqual(['First prompt', 'Second prompt', 'Follow-up']);
+  expect(rename).not.toHaveBeenCalled();
   await destroyTab(second);
 });
 

@@ -66,6 +66,156 @@ it('lets the layout open a session picked through the real tab command before re
   expect(source.conversationId).toBe('conversation-1');
 });
 
+it('keeps each conversation\'s unsent main and side drafts with it while one tab shows them in turn', async () => {
+  const { manager } = await createManager();
+  await manager.createTab('one');
+  const image = { id: 'draft-image', name: 'draft.png', mediaType: 'image/png' as const, data: 'aW1hZ2U=', size: 5, source: 'paste' as const };
+  const drafts = () => manager.getActiveTab()!.controllers.drafts;
+  const blank = { content: '', images: [] };
+  drafts().restore('main', { content: 'first draft', images: [image] });
+  drafts().restore('main', { content: '/side > quote' }, { merge: true });
+  drafts().restore('side', { content: 'side draft', images: [image] });
+
+  await manager.openConversation('two');
+  expect(manager.getActiveTab()?.conversationId).toBe('two');
+  expect([drafts().capture('main'), drafts().capture('side')]).toEqual([blank, blank]);
+  drafts().restore('main', { content: 'second draft' });
+
+  await manager.openConversation('one');
+  expect(manager.getActiveTab()?.conversationId).toBe('one');
+  expect(drafts().capture('side')).toEqual({ content: 'side draft', images: [image] });
+  expect(manager.getActiveTab()!.dom.inputWrapper.classList.contains('claudian-input-side-chat-preview')).toBe(true);
+  // The draft set aside for the command returns with it.
+  expect(drafts().consume('main').content).toBe('/side > quote');
+  expect(drafts().capture('main')).toEqual({ content: 'first draft', images: [image] });
+
+  await manager.createNewConversation();
+  expect(manager.getActiveTab()?.conversationId).toBeNull();
+  expect(drafts().capture('main')).toEqual(blank);
+  await manager.openConversation('two');
+  expect(drafts().capture('main').content).toBe('second draft');
+  expect(manager.getTabCount()).toBe(1);
+});
+
+it.each(['a new chat\'s draft', 'its own draft while detached'])('keeps a side command that waited with its conversation apart from %s', async source => {
+  const { manager } = await createManager();
+  const image = { id: 'draft-image', name: 'draft.png', mediaType: 'image/png' as const, data: 'aW1hZ2U=', size: 5, source: 'paste' as const };
+  const drafts = () => manager.getActiveTab()!.controllers.drafts;
+  const { runtime } = (await manager.createTab('one'))!.session;
+  if (source === 'a new chat\'s draft') {
+    drafts().restore('main', { content: '/side > quote' }, { merge: true });
+    await manager.createNewConversation();
+    drafts().restore('main', { content: 'other draft', images: [image] });
+  } else {
+    drafts().restore('main', { content: 'other draft', images: [image] });
+    await manager.openConversation('two');
+    // A command whose preparation fails with no view attached comes back through the session.
+    runtime.drafts.restore('main', { content: '/side > quote' }, { merge: true });
+  }
+
+  await manager.openConversation('one');
+  expect(manager.getActiveTab()?.conversationId).toBe('one');
+  expect(drafts().consume('main')).toMatchObject({ content: '/side > quote', images: [] });
+  expect(drafts().capture('main')).toEqual({ content: 'other draft', images: [image] });
+});
+
+it('shows a conversation\'s unsent draft in whichever view opens it next', async () => {
+  const plugin = await createPlugin();
+  const first = (await createManager(plugin)).manager;
+  const second = (await createManager(plugin)).manager;
+  const text = (manager: typeof first) => manager.getActiveTab()!.controllers.drafts.capture('main').content;
+  await first.createTab('one');
+  first.getActiveTab()!.controllers.drafts.restore('main', { content: 'written in the first view' });
+  await first.openConversation('two');
+
+  await second.createTab('one');
+  expect(text(second)).toBe('written in the first view');
+  second.getActiveTab()!.controllers.drafts.restore('main', { content: 'changed in the second view' });
+  await second.openConversation('three');
+
+  await first.openConversation('one');
+  expect(first.getActiveTab()?.conversationId).toBe('one');
+  expect(text(first)).toBe('changed in the second view');
+});
+
+it('keeps a conversation\'s unsent drafts when its tab closes', async () => {
+  const { manager } = await createManager();
+  await manager.createTab('two');
+  const tab = (await manager.createTab('one'))!;
+  tab.controllers.drafts.restore('main', { content: 'typed before closing' });
+  tab.controllers.drafts.restore('side', { content: 'side draft' });
+  expect(await manager.closeTab(tab.id)).toBe(true);
+  expect(manager.getActiveTab()?.controllers.drafts.capture('main').content).toBe('');
+
+  const reopened = (await manager.createTab('one'))!;
+  expect(reopened.dom.inputEl.value).toBe('typed before closing');
+  expect(reopened.controllers.drafts.capture('side').content).toBe('side draft');
+});
+
+it('leaves a never-sent chat\'s draft where it was when the switch away from it fails', async () => {
+  let fails = false;
+  const { manager } = await createManager(await createPlugin(), {
+    onActiveTabChanged: () => {
+      if (!fails) return;
+      fails = false;
+      throw new Error('activation failed');
+    },
+  });
+  const blank = (await manager.createTab())!;
+  blank.controllers.drafts.restore('main', { content: 'unsent draft' });
+  blank.controllers.drafts.restore('main', { content: '/side > quote' }, { merge: true });
+  fails = true;
+  await expect(manager.openConversation('one')).rejects.toThrow('activation failed');
+
+  expect(manager.getActiveTab()).toBe(blank);
+  expect(blank.dom.inputEl.value).toBe('/side > quote');
+  expect(blank.controllers.drafts.capture('main').displaced?.content).toBe('unsent draft');
+  const other = (await manager.createTab('one'))!;
+  expect(other.controllers.drafts.capture('main')).toEqual({ content: '', images: [] });
+});
+
+it.each(['a chat that was never sent', 'a deleted conversation'])('moves the main draft with the tab when it leaves %s', async source => {
+  let deleted = false;
+  const lookup = (id: string) => deleted && id === 'one' ? null : conversationRecord(id);
+  const { manager } = await createManager(await createPlugin({ getConversationMetadata: lookup, getConversationById: async id => lookup(id) }));
+  const drafts = () => manager.getActiveTab()!.controllers.drafts;
+  const neverSent = source === 'a chat that was never sent';
+  await manager.createTab(neverSent ? null : 'one');
+  drafts().restore('main', { content: 'unsent draft' });
+
+  if (neverSent) await manager.openConversation('two');
+  else {
+    deleted = true;
+    await manager.resetConversationTabs('one');
+  }
+  expect(manager.getActiveTab()?.conversationId).toBe(neverSent ? 'two' : null);
+  expect(drafts().capture('main').content).toBe('unsent draft');
+});
+
+it('keeps two side commands and their images apart when one moves in with the other', async () => {
+  const { manager } = await createManager();
+  const image = { id: 'draft-image', name: 'draft.png', mediaType: 'image/png' as const, data: 'aW1hZ2U=', size: 5, source: 'paste' as const };
+  const drafts = () => manager.getActiveTab()!.controllers.drafts;
+  await manager.createTab('one');
+  drafts().restore('main', { content: '/side > saved quote' });
+  await manager.createNewConversation();
+  drafts().restore('main', { content: '/side follow-up', images: [image] });
+
+  await manager.openConversation('one');
+  expect(drafts().consume('main')).toEqual({ content: '/side follow-up', images: [image] });
+  expect(drafts().capture('main')).toEqual({ content: '/side > saved quote', images: [] });
+});
+
+it('shows the side chat colour when a side command moves with the tab', async () => {
+  const { manager } = await createManager();
+  const blank = (await manager.createTab())!;
+  blank.controllers.drafts.restore('main', { content: '/side question' });
+  await manager.openConversation('one');
+  const { inputEl, inputWrapper } = manager.getActiveTab()!.dom;
+  expect(inputEl.value).toBe('/side question');
+  expect(inputWrapper.classList.contains('claudian-input-side-chat-preview')).toBe(true);
+});
+
 it('reuses an inactive conversation locally and closes another restored tab without assembling it', async () => {
   const { manager, root } = await createManager();
   await manager.restoreState({ openTabs: ['one', 'two', 'three'].map(id => ({ tabId: id, conversationId: id })), activeTabId: 'one' });
@@ -320,7 +470,7 @@ it('keeps recovered input when a new compact tab is superseded during hydration'
   const { manager, plugin } = await createManager();
   await manager.createTab('first');
   const target = plugin.pool.ensure({ conversationId: 'recover', providerId: 'claude', draftModel: null });
-  target.model.composer.restore('main', { content: 'unsent' });
+  target.drafts.restore('main', { content: 'unsent' });
   const hydration = holdHistory(plugin, 'recover');
   const opening = manager.openConversation('recover', { preferNewTab: true });
   await hydration.started;

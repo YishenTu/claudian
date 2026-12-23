@@ -11,6 +11,8 @@ export interface ComposerInputElement extends HTMLElement {
   isComposing?: () => boolean;
   /** Transient placeholder presentation, never part of value or undo history. */
   setGhostText?: (text: string | null) => void;
+  /** Names the textbox for assistive technology; null restores its default name. */
+  setAccessibleName?: (name: string | null) => void;
   /** Lets an input present completed command and skill tokens; setting it again re-resolves them. */
   setCommandResolver?: (resolver: ComposerCommandResolver | null) => void;
   /** Completed chips are not editable completion queries. */

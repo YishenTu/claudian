@@ -175,7 +175,7 @@ it('keeps execution alive across tab rebind and close, restoring the owner and u
     expect(current).not.toBe(first);
     expect(first.conversationId).toBe('conversation');
     expect(current.lifecycleState).toBe('open');
-    expect(current.controllers.drafts.capture('main').content).toBe('Unsent draft');
+    expect(current.controllers.drafts.capture('main').content).toBe('');
     expect(manager.getTabCount()).toBe(1);
     expect(pool.get('conversation')).toBe(first.session.runtime);
     expect(pool.isRunning('conversation')).toBe(true);

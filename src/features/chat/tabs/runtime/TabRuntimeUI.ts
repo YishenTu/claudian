@@ -77,7 +77,10 @@ function buildContextManagers(
     plugin.app.keymap,
     dom.inputContainerEl,
     dom.inputEl,
-    { onUserImagesChanged: onUserModified },
+    { onUserImagesChanged: () => {
+      onUserModified();
+      runtimeRef.current()?.controllers.drafts.handleUserEdit();
+    } },
     dom.contextRowEl,
     contextTray,
   );
@@ -442,7 +445,12 @@ export function buildTabRuntimeUI(
     options,
     () => getHiddenCommandSet(plugin.settings),
     catalogInfo,
-    () => runtimeRef.current()?.ui.promptSuggestion.refresh(),
+    () => {
+      const tab = runtimeRef.current();
+      tab?.ui.promptSuggestion.refresh();
+      // A chosen suggestion changes the text without an input event, then closes the dropdown.
+      tab?.controllers.sideChatController.handleComposerInput();
+    },
   );
   const navigationSidebar = new NavigationSidebar(
     dom.messagesWrapperEl,

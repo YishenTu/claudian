@@ -106,7 +106,7 @@ export class SideChatController {
     this.#presentation?.panel?.setCollapsedHost(host);
   }
 
-  /** Draft-only colour preview; it never captures a source or starts work. */
+  /** Draft-only colour preview of what the composer shows; it never captures a source or starts work. */
   handleComposerInput(): void {
     const isPreview = this.destination === 'main'
       && detectSideChatCommand(this.#presentation?.getInputEl().value ?? '') !== null;
@@ -137,11 +137,11 @@ export class SideChatController {
     }
 
     // Capture and consume before any await; recovery belongs to the original main draft.
-    const original = this.deps.drafts.capture('main');
-    const consumed = detectSideChatCommand(original.content) !== null;
-    if (consumed) this.#clearComposer();
+    const original = detectSideChatCommand(this.deps.drafts.capture('main').content)
+      ? this.deps.drafts.consume('main') : null;
     const command = new SideChatCommandSubmission(this.deps.plugin, { content: argument, images, context }, error => {
-      if (consumed) this.deps.drafts.restore('main', original, { merge: true });
+      // Whatever it was typed over, a command comes back as a command.
+      if (original) this.deps.drafts.restore('main', { content: original.content, images: original.images }, { merge: true });
       if (error) new Notice(error instanceof Error ? error.message : 'Could not prepare the side command.');
     });
     if (this.#runtime) {
@@ -149,7 +149,6 @@ export class SideChatController {
       const runtime = this.#runtime;
       if (runtime.isWorking) {
         if (!runtime.enqueue(command)) { command.cancel(); return false; }
-        this.handleComposerInput();
         new Notice(t('chat.sideChat.queued'));
         return true;
       }
@@ -369,7 +368,6 @@ export class SideChatController {
     presentation.composerEl.removeClass('claudian-side-chat-prompt');
     presentation.panel?.destroy();
     delete presentation.panel;
-    presentation.inputWrapperEl.removeClass('claudian-input-side-chat-preview');
   }
 
   #setExpanded(expanded: boolean): void {
@@ -388,7 +386,6 @@ export class SideChatController {
     this.#runtime?.setPromptActive(isSide);
     this.#presentation?.composerEl.toggleClass('claudian-side-chat-expanded', isSide);
     this.#syncPromptPresentation();
-    this.#presentation?.inputWrapperEl.removeClass('claudian-input-side-chat-preview');
 
     const presentation = this.#presentation;
     if (!presentation) return;
@@ -396,10 +393,10 @@ export class SideChatController {
     if (isSide) {
       presentation.mainPlaceholder ??= inputEl.placeholder;
       inputEl.placeholder = t('chat.sideChat.placeholder');
-      inputEl.setAttribute('aria-label', t('chat.sideChat.composerLabel'));
+      inputEl.setAccessibleName?.(t('chat.sideChat.composerLabel'));
     } else {
       if (presentation.mainPlaceholder !== undefined) inputEl.placeholder = presentation.mainPlaceholder;
-      inputEl.removeAttribute('aria-label');
+      inputEl.setAccessibleName?.(null);
     }
   }
 
@@ -421,10 +418,6 @@ export class SideChatController {
       error: runtime.lastError,
     });
     this.deps.onStatusChanged?.();
-  }
-
-  #clearComposer(): void {
-    this.deps.drafts.consume();
   }
 }
 

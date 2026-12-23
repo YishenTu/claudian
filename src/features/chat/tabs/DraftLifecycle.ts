@@ -2,18 +2,17 @@ import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
 import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
-import { ParkedDrafts } from '@/features/chat/tabs/ParkedDrafts';
 import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime, TabManagerCallbacks } from '@/features/chat/tabs/types';
 
 /**
- * Owns one view's draft transfers. A compact identity and wide New can independently
- * refer to the same session. The pool keeps it alive until both holds are released.
+ * Seeds new drafts and keeps this view's blank sessions reachable; each session owns its unsent input. A compact
+ * identity and wide New can independently refer to the same session. The pool keeps it alive until both holds
+ * are released.
  */
 export class DraftLifecycle {
-  readonly #parked = new ParkedDrafts();
   readonly #compact = new Map<TabId, DraftSessionHold>();
   #wide: DraftSessionHold | null = null;
 
@@ -23,14 +22,8 @@ export class DraftLifecycle {
     private readonly callbacks: Pick<TabManagerCallbacks, 'onTabOrderChanged' | 'onTabConversationChanged'>,
   ) {}
 
-  /** Stage the input before publication. Rollback can discard the target without consuming either store. */
-  prepare(tab: AssembledTabRuntime, request?: DraftRequest, carryFrom?: AssembledTabRuntime): void {
-    if (carryFrom) {
-      for (const destination of ['main', 'side'] as const) {
-        tab.controllers.drafts.restore(destination, carryFrom.controllers.drafts.capture(destination), { merge: true });
-      }
-    }
-    this.#parked.restoreInto(tab);
+  /** Applies a request's seed before publication. */
+  prepare(tab: AssembledTabRuntime, request?: DraftRequest): void {
     if (!request || request.kind === 'resume' || tab.conversationId) return;
     const { linkedContentPath, projectId } = request.kind === 'fresh' ? request.options : request.seed ?? {};
     if (request.kind === 'fresh') {
@@ -58,16 +51,6 @@ export class DraftLifecycle {
     if (projectId !== undefined) tab.controllers.conversationController.seedDraftProject(projectId);
   }
 
-  commit(tab: AssembledTabRuntime): void {
-    this.#parked.commit(tab);
-    tab.session.runtime.model.composer.commitRecovery();
-    this.releaseCompact(tab.id);
-  }
-
-  park(tab: AssembledTabRuntime): void {
-    this.#parked.park(tab);
-  }
-
   compactRuntime(tabId: TabId): ChatSessionRuntime | undefined {
     return this.#compact.get(tabId)?.runtime;
   }
@@ -90,9 +73,8 @@ export class DraftLifecycle {
     return this.#wide?.runtime;
   }
 
-  /** Only replace New's previous target after the incoming presentation commits. */
-  leavePreview(tab: AssembledTabRuntime): void {
-    this.park(tab);
+  /** Once the presentation replacing `tab` commits, a blank session it showed becomes New's target. */
+  leaveSession(tab: AssembledTabRuntime): void {
     if (tab.conversationId || this.#wide?.runtime === tab.session.runtime) return;
     this.retireWideDraft();
     this.#wide = this.host.sessionRuntimes.holdDraft(tab.session.runtime);
@@ -109,7 +91,7 @@ export class DraftLifecycle {
     const held = this.wideDraft;
     if ((held && this.#needsOwner(held)) || this.membership.getAllTabs().some(tab =>
       tab.lifecycleState === 'provisional' && this.membership.isTabAlive(tab)
-      && this.#needsOwner(tab.session.runtime, tab))) {
+      && this.#needsOwner(tab.session.runtime))) {
       throw Object.assign(new Error('A wide draft already has unsent input.'), { code: 'draft-conflict' });
     }
   }
@@ -120,13 +102,12 @@ export class DraftLifecycle {
 
   /** A first turn may have consumed the composer while preparing input it can still return. */
   #hasPendingInput(runtime: ChatSessionRuntime): boolean {
-    return runtime.turns.isActive || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery;
+    return runtime.turns.isActive || !!runtime.peekModel?.hasPendingWork;
   }
 
-  #needsOwner(runtime: ChatSessionRuntime, tab?: AssembledTabRuntime): boolean {
-    return !runtime.conversationId && !this.compactOwner(runtime) && (
-      (tab ? this.#parked.hasInput(tab) : this.#parked.hasParkedInput(runtime)) || this.#hasPendingInput(runtime)
-    );
+  #needsOwner(runtime: ChatSessionRuntime): boolean {
+    return !runtime.conversationId && !this.compactOwner(runtime)
+      && (!runtime.drafts.isEmpty || this.#hasPendingInput(runtime));
   }
 
   /** A held draft may already have promoted before its compact identity is reconciled. */

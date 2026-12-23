@@ -1,3 +1,5 @@
+import { setIcon } from 'obsidian';
+
 import { getSelectionTextWithMath, rangeHasMath } from '@/features/chat/rendering/markdown/renderedMath';
 import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
@@ -10,6 +12,17 @@ export interface MessageQuoteControllerOptions {
   messagesEl: HTMLElement;
   label: string;
   onQuote: (text: string) => void;
+  /** Second action, offered only while the conversation can open a side chat. */
+  sideChat: {
+    label: string;
+    isAvailable: () => boolean;
+    onAsk: (text: string) => void;
+  };
+}
+
+interface QuoteActions {
+  readonly rootEl: HTMLElement;
+  readonly sideChatButton: HTMLButtonElement;
 }
 
 /** Formats selected message text as a Markdown blockquote. */
@@ -44,22 +57,21 @@ export function appendQuoteToComposer(inputEl: ComposerInputElement, quote: stri
 }
 
 /**
- * Shows a floating Quote button over text selected inside chat messages.
- * The button never takes focus, so the selection survives until it is quoted.
+ * Shows floating quote actions over text selected inside chat messages.
+ * The buttons never take focus, so the selection survives until it is quoted.
  */
 export class MessageQuoteController {
   readonly #messagesEl: HTMLElement;
-  readonly #label: string;
-  readonly #onQuote: (text: string) => void;
+  readonly #options: MessageQuoteControllerOptions;
   readonly #unbindDocument: () => void;
-  #presentation: { button?: HTMLButtonElement } | null = {};
+  #presentation: { actions?: QuoteActions } | null = {};
 
   readonly #onMouseUp = (): void => {
     this.#showForCurrentSelection();
   };
 
   readonly #onSelectionChange = (): void => {
-    if (this.#presentation?.button && !this.#presentation.button.hidden) this.#showForCurrentSelection();
+    if (this.#presentation?.actions && !this.#presentation.actions.rootEl.hidden) this.#showForCurrentSelection();
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
@@ -72,8 +84,7 @@ export class MessageQuoteController {
 
   constructor(options: MessageQuoteControllerOptions) {
     this.#messagesEl = options.messagesEl;
-    this.#label = options.label;
-    this.#onQuote = options.onQuote;
+    this.#options = options;
 
     this.#messagesEl.addEventListener('mouseup', this.#onMouseUp);
     this.#messagesEl.addEventListener('scroll', this.#onScroll, { passive: true });
@@ -91,12 +102,12 @@ export class MessageQuoteController {
 
   dispose(): void {
     if (!this.#presentation) return;
-    const { button } = this.#presentation;
+    const { actions } = this.#presentation;
     this.#presentation = null;
     this.#messagesEl.removeEventListener('mouseup', this.#onMouseUp);
     this.#messagesEl.removeEventListener('scroll', this.#onScroll);
     this.#unbindDocument();
-    button?.remove();
+    actions?.rootEl.remove();
   }
 
   #showForCurrentSelection(): void {
@@ -108,9 +119,10 @@ export class MessageQuoteController {
     const hostEl = this.#messagesEl.parentElement;
     if (!hostEl || !this.#presentation) return;
 
-    const button = this.#ensureButton(hostEl, this.#presentation);
-    button.hidden = false;
-    this.#position(button, hostEl, range);
+    const { rootEl, sideChatButton } = this.#ensureActions(hostEl, this.#presentation);
+    sideChatButton.hidden = !this.#options.sideChat.isAvailable();
+    rootEl.hidden = false;
+    this.#position(rootEl, hostEl, range);
   }
 
   #getMessageSelectionRange(): Range | null {
@@ -130,55 +142,62 @@ export class MessageQuoteController {
     return !!messageEl && this.#messagesEl.contains(messageEl);
   }
 
-  #ensureButton(hostEl: HTMLElement, presentation: { button?: HTMLButtonElement }): HTMLButtonElement {
-    if (presentation.button?.parentElement === hostEl) return presentation.button;
-    presentation.button?.remove();
-    const button = hostEl.createEl('button', {
-      cls: 'claudian-message-quote-btn',
-      attr: { type: 'button' },
+  #ensureActions(hostEl: HTMLElement, presentation: { actions?: QuoteActions }): QuoteActions {
+    if (presentation.actions?.rootEl.parentElement === hostEl) return presentation.actions;
+    presentation.actions?.rootEl.remove();
+    const { label, onQuote, sideChat } = this.#options;
+    const rootEl = hostEl.createDiv({ cls: 'claudian-message-quote-actions' });
+    // Pressing a button must not move focus, which would clear the selection.
+    rootEl.addEventListener('mousedown', event => event.preventDefault());
+
+    const quoteIcon = this.#addButton(rootEl, label, onQuote).iconEl.createSvg('svg', {
+      attr: { viewBox: '0 0 24 24', fill: 'currentColor' },
     });
-    const icon = button.createSvg('svg', {
-      cls: 'claudian-message-quote-btn-icon',
-      attr: { 'aria-hidden': 'true', viewBox: '0 0 24 24', fill: 'currentColor' },
-    });
-    icon.createSvg('path', {
+    quoteIcon.createSvg('path', {
       attr: {
         d: 'M9 2 11 5C7 7 5.5 9.5 5.5 13H10.5V22H1V13C1 8.5 3.5 5 9 2Z'
           + 'M21 2 23 5C19 7 17.5 9.5 17.5 13H22.5V22H13V13C13 8.5 15.5 5 21 2Z',
       },
     });
-    button.createSpan({ text: this.#label });
-    // Pressing the button must not move focus, which would clear the selection.
-    button.addEventListener('mousedown', event => event.preventDefault());
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      this.#quote();
-    });
-    presentation.button = button;
-    return button;
+    const { button, iconEl } = this.#addButton(rootEl, sideChat.label, sideChat.onAsk);
+    setIcon(iconEl, 'message-square');
+    return presentation.actions = { rootEl, sideChatButton: button };
   }
 
-  #position(button: HTMLButtonElement, hostEl: HTMLElement, range: Range): void {
+  #addButton(rootEl: HTMLElement, label: string, run: (text: string) => void): { button: HTMLButtonElement; iconEl: HTMLElement } {
+    const button = rootEl.createEl('button', { cls: 'claudian-message-quote-btn', attr: { type: 'button' } });
+    const iconEl = button.createSpan({ cls: 'claudian-message-quote-btn-icon', attr: { 'aria-hidden': 'true' } });
+    button.createSpan({ cls: 'claudian-message-quote-btn-label', text: label });
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const text = this.#takeSelection();
+      if (text) run(text);
+    });
+    return { button, iconEl };
+  }
+
+  #position(rootEl: HTMLElement, hostEl: HTMLElement, range: Range): void {
     const rects = typeof range.getClientRects === 'function' ? Array.from(range.getClientRects()) : [];
     const anchor = rects.at(-1);
     if (!anchor) return;
     const hostRect = hostEl.getBoundingClientRect();
-    const buttonWidth = button.offsetWidth;
-    const buttonHeight = button.offsetHeight;
+    const width = rootEl.offsetWidth;
+    const height = rootEl.offsetHeight;
 
     let top = anchor.bottom - hostRect.top + BUTTON_GAP_PX;
-    if (top + buttonHeight > hostRect.height - EDGE_PADDING_PX) {
+    if (top + height > hostRect.height - EDGE_PADDING_PX) {
       const first = rects[0];
-      top = first.top - hostRect.top - buttonHeight - BUTTON_GAP_PX;
+      top = first.top - hostRect.top - height - BUTTON_GAP_PX;
     }
-    const maxLeft = Math.max(EDGE_PADDING_PX, hostRect.width - buttonWidth - EDGE_PADDING_PX);
-    const left = Math.min(Math.max(anchor.right - hostRect.left - buttonWidth / 2, EDGE_PADDING_PX), maxLeft);
+    const maxLeft = Math.max(EDGE_PADDING_PX, hostRect.width - width - EDGE_PADDING_PX);
+    const left = Math.min(Math.max(anchor.right - hostRect.left - width / 2, EDGE_PADDING_PX), maxLeft);
 
-    button.style.setProperty('--claudian-quote-btn-top', `${Math.round(Math.max(top, EDGE_PADDING_PX))}px`);
-    button.style.setProperty('--claudian-quote-btn-left', `${Math.round(left)}px`);
+    rootEl.style.setProperty('--claudian-quote-actions-top', `${Math.round(Math.max(top, EDGE_PADDING_PX))}px`);
+    rootEl.style.setProperty('--claudian-quote-actions-left', `${Math.round(left)}px`);
   }
 
-  #quote(): void {
+  /** Returns the selected message text, then clears the selection and hides the actions. */
+  #takeSelection(): string {
     const selection = this.#messagesEl.ownerDocument.getSelection();
     // Revalidate after selection changes or re-renders; Selection preserves rendered line breaks.
     const text = this.#getMessageSelectionRange()
@@ -186,10 +205,10 @@ export class MessageQuoteController {
       : '';
     selection?.removeAllRanges();
     this.#hide();
-    if (text) this.#onQuote(text);
+    return text;
   }
 
   #hide(): void {
-    if (this.#presentation?.button) this.#presentation.button.hidden = true;
+    if (this.#presentation?.actions) this.#presentation.actions.rootEl.hidden = true;
   }
 }

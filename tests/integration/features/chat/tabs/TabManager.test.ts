@@ -1626,7 +1626,7 @@ it('reloads changed native history when reopening a session with detached recove
   const model = first.session.runtime.model;
   await manager.closeTab(first.id);
   expect(first.session.runtime.peekModel).toBe(model);
-  model.composer.restore('main', { content: 'recover me' });
+  first.session.runtime.drafts.restore('main', { content: 'recover me' });
   revision = 'external reply';
   const reopened = (await manager.createTab('first'))!;
   expect(reopened.controllers.drafts.capture('main').content).toBe('recover me');

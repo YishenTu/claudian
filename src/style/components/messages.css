@@ -784,49 +784,78 @@ button.claudian-work-header:disabled {
   white-space: nowrap;
 }
 
-/* Floating Quote action over text selected in a message */
-.claudian-messages-wrapper button.claudian-message-quote-btn,
-.claudian-messages-wrapper button.claudian-message-quote-btn:hover,
-.claudian-messages-wrapper button.claudian-message-quote-btn:focus-visible,
-.claudian-messages-wrapper button.claudian-message-quote-btn:active {
-  appearance: none;
+/* Floating quote actions over text selected in a message */
+.claudian-message-quote-actions {
   position: absolute;
-  top: var(--claudian-quote-btn-top, 0);
-  left: var(--claudian-quote-btn-left, 0);
+  top: var(--claudian-quote-actions-top, 0);
+  left: var(--claudian-quote-actions-left, 0);
   z-index: 20;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  width: auto;
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  padding: 3px 8px;
+  flex-wrap: wrap;
+  /* Its size must not depend on the previous position, which would shrink it near the right edge. */
+  width: max-content;
+  max-width: calc(100% - 16px);
   border: 1px solid var(--background-modifier-border);
   border-radius: 6px;
   background: var(--background-secondary);
   box-shadow: var(--shadow-s);
+  overflow: hidden;
+}
+
+.claudian-message-quote-actions button.claudian-message-quote-btn,
+.claudian-message-quote-actions button.claudian-message-quote-btn:hover,
+.claudian-message-quote-actions button.claudian-message-quote-btn:focus-visible,
+.claudian-message-quote-actions button.claudian-message-quote-btn:active {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  /* The separator before the first button of each row falls outside the clipped surface. */
+  margin: 0;
+  margin-inline-start: -1px;
+  padding: 3px 8px;
+  border: 0;
+  border-inline-start: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--text-normal);
   cursor: pointer;
   font: inherit;
   font-size: calc(13 * var(--claudian-font-px));
+  white-space: nowrap;
 }
 
-.claudian-messages-wrapper button.claudian-message-quote-btn:hover {
-  background: var(--background-secondary-alt);
+.claudian-message-quote-actions button.claudian-message-quote-btn:hover {
+  background: var(--background-modifier-hover);
 }
 
-.claudian-messages-wrapper button.claudian-message-quote-btn:focus-visible {
+.claudian-message-quote-actions button.claudian-message-quote-btn:focus-visible {
   outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-.claudian-messages-wrapper button.claudian-message-quote-btn[hidden] {
+.claudian-message-quote-actions[hidden],
+.claudian-message-quote-actions button.claudian-message-quote-btn[hidden] {
   display: none;
 }
 
-.claudian-message-quote-btn-icon {
+.claudian-message-quote-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claudian-message-quote-btn-icon,
+.claudian-message-quote-btn-icon svg {
   display: block;
+  flex: none;
   width: 1em;
   height: 1em;
 }

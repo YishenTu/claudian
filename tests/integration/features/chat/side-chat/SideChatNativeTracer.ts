@@ -116,15 +116,9 @@ export interface CapturedSideSource {
   readonly resumeAt: string;
 }
 
-/** Uses the shared fork source resolution without the durable fork creation path. */
-export async function captureSideSource(
-  env: ForkTestEnvironment,
-  chat: Awaited<ReturnType<ForkTestEnvironment['open']>>,
-  checkpointMessage: ChatMessage,
-): Promise<CapturedSideSource | null> {
-  const plugin = env.plugin;
-  // An idle source: its whole transcript is settled.
-  const tab: ForkSourceOwner = {
+/** An idle source: its whole transcript is settled. */
+export function idleForkSource(chat: Awaited<ReturnType<ForkTestEnvironment['open']>>): ForkSourceOwner {
+  return {
     conversationId: chat.conversation.id,
     draftModel: null,
     executionCoordinator: chat.coordinator,
@@ -136,9 +130,16 @@ export async function captureSideSource(
       messages: chat.conversation.messages,
     },
   };
+}
 
+/** Uses the shared fork source resolution without the durable fork creation path. */
+export async function captureSideSource(
+  env: ForkTestEnvironment,
+  chat: Awaited<ReturnType<ForkTestEnvironment['open']>>,
+  checkpointMessage: ChatMessage,
+): Promise<CapturedSideSource | null> {
   let captured: CapturedSideSource | null = null;
-  await handleForkRequest(tab, plugin, checkpointMessage.id, async context => {
+  await handleForkRequest(idleForkSource(chat), env.plugin, checkpointMessage.id, async context => {
     captured = {
       providerId: context.providerId as ProviderId,
       resumeAt: context.resumeAt,

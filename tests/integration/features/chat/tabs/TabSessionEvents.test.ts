@@ -12,7 +12,6 @@ import { Component, MarkdownRenderer } from 'obsidian';
 import { ProviderExecutionLifecycleRegistry } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ChatMessage, ConversationMutablePatch } from '@/core/types';
-import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { ConversationController } from '@/features/chat/conversation/ConversationController';
 import { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { LinkedContentController } from '@/features/chat/linked-content';
@@ -80,9 +79,10 @@ async function createCodexChildTab(options?: {
     providerId: 'codex', lifecycleState: 'open' }, coordinator);
   const linkedContent = new LinkedContentController({ app: plugin.app, getExcludedTags: () => [],
     getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] });
+  session.runtime.drafts.attach({ getInput: () => inputEl, getImages: () => null, getDestination: () => 'main', onShown: () => undefined });
   const conversationController = new ConversationController({
     plugin, state, renderer,
-    session: session.runtime, drafts: new ComposerDraftController({ getInput: () => inputEl, getImages: () => null, getDestination: () => 'main' }),
+    session: session.runtime, drafts: session.runtime.drafts,
     getLinkedContentController: () => linkedContent,
     getWelcomeEl: () => null, setWelcomeEl: () => undefined,
     getExecutionCoordinator: () => coordinator,

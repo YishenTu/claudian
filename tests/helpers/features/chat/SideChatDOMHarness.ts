@@ -118,9 +118,7 @@ export async function createHarness(options: {
   const settings = plugin.settings;
   const lifecycleRegistry = plugin.providerHost.executionLifecycleRegistry;
   const destinationChanges: string[] = [];
-  const drafts: ComposerDraftController = new ComposerDraftController({
-    getInput: () => inputEl, getImages: () => imageContextManager, getDestination: () => controller.destination,
-  });
+  const drafts = new ComposerDraftController();
   const controller = new SideChatController({
     drafts,
     parent: {
@@ -134,6 +132,10 @@ export async function createHarness(options: {
     },
     onDestinationChanged: () => { destinationChanges.push(controller.destination); options.onDestinationChanged?.(); },
     plugin,
+  });
+  drafts.attach({
+    getInput: () => inputEl, getImages: () => imageContextManager, getDestination: () => controller.destination,
+    onShown: () => controller.handleComposerInput(),
   });
   const fullHeight = new FullHeightLease();
   controller.attachPresentation({ component: new Component(), composerEl, inputWrapperEl, getInputEl: () => inputEl, fullHeight });

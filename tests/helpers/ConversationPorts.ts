@@ -1,4 +1,3 @@
-import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import type { ConversationControllerDeps } from '@/features/chat/conversation/ConversationController';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -82,10 +81,9 @@ export function createConversationPorts(deps: Pick<ConversationControllerDeps, '
   getImageContextManager: () => ImageContextManager | null;
   session?: ChatSessionRuntime;
 }): Pick<ConversationControllerDeps, 'drafts' | 'session'> {
-  const drafts = new ComposerDraftController({
-    getInput: deps.getInputEl, getImages: deps.getImageContextManager, getDestination: () => 'main',
-  });
   const session = deps.session ?? createTestSession({ getState: () => deps.state });
+  const { drafts } = session;
+  drafts.attach({ getInput: deps.getInputEl, getImages: deps.getImageContextManager, getDestination: () => 'main', onShown: () => undefined });
   return { drafts, session };
 }
 

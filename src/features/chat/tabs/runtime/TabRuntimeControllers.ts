@@ -1,8 +1,8 @@
 import type { Component } from 'obsidian';
 
+import { detectSideChatCommand, isSideChatCommandSupported } from '@/core/commands/builtInCommands';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
 import { collectLinkedSessions, stopLinkedSession } from '@/features/chat/background-tasks/LinkedSession';
-import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
 import { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
@@ -96,6 +96,22 @@ export function buildTabRuntimeControllers(
       runtimeRef.requirePublished().session.claimUserOwnership();
       appendQuoteToComposer(dom.inputEl, formatSelectionQuote(text));
     },
+    sideChat: {
+      label: t('chat.sideChat.title'),
+      isAvailable: () => isSideChatCommandSupported(getSessionCapabilities(core, plugin)),
+      onAsk: (text) => {
+        runtimeRef.requirePublished().session.claimUserOwnership();
+        const quote = formatSelectionQuote(text);
+        conversationController.cancelBranchDraft();
+        sideChatController.expand();
+        // Without a side chat the command starts one when sent; a pending command takes further quotes.
+        if (sideChatController.destination === 'side' || detectSideChatCommand(dom.inputEl.value)) {
+          appendQuoteToComposer(dom.inputEl, quote);
+        } else {
+          drafts.restore('main', { content: `/side ${quote}\n\n` }, { merge: true, focus: true, notify: true });
+        }
+      },
+    },
   });
   options.registerCleanup('tab message quote controller', () => messageQuoteController.dispose());
 
@@ -124,11 +140,7 @@ export function buildTabRuntimeControllers(
   options.registerCleanup('tab composer selections', () => composerSelections.stop());
 
 
-  const drafts = new ComposerDraftController({
-    getInput: () => dom.inputEl,
-    getImages: () => ui.imageContextManager,
-    getDestination: () => sideChatController.destination,
-  });
+  const { drafts } = core.session.runtime;
   const builtInCommandController = new BuiltInCommandController({
     plugin,
     getCurrentConversationId: () => state.currentConversationId,
@@ -253,7 +265,13 @@ export function buildTabRuntimeControllers(
       inputController, builtInCommandController, promptHistoryNavigation, sideChatController, backgroundTasks, fullHeight },
     presentation: {
       renderer, messagesEl: dom.messagesEl, queueIndicatorEl: dom.queueIndicatorEl,
-      drafts, selections: composerSelections, builtInCommands: builtInCommandController,
+      composer: {
+        getInput: () => dom.inputEl,
+        getImages: () => ui.imageContextManager,
+        getDestination: () => sideChatController.destination,
+        onShown: () => sideChatController.handleComposerInput(),
+      },
+      selections: composerSelections, builtInCommands: builtInCommandController,
       suggestions: ui.promptSuggestion,
       vaultIndex: ui.fileContextManager,
       side: { component, composerEl: dom.inputComposerEl, inputWrapperEl: dom.inputWrapper, getInputEl: () => dom.inputEl, fullHeight },

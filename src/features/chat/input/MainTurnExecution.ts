@@ -8,7 +8,7 @@ import type { ProviderId } from '@/core/providers/types';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ChatMessage, ConversationSelections, ImageAttachment } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
+import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { FirstTurnAdmission } from '@/features/chat/conversation/FirstTurnAdmission';
 import {
@@ -64,7 +64,7 @@ export interface MainTurnExecutionDeps {
   renderer: MessageRenderer | null;
   streamController: StreamController;
   conversationController: ConversationController;
-  drafts: SessionComposerPort;
+  drafts: ComposerDraftController;
   turns: TurnCoordinator;
   steering: TurnSteering;
   queue: TurnQueue;
@@ -164,7 +164,7 @@ export class MainTurnExecution {
       if (turn.assertBeforeHandoff) return;
       // Restore later submissions first so this turn precedes them and any newer unsent draft.
       this.deps.queue.restoreToComposer();
-      this.deps.queue.returnMessageToComposer(createQueuedMessage(displayContent, request), { merge: true });
+      this.deps.queue.returnMessageToComposer(createQueuedMessage(displayContent, request), conversationController.isPreviewingBranch);
     };
     // Capture and consume the main submission before native navigation can yield
     // and the shared composer can switch to another destination.
@@ -383,7 +383,7 @@ export class MainTurnExecution {
             // Stop restored queued input already; the withdrawn prompt goes back ahead of it, as unsent input does.
             const draft = createQueuedMessage(displayContent, admittedTurnRequest);
             await conversationController.withdrawStoppedPrompt(userMsg.id, () => {
-              this.deps.queue.returnMessageToComposer(draft, { merge: true });
+              this.deps.queue.returnMessageToComposer(draft);
             });
           }
           scheduledContinuation = this.deps.queue.scheduleContinuation();
