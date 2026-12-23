@@ -73,7 +73,7 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
 }
 
 .claudian-background-tasks-pill[data-state="running"] .claudian-background-tasks-pill-icon svg {
-  animation: claudian-spin 1.2s linear infinite;
+  animation: claudian-spin 1s steps(8) infinite;
 }
 
 /* The panel falls back into the chip row (zen, wide), above both chips. */
@@ -232,7 +232,7 @@ button.claudian-background-tasks-action:focus-visible {
 .claudian-background-task-spinner svg {
   width: 12px;
   height: 12px;
-  animation: claudian-spin 1.2s linear infinite;
+  animation: claudian-spin 1s steps(8) infinite;
 }
 
 button.claudian-background-tasks-action,
@@ -276,7 +276,7 @@ button.claudian-background-task-stop[aria-disabled="true"] {
 }
 
 button.claudian-background-task-stop[aria-disabled="true"] svg {
-  animation: claudian-spin 1.2s linear infinite;
+  animation: claudian-spin 1s steps(8) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
