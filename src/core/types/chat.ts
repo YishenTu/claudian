@@ -99,7 +99,8 @@ export interface ChatMessage {
   responseContinuationOf?: string;
   /**
    * Native turn this message belongs to: the provider's turn ID in history, the event
-   * scope's turn in live output. Opaque, compared only for equality. A turn may display
+   * scope's turn in live output. Its value is opaque, compared only for equality; its presence on
+   * a reply shows that the turn ran, which keeps its prompt rewindable. A turn may display
    * as several messages (notifications, compaction); a user message still bounds it.
    */
   turnId?: string;

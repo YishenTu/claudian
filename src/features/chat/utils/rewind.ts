@@ -12,7 +12,7 @@ export interface RewindContext {
 /**
  * Scans around a user message to find the previous assistant UUID (rewind target)
  * and whether its turn settled with a native-backed prompt: a response with a UUID,
- * a stopped turn whose output carries no native id, or a replayed interrupt marker.
+ * a stopped or failed turn whose output carries no native id, or a replayed interrupt marker.
  */
 export function findRewindContext(messages: ChatMessage[], userIndex: number): RewindContext {
   let prevAssistantUuid: string | undefined;
@@ -34,8 +34,8 @@ export function findRewindContext(messages: ChatMessage[], userIndex: number): R
       if (message.isInterrupt) hasResponse = true;
       break;
     }
-    // A response interrupted before any native id still binds the prompt (rewindFiles only needs it).
-    if (message.role === 'assistant' && (message.assistantMessageId || message.isInterrupt)) {
+    // A response that ended before any native id still binds the prompt (rewindFiles only needs it).
+    if (message.role === 'assistant' && (message.assistantMessageId || message.isInterrupt || message.turnId)) {
       hasResponse = true;
       break;
     }

@@ -9,10 +9,11 @@ import { codexForkRequest, codexTextTurnRequest,codexThreadId } from '@test/help
 import { createNativeRPCProcess } from '@test/helpers/providers/NativeRPCTestProcess';
 import spawn from 'cross-spawn';
 
+import { captureLatestCompletedForkSource } from '@/features/chat/sessions/SessionForkSource';
 import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutionBackend';
 import { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerRuntime';
 
-import { traceSideChild } from './SideChatNativeTracer';
+import { idleForkSource, traceSideChild } from './SideChatNativeTracer';
 
 /** The backend resolves its runtime per session; tests pin one instance. */
 const fixedRuntime = (runtime: CodexAppServerRuntime) => (): CodexAppServerRuntime => runtime;
@@ -25,7 +26,8 @@ function createRuntime(host: ForkTestEnvironment['host']): CodexAppServerRuntime
 }
 afterEach(async () => { await Promise.all(runtimes.splice(0).map(runtime => runtime.dispose())); });
 
-function createNativeCodex(env: ForkTestEnvironment) {
+/** `endings` settles the prompt with that text early, after its reply has started streaming. */
+function createNativeCodex(env: ForkTestEnvironment, endings: Record<string, 'interrupted' | 'failed'> = {}) {
   const threads = new Map<string, string[]>([['codex-source', []]]);
   const prompts: Array<{ threadId: string; context: string[] }> = [];
   const operations: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -69,6 +71,11 @@ function createNativeCodex(env: ForkTestEnvironment) {
       notify('turn/started', { threadId, turn: { id, items: [], status: 'inProgress' } });
       notify('item/started', { item: { id: itemId, text: '', type: 'agentMessage' }, threadId, turnId: id });
       notify('item/agentMessage/delta', { delta: `Reply ${ordinal}`, itemId, threadId, turnId: id });
+      const ending = endings[input[0].text];
+      if (ending) {
+        notify('turn/completed', { threadId, turn: { id, items: [], status: ending, error: ending === 'failed' ? { message: 'Model overloaded' } : null } });
+        return { turn: { id, items: [], status: 'inProgress' } };
+      }
       notify('item/completed', { item: { id: itemId, text: `Reply ${ordinal}`, type: 'agentMessage' }, threadId, turnId: id });
       notify('turn/completed', { threadId, turn: { id, items: [], status: 'completed' } });
       return { turn: { id, items: [], status: 'inProgress' } };
@@ -109,6 +116,19 @@ describe('Codex side-chat native child', () => {
     await env.send(source, 'Continue main');
     expect(native.prompts.at(-1)).toEqual({ context: ['codex-turn-1', 'codex-turn-2'], threadId: 'codex-source' });
     await child!.dispose();
+  });
+
+  it.each([['interrupted', 'cancelled'], ['failed', 'error']] as const)('forks from the last completed reply when a later one is %s', async (ending, status) => {
+    const native = createNativeCodex(env, { 'Never finishes': ending });
+    const source = await env.open(native.backend);
+    await env.send(source, 'Remember A');
+    const partial = await env.send(source, 'Never finishes', status);
+    expect(native.prompts).toHaveLength(2);
+    // Codex forks only at turn ids, so a reply without a completed turn offers no checkpoint.
+    expect(partial.assistantMessageId).toBeUndefined();
+
+    const capture = await captureLatestCompletedForkSource(idleForkSource(source), env.plugin, () => true);
+    expect(capture).toMatchObject({ ok: true, context: { resumeAt: 'codex-turn-1' } });
   });
 
   it('fails without creating the child when the captured checkpoint left native history', async () => {

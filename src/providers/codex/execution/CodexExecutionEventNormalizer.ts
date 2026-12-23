@@ -10,10 +10,8 @@ export function adaptCodexStreamChunk(chunk: StreamChunk): RequestedRunEvent | n
         ...(chunk.itemId ? { nativeUserMessageId: chunk.itemId } : {}),
       };
     case 'assistant_message_start':
-      return {
-        type: 'assistant_message_started',
-        ...(chunk.itemId ? { nativeAssistantId: chunk.itemId } : {}),
-      };
+      // Codex forks only at turn ids; the turn's completion supplies the reply's checkpoint.
+      return { type: 'assistant_message_started' };
     case 'text':
       return { type: 'text_delta', text: chunk.content };
     case 'thinking':

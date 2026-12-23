@@ -1293,10 +1293,7 @@ describe('CodexExecutionBackend', () => {
       );
       const events = await eventsPromise;
       expect(events).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          nativeAssistantId: 'assistant-recovered',
-          type: 'assistant_message_started',
-        }),
+        expect.objectContaining({ type: 'assistant_message_started' }),
         expect.objectContaining({ text: 'Recovered response.', type: 'text_delta' }),
       ]));
       expect(events.at(-1)).toMatchObject({
