@@ -36,7 +36,7 @@ export type SettingsFeatureHost = FeatureHost & SkillsSettingsHost & { readonly 
 interface SettingsPanel {
   readonly providers: Map<ProviderId, { phase: 'loading' } | { phase: 'rendered'; handle?: ProviderSettingsTabRenderHandle }>;
   readonly syncProviderEnablement: (providerId: ProviderId) => void;
-  refreshTitleModelOptions?: () => void;
+  titleModel?: { refreshOptions(): void; refit(): void };
   profiles?: ProfilesSettings;
   skills?: SkillsSettingsTab;
   stopEnvironment?: () => void;
@@ -194,6 +194,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
           tabButtons.get(tabId)?.toggleClass('claudian-settings-tab--active', tabId === id);
           tabContents.get(tabId)?.toggleClass('claudian-settings-tab-content--active', tabId === id);
         }
+        if (id === 'general') panel.titleModel?.refit();
         if (id === 'providers' && this.activeProviderTab) {
           void renderProviderTab(this.activeProviderTab);
         }
@@ -520,7 +521,13 @@ export class ClaudianSettingTab extends PluginSettingTab {
             dropdown.setValue(this.host.settings.titleGenerationModel || '');
           };
 
-          if (this.panel) this.panel.refreshTitleModelOptions = refreshOptions;
+          if (this.panel) {
+            this.panel.titleModel = {
+              refreshOptions,
+              // Obsidian measures a hidden dropdown at zero width. Reapply its current value once visible.
+              refit: () => { dropdown.setValue(dropdown.getValue()); },
+            };
+          }
           refreshOptions();
           bindCommittedControl(dropdown, () => this.host.settings.titleGenerationModel || '', async value => {
             await this.host.mutateSettings(settings => {
@@ -740,13 +747,13 @@ export class ClaudianSettingTab extends PluginSettingTab {
     for (const provider of this.panel.providers.values()) {
       if (provider.phase === 'rendered') provider.handle?.refresh();
     }
-    this.panel.refreshTitleModelOptions?.();
+    this.panel.titleModel?.refreshOptions();
   }
 
   private notifyProviderModelOptionsChanged(providerId: ProviderId): void {
     this.host.notifyProviderChatOptionsChanged(providerId);
     this.panel?.syncProviderEnablement(providerId);
-    this.panel?.refreshTitleModelOptions?.();
+    this.panel?.titleModel?.refreshOptions();
   }
 
   private async restartServiceForPromptChange(): Promise<void> {
