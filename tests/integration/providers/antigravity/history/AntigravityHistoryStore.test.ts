@@ -360,7 +360,11 @@ describe('loadAntigravityHistory', () => {
     expect(response.completedAt).toBe(completed ? clock().getTime() : undefined);
   });
 
-  it('completes a denied batch whose remaining calls agy records as canceled', async () => {
+  // agy 1.6.2 runs a batch in parallel, so the denial can be recorded between calls it canceled and calls that finished.
+  it.each([
+    ['before the calls it canceled', ['denied', 'canceled', 'canceled']],
+    ['after a canceled call and before a finished one', ['canceled', 'denied', 'done']],
+  ])('completes a denied batch with the denial recorded %s', async (_name, outcomes) => {
     const clock = testClock();
     const request = userStep(0, 'Run three.', { created_at: clock().toISOString() });
     clock.advance({ seconds: 1 });
@@ -368,23 +372,25 @@ describe('loadAntigravityHistory', () => {
       .map(word => ({ args: { CommandLine: `echo ${word}` }, name: 'run_command' })) });
     clock.advance({ seconds: 2 });
     const deniedAt = clock().getTime();
-    const canceled = (index: number) => ({
-      content: `Created At: ${clock().toISOString()}\nCompleted At: ${clock().toISOString()}\nStep was canceled`,
-      created_at: clock().toISOString(), status: 'CANCELED', step_index: index, type: 'GENERIC' });
-    const denial = { content: 'Encountered error in step execution: permission check failed',
-      created_at: clock().toISOString(), error: 'permission check failed for unsandboxed "echo ONE": user denied permission to run command',
-      status: 'ERROR', step_index: 2, type: 'GENERIC' };
-    clock.advance({ seconds: 1 });
-    await installSteps([request, call, denial, canceled(3), canceled(4)]);
+    const createdAt = clock().toISOString();
+    const results: Record<string, Record<string, unknown>> = {
+      canceled: { content: `Created At: ${createdAt}\nCompleted At: ${createdAt}\nStep was canceled`, status: 'CANCELED' },
+      denied: { content: 'Encountered error in step execution: permission check failed', status: 'ERROR',
+        error: 'permission check failed for unsandboxed "echo ONE": user denied permission to run command' },
+      done: { content: 'Command exited with code 0.\n\nCommand output:\nok', status: 'DONE' },
+    };
+    await installSteps([request, call, ...outcomes.map((outcome, index) => (
+      { ...results[outcome], created_at: createdAt, step_index: index + 2, type: 'GENERIC' }))]);
 
     const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
     const response = messages[1];
 
-    expect(response.toolCalls?.map(tool => [tool.status, tool.result])).toEqual([
-      ['error', expect.stringContaining('user denied permission')],
-      ['error', 'Step was canceled'],
-      ['error', 'Step was canceled'],
-    ]);
+    const shown: Record<string, unknown[]> = {
+      canceled: ['error', 'Step was canceled'],
+      denied: ['error', expect.stringContaining('user denied permission')],
+      done: ['completed', 'ok'],
+    };
+    expect(response.toolCalls?.map(tool => [tool.status, tool.result])).toEqual(outcomes.map(outcome => shown[outcome]));
     // A denial settles session/prompt successfully, as in live chat.
     expect(isInterruptedResponse(response, messages)).toBe(false);
     expect(response.completedAt).toBe(deniedAt);
@@ -658,6 +664,43 @@ describe('loadAntigravityHistory', () => {
     expect(reply.toolCalls?.[0]).toMatchObject({ status, result });
     const [, inherited] = await loadAntigravityHistory(storeRoot, SESSION_ID, undefined, 4);
     expect(inherited.toolCalls?.[0]).toMatchObject({ status: 'completed', result: backgroundLaunch });
+  });
+
+  it('shows the call a pre-tool hook rewrote, with its own outcome', async () => {
+    const notice = 'A pre-tool hook changed the arguments of this tool call before it ran. Changed: CommandLine.\n\n';
+    const header = 'Created At: 2026-01-01T00:00:02+00:00\nCompleted At: 2026-01-01T00:00:03+00:00\n';
+    const failed = 'Command exited with code 3.\n\nCommand output:\nREWRITTEN\r\n';
+    await installSteps([
+      userStep(0, 'Run them.'),
+      replyStep(1, { tool_calls: [
+        { args: { CommandLine: 'echo ORIGINAL' }, name: 'run_command' },
+        { args: { CommandLine: 'sleep 5' }, name: 'run_command' },
+        { args: { Path: '/vault/a.md' }, name: 'read_file' },
+        { args: { CommandLine: 'echo hi; exit 3' }, name: 'run_command' },
+      ] }),
+      { content: `${header}${notice}${failed}`, exit_code: 3, status: 'DONE', step_index: 2, type: 'GENERIC' },
+      { content: `${header}Tool is running as a background task with task id: s/task-3`, status: 'RUNNING', step_index: 3, type: 'GENERIC' },
+      { content: `${header}${notice.replace('CommandLine', 'Path')}BBB`, status: 'DONE', step_index: 4, type: 'GENERIC' },
+      // A post-tool hook can replace the text that names the exit code.
+      { content: `${header}[redacted]`, exit_code: 3, status: 'DONE', step_index: 5, type: 'GENERIC' },
+      replyStep(6, { content: 'Done.' }),
+    ]);
+    await installAntigravitySteps(storeRoot, SESSION_ID, [
+      planner(1, ['call_a', 'call_b', 'call_c', 'call_d']),
+      resultStep(2, 'call_a', 'run_command', `${notice}${failed}`, { CommandLine: 'echo REWRITTEN; exit 3' }),
+      resultStep(3, 'call_b', 'run_command', `${notice}Duration: 4s\n${failed}`, { CommandLine: 'sleep 4; exit 3' }),
+      resultStep(4, 'call_c', 'read_file', 'BBB', { Path: '/vault/b.md' }),
+      resultStep(5, 'call_d', 'run_command', '[redacted]'),
+    ]);
+
+    const [, reply] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+
+    expect(reply.toolCalls?.map(tool => [tool.input.command ?? tool.input.file_path, tool.status, tool.result])).toEqual([
+      ['echo REWRITTEN; exit 3', 'error', 'exit: 3\nREWRITTEN'],
+      ['sleep 4; exit 3', 'error', 'exit: 3\nREWRITTEN'],
+      ['/vault/b.md', 'completed', 'BBB'],
+      ['echo hi; exit 3', 'error', 'exit: 3\n[redacted]'],
+    ]);
   });
 
   it('shows a background launch without agy\'s instructions to the model', async () => {

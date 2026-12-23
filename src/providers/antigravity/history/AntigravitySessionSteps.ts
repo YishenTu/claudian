@@ -79,6 +79,8 @@ function toolOutput(payload: unknown): string | undefined {
 
 interface ResultCall {
   readonly id: string;
+  /** JSON arguments the call ran with, stored only when a pre-tool hook rewrote the ones the transcript records. */
+  readonly rewrittenArguments?: string;
   readonly background?: { name: string; output: string };
 }
 
@@ -150,7 +152,11 @@ function readSteps(db: DatabaseSync, first: number, last: number, toolSteps?: Re
       const name = status === DONE && toolSteps?.has(idx) ? stringField(call, 2) : undefined;
       const output = name === 'run_command' || name === 'run_workflow'
         ? toolOutput(payload?.get(idx)?.step_payload) : undefined;
-      resultCalls.set(idx, { id, background: name && output ? { name, output } : undefined });
+      resultCalls.set(idx, {
+        id,
+        background: name && output ? { name, output } : undefined,
+        rewrittenArguments: stringField(message(bytes, 29), 3),
+      });
       continue;
     }
     if (toolSteps?.has(idx)) {
