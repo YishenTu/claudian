@@ -2,21 +2,32 @@
  * Widget theme tokens, resolved from Obsidian's theme to concrete values because the sandboxed frame
  * cannot see the host's CSS variables. Token names are the contract the widget guide documents.
  */
-const COLOR_TOKENS: ReadonlyArray<readonly [token: string, variable: string]> = [
-  ['--text', '--text-normal'],
-  ['--text-muted', '--text-muted'],
-  ['--text-faint', '--text-faint'],
-  ['--border', '--background-modifier-border'],
-  ['--accent', '--interactive-accent'],
-  ['--text-on-accent', '--text-on-accent'],
-  ['--surface-raised', '--background-secondary'],
-  ['--palette-1', '--color-blue'],
-  ['--palette-2', '--color-orange'],
-  ['--palette-3', '--color-green'],
-  ['--palette-4', '--color-red'],
-  ['--palette-5', '--color-purple'],
-  ['--palette-6', '--color-cyan'],
+const COLOR_TOKENS: ReadonlyArray<readonly [token: string, color: (surface: string, dark: boolean) => string]> = [
+  ['--text', () => 'var(--text-normal)'],
+  // Mixed rather than taken from the theme, whose muted text can be too faint for captions and axis labels.
+  ['--text-muted', surface => mix('--text-normal', 66, surface)],
+  ['--text-faint', () => 'var(--text-faint)'],
+  ['--border', surface => mix('--text-normal', 12, surface)],
+  ['--accent', () => 'var(--interactive-accent)'],
+  ['--text-on-accent', () => 'var(--text-on-accent)'],
+  ['--surface-raised', () => 'var(--background-secondary)'],
+  // Neighbors stay apart for color-blind readers: orange, green and red never touch.
+  ['--palette-1', () => 'var(--color-blue)'],
+  ['--palette-2', toned('--color-orange')],
+  ['--palette-3', toned('--color-cyan')],
+  ['--palette-4', () => 'var(--color-red)'],
+  ['--palette-5', () => 'var(--color-purple)'],
+  ['--palette-6', toned('--color-green')],
 ];
+
+function mix(variable: string, percent: number, base: string): string {
+  return `color-mix(in srgb, var(${variable}) ${percent}%, ${base})`;
+}
+
+/** Brings the brightest hues level with the others, so no series shouts or fades into the surface. */
+function toned(variable: string): (surface: string, dark: boolean) => string {
+  return (surface, dark) => (dark ? mix(variable, 82, surface) : mix(variable, 86, 'var(--text-normal)'));
+}
 
 const VALUE_TOKENS: ReadonlyArray<readonly [token: string, variable: string]> = [
   ['--radius', '--radius-m'],
@@ -62,21 +73,21 @@ export function readWidgetTheme(source: HTMLElement): WidgetTheme {
   const colorScheme = doc.body.classList.contains('theme-dark') ? 'dark' : 'light';
   if (!view) return { colorScheme, css: '' };
   const probe = source.createSpan({ attr: { 'aria-hidden': 'true' } });
-  const resolveColor = (variable: string) => {
-    probe.style.color = `var(${variable})`;
+  const resolveColor = (color: string) => {
+    probe.style.color = color;
     return view.getComputedStyle(probe).color;
   };
   try {
     const dark = colorScheme === 'dark';
     const declarations: string[] = [];
-    for (const [token, variable] of COLOR_TOKENS) {
-      const value = declarationValue(resolveColor(variable));
-      if (value) declarations.push(`${token}: ${value};`);
-    }
     // Widgets paint cards and tooltips with this, so it must cover what lies beneath even under a translucent
     // theme, where the primary background can be transparent.
-    const surface = [resolveColor('--background-primary'), resolveColor('--background-secondary')]
+    const surface = [resolveColor('var(--background-primary)'), resolveColor('var(--background-secondary)')]
       .find(color => color !== '' && alphaOf(color) >= 1) ?? (dark ? '#1e1e1e' : '#ffffff');
+    for (const [token, color] of COLOR_TOKENS) {
+      const value = declarationValue(resolveColor(color(surface, dark)));
+      if (value) declarations.push(`${token}: ${value};`);
+    }
     declarations.push(`--surface: ${declarationValue(surface)};`);
     const computed = view.getComputedStyle(source);
     // The chat's own type, so a widget follows the user's chat font scale.

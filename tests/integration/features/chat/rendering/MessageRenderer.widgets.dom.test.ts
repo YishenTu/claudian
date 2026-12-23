@@ -587,6 +587,53 @@ describe('in a long chat', () => {
   });
 });
 
+it('shows the controls of the one widget whose frame last reported the pointer, until it leaves', async () => {
+  await renderer.renderContent(host, `${widgetFence}\n\n${widgetFence}`, { widgets: true });
+  const [frame, other] = widgetFrames();
+  const hovered = () => Array.from(host.querySelectorAll('.claudian-widget'), widget => widget.classList.contains('claudian-widget--hovered'));
+  const point = (value: unknown, from = frame, source?: MessageEventSource | null) =>
+    postFromFrame(from, { claudianWidget: 1, type: 'hover', value }, source);
+  point(true, frame, window);
+  point('yes');
+  expect(hovered()).toEqual([false, false]);
+  point(true);
+  expect(hovered()).toEqual([true, false]);
+  // The pointer can go straight from one frame to the next, and the first may say so late or never.
+  point(true, other);
+  expect(hovered()).toEqual([false, true]);
+  point(false);
+  expect(hovered()).toEqual([false, true]);
+  point(false, other);
+  expect(hovered()).toEqual([false, false]);
+  // The page sees the pointer only outside every frame.
+  point(true);
+  fireEvent.pointerMove(document.body);
+  expect(hovered()).toEqual([false, false]);
+  point(true);
+  postFromFrame(frame, { claudianWidget: 1, type: 'rendered' });
+  fireEvent.click(within(host).getAllByRole('button', { name: 'Reset widget' })[0]);
+  expect(hovered()).toEqual([false, false]);
+});
+
+it('tells a frame that starts while its widget is expanded to use the room, and leaves other frames alone', async () => {
+  await renderer.renderContent(host, widgetFence, { widgets: true });
+  const [frame] = widgetFrames();
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  const expanded = { claudianWidget: 1, type: 'expanded', value: true };
+  postFromFrame(frame, { claudianWidget: 1, type: 'ready' });
+  postFromFrame(frame, { claudianWidget: 1, type: 'rendered' });
+  expect(post).not.toHaveBeenCalledWith(expanded, '*');
+
+  // jsdom cannot open a popover; the attribute is what an open one carries.
+  host.querySelector('.claudian-widget')!.setAttribute('popover', 'auto');
+  // Rendering the final body replaces the document that heard an earlier message.
+  for (const type of ['ready', 'rendered']) {
+    post.mockClear();
+    postFromFrame(frame, { claudianWidget: 1, type });
+    expect(post).toHaveBeenCalledWith(expanded, '*');
+  }
+});
+
 it('restores only numeric helper state from the current frame and clears it on reset', async () => {
   await renderer.renderContent(host, widgetFence, { widgets: true });
   const [frame] = widgetFrames();

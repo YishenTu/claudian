@@ -3,7 +3,7 @@ import { axe } from '@test/helpers/accessibility';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { WIDGET_GUIDE_FILES } from '@/core/prompt/widgetGuide';
-import { createPreview, createSlider, format, prepare } from '@/features/chat/rendering/widgets/widgetComponents';
+import { createPreview, createSlider, followRanges, format, prepare } from '@/features/chat/rendering/widgets/widgetComponents';
 
 let root: HTMLElement;
 beforeEach(() => { root = document.body.createDiv(); });
@@ -86,6 +86,35 @@ it('keeps slider focus while updating the input, accessible result and both part
     expect(fill.style.width).toBe(value + '%');
   }
   expect((await axe(root)).violations).toEqual([]);
+});
+
+it('fills the track of a hand-written slider to its value, however the value changes', async () => {
+  root.innerHTML = '<form><input class="w-control" type="range" aria-label="Price" min="50" max="250" value="100">'
+    + '<input class="w-control" type="range" aria-label="Deposit" value="20"><button type="button">Preset</button>'
+    + '<button type="reset">Start over</button></form>';
+  prepare(root);
+  followRanges(root);
+  const view = within(root);
+  const price = view.getByRole<HTMLInputElement>('slider', { name: 'Price' });
+  const deposit = view.getByRole<HTMLInputElement>('slider', { name: 'Deposit' });
+  const read = () => [price, deposit].map(input => input.style.getPropertyValue('--fill'));
+  const fills = () => new Promise<string[]>(resolve => { requestAnimationFrame(() => resolve(read())); });
+  expect(read()).toEqual(['25%', '20%']);
+
+  // The widget's own handlers move other sliders without firing events on them.
+  price.addEventListener('input', () => { deposit.value = '40'; });
+  fireEvent.input(price, { target: { value: '200' } });
+  expect(await fills()).toEqual(['75%', '40%']);
+  const preset = view.getByRole('button', { name: 'Preset' });
+  // A widget's script runs after the runtime, so its window listeners do too.
+  const applyPreset = () => { price.value = '250'; };
+  window.addEventListener('click', applyPreset);
+  fireEvent.click(preset);
+  window.removeEventListener('click', applyPreset);
+  expect(await fills()).toEqual(['100%', '40%']);
+  // The browser restores the values only after the event.
+  fireEvent.click(view.getByRole('button', { name: 'Start over' }));
+  expect(await fills()).toEqual(['25%', '20%']);
 });
 
 it('clears a slider comparison when the current result omits it and restores it on the next valid value', () => {

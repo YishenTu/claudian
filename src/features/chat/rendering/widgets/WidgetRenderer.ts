@@ -9,7 +9,7 @@ import {
 import { WidgetActions } from '@/features/chat/rendering/widgets/WidgetActions';
 import { buildWidgetShell, WIDGET_FRAME_SANDBOX } from '@/features/chat/rendering/widgets/widgetDocument';
 import type { HostedWidget, WidgetFrameHost } from '@/features/chat/rendering/widgets/WidgetFrameHost';
-import { decodeWidgetFrameMessage, widgetContentMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
+import { decodeWidgetFrameMessage, widgetContentMessage, widgetExpandedMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
 import type { WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
 import { t } from '@/i18n/i18n';
 
@@ -125,6 +125,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
   // Values belong to this fence, independently of a frame's visibility or theme.
   #values?: number[];
   readonly #code: HTMLElement;
+  readonly #host: WidgetFrameHost;
   readonly #title: string;
   readonly #libraries: readonly string[];
   /** The fence's text so far, an input owned by the Markdown renderer; varies independently of `#runtime`. */
@@ -138,6 +139,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     options: { body: string; closed: boolean; title: string; libraries: string[] },
   ) {
     this.#code = code;
+    this.#host = host;
     if (code.textContent !== options.body) code.setText(options.body);
     this.#body = options.body;
     this.#closed = options.closed;
@@ -152,6 +154,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     };
     this.#actions = new WidgetActions(this.container, {
       reset,
+      expanded: open => this.#announceExpanded(open),
       source: () => {
         const showSource = this.#source.hidden;
         this.#source.hidden = !showSource;
@@ -193,6 +196,10 @@ class WidgetFrame implements LiveWidget, HostedWidget {
       this.container.createSpan({ cls: 'claudian-widget-generating', text: t('chat.widget.generating') });
       this.#runtime.element.setCssProps({ '--claudian-widget-height': '0px' });
     }
+  }
+
+  setHovered(hovered: boolean): void {
+    this.container.toggleClass('claudian-widget--hovered', hovered);
   }
 
   get running(): boolean {
@@ -247,6 +254,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
         // A frame reloads when the transcript moves it; each fresh runtime gets the body again.
         this.#runtime.phase = 'ready';
         this.#notice.hidden = true;
+        if (this.container.hasAttribute('popover')) this.#announceExpanded(true);
         this.#deliver();
         break;
       case 'state':
@@ -257,6 +265,11 @@ class WidgetFrame implements LiveWidget, HostedWidget {
         break;
       case 'rendered':
         if (this.#closed && this.#runtime.phase === 'ready') this.#actions.setReady(true);
+        // The final body arrived in a new document, which has not heard this yet.
+        if (this.container.hasAttribute('popover')) this.#announceExpanded(true);
+        break;
+      case 'hover':
+        this.#host.point(this, message.value);
         break;
       case 'height':
         this.#runtime.element.setCssProps({ '--claudian-widget-height': `${message.value}px` });
@@ -268,6 +281,10 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     }
   }
 
+  #announceExpanded(open: boolean): void {
+    if (this.#runtime.phase === 'ready') this.#runtime.element.contentWindow?.postMessage(widgetExpandedMessage(open), '*');
+  }
+
   #replace(next: WidgetRuntime): void {
     const previous = this.#runtime.element;
     const focused = previous.ownerDocument.activeElement === previous;
@@ -276,6 +293,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     const height = previous.style.getPropertyValue('--claudian-widget-height');
     if (height) next.element.setCssProps({ '--claudian-widget-height': height });
     this.#actions.setReady(false);
+    this.#host.point(this, false);
     this.#runtime = next;
     previous.replaceWith(next.element);
     if (focused) this.#actions.source.focus({ preventScroll: true });

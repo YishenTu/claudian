@@ -10,6 +10,7 @@ export type WidgetFrameMessage =
   | { type: 'ready' }
   | { type: 'rendered' | 'collapse' }
   | { type: 'state'; values: number[] }
+  | { type: 'hover'; value: boolean }
   | { type: 'height'; value: number }
   | { type: 'error'; message: string };
 
@@ -29,6 +30,11 @@ export function widgetContentMessage(html: string, libraries: string[], final: b
   return { [WIDGET_MESSAGE_TAG]: 1, type: 'content', html, libraries, final, ...(values ? { values } : {}) };
 }
 
+/** Whether the widget is shown in the expanded view, where charts and cards take the extra room. */
+export function widgetExpandedMessage(value: boolean): { [WIDGET_MESSAGE_TAG]: 1; type: 'expanded'; value: boolean } {
+  return { [WIDGET_MESSAGE_TAG]: 1, type: 'expanded', value };
+}
+
 /** Decodes a message a widget frame posted, or null when it is not a well-formed widget message. */
 export function decodeWidgetFrameMessage(data: unknown): WidgetFrameMessage | null {
   if (typeof data !== 'object' || data === null) return null;
@@ -46,6 +52,8 @@ export function decodeWidgetFrameMessage(data: unknown): WidgetFrameMessage | nu
         && values.every((item): item is number => Number.isFinite(item))
         ? { type: 'state', values } : null;
     }
+    case 'hover':
+      return typeof message.value === 'boolean' ? { type: 'hover', value: message.value } : null;
     case 'height': {
       const value = message.value;
       if (typeof value !== 'number' || !Number.isFinite(value)) return null;
