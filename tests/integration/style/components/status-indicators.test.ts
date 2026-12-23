@@ -14,7 +14,7 @@ describe('active chat status indicators', () => {
     document.body.replaceChildren();
   });
 
-  it.each(['reduce', 'no-preference'])('keeps only spinners moving, and nothing under reduced motion, with motion set to %s', preference => {
+  it.each(['reduce', 'no-preference'])('keeps moving while work runs, but not under reduced motion, with motion set to %s', preference => {
     // jsdom matches screen media but does not evaluate the OS motion preference.
     const style = document.createElement('style');
     style.textContent = css.replaceAll(`(prefers-reduced-motion: ${preference})`, 'screen');
@@ -36,9 +36,9 @@ describe('active chat status indicators', () => {
       const { animation, animationIterationCount } = getComputedStyle(element);
       const shouldAnimate = preference === 'no-preference' && !element.matches('.claudian-thinking-hint');
       expect(Boolean(animation && animation !== 'none')).toBe(shouldAnimate);
-      // Work can run for minutes: a spinner that stops looks stuck.
+      // Work can run for minutes: an indicator that stops looks stuck.
       const continuous = animation.includes('infinite') || animationIterationCount === 'infinite';
-      expect(continuous).toBe(shouldAnimate && element.matches('svg'));
+      expect(continuous).toBe(shouldAnimate);
     }
   });
 });
