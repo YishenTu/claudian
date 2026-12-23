@@ -16,7 +16,7 @@ import { LoopbackSessionToolServer } from '@/core/session-tools/LoopbackSessionT
 import { SESSION_TOOL_SPECS } from '@/core/session-tools/sessionToolSpecs';
 import { prepareDeepSeekLaunchArtifacts } from '@/providers/deepseek/runtime/DeepSeekLaunchArtifacts';
 
-const REGISTRY_VERSIONS = ['0.2.3-alpha.3', '0.3.0-rc.1', '0.3.0-rc.2'];
+const REGISTRY_VERSIONS = ['0.2.3-alpha.3', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.5'];
 const NATIVE_VERSIONS = ['0.2.1', '0.2.2', ...REGISTRY_VERSIONS];
 const NATIVE_PLUGIN_HOST = pathToFileURL(join(__dirname, '../../../../helpers/deepseek/NativePluginHost.mjs')).href;
 
@@ -225,20 +225,33 @@ it.each(REGISTRY_VERSIONS)('keeps profile-enabled Computer Use tools and guidanc
   try {
     const patch: LaunchPatchEntry[] = JSON.parse(await readFile(artifacts.patchPath, 'utf8'));
     const presets = patch.flatMap(entry => entry.insert ?? []).filter(row => row.config?.plugins)
-      .map(({ config }) => [config.id, config.plugins.find(plugin => plugin.id === 'claudian-compatibility')]);
+      .map(({ config }) => [config.id, config.plugins.filter(plugin => ['claudian-compatibility', 'tool-skill'].includes(plugin.id))]);
     const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
       const { createNativePluginHost } = await import(process.argv[1]);
       const results = {};
-      for (const [id, row] of JSON.parse(process.argv[2])) {
+      for (const [id, rows] of JSON.parse(process.argv[2])) {
         const native = createNativePluginHost(process.argv[3]);
-        await native.apply(await import(row.name), row.config);
+        for (const row of rows) {
+          if (row.id === 'tool-skill') native.ctx.plugin(await native.ctx.loader.import(row.name));
+          else await native.apply(await import(row.name), row.config);
+        }
         const local = [];
         const agent = native.agent(id, { local });
         native.emit('agent/created', { agent });
         local.push({ name: 'cua_run_code' });
         const { tools } = agent.ctx;
         const assembly = await agent.assemble([{ name: 'deployment:persona-prefix' }, { name: 'computer-use:dsh-cua' }]);
+        const skills = {};
+        if (process.argv[3] === '0.3.0-rc.5') {
+          const other = { name: 'other', provider: 'filesystem' };
+          agent.skills = [{ name: 'computer-use', provider: 'dsh-cua' }, other];
+          skills.builtIn = await native.skillCatalog(agent);
+          agent.skills = [{ name: 'computer-use', provider: 'filesystem' }, other];
+          skills.project = await native.skillCatalog(agent);
+          skills.invoked = (await native.loadSkill(agent, 'computer-use'))?.provider;
+        }
         results[id] = {
+          ...skills,
           declared: tools.getAll(agent).map(tool => tool.name),
           callable: ['read', 'read_image', 'glob', 'grep', 'write', 'cua_run_code'].filter(name => tools.get(name, agent)),
           sections: assembly.sections.map(section => section.name),
@@ -248,14 +261,22 @@ it.each(REGISTRY_VERSIONS)('keeps profile-enabled Computer Use tools and guidanc
     `, NATIVE_PLUGIN_HOST, JSON.stringify(presets), version]);
     const readTools = ['read', 'read_image', 'glob', 'grep'];
     const chatTools = [...readTools, 'write', 'cua_run_code'];
+    const skills = (builtIn: string[]) => version === '0.3.0-rc.5'
+      ? { builtIn, project: ['computer-use', 'other'], invoked: 'filesystem' } : {};
     const chat = {
+      ...skills(['computer-use', 'other']),
       declared: chatTools, callable: chatTools,
       sections: ['deployment:persona-prefix', 'computer-use:dsh-cua', 'tool:read', 'tool:write'],
     };
     expect(JSON.parse(stdout)).toEqual({
       claudian: chat, 'claudian-code': chat,
-      'claudian-read-only': { declared: readTools, callable: readTools, sections: ['deployment:persona-prefix', 'tool:read'] },
-      'claudian-passive': { declared: [], callable: [], sections: ['deployment:persona-prefix'] },
+      'claudian-read-only': {
+        ...skills(['other']), declared: readTools, callable: readTools, sections: ['deployment:persona-prefix', 'tool:read'],
+      },
+      'claudian-passive': {
+        ...(version === '0.3.0-rc.5' ? { builtIn: [], project: [] } : {}),
+        declared: [], callable: [], sections: ['deployment:persona-prefix'],
+      },
     });
   } finally {
     await artifacts.dispose();

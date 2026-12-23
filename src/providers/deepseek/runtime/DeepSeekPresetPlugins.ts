@@ -68,16 +68,21 @@ export function buildDeepSeekPresetPlugins(
   return [
     {
       id: 'claudian-compatibility', name: paths.compatibility,
-      config: { promptDirectory: paths.promptDirectory, ...(auxiliary ? { allow } : { codeModeFile: paths.codeModeFile, listAgents: true }) },
+      config: {
+        promptDirectory: paths.promptDirectory,
+        ...(auxiliary ? { allow } : { codeModeFile: paths.codeModeFile, listAgents: true }),
+        ...(preset === 'claudian-read-only' ? { readOnlySkills: true } : {}),
+      },
     },
     plugin('agent-instructions', { maxBytes: 65536 }),
     plugin('time-context'),
     // apply_patch is opt-in; auxiliary presets' `allow` list still hides it.
     plugin('tool-fs', { applyPatch: true }),
     plugin('tool-fs-search', { sampleOverCapGlobResults: false }),
-    // Read-only tasks (Inline Edit) take a user's `/skill` gestures; their `allow` policy still hides the skill tool.
-    ...(preset !== 'claudian-passive' ? [plugin('skill-filesystem'), plugin('tool-skill')] : []),
+    // Inline Edit mounts tool-skill through the compatibility plugin with its own catalog view.
+    ...(preset !== 'claudian-passive' ? [plugin('skill-filesystem')] : []),
     ...(!auxiliary ? [
+      plugin('tool-skill'),
       // Native mounts only the platform's shell executor (PowerShell on Windows); its tool must match.
       plugin(platform === 'win32' ? 'tool-pwsh' : 'tool-bash'),
       plugin('tool-jobs'),
