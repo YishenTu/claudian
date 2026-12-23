@@ -84,6 +84,7 @@ it('keeps each conversation\'s unsent main and side drafts with it while one tab
   await manager.openConversation('one');
   expect(manager.getActiveTab()?.conversationId).toBe('one');
   expect(drafts().capture('side')).toEqual({ content: 'side draft', images: [image] });
+  expect(manager.getActiveTab()!.dom.inputWrapper.classList.contains('claudian-input-side-chat-preview')).toBe(true);
   // The draft set aside for the command returns with it.
   expect(drafts().consume('main').content).toBe('/side > quote');
   expect(drafts().capture('main')).toEqual({ content: 'first draft', images: [image] });
@@ -109,7 +110,7 @@ it.each(['a new chat\'s draft', 'its own draft while detached'])('keeps a side c
     drafts().restore('main', { content: 'other draft', images: [image] });
     await manager.openConversation('two');
     // A command whose preparation fails with no view attached comes back through the session.
-    runtime.model.composer.restore('main', { content: '/side > quote' }, { merge: true });
+    runtime.drafts.restore('main', { content: '/side > quote' }, { merge: true });
   }
 
   await manager.openConversation('one');
@@ -135,6 +136,42 @@ it('shows a conversation\'s unsent draft in whichever view opens it next', async
   await first.openConversation('one');
   expect(first.getActiveTab()?.conversationId).toBe('one');
   expect(text(first)).toBe('changed in the second view');
+});
+
+it('keeps a conversation\'s unsent drafts when its tab closes', async () => {
+  const { manager } = await createManager();
+  await manager.createTab('two');
+  const tab = (await manager.createTab('one'))!;
+  tab.controllers.drafts.restore('main', { content: 'typed before closing' });
+  tab.controllers.drafts.restore('side', { content: 'side draft' });
+  expect(await manager.closeTab(tab.id)).toBe(true);
+  expect(manager.getActiveTab()?.controllers.drafts.capture('main').content).toBe('');
+
+  const reopened = (await manager.createTab('one'))!;
+  expect(reopened.dom.inputEl.value).toBe('typed before closing');
+  expect(reopened.controllers.drafts.capture('side').content).toBe('side draft');
+});
+
+it('leaves a never-sent chat\'s draft where it was when the switch away from it fails', async () => {
+  let fails = false;
+  const { manager } = await createManager(await createPlugin(), {
+    onActiveTabChanged: () => {
+      if (!fails) return;
+      fails = false;
+      throw new Error('activation failed');
+    },
+  });
+  const blank = (await manager.createTab())!;
+  blank.controllers.drafts.restore('main', { content: 'unsent draft' });
+  blank.controllers.drafts.restore('main', { content: '/side > quote' }, { merge: true });
+  fails = true;
+  await expect(manager.openConversation('one')).rejects.toThrow('activation failed');
+
+  expect(manager.getActiveTab()).toBe(blank);
+  expect(blank.dom.inputEl.value).toBe('/side > quote');
+  expect(blank.controllers.drafts.capture('main').displaced?.content).toBe('unsent draft');
+  const other = (await manager.createTab('one'))!;
+  expect(other.controllers.drafts.capture('main')).toEqual({ content: '', images: [] });
 });
 
 it.each(['a chat that was never sent', 'a deleted conversation'])('moves the main draft with the tab when it leaves %s', async source => {
@@ -409,7 +446,7 @@ it('keeps recovered input when a new compact tab is superseded during hydration'
   const { manager, plugin } = await createManager();
   await manager.createTab('first');
   const target = plugin.pool.ensure({ conversationId: 'recover', providerId: 'claude', draftModel: null });
-  target.model.composer.restore('main', { content: 'unsent' });
+  target.drafts.restore('main', { content: 'unsent' });
   const hydration = holdHistory(plugin, 'recover');
   const opening = manager.openConversation('recover', { preferNewTab: true });
   await hydration.started;

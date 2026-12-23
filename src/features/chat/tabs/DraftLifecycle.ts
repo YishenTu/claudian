@@ -1,5 +1,4 @@
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
-import type { ComposerDrafts } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
 import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
@@ -8,18 +7,10 @@ import type { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime, TabManagerCallbacks } from '@/features/chat/tabs/types';
 
-const DESTINATIONS = ['main', 'side'] as const;
-
-function captureDrafts(tab: AssembledTabRuntime): ComposerDrafts | null {
-  const { drafts } = tab.controllers;
-  const held = { main: drafts.capture('main'), side: drafts.capture('side') };
-  return DESTINATIONS.some(destination => held[destination].content.trim() || held[destination].images.length > 0)
-    ? held : null;
-}
-
 /**
- * Owns one view's draft transfers. A compact identity and wide New can independently
- * refer to the same session. The pool keeps it alive until both holds are released.
+ * Seeds new drafts and keeps this view's blank sessions reachable; each session owns its unsent input. A compact
+ * identity and wide New can independently refer to the same session. The pool keeps it alive until both holds
+ * are released.
  */
 export class DraftLifecycle {
   readonly #compact = new Map<TabId, DraftSessionHold>();
@@ -31,15 +22,8 @@ export class DraftLifecycle {
     private readonly callbacks: Pick<TabManagerCallbacks, 'onTabOrderChanged' | 'onTabConversationChanged'>,
   ) {}
 
-  /** Stage the input before publication. Rollback can discard the target without consuming either store. */
-  prepare(tab: AssembledTabRuntime, request?: DraftRequest, carryFrom?: AssembledTabRuntime): void {
-    // A side draft never moves: it was written for the source session's side chat.
-    if (carryFrom) tab.controllers.drafts.restore('main', carryFrom.controllers.drafts.capture('main'), { merge: true });
-    // Shown immediately, but still parked until `commit` in case the new presentation rolls back.
-    const parked = tab.session.runtime.parkedDrafts;
-    if (parked) for (const destination of DESTINATIONS) {
-      tab.controllers.drafts.restore(destination, parked[destination], { merge: true });
-    }
+  /** Applies a request's seed before publication. */
+  prepare(tab: AssembledTabRuntime, request?: DraftRequest): void {
     if (!request || request.kind === 'resume' || tab.conversationId) return;
     const { linkedContentPath, projectId } = request.kind === 'fresh' ? request.options : request.seed ?? {};
     if (request.kind === 'fresh') {
@@ -67,17 +51,6 @@ export class DraftLifecycle {
     if (projectId !== undefined) tab.controllers.conversationController.seedDraftProject(projectId);
   }
 
-  commit(tab: AssembledTabRuntime): void {
-    tab.session.runtime.parkedDrafts = null;
-    tab.session.runtime.model.composer.commitRecovery();
-    this.releaseCompact(tab.id);
-  }
-
-  /** Holds `tab`'s unsent input for its session, replacing what was held for it. */
-  park(tab: AssembledTabRuntime): void {
-    tab.session.runtime.parkedDrafts = captureDrafts(tab);
-  }
-
   compactRuntime(tabId: TabId): ChatSessionRuntime | undefined {
     return this.#compact.get(tabId)?.runtime;
   }
@@ -100,12 +73,8 @@ export class DraftLifecycle {
     return this.#wide?.runtime;
   }
 
-  /**
-   * Leaves the text with the session `tab` showed. Call it once the incoming presentation commits: a blank
-   * session then replaces New's previous target.
-   */
+  /** Once the presentation replacing `tab` commits, a blank session it showed becomes New's target. */
   leaveSession(tab: AssembledTabRuntime): void {
-    this.park(tab);
     if (tab.conversationId || this.#wide?.runtime === tab.session.runtime) return;
     this.retireWideDraft();
     this.#wide = this.host.sessionRuntimes.holdDraft(tab.session.runtime);
@@ -122,7 +91,7 @@ export class DraftLifecycle {
     const held = this.wideDraft;
     if ((held && this.#needsOwner(held)) || this.membership.getAllTabs().some(tab =>
       tab.lifecycleState === 'provisional' && this.membership.isTabAlive(tab)
-      && this.#needsOwner(tab.session.runtime, tab))) {
+      && this.#needsOwner(tab.session.runtime))) {
       throw Object.assign(new Error('A wide draft already has unsent input.'), { code: 'draft-conflict' });
     }
   }
@@ -133,13 +102,12 @@ export class DraftLifecycle {
 
   /** A first turn may have consumed the composer while preparing input it can still return. */
   #hasPendingInput(runtime: ChatSessionRuntime): boolean {
-    return runtime.turns.isActive || !!runtime.peekModel?.hasPendingWork || !!runtime.peekModel?.composer.hasRecovery;
+    return runtime.turns.isActive || !!runtime.peekModel?.hasPendingWork;
   }
 
-  #needsOwner(runtime: ChatSessionRuntime, tab?: AssembledTabRuntime): boolean {
-    return !runtime.conversationId && !this.compactOwner(runtime) && (
-      (tab ? captureDrafts(tab) : runtime.parkedDrafts) !== null || this.#hasPendingInput(runtime)
-    );
+  #needsOwner(runtime: ChatSessionRuntime): boolean {
+    return !runtime.conversationId && !this.compactOwner(runtime)
+      && (!runtime.drafts.isEmpty || this.#hasPendingInput(runtime));
   }
 
   /** A held draft may already have promoted before its compact identity is reconciled. */

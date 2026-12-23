@@ -298,7 +298,7 @@ it('keeps FIFO mailbox turns behind queued user input without consuming recovere
     const sending = model.inputController.sendMessage({ content: 'User first' });
     await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
     await model.inputController.sendMessage({ content: 'User second' });
-    model.composer.restore('main', { content: 'Keep my draft' });
+    runtime.drafts.restore('main', { content: 'Keep my draft' });
     for (const text of ['Mailbox one', 'Mailbox two']) {
       expect(await h.binding.port.send({ sessionId: 'recipient', text }, signal())).toMatchObject({ status: 'queued' });
     }
@@ -314,7 +314,7 @@ it('keeps FIFO mailbox turns behind queued user input without consuming recovere
     expect(decodeSessionMessage(requestText(h.backend.latest.requests[3]))?.text).toBe('Mailbox two');
     h.backend.latest.complete();
     await runtime.turns.drain();
-    expect(model.composer.hasRecovery).toBe(true);
+    expect(runtime.drafts.capture('main').content).toBe('Keep my draft');
   });
 });
 
@@ -384,7 +384,7 @@ it('stops without a message, returning the user\'s queued input to the composer'
     await runtime.turns.drain();
     // Stopped like the user's Stop: the queued follow-up does not run; it is held for the composer.
     expect(h.backend.latest.requests).toHaveLength(1);
-    expect(model.composer.hasRecovery).toBe(true);
+    expect(runtime.drafts.capture('main').content).toBe('User follow-up');
   });
   expect(await h.binding.port.send({ sessionId: 'recipient', mode: 'interrupt' }, signal())).toMatchObject({ status: 'idle' });
   expect(h.backend.latest.cancelCalls).toBe(1);
@@ -414,7 +414,7 @@ it('steers into a running turn with a sender line, and queues when the recipient
   native.complete();
   await waitFor(() => expect(native.requests).toHaveLength(2));
   expect(decodeSessionMessage(requestText(native.requests[1]))?.text).toBe('Refused steer');
-  expect(model.composer.hasRecovery).toBe(false);
+  expect(h.pool.get('recipient')!.drafts.isEmpty).toBe(true);
   native.complete();
   await h.pool.get('recipient')!.turns.drain();
 });

@@ -747,7 +747,7 @@ it('retains detached recovery through a superseded rebind without carrying unrel
   const { manager, plugin } = await createManager();
   await manager.viewerSlot.show('first');
   const target = plugin.pool.ensure({ conversationId: 'recover', providerId: 'claude', draftModel: null });
-  target.model.composer.restore('main', { content: 'unsent' });
+  target.drafts.restore('main', { content: 'unsent' });
   const hydration = holdHistory(plugin, 'recover');
   const opening = manager.viewerSlot.show('recover');
   await hydration.started;
@@ -757,7 +757,6 @@ it('retains detached recovery through a superseded rebind without carrying unrel
   expect(shownDraft(manager)).toBe('');
   await manager.viewerSlot.show('recover');
   expect(shownDraft(manager)).toBe('unsent');
-  expect(target.model.composer.hasRecovery).toBe(false);
 });
 
 it('keeps a resumed draft reachable when the user types before a newer selection wins', async () => {
@@ -914,7 +913,7 @@ describe('fresh plugin drafts', () => {
         reference.resolve();
         await sending;
       }
-      expect(draft.session.runtime.model.composer.hasRecovery).toBe(state === 'recovered');
+      expect(draft.session.runtime.drafts.capture('main').content).toBe(state === 'recovered' ? original : '');
       await expect(manager.openDraft({ text: 'another' })).rejects.toMatchObject({ code: 'draft-conflict' });
     } finally {
       reference.resolve();

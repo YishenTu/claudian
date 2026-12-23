@@ -8,7 +8,7 @@ import type {
   ProviderId,
 } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
+import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { ConversationBranching } from '@/features/chat/conversation/ConversationBranching';
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
@@ -56,7 +56,7 @@ export interface ConversationControllerDeps {
   renderer: MessageRenderer | null;
   getWelcomeEl: () => HTMLElement | null;
   setWelcomeEl: (el: HTMLElement | null) => void;
-  drafts: SessionComposerPort;
+  drafts: ComposerDraftController;
   session: ConversationSession;
   getLinkedContentController: () => LinkedContentController;
   getExecutionCoordinator: () => ChatExecutionCoordinator | null;

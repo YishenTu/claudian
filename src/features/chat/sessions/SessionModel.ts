@@ -6,9 +6,8 @@ import type { TitleGenerationService } from '@/core/providers/types';
 import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
 import { type BackgroundTaskList, projectBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
+import type { ComposerDraftView } from '@/features/chat/composer/ComposerDraftController';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
-import { SessionComposer } from '@/features/chat/composer/SessionComposer';
 import { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import type { ComposerSelections } from '@/features/chat/input/ComposerSelections';
@@ -42,7 +41,7 @@ export interface SessionPresentation {
   readonly renderer: MessageRenderer;
   readonly messagesEl: HTMLElement;
   readonly queueIndicatorEl: HTMLElement;
-  readonly drafts: ComposerDraftController;
+  readonly composer: ComposerDraftView;
   readonly selections: Pick<ComposerSelections, 'capture'>;
   readonly builtInCommands: Pick<BuiltInCommandController, 'execute'>;
   readonly side: SideChatControllerPresentation;
@@ -64,7 +63,6 @@ export class SessionModel {
   readonly subagentManager: SubagentManager;
   readonly titleGenerationService: TitleGenerationService;
   readonly linkedContentController: LinkedContentController;
-  readonly composer: SessionComposer;
   readonly streamController: StreamController;
   readonly inlinePrompts: SessionInteractions;
   readonly conversationController: ConversationController;
@@ -118,7 +116,6 @@ export class SessionModel {
     });
     if (session.conversationId) this.linkedContentController.lock(plugin.getConversationMetadata(session.conversationId)?.linkedContentPath);
     else this.linkedContentController.resetAutoDraft();
-    this.composer = new SessionComposer(() => this.presentation?.drafts ?? null);
     const recovery = this.recovery = new AsyncSubagentHistoryRecovery({
       subagentManager: this.subagentManager,
       getProviderId: () => requireSessionProviderId(session, plugin),
@@ -157,7 +154,7 @@ export class SessionModel {
       onPendingChanged: (interactionId, pending) => session.signal({ type: 'interaction', interactionId, pending }),
     });
     this.conversationController = new ConversationController({
-      plugin, state: this.state, session, drafts: this.composer,
+      plugin, state: this.state, session, drafts: session.drafts,
       get renderer() { return getRenderer(); },
       getWelcomeEl: () => this.presentation?.getWelcomeEl() ?? null,
       setWelcomeEl: element => this.presentation?.setWelcomeEl(element),
@@ -192,7 +189,7 @@ export class SessionModel {
     });
     this.inputController = new InputController({
       onWorkChanged: () => this.publish('work'),
-      plugin, state: this.state, session, drafts: this.composer, inlinePrompts: this.inlinePrompts,
+      plugin, state: this.state, session, drafts: session.drafts, inlinePrompts: this.inlinePrompts,
       streamController: this.streamController, conversationController: this.conversationController,
       get renderer() { return getRenderer(); },
       selections: { capture: () => this.presentation?.selections.capture() ?? {} },
@@ -321,12 +318,10 @@ export class SessionModel {
 
   /**
    * Retention beyond the session's own work and interactions, which keep it from being idle. An
-   * uncertain branch keeps its promised reconciliation. Recovered input is kept only for a
-   * conversation that can be reattached; nothing can acquire a detached draft again.
+   * uncertain branch keeps its promised reconciliation. Unsent input belongs to the session.
    */
   get canEvict(): boolean {
-    return !this.presentation && this.canRefreshHistory
-      && (!this.composer.hasRecovery || !this.session.conversationId);
+    return !this.presentation && this.canRefreshHistory;
   }
 
   /** Nothing but the presentation depends on the loaded history, so it can be read again in place. */
@@ -438,7 +433,9 @@ export class SessionModel {
       presentation.setWelcomeEl(welcome);
       this.session.sideChat.attachPresentation(presentation.side);
       this.inlinePrompts.setActive(this.session.sideChat.destination === 'main');
-      this.composer.restoreRecovered();
+      // After the side chat settles its panel, which decides the destination shown.
+      this.session.drafts.attach(presentation.composer);
+      this.session.sideChat.handleComposerInput();
       this.inputController.queue.updateIndicator();
     } catch (error) {
       this.detach();
@@ -452,6 +449,7 @@ export class SessionModel {
     this.#readFrame = undefined;
     // A branch preview exists only in the presentation showing it; reattachment renders the full transcript.
     if (this.presentation) this.conversationController.cancelBranchDraft({ render: false });
+    this.session.drafts.detach();
     this.session.sideChat.detachPresentation();
     this.inlinePrompts.detachPresentation();
     this.linkedContentController.unmountWelcome();
@@ -528,13 +526,7 @@ export function createSessionMessageId(): string {
 export function createSessionSideChat(session: ChatSessionRuntime, plugin: ChatSessionHost): SideChatController {
   return new SideChatController({
     plugin,
-    // Drafts belong to the attached view; only unsent recovery may need a model to retain it.
-    drafts: {
-      capture: destination => session.peekModel?.composer.capture(destination) ?? { content: '', images: [] },
-      consume: destination => session.peekModel?.composer.consume(destination) ?? { content: '', images: [] },
-      restore: (destination, draft, options) => session.model.composer.restore(destination, draft, options),
-      changeDestination: update => session.peekModel ? session.peekModel.composer.changeDestination(update) : update(),
-    },
+    drafts: session.drafts,
     parent: {
       get conversationId() { return session.conversationId; },
       get providerId() { return session.providerId; },

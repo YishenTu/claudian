@@ -8,7 +8,7 @@ import type { ProviderId } from '@/core/providers/types';
 import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ChatMessage, ConversationSelections, ImageAttachment } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
-import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
+import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { FirstTurnAdmission } from '@/features/chat/conversation/FirstTurnAdmission';
 import {
@@ -64,7 +64,7 @@ export interface MainTurnExecutionDeps {
   renderer: MessageRenderer | null;
   streamController: StreamController;
   conversationController: ConversationController;
-  drafts: SessionComposerPort;
+  drafts: ComposerDraftController;
   turns: TurnCoordinator;
   steering: TurnSteering;
   queue: TurnQueue;

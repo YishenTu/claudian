@@ -12,7 +12,6 @@ export interface ComposerDraft {
   readonly displaced?: ComposerDraft;
 }
 export type UnsentDraft = Pick<ChatMessage, 'content' | 'images'> & Pick<ComposerDraft, 'displaced'>;
-export type ComposerDrafts = Readonly<Record<ComposerDestination, ComposerDraft>>;
 
 const BLANK: ComposerDraft = { content: '', images: [] };
 
@@ -44,30 +43,43 @@ export function mergeDrafts(destination: ComposerDestination, draft: UnsentDraft
   return isBlank(aside) ? next : { ...next, displaced: aside };
 }
 
-/** Owns visible and parked drafts. Destination is always derived from presentation. */
+/** The attached composer: it shows the draft of the destination it derives from its own presentation. */
+export interface ComposerDraftView {
+  getInput(): ComposerInputElement;
+  getImages(): ImageContextManager | null;
+  getDestination(): ComposerDestination;
+}
+
+/**
+ * Owns a session's unsent drafts, in memory, for as long as the session lives. While a composer is attached it
+ * holds the text and images of the draft it shows; detaching saves them here, so no other owner needs a copy.
+ */
 export class ComposerDraftController {
-  private readonly parked: Record<ComposerDestination, ComposerDraft> = {
-    main: { content: '', images: [] }, side: { content: '', images: [] },
-  };
+  readonly #drafts: Record<ComposerDestination, ComposerDraft> = { main: BLANK, side: BLANK };
+  #view: ComposerDraftView | null = null;
 
-  #displaced: ComposerDraft | null = null;
+  get destination(): ComposerDestination { return this.#view?.getDestination() ?? 'main'; }
 
-  constructor(private readonly deps: {
-    getInput: () => ComposerInputElement;
-    getImages: () => ImageContextManager | null;
-    getDestination: () => ComposerDestination;
-  }) {}
+  get isEmpty(): boolean { return isBlank(this.capture('main')) && isBlank(this.capture('side')); }
 
-  get destination(): ComposerDestination { return this.deps.getDestination(); }
+  attach(view: ComposerDraftView): void {
+    if (this.#view) throw new Error('Composer drafts already attached');
+    this.#view = view;
+    this.#show();
+  }
+
+  /** Call while the composer still holds its text. */
+  detach(): void {
+    this.#save();
+    this.#view = null;
+  }
 
   capture(destination: ComposerDestination = this.destination): ComposerDraft {
-    const draft = destination === this.destination
-      ? { content: this.deps.getInput().value, images: this.deps.getImages()?.getAttachedImages() ?? [] }
-      : this.parked[destination];
-    return {
-      content: draft.content, images: [...draft.images],
-      ...(destination === 'main' && this.#displaced ? { displaced: this.#displaced } : {}),
-    };
+    const { displaced, ...stored } = this.#drafts[destination];
+    const { content, images } = this.#view && destination === this.destination
+      ? { content: this.#view.getInput().value, images: this.#view.getImages()?.getAttachedImages() ?? [] }
+      : stored;
+    return { content, images: [...images], ...(displaced ? { displaced } : {}) };
   }
 
   consume(destination: ComposerDestination = this.destination): ComposerDraft {
@@ -79,37 +91,54 @@ export class ComposerDraftController {
 
   /** Once the user has emptied the composer, the draft set aside comes back. */
   handleUserEdit(): void {
-    if (this.destination === 'main' && this.#displaced && isBlank(this.capture())) this.restore('main', BLANK);
+    if (this.destination === 'main' && this.#drafts.main.displaced && isBlank(this.capture())) this.restore('main', BLANK);
   }
 
   restore(destination: ComposerDestination, draft: UnsentDraft,
     options: { merge?: boolean; focus?: boolean; notify?: boolean } = {}): void {
     let next = mergeDrafts(destination, draft, options.merge ? this.capture(destination) : BLANK);
-    if (destination === 'main') {
-      // Replacing what is visible, as a rewind does, must not discard what is out of sight.
-      let displaced = next.displaced ?? this.#displaced;
-      if (isBlank(next) && displaced) {
-        next = displaced;
-        displaced = next.displaced ?? null;
-      }
-      this.#displaced = displaced;
-    }
-    this.parked[destination] = next;
-    if (destination === this.destination) this.show(next, options.focus, options.notify);
+    // Replacing what is visible, as a rewind does, must not discard what is out of sight.
+    const displaced = next.displaced ?? this.#drafts[destination].displaced;
+    if (displaced) next = isBlank(next) ? displaced : { ...next, displaced };
+    this.#replace(destination, next, options);
+  }
+
+  /** Moves the whole main draft here from another session. The returned function puts both back as they were. */
+  takeMainFrom(source: ComposerDraftController): () => void {
+    const moved = source.capture('main');
+    const own = this.capture('main');
+    source.#replace('main', BLANK);
+    this.#replace('main', mergeDrafts('main', own, moved));
+    return () => {
+      this.#replace('main', own);
+      source.#replace('main', moved);
+    };
   }
 
   /** The caller changes panel presentation synchronously; no second destination state is stored here. */
   changeDestination(updatePresentation: () => void): void {
-    this.parked[this.destination] = this.capture();
+    this.#save();
     updatePresentation();
-    this.show(this.parked[this.destination]);
+    this.#show();
   }
 
-  private show(draft: ComposerDraft, focus = false, notify = false): void {
-    const input = this.deps.getInput();
+  #replace(destination: ComposerDestination, draft: ComposerDraft, options: { focus?: boolean; notify?: boolean } = {}): void {
+    this.#drafts[destination] = draft;
+    if (destination === this.destination) this.#show(options);
+  }
+
+  #save(): void {
+    this.#drafts[this.destination] = this.capture();
+  }
+
+  #show({ focus = false, notify = false }: { focus?: boolean; notify?: boolean } = {}): void {
+    if (!this.#view) return;
+    const draft = this.#drafts[this.destination];
+    const input = this.#view.getInput();
+    const images = this.#view.getImages();
     input.value = draft.content;
-    if (draft.images.length) this.deps.getImages()?.setImages([...draft.images]);
-    else this.deps.getImages()?.clearImages();
+    if (draft.images.length) images?.setImages([...draft.images]);
+    else images?.clearImages();
     if (focus) input.focus();
     if (notify) {
       const EventConstructor = input.ownerDocument?.defaultView?.Event ?? Event;

@@ -2,7 +2,6 @@ import type { Component } from 'obsidian';
 
 import { detectSideChatCommand, isSideChatCommandSupported } from '@/core/commands/builtInCommands';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
-import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
 import { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
@@ -135,11 +134,7 @@ export function buildTabRuntimeControllers(
   options.registerCleanup('tab composer selections', () => composerSelections.stop());
 
 
-  const drafts = new ComposerDraftController({
-    getInput: () => dom.inputEl,
-    getImages: () => ui.imageContextManager,
-    getDestination: () => sideChatController.destination,
-  });
+  const { drafts } = core.session.runtime;
   const builtInCommandController = new BuiltInCommandController({
     plugin,
     getCurrentConversationId: () => state.currentConversationId,
@@ -264,7 +259,12 @@ export function buildTabRuntimeControllers(
       inputController, builtInCommandController, promptHistoryNavigation, sideChatController, backgroundTasks, fullHeight },
     presentation: {
       renderer, messagesEl: dom.messagesEl, queueIndicatorEl: dom.queueIndicatorEl,
-      drafts, selections: composerSelections, builtInCommands: builtInCommandController,
+      composer: {
+        getInput: () => dom.inputEl,
+        getImages: () => ui.imageContextManager,
+        getDestination: () => sideChatController.destination,
+      },
+      selections: composerSelections, builtInCommands: builtInCommandController,
       suggestions: ui.promptSuggestion,
       vaultIndex: ui.fileContextManager,
       side: { component, composerEl: dom.inputComposerEl, inputWrapperEl: dom.inputWrapper, getInputEl: () => dom.inputEl, fullHeight },

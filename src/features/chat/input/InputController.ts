@@ -16,10 +16,10 @@ import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@
 import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { AskUserAnswers, ChatMessage, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
+import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { type ComposerKeyIntent, composerSteerShortcut } from '@/features/chat/composer/ComposerKeyIntent';
 import { findComposerMentions } from '@/features/chat/composer/composerMentions';
 import { resolveComposerMentions } from '@/features/chat/composer/resolveComposerMentions';
-import type { SessionComposerPort } from '@/features/chat/composer/SessionComposer';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import { FirstTurnAdmission } from '@/features/chat/conversation/FirstTurnAdmission';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -61,7 +61,7 @@ export interface InputControllerDeps {
   streamController: StreamController;
   selections: Pick<ComposerSelections, 'capture'>;
   conversationController: ConversationController;
-  drafts: SessionComposerPort;
+  drafts: ComposerDraftController;
   /** The tab's inline prompt surface, shared with its provider interaction port. */
   inlinePrompts: SessionInteractions;
   getInputEl: () => ComposerInputElement | null;
