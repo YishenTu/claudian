@@ -785,6 +785,14 @@ describe('AntigravityExecutionSession', () => {
     peer.emit(tool('bash-3', 'run_command', { CommandLine: 'sleep 3 && false' }, 'execute', 'Fail later'), 'session-new');
     peer.emit({ rawOutput: { output: 'Duration: 3s\nCommand exited with code 1.\n\nNo output from the command.', exit_code: 1 },
       sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'bash-3' }, 'session-new');
+    // agy 1.6.2: a pre-tool hook's rewrite puts a notice before the outcome, and a post-tool hook can replace the text.
+    peer.emit(tool('bash-4', 'run_command', { CommandLine: 'echo a; exit 3' }, 'execute', 'echo a; exit 3'), 'session-new');
+    peer.emit({ rawOutput: { output: 'A pre-tool hook changed the arguments of this tool call before it ran. Changed: CommandLine.\n\n'
+      + 'Duration: 4s\nCommand exited with code 3.\n\nCommand output:\na\r\n', exit_code: 3 },
+    sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'bash-4' }, 'session-new');
+    peer.emit(tool('bash-5', 'run_command', { CommandLine: 'echo b; exit 3' }, 'execute', 'echo b; exit 3'), 'session-new');
+    peer.emit({ rawOutput: { output: '[redacted]', exit_code: 3 },
+      sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'bash-5' }, 'session-new');
     // Captured agy 1.5.0 completions retain native name/input but carry no rawOutput or content.
     const outputlessTools = [
       tool('image-1', 'generate_image', { ImageName: 'blue_square', Prompt: 'A tiny solid blue square' }, 'other', 'Run generate_image'),
@@ -821,6 +829,8 @@ describe('AntigravityExecutionSession', () => {
       expect.objectContaining({ input: expect.objectContaining({ command: 'false' }), name: 'Bash', toolCallId: 'bash-1' }),
       expect.objectContaining({ input: expect.objectContaining({ command: 'echo ok' }), name: 'Bash', toolCallId: 'bash-2' }),
       expect.objectContaining({ name: 'Bash', toolCallId: 'bash-3' }),
+      expect.objectContaining({ name: 'Bash', toolCallId: 'bash-4' }),
+      expect.objectContaining({ name: 'Bash', toolCallId: 'bash-5' }),
       expect.objectContaining({ input: expect.objectContaining({ prompt: 'A tiny solid blue square' }), name: 'GenerateImage', toolCallId: 'image-1' }),
       expect.objectContaining({ input: expect.objectContaining({ query: 'Obsidian callouts' }), name: 'WebSearch', toolCallId: 'web-1' }),
       expect.objectContaining({ input: expect.objectContaining({ TaskId: 'session-new/task-2' }), name: 'BashOutput', toolCallId: 'task-1' }),
@@ -841,6 +851,8 @@ describe('AntigravityExecutionSession', () => {
       ['bash-1', 'exit: 1\nboom', true],
       ['bash-2', 'ok', false],
       ['bash-3', 'exit: 1', true],
+      ['bash-4', 'exit: 3\na', true],
+      ['bash-5', 'exit: 3\n[redacted]', true],
       ['image-1', '', false],
       ['web-1', '', false],
       ['task-1', '', false],
@@ -1372,7 +1384,7 @@ describe('AntigravityExecutionSession', () => {
     expect(asked).toEqual(asks ? [{ kind: 'approval', toolName: 'Write', turnId }] : []);
   });
 
-  it('ends the background turn when a denied tool fails, since agy does nothing more after a denial', async () => {
+  it('ends the background turn when a denied tool fails, even if other calls of its batch end after it', async () => {
     const port = createInteractionPort();
     port.requestApproval.mockImplementation(async (approval: ProviderApprovalInteractionRequest) => ({
       interactionId: approval.interactionId, value: 'reject',
@@ -1389,14 +1401,48 @@ describe('AntigravityExecutionSession', () => {
     const write = { kind: 'edit', name: 'write_file', rawInput: {}, title: 'write_file', toolCallId: 'tool-1' };
     peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 9_000 }, 'session-new');
     peer.emit({ ...write, sessionUpdate: 'tool_call', status: 'pending' }, 'session-new');
+    const sibling = { ...write, toolCallId: 'tool-2' };
+    peer.emit({ ...sibling, sessionUpdate: 'tool_call', status: 'in_progress' }, 'session-new');
     await expect(peer.requestPermission(permissionRequest('write_file'))).resolves.toEqual({ outcome: { optionId: 'reject', outcome: 'selected' } });
     // agy 1.5.10: the denied call fails and agy's reply ends there, with no usage_update.
     peer.emit({ ...write, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
-    await background.reached('tool_completed');
+    // agy 1.6.2 runs the batch in parallel and ends the calls it cancels in any order.
+    peer.emit({ ...sibling, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
+    await background.reached('tool_completed', 2);
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect((await background.completed).at(-1)).toMatchObject({ reason: 'completed', type: 'background_turn_completed' });
     expect(session.blocksIdleRelease?.()).toBe(false);
+  });
+
+  it('keeps the background turn open when agy goes on replying after a denied subagent call', async () => {
+    const port = createInteractionPort();
+    port.requestApproval.mockImplementation(async (approval: ProviderApprovalInteractionRequest) => ({
+      interactionId: approval.interactionId, value: 'reject',
+    }));
+    const session = await createSession({ interactionPort: port });
+    const run = session.execute(request('Start the build'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    peer.finishPrompt();
+    await collect(run.events);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const background = backgroundTurn(session);
+    const call = { kind: 'edit', name: 'write_file', rawInput: {}, title: 'write_file', toolCallId: 'child-1:call_1' };
+    const approval = permissionRequest('write_file');
+    peer.emit({ ...call, sessionUpdate: 'tool_call', status: 'pending' }, 'session-new');
+    await peer.requestPermission({ ...approval, toolCall: { ...approval.toolCall, toolCallId: call.toolCallId } });
+    peer.emit({ ...call, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
+    peer.emit({ content: { text: 'It was denied. ', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    await background.reached('text_delta');
+    await vi.advanceTimersByTimeAsync(1_000);
+    peer.emit({ content: { text: 'Moving on.', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 9_000 }, 'session-new');
+    await background.reached('usage_updated');
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(textOf(await background.completed)).toEqual(['It was denied. ', 'Moving on.']);
   });
 
   it('denies what agy asks after an auxiliary request, without a background turn', async () => {

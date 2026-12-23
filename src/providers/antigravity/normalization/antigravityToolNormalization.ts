@@ -74,6 +74,8 @@ const HIDDEN_RESULT_PATTERNS: Readonly<Record<string, RegExp>> = {
  * (MCP text) are passed through verbatim, so only commands strip them live.
  */
 const RESULT_HEADER_PATTERN = /^(?:(?:Created|Completed) At: [^\n]*\r?\n)+/;
+/** Follows the header when a pre-tool hook rewrote the call. */
+const HOOK_NOTICE_PATTERN = /^(A pre-tool hook changed the arguments of this tool call before it ran\. Changed: [^\r\n]*)(?:\r?\n){0,2}/;
 const SUBAGENT_LIST_PATTERN = /^You have \d+ active subagent\(s\):\s*(\[[\s\S]*\])\s*$/;
 
 const COMMAND_OUTPUT_PATTERN = /^(?:Duration: [^\n]+\n)?Command exited with code (-?\d+)\.\s*(?:Command output:\n?|No output from the command\.\s*$)?([\s\S]*)$/;
@@ -142,13 +144,17 @@ export function normalizeAntigravityToolInput(rawName: string, input: Record<str
 }
 
 export function stripAntigravityResultHeader(text: string): string {
-  return text.replace(RESULT_HEADER_PATTERN, '');
+  return text.replace(RESULT_HEADER_PATTERN, '').replace(HOOK_NOTICE_PATTERN, '');
+}
+
+export function readAntigravityHookNotice(text: string): string | undefined {
+  return HOOK_NOTICE_PATTERN.exec(text.replace(RESULT_HEADER_PATTERN, ''))?.[1];
 }
 
 /**
  * agy reports command outcomes as text (`Command exited with code N.`), so a nonzero exit is the
- * failure signal. Results missing from both ACP and native storage stay empty instead of showing
- * a generic completion placeholder.
+ * failure signal. A post-tool hook can replace that text, leaving only the structured code. Results
+ * missing from both ACP and native storage stay empty instead of showing a generic completion placeholder.
  */
 export function normalizeAntigravityToolResult(
   rawName: string,
@@ -158,9 +164,10 @@ export function normalizeAntigravityToolResult(
   if (rawName.trim() === 'run_command') {
     const text = stripAntigravityResultHeader(isRecord(rawOutput) && typeof rawOutput.output === 'string' ? rawOutput.output : content);
     const match = text.replace(/\r\n/g, '\n').match(COMMAND_OUTPUT_PATTERN);
-    if (match) {
-      const exitCode = Number(match[1]);
-      const output = match[2].replace(/\n+$/, '');
+    const reported = isRecord(rawOutput) && typeof rawOutput.exit_code === 'number' ? rawOutput.exit_code : 0;
+    if (match || reported !== 0) {
+      const exitCode = match ? Number(match[1]) : reported;
+      const output = (match ? match[2] : text).replace(/\n+$/, '');
       const failed = exitCode !== 0;
       return { content: failed ? [`exit: ${exitCode}`, output].filter(Boolean).join('\n') : output, isError: failed };
     }

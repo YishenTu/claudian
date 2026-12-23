@@ -16,6 +16,7 @@ import {
 } from '@/core/types';
 import { readFileRevision } from '@/utils/fileRevision';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
+import { isRecord } from '@/utils/plainData';
 
 import { mapAntigravityArgumentPaths } from '../normalization/antigravityNativePaths';
 import {
@@ -23,6 +24,7 @@ import {
   normalizeAntigravityToolInput,
   normalizeAntigravityToolName,
   normalizeAntigravityToolResult,
+  readAntigravityHookNotice,
   stripAntigravityResultHeader,
 } from '../normalization/antigravityToolNormalization';
 import type { AntigravityInheritedHistory } from '../types';
@@ -33,6 +35,7 @@ interface TranscriptStep {
   content?: string;
   created_at?: string;
   error?: string;
+  exit_code?: number;
   media?: Array<{ mime_type?: string; uri?: string }>;
   output_tokens?: number;
   source?: string;
@@ -45,7 +48,6 @@ interface TranscriptStep {
 
 interface PendingTool {
   readonly call: ToolCallInfo;
-  readonly rawInput: Record<string, unknown>;
   readonly rawName: string;
   readonly nativeId?: string;
 }
@@ -226,8 +228,8 @@ function parseAntigravityTranscript(
   const pending: PendingTool[] = [];
   const unmatched: { step: TranscriptStep; id?: string }[] = [];
 
-  const complete = (tool: PendingTool, step: TranscriptStep): void => {
-    completeTool(tool, step);
+  const complete = (tool: PendingTool, step: TranscriptStep, showsRewrite = false): void => {
+    completeTool(tool, step, showsRewrite);
     if (tool.rawName !== 'invoke_subagent' || tool.call.status !== 'completed') return;
     const child = /^Created the following subagent:\s*\{\s*"conversationId":\s*"([\w-]+)"/.exec(stripAntigravityResultHeader(step.content ?? ''));
     if (child) children.set(child[1], { phase: 'launched', call: tool.call });
@@ -371,14 +373,12 @@ function parseAntigravityTranscript(
           const rawInput = mapAntigravityArgumentPaths(decodeArguments(toolCall.args, argumentsEncoded), pathMapper);
           const call: ToolCallInfo = {
             id: `${sessionId}:${stepId}:tool:${index}`,
-            input: normalizeAntigravityToolInput(rawName, rawInput),
-            name: normalizeAntigravityToolName(rawName, rawInput),
-            providerPayload: buildAntigravityToolProviderPayload(rawName, rawInput, undefined),
+            ...presentCall(rawName, rawInput),
             status: 'running',
           };
           current.toolCalls.push(call);
           current.blocks.push({ toolId: call.id, type: 'tool_use' });
-          pending.push({ call, rawInput, rawName, nativeId });
+          pending.push({ call, rawName, nativeId });
         }
         break;
       }
@@ -391,16 +391,19 @@ function parseAntigravityTranscript(
           break;
         }
         const [tool] = pending.splice(index, 1);
+        const rewritten = parseArguments(result.rewrittenArguments);
+        if (rewritten) Object.assign(tool.call, presentCall(tool.rawName, mapAntigravityArgumentPaths(rewritten, pathMapper)));
         const output = result.background?.name === tool.rawName && result.background.output;
-        complete(tool, output ? { ...step, content: output, status: 'DONE' } : step);
+        complete(tool, output ? { ...step, content: output, status: 'DONE' } : step, Boolean(rewritten));
         break;
       }
       default:
         break;
     }
     const current = turn as TurnBuilder | null;
-    // A denial cancels the rest of its batch; those records do not turn the denial into a stop.
-    const deniedSibling = step.type === 'GENERIC' && step.status === 'CANCELED' && isPermissionDenial(current?.lastStep);
+    // A denial ends the reply and cancels what is left of its batch. The batch runs in parallel, so its other results,
+    // canceled or finished, can be recorded on either side of the denial.
+    const deniedSibling = step.type === 'GENERIC' && isPermissionDenial(current?.lastStep);
     if (current && (step.type === 'PLANNER_RESPONSE' || step.type === 'GENERIC') && !deniedSibling) {
       current.lastStep = step;
     }
@@ -458,14 +461,23 @@ function isPermissionDenial(step: TranscriptStep | undefined): boolean {
     && /\bpermission check failed\b/.test(step.error ?? step.content ?? '');
 }
 
-function completeTool(pending: PendingTool, step: TranscriptStep): void {
-  const { call, rawName } = pending;
+function presentCall(rawName: string, rawInput: Record<string, unknown>): Pick<ToolCallInfo, 'input' | 'name' | 'providerPayload'> {
+  return {
+    input: normalizeAntigravityToolInput(rawName, rawInput),
+    name: normalizeAntigravityToolName(rawName, rawInput),
+    providerPayload: buildAntigravityToolProviderPayload(rawName, rawInput, undefined),
+  };
+}
+
+/** `showsRewrite`: the call already presents the arguments a hook gave it, so the result needs no notice of the change. */
+function completeTool({ call, rawName }: PendingTool, step: TranscriptStep, showsRewrite: boolean): void {
   const text = (step.status === 'ERROR' ? step.error ?? step.content : step.content) ?? '';
   const body = stripAntigravityResultHeader(text).replace(BACKGROUND_INSTRUCTIONS_PATTERN, '');
-  const result = normalizeAntigravityToolResult(rawName, body, { output: body });
-  if (result.content) call.result = result.content;
+  const result = normalizeAntigravityToolResult(rawName, body, { exit_code: step.exit_code, output: body });
+  const content = [showsRewrite ? undefined : readAntigravityHookNotice(text), result.content].filter(Boolean).join('\n\n');
+  if (content) call.result = content;
   if (rawName === 'ask_question') {
-    const answers = decodeQuestionAnswers(pending.rawInput, body);
+    const answers = decodeQuestionAnswers(call.input, body);
     if (answers) call.resolvedAnswers = answers;
   }
   // A RUNNING command, workflow or timer step is one agy moved to the background; the step keeps that status after
@@ -585,6 +597,16 @@ function decodeArguments(args: unknown, encoded: boolean): Record<string, unknow
       return [key, value];
     }
   }));
+}
+
+function parseArguments(json: string | undefined): Record<string, unknown> | undefined {
+  if (!json) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function appendBlock(blocks: ContentBlock[], type: 'text' | 'thinking', content: string): void {
