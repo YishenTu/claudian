@@ -271,7 +271,7 @@ export class SideChatRuntime {
     if (this.state.requiresAction) return 'action-required';
     if (this.isWorking) return 'working';
     if (this.#lastError) return 'error';
-    return this.state.messages.length === 0 ? 'preparing' : 'idle';
+    return 'idle';
   }
 
   get title(): string | null {

@@ -66,6 +66,25 @@ it('lets the layout open a session picked through the real tab command before re
   expect(source.conversationId).toBe('conversation-1');
 });
 
+it('carries the main draft to the next conversation and keeps the side draft with its own', async () => {
+  const { manager } = await createManager();
+  await manager.createTab('one');
+  const image = { id: 'side-image', name: 'side.png', mediaType: 'image/png' as const, data: 'aW1hZ2U=', size: 5, source: 'paste' as const };
+  const drafts = () => manager.getActiveTab()!.controllers.drafts;
+  drafts().restore('main', { content: 'main draft' });
+  drafts().restore('side', { content: 'side draft', images: [image] });
+
+  await manager.openConversation('two');
+  expect(manager.getActiveTab()?.conversationId).toBe('two');
+  expect(drafts().capture('main').content).toBe('main draft');
+  expect(drafts().capture('side')).toEqual({ content: '', images: [] });
+
+  await manager.openConversation('one');
+  expect(manager.getActiveTab()?.conversationId).toBe('one');
+  expect(drafts().capture('main').content).toBe('main draft');
+  expect(drafts().capture('side')).toEqual({ content: 'side draft', images: [image] });
+});
+
 it('reuses an inactive conversation locally and closes another restored tab without assembling it', async () => {
   const { manager, root } = await createManager();
   await manager.restoreState({ openTabs: ['one', 'two', 'three'].map(id => ({ tabId: id, conversationId: id })), activeTabId: 'one' });

@@ -43,6 +43,13 @@ export interface SideChatControllerPresentation {
   readonly fullHeight: FullHeightLease;
 }
 
+interface SideChatStart {
+  phase: 'starting' | 'discarded';
+  /** Null when the child opens for the user to write in. */
+  readonly command: SideChatCommandSubmission | null;
+  pending: Promise<boolean>;
+}
+
 /**
  * Per-main-conversation owner of at most one temporary side chat.
  *
@@ -54,11 +61,7 @@ export class SideChatController {
   #runtime: SideChatRuntime | null = null;
   #presentation: (SideChatControllerPresentation & { panel?: SideChatPanel; mainPlaceholder?: string }) | null = null;
   #collapsedHost: HTMLElement | null = null;
-  #start: {
-    phase: 'starting' | 'discarded';
-    command: SideChatCommandSubmission;
-    pending: Promise<boolean>;
-  } | null = null;
+  #start: SideChatStart | null = null;
   readonly #disposal = new AsyncDisposal();
 
   constructor(private readonly deps: SideChatControllerDeps) {}
@@ -158,15 +161,25 @@ export class SideChatController {
       return true;
     }
 
-    const pending = this.#startSideChat(command);
-    this.#start = { phase: 'starting', command, pending };
-    this.deps.onStatusChanged?.();
-    try {
-      return await pending;
-    } finally {
-      if (this.#start?.command === command) this.#start = null;
-      this.deps.onStatusChanged?.();
+    return this.#admitStart(command);
+  }
+
+  /**
+   * Shows the side composer, first creating a child that waits for its first question if there is none.
+   * Returns whether the attached composer now writes to it.
+   */
+  async open(): Promise<boolean> {
+    if (this.#runtime) {
+      this.#setExpanded(true);
+    } else {
+      if (this.#disposal.started) return false;
+      if (this.#isStarting) {
+        new Notice(t('chat.sideChat.alreadyExists'));
+        return false;
+      }
+      await this.#admitStart(null);
     }
+    return this.destination === 'side';
   }
 
   /** Returns false when the child could not accept the turn, so the draft survives. */
@@ -187,7 +200,7 @@ export class SideChatController {
   }
 
   cancelSide(): void {
-    this.#start?.command.cancel();
+    this.#start?.command?.cancel();
     this.#runtime?.cancel();
   }
 
@@ -251,18 +264,33 @@ export class SideChatController {
     const start = this.#start;
     if (!start) return;
     start.phase = 'discarded';
-    start.command.cancel();
+    start.command?.cancel();
     return start.pending;
   }
 
-  async #startSideChat(
-    command: SideChatCommandSubmission,
-  ): Promise<boolean> {
+  async #admitStart(command: SideChatCommandSubmission | null): Promise<boolean> {
+    const start: SideChatStart = { phase: 'starting', command, pending: Promise.resolve(false) };
+    this.#start = start;
+    start.pending = this.#startSideChat(start);
+    this.deps.onStatusChanged?.();
+    try {
+      return await start.pending;
+    } finally {
+      if (this.#start === start) this.#start = null;
+      this.deps.onStatusChanged?.();
+    }
+  }
+
+  async #startSideChat(start: SideChatStart): Promise<boolean> {
+    const { command } = start;
     const parent = this.deps.parent;
+    const presentation = this.#presentation;
     let transferred = false;
     try {
       const capture = await parent.captureForkSource();
-      if (this.#start?.command !== command || this.#start.phase === 'discarded') return false;
+      if (this.#start !== start || start.phase === 'discarded') return false;
+      // Without a command, only the composer that asked has a use for the child.
+      if (!command && this.#presentation !== presentation) return false;
       if (!capture.ok) {
         new Notice(describeUnavailable(capture.reason));
         return false;
@@ -282,7 +310,7 @@ export class SideChatController {
       this.deps.drafts.changeDestination(() => this.#createRuntime(source));
       this.deps.onDestinationChanged();
       transferred = true;
-      await this.#runtime!.submit(command);
+      if (command) await this.#runtime!.submit(command);
       return true;
     } catch (error) {
       new Notice(t('chat.sideChat.startFailed', {
@@ -290,7 +318,7 @@ export class SideChatController {
       }));
       return false;
     } finally {
-      if (!transferred) {
+      if (command && !transferred) {
         command.cancel();
         await command.settled;
       }
@@ -396,10 +424,10 @@ export class SideChatController {
     if (isSide) {
       presentation.mainPlaceholder ??= inputEl.placeholder;
       inputEl.placeholder = t('chat.sideChat.placeholder');
-      inputEl.setAttribute('aria-label', t('chat.sideChat.composerLabel'));
+      inputEl.setAccessibleName?.(t('chat.sideChat.composerLabel'));
     } else {
       if (presentation.mainPlaceholder !== undefined) inputEl.placeholder = presentation.mainPlaceholder;
-      inputEl.removeAttribute('aria-label');
+      inputEl.setAccessibleName?.(null);
     }
   }
 

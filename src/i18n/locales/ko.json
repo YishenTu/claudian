@@ -119,7 +119,8 @@
       "reconcileFailed": "대화 분기를 동기화하지 못했습니다: {error}"
     },
     "quote": {
-      "buttonLabel": "인용"
+      "buttonLabel": "인용",
+      "sideChatLabel": "사이드 채팅에서 질문"
     },
     "codeBlock": {
       "copyAriaLabel": "{language} 코드 복사",
@@ -157,7 +158,6 @@
       "collapse": "접기",
       "fullHeight": "전체 높이",
       "discard": "버리기",
-      "statusPreparing": "준비 중",
       "statusQueued": "{count}개 대기 중",
       "statusWorking": "작업 중",
       "statusError": "확인 필요",

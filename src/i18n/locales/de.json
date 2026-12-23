@@ -119,7 +119,8 @@
       "reconcileFailed": "Konversationszweig konnte nicht abgeglichen werden: {error}"
     },
     "quote": {
-      "buttonLabel": "Zitieren"
+      "buttonLabel": "Zitieren",
+      "sideChatLabel": "Im Nebenchat fragen"
     },
     "codeBlock": {
       "copyAriaLabel": "{language}-Code kopieren",
@@ -157,7 +158,6 @@
       "collapse": "Einklappen",
       "fullHeight": "Volle Höhe",
       "discard": "Verwerfen",
-      "statusPreparing": "Wird vorbereitet",
       "statusQueued": "{count} in Warteschlange",
       "statusWorking": "Arbeitet",
       "statusError": "Benötigt Aufmerksamkeit",

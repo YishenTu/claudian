@@ -119,7 +119,8 @@
       "reconcileFailed": "Could not reconcile conversation branch: {error}"
     },
     "quote": {
-      "buttonLabel": "Quote"
+      "buttonLabel": "Quote",
+      "sideChatLabel": "Ask in side chat"
     },
     "codeBlock": {
       "copyAriaLabel": "Copy {language} code",
@@ -157,7 +158,6 @@
       "collapse": "Collapse",
       "fullHeight": "Full height",
       "discard": "Discard",
-      "statusPreparing": "Preparing",
       "statusQueued": "{count} queued",
       "statusWorking": "Working",
       "statusError": "Needs attention",

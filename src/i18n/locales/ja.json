@@ -119,7 +119,8 @@
       "reconcileFailed": "会話の分岐を同期できませんでした：{error}"
     },
     "quote": {
-      "buttonLabel": "引用"
+      "buttonLabel": "引用",
+      "sideChatLabel": "サイドチャットで質問"
     },
     "codeBlock": {
       "copyAriaLabel": "{language} のコードをコピー",
@@ -157,7 +158,6 @@
       "collapse": "折りたたむ",
       "fullHeight": "高さを最大化",
       "discard": "破棄",
-      "statusPreparing": "準備中",
       "statusQueued": "{count} 件待機中",
       "statusWorking": "実行中",
       "statusError": "要確認",

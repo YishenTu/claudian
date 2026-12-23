@@ -138,7 +138,7 @@ export class SideChatPanel {
     this.#titleEl.setAttribute('title', title);
     this.#statusToggleEl.setAttribute('title', label ? `${title} · ${label}` : title);
     if (this.rootEl.getAttribute('data-side-chat-status') !== status) {
-      setIcon(this.#statusIconEl, status === 'working' || status === 'preparing'
+      setIcon(this.#statusIconEl, status === 'working'
         ? 'loader-circle'
         : status === 'action-required' || status === 'error'
           ? 'circle-alert'
@@ -178,8 +178,6 @@ export class SideChatPanel {
 
 function describeStatus(status: SideChatStatus, error?: string | null): string {
   switch (status) {
-    case 'preparing':
-      return t('chat.sideChat.statusPreparing');
     case 'working':
       return t('chat.sideChat.statusWorking');
     case 'action-required':

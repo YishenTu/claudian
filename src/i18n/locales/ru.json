@@ -119,7 +119,8 @@
       "reconcileFailed": "Не удалось синхронизировать ветку разговора: {error}"
     },
     "quote": {
-      "buttonLabel": "Цитировать"
+      "buttonLabel": "Цитировать",
+      "sideChatLabel": "Спросить в дополнительном чате"
     },
     "codeBlock": {
       "copyAriaLabel": "Копировать код {language}",
@@ -157,7 +158,6 @@
       "collapse": "Свернуть",
       "fullHeight": "Во всю высоту",
       "discard": "Сбросить",
-      "statusPreparing": "Подготовка",
       "statusQueued": "В очереди: {count}",
       "statusWorking": "Работает",
       "statusError": "Требует внимания",

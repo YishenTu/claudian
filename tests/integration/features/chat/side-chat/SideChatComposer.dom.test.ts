@@ -50,7 +50,6 @@ it('opens expanded with a joined border, then collapses to an idle chip over the
   expect(harness.composerEl.classList.contains('claudian-side-chat-expanded')).toBe(true);
   expect(harness.controller.destination).toBe('side');
   expect(harness.inputEl.placeholder).toBe('Ask a follow-up in the side chat');
-  expect(harness.inputEl.getAttribute('aria-label')).toBe('Side chat message');
   expect(await axe(harness.composerEl)).toHaveNoViolations();
 
   const collapse = within(panel as HTMLElement).getByRole('button', { name: 'Collapse' });
@@ -64,7 +63,6 @@ it('opens expanded with a joined border, then collapses to an idle chip over the
   expect(harness.controller.destination).toBe('main');
   expect(harness.composerEl.classList.contains('claudian-side-chat-expanded')).toBe(false);
   expect(harness.inputEl.placeholder).toBe('Ask to make changes');
-  expect(harness.inputEl.hasAttribute('aria-label')).toBe(false);
   expect(harness.destinationChanges).toEqual(['side', 'main']);
   const statusToggle = screen.getByRole('button', { name: 'Side chat' });
   expect(statusToggle.getAttribute('aria-expanded')).toBe('false');

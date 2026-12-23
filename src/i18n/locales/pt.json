@@ -119,7 +119,8 @@
       "reconcileFailed": "Não foi possível sincronizar o ramo da conversa: {error}"
     },
     "quote": {
-      "buttonLabel": "Citar"
+      "buttonLabel": "Citar",
+      "sideChatLabel": "Perguntar na conversa lateral"
     },
     "codeBlock": {
       "copyAriaLabel": "Copiar código {language}",
@@ -157,7 +158,6 @@
       "collapse": "Recolher",
       "fullHeight": "Altura total",
       "discard": "Descartar",
-      "statusPreparing": "Preparando",
       "statusQueued": "{count} na fila",
       "statusWorking": "Trabalhando",
       "statusError": "Requer atenção",

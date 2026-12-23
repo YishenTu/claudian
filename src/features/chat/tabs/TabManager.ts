@@ -545,6 +545,7 @@ export class TabManager implements TabManagerInterface {
         throw error;
       }
       if (options.parkSourceDrafts) this.drafts.leavePreview(source);
+      else this.drafts.leaveSession(source);
       this.drafts.commit(target);
       // Membership has committed. Cleanup or observer failures cannot retract the new binding.
       try { await destroyTab(source); } catch (error) {

@@ -119,7 +119,8 @@
       "reconcileFailed": "Impossible de synchroniser la branche de la conversation : {error}"
     },
     "quote": {
-      "buttonLabel": "Citer"
+      "buttonLabel": "Citer",
+      "sideChatLabel": "Demander dans la conversation annexe"
     },
     "codeBlock": {
       "copyAriaLabel": "Copier le code {language}",
@@ -157,7 +158,6 @@
       "collapse": "Réduire",
       "fullHeight": "Pleine hauteur",
       "discard": "Abandonner",
-      "statusPreparing": "Préparation",
       "statusQueued": "{count} en attente",
       "statusWorking": "En cours",
       "statusError": "Attention requise",

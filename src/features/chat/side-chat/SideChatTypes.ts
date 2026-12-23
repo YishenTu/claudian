@@ -6,15 +6,14 @@ import type { SessionInstructions } from '@/features/chat/execution/SessionInstr
 export type SideChatDestination = 'main' | 'side';
 
 export type SideChatStatus =
-  | 'preparing'
   | 'idle'
   | 'working'
   | 'error'
   | 'action-required';
 
 /**
- * Frozen source captured when a nonempty side command is submitted. It is never
- * refreshed from a later main checkpoint.
+ * Frozen source captured when the side chat is opened, by a nonempty side command or
+ * for the user to write in. It is never refreshed from a later main checkpoint.
  */
 export interface SideChatSource {
   readonly providerId: ProviderId;

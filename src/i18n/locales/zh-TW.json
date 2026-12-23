@@ -119,7 +119,8 @@
       "reconcileFailed": "無法同步對話分支：{error}"
     },
     "quote": {
-      "buttonLabel": "引用"
+      "buttonLabel": "引用",
+      "sideChatLabel": "在側邊對話中提問"
     },
     "codeBlock": {
       "copyAriaLabel": "複製 {language} 程式碼",
@@ -157,7 +158,6 @@
       "collapse": "收合",
       "fullHeight": "全高顯示",
       "discard": "捨棄",
-      "statusPreparing": "準備中",
       "statusQueued": "{count} 則排隊中",
       "statusWorking": "處理中",
       "statusError": "需要處理",

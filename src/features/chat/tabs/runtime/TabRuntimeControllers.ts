@@ -1,5 +1,6 @@
 import type { Component } from 'obsidian';
 
+import { isSideChatCommandSupported } from '@/core/commands/builtInCommands';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
@@ -90,6 +91,16 @@ export function buildTabRuntimeControllers(
     onQuote: (text) => {
       runtimeRef.requirePublished().session.claimUserOwnership();
       appendQuoteToComposer(dom.inputEl, formatSelectionQuote(text));
+    },
+    sideChat: {
+      label: t('chat.quote.sideChatLabel'),
+      isAvailable: () => isSideChatCommandSupported(getSessionCapabilities(core, plugin)),
+      onAsk: (text) => {
+        runtimeRef.requirePublished().session.claimUserOwnership();
+        void sideChatController.open().then(opened => {
+          if (opened) appendQuoteToComposer(dom.inputEl, formatSelectionQuote(text));
+        });
+      },
     },
   });
   options.registerCleanup('tab message quote controller', () => messageQuoteController.dispose());

@@ -25,11 +25,8 @@ export class DraftLifecycle {
 
   /** Stage the input before publication. Rollback can discard the target without consuming either store. */
   prepare(tab: AssembledTabRuntime, request?: DraftRequest, carryFrom?: AssembledTabRuntime): void {
-    if (carryFrom) {
-      for (const destination of ['main', 'side'] as const) {
-        tab.controllers.drafts.restore(destination, carryFrom.controllers.drafts.capture(destination), { merge: true });
-      }
-    }
+    // The side draft belongs to the source session's side chat; `leaveSession` keeps it there.
+    if (carryFrom) tab.controllers.drafts.restore('main', carryFrom.controllers.drafts.capture('main'), { merge: true });
     this.#parked.restoreInto(tab);
     if (!request || request.kind === 'resume' || tab.conversationId) return;
     const { linkedContentPath, projectId } = request.kind === 'fresh' ? request.options : request.seed ?? {};
@@ -66,6 +63,11 @@ export class DraftLifecycle {
 
   park(tab: AssembledTabRuntime): void {
     this.#parked.park(tab);
+  }
+
+  /** A compact tab took its main draft to another session; the side draft waits with the side chat it was written for. */
+  leaveSession(tab: AssembledTabRuntime): void {
+    this.#parked.park(tab, ['side']);
   }
 
   compactRuntime(tabId: TabId): ChatSessionRuntime | undefined {
