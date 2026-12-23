@@ -246,9 +246,10 @@ it.each(REGISTRY_VERSIONS)('keeps profile-enabled Computer Use tools and guidanc
           const other = { name: 'other', provider: 'filesystem' };
           agent.skills = [{ name: 'computer-use', provider: 'dsh-cua' }, other];
           skills.builtIn = await native.skillCatalog(agent);
+          skills.invokedBuiltIn = (await native.loadSkill(agent, 'computer-use'))?.provider;
           agent.skills = [{ name: 'computer-use', provider: 'filesystem' }, other];
           skills.project = await native.skillCatalog(agent);
-          skills.invoked = (await native.loadSkill(agent, 'computer-use'))?.provider;
+          skills.invokedProject = (await native.loadSkill(agent, 'computer-use'))?.provider;
         }
         results[id] = {
           ...skills,
@@ -262,7 +263,7 @@ it.each(REGISTRY_VERSIONS)('keeps profile-enabled Computer Use tools and guidanc
     const readTools = ['read', 'read_image', 'glob', 'grep'];
     const chatTools = [...readTools, 'write', 'cua_run_code'];
     const skills = (builtIn: string[]) => version === '0.3.0-rc.5'
-      ? { builtIn, project: ['computer-use', 'other'], invoked: 'filesystem' } : {};
+      ? { builtIn, invokedBuiltIn: 'dsh-cua', project: ['computer-use', 'other'], invokedProject: 'filesystem' } : {};
     const chat = {
       ...skills(['computer-use', 'other']),
       declared: chatTools, callable: chatTools,
