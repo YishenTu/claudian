@@ -41,6 +41,8 @@ export interface ProviderExecutionSession {
   getSnapshot(): ProviderSessionSnapshot;
   /** Native work that outlives a requested turn prevents idle session release. */
   hasBackgroundWork?(): boolean;
+  /** Temporary native constraint on starting a mailbox turn. Publish a session state change when it clears. */
+  blocksSessionMessage?(permissionMode?: string): boolean;
   /** Native work that dies with the session, such as a background shell, prevents idle release without making the conversation busy. */
   blocksIdleRelease?(): boolean;
   /** Recent denied actions eligible for an explicit user-approved retry in this session. */

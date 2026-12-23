@@ -130,13 +130,23 @@ export default class ClaudianPlugin extends Plugin {
     | null = null;
   private appProcessQuitRef: EventRef | null = null;
 
+  private readonly onAppExit = () => {
+    // Record unsent messages synchronously. Obsidian skips plugin unload on reload and quit.
+    try {
+      this.sessionMessaging?.beginShutdown();
+      this.sessionRuntimes?.beginShutdown();
+    } finally {
+      terminateAppProcesses();
+    }
+  };
+
   async onload() {
     StartupProfiler.startOnload();
     // Obsidian unloads no plugin on quit or reload, so launched processes end from hooks that still run.
     // `pagehide` runs at both, unlike `beforeunload`, which also fires for a link navigation Obsidian cancels;
     // workspace `quit` covers a quit whose save task never settles, where the page is never hidden.
-    window.addEventListener('pagehide', terminateAppProcesses);
-    this.appProcessQuitRef = this.app.workspace.on('quit', () => terminateAppProcesses());
+    window.addEventListener('pagehide', this.onAppExit);
+    this.appProcessQuitRef = this.app.workspace.on('quit', this.onAppExit);
     try {
       this.applicationLoad = StartupProfiler.runAsync('settings-load', () => this.loadApplication());
       try {
@@ -243,7 +253,7 @@ export default class ClaudianPlugin extends Plugin {
 
   onunload(): void {
     this.lifetime.abort();
-    window.removeEventListener('pagehide', terminateAppProcesses);
+    window.removeEventListener('pagehide', this.onAppExit);
     if (this.appProcessQuitRef) this.app.workspace.offref(this.appProcessQuitRef);
     this.appProcessQuitRef = null;
     this.fenceLoadedDomains();

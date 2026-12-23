@@ -296,6 +296,8 @@ export type ProviderBackgroundTurnStartedEvent = ProviderEventBase<
     readonly nativeTurnId?: string;
     readonly providerSessionId?: string;
     readonly snapshotRevision?: number;
+    /** A child scope carries its own output or interactions without occupying the main turn. */
+    readonly subagentId?: string;
     /** Scopes an out-of-turn interaction without reserving transcript output or recording activity. */
     readonly interactionOnly?: boolean;
   };

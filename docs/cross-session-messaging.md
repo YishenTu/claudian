@@ -39,7 +39,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 
 | `mode` | Behavior | Status |
 |---|---|---|
-| `queue` (default) | Starts a turn in the recipient, or waits until the recipient finishes its current work. | `started`, `queued` |
+| `queue` (default) | Starts a turn or waits for the current reply and your queued input. Background tasks can continue. | `started`, `queued` |
 | `steer` | Joins the recipient's running turn. Without a turn to join, or while the recipient waits for your answer to a prompt, it is queued instead. | `steered`, `uncertain`, or the `queue` statuses |
 | `interrupt` | Stops the recipient's work like the Stop button, then delivers this message first. | `interrupted`, or the `queue` statuses when nothing was running |
 
@@ -89,11 +89,15 @@ A reasoning level chosen by an agent is saved with that session and leaves your 
 
 ## How messages are delivered
 
-Each session has its own mailbox. A queued message waits until the recipient is free: no running turn, no queued input from you, no background work, and no question or approval waiting for your answer. Your queued input always goes first.
+Each session has its own mailbox. A queued message waits for the current turn, including an automatic reply, and any question or approval awaiting your answer. Your queued input always goes first. Background subagents, shell tasks and side chats can keep running between turns. If a provider needs to finish stopping, apply a permission change or restart after an external history change before it can take a new prompt, the message waits.
+
+`started` means the mailbox began preparing the message. `queued` means the mailbox accepted it to send later. Neither confirms that the provider received it.
+
+If Claudian drops a message before delivery, the sender's next successful session tool call includes `undeliveredMessages`, for example `[{"sessionId":"recipient-id","count":2}]`. The report appears once. It survives a normal Obsidian reload or quit in the same vault on the same device. Claudian saves only recipient IDs and counts for each sender. It does not replay pending messages or report a message as lost when delivery is uncertain.
 
 - Messages are delivered one per turn, in arrival order, and are never merged with each other or put into the composer. Interrupts go ahead of ordinary messages, the newest first.
 - A recipient that isn't open in a tab is loaded in the background without opening one.
-- Stopping a session, or archiving or deleting it, drops its pending messages. Claudian shows a notice naming the senders whose messages could not be delivered.
+- Stopping, archiving or deleting a session drops its pending messages. So does shutting down Claudian. Claudian shows a notice naming the senders whose messages could not be delivered.
 - A message from another session does not clear the recipient's unread mark.
 - If the recipient asks for a permission or a question during the turn, the turn waits until you answer on screen.
 

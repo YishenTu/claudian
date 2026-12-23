@@ -393,6 +393,27 @@ it('refuses a send through a provider session that cannot release yet and replac
   await destroyTab(second);
 });
 
+it('queues mailbox input while a native task prevents replacement after an external history change', async () => {
+  const s = await setupRevisionedSession();
+  s.provider.liveNativeTask = true;
+  await s.detach();
+  s.continueElsewhere();
+  const requested = s.h.backend.nextRequest(() => true);
+  const status = await s.h.messaging.sendAsUser('conversation', { text: 'Continue after CLI' });
+  expect(status).toBe('queued');
+  expect(s.provider.requests).toHaveLength(0);
+  expect(s.provider.disposeCalls).toBe(0);
+  s.provider.liveNativeTask = false;
+  s.provider.emitSessionEvent({ type: 'background_tasks_changed' });
+  const request = await requested;
+  expect(request.input).toEqual([{ type: 'text', text: 'Continue after CLI' }]);
+  expect(s.provider.disposeCalls).toBe(1);
+  expect(s.h.backend.latest).not.toBe(s.provider);
+  expect(s.runtime.model.state.messages.some(message => message.content === 'Reply from the CLI')).toBe(true);
+  s.h.backend.latest.complete();
+  await s.runtime.turns.drain();
+});
+
 it('counts a provider-started background turn as its own work, so a send during its live task still reaches the session', async () => {
   const s = await setupRevisionedSession();
   // A task notification: the provider writes and starts the turn before Claudian observes it.

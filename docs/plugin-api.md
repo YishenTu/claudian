@@ -189,7 +189,7 @@ The text arrives as an ordinary user prompt and bypasses composer processing, as
 
 | `mode` | Behavior | Status |
 |---|---|---|
-| `queue` (default) | Starts a turn, or waits until the session finishes its current work and the user's queued input. | `started`, `queued` |
+| `queue` (default) | Starts a turn or waits for the current reply, pending interactions and the user's queued input. Background tasks can continue. | `started`, `queued` |
 | `steer` | Joins the running turn. Without a turn to join, it is queued instead. | `steered`, `uncertain`, or the `queue` statuses |
 | `interrupt` | Stops the session's work like the Stop button, then delivers the text first. | `interrupted`, or the `queue` statuses when nothing was running |
 
