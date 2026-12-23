@@ -1,13 +1,12 @@
-import type { ComposerDestination, ComposerDrafts } from '@/features/chat/composer/ComposerDraftController';
+import type { ComposerDrafts } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 
 const DESTINATIONS = ['main', 'side'] as const;
 
-function captureDrafts(tab: AssembledTabRuntime, destinations: readonly ComposerDestination[] = DESTINATIONS): ComposerDrafts | null {
-  const capture = (destination: ComposerDestination) => destinations.includes(destination)
-    ? tab.controllers.drafts.capture(destination) : { content: '', images: [] };
-  const held = { main: capture('main'), side: capture('side') };
+function captureDrafts(tab: AssembledTabRuntime): ComposerDrafts | null {
+  const { drafts } = tab.controllers;
+  const held = { main: drafts.capture('main'), side: drafts.capture('side') };
   return DESTINATIONS.some(destination => held[destination].content.trim() || held[destination].images.length > 0)
     ? held : null;
 }
@@ -31,8 +30,8 @@ export class ParkedDrafts {
   }
 
   /** Holds `tab`'s unsent text for its session, replacing what was held for it. */
-  park(tab: AssembledTabRuntime, destinations?: readonly ComposerDestination[]): void {
-    const held = captureDrafts(tab, destinations);
+  park(tab: AssembledTabRuntime): void {
+    const held = captureDrafts(tab);
     const { conversationId, session: { runtime } } = tab;
     if (conversationId) {
       if (held) this.#byConversation.set(conversationId, held);

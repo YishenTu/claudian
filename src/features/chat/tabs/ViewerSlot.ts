@@ -198,7 +198,7 @@ export class ViewerSlot {
       }
     }
     drafts.resumePreview(tab);
-    for (const preview of previous) drafts.leavePreview(preview);
+    for (const preview of previous) drafts.leaveSession(preview);
     await this.#closePreviews(tab.id);
     return tab;
   }

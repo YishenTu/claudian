@@ -25,7 +25,7 @@ export class DraftLifecycle {
 
   /** Stage the input before publication. Rollback can discard the target without consuming either store. */
   prepare(tab: AssembledTabRuntime, request?: DraftRequest, carryFrom?: AssembledTabRuntime): void {
-    // The side draft belongs to the source session's side chat; `leaveSession` keeps it there.
+    // A side draft never moves: it was written for the source session's side chat.
     if (carryFrom) tab.controllers.drafts.restore('main', carryFrom.controllers.drafts.capture('main'), { merge: true });
     this.#parked.restoreInto(tab);
     if (!request || request.kind === 'resume' || tab.conversationId) return;
@@ -65,11 +65,6 @@ export class DraftLifecycle {
     this.#parked.park(tab);
   }
 
-  /** A compact tab took its main draft to another session; the side draft waits with the side chat it was written for. */
-  leaveSession(tab: AssembledTabRuntime): void {
-    this.#parked.park(tab, ['side']);
-  }
-
   compactRuntime(tabId: TabId): ChatSessionRuntime | undefined {
     return this.#compact.get(tabId)?.runtime;
   }
@@ -92,8 +87,11 @@ export class DraftLifecycle {
     return this.#wide?.runtime;
   }
 
-  /** Only replace New's previous target after the incoming presentation commits. */
-  leavePreview(tab: AssembledTabRuntime): void {
+  /**
+   * Leaves the text with the session `tab` showed. Call it once the incoming presentation commits: a blank
+   * session then replaces New's previous target.
+   */
+  leaveSession(tab: AssembledTabRuntime): void {
     this.park(tab);
     if (tab.conversationId || this.#wide?.runtime === tab.session.runtime) return;
     this.retireWideDraft();

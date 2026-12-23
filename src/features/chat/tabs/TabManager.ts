@@ -529,7 +529,11 @@ export class TabManager implements TabManagerInterface {
       target.session.setLabel(source.label ?? null);
       // A branch preview's prefilled prompt belongs to the source transcript; restore the user's own draft first.
       source.controllers.conversationController.cancelBranchDraft();
-      this.drafts.prepare(target, { kind: 'new', seed: options.seed }, options.parkSourceDrafts ? undefined : source);
+      // Unsent text stays with its conversation. A main draft moves along only when nothing could show it
+      // again: compact keeps no way back to a never-sent blank session, and a deleted conversation has none.
+      const carriesDraft = !options.parkSourceDrafts
+        && !(source.conversationId && this.plugin.getConversationMetadata(source.conversationId));
+      this.drafts.prepare(target, { kind: 'new', seed: options.seed }, carriesDraft ? source : undefined);
       const wasActive = this.membership.getActiveTabId() === source.id;
       if (wasActive) deactivateTab(source);
       this.membership.install(target);
@@ -544,8 +548,7 @@ export class TabManager implements TabManagerInterface {
         }
         throw error;
       }
-      if (options.parkSourceDrafts) this.drafts.leavePreview(source);
-      else this.drafts.leaveSession(source);
+      if (!carriesDraft) this.drafts.leaveSession(source);
       this.drafts.commit(target);
       // Membership has committed. Cleanup or observer failures cannot retract the new binding.
       try { await destroyTab(source); } catch (error) {

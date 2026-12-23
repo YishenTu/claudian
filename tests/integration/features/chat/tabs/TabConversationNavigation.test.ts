@@ -66,36 +66,52 @@ it('lets the layout open a session picked through the real tab command before re
   expect(source.conversationId).toBe('conversation-1');
 });
 
-it('carries the main draft to the next conversation and keeps the side draft with its own', async () => {
+it('keeps each conversation\'s unsent main and side drafts with it while one tab shows them in turn', async () => {
   const { manager } = await createManager();
   await manager.createTab('one');
-  const image = { id: 'side-image', name: 'side.png', mediaType: 'image/png' as const, data: 'aW1hZ2U=', size: 5, source: 'paste' as const };
+  const image = { id: 'draft-image', name: 'draft.png', mediaType: 'image/png' as const, data: 'aW1hZ2U=', size: 5, source: 'paste' as const };
   const drafts = () => manager.getActiveTab()!.controllers.drafts;
-  drafts().restore('main', { content: 'main draft' });
+  const blank = { content: '', images: [] };
+  drafts().restore('main', { content: 'first draft', images: [image] });
+  drafts().prefillCommand('/side > quote');
   drafts().restore('side', { content: 'side draft', images: [image] });
 
   await manager.openConversation('two');
   expect(manager.getActiveTab()?.conversationId).toBe('two');
-  expect(drafts().capture('main').content).toBe('main draft');
-  expect(drafts().capture('side')).toEqual({ content: '', images: [] });
+  expect([drafts().capture('main'), drafts().capture('side')]).toEqual([blank, blank]);
+  drafts().restore('main', { content: 'second draft' });
 
   await manager.openConversation('one');
   expect(manager.getActiveTab()?.conversationId).toBe('one');
-  expect(drafts().capture('main').content).toBe('main draft');
   expect(drafts().capture('side')).toEqual({ content: 'side draft', images: [image] });
+  // The draft set aside for the command returns with it.
+  expect(drafts().consume('main').content).toBe('/side > quote');
+  expect(drafts().capture('main')).toEqual({ content: 'first draft', images: [image] });
+
+  await manager.createNewConversation();
+  expect(manager.getActiveTab()?.conversationId).toBeNull();
+  expect(drafts().capture('main')).toEqual(blank);
+  await manager.openConversation('two');
+  expect(drafts().capture('main').content).toBe('second draft');
+  expect(manager.getTabCount()).toBe(1);
 });
 
-it('carries the draft a prefilled command set aside to the next conversation', async () => {
-  const { manager } = await createManager();
-  await manager.createTab('one');
+it.each(['a chat that was never sent', 'a deleted conversation'])('moves the main draft with the tab when it leaves %s', async source => {
+  let deleted = false;
+  const lookup = (id: string) => deleted && id === 'one' ? null : conversationRecord(id);
+  const { manager } = await createManager(await createPlugin({ getConversationMetadata: lookup, getConversationById: async id => lookup(id) }));
   const drafts = () => manager.getActiveTab()!.controllers.drafts;
-  drafts().restore('main', { content: 'main draft' });
-  drafts().prefillCommand('/side > quote');
+  const neverSent = source === 'a chat that was never sent';
+  await manager.createTab(neverSent ? null : 'one');
+  drafts().restore('main', { content: 'unsent draft' });
 
-  await manager.openConversation('two');
-  expect(manager.getActiveTab()?.conversationId).toBe('two');
-  expect(drafts().consume('main').content).toBe('/side > quote');
-  expect(drafts().capture('main').content).toBe('main draft');
+  if (neverSent) await manager.openConversation('two');
+  else {
+    deleted = true;
+    await manager.resetConversationTabs('one');
+  }
+  expect(manager.getActiveTab()?.conversationId).toBe(neverSent ? 'two' : null);
+  expect(drafts().capture('main').content).toBe('unsent draft');
 });
 
 it('reuses an inactive conversation locally and closes another restored tab without assembling it', async () => {
