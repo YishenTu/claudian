@@ -3,7 +3,7 @@
 ## Creation and resume
 
 - Target current agy. Authentication is native. Never call ACP `authenticate` or store Google credentials. Point authentication failures to `agy acp --login`.
-- agy's ACP server lacks ephemeral sessions and fast mode. Keep side-chat forks persistent.
+- agy's ACP server lacks ephemeral sessions, session delete and fast mode. On disposal, once agy's process has stopped, run `agy conversations clean --yes <id>` for each session created with `disabled-if-supported` or an ephemeral lifecycle under `provider-default`, including side-chat forks. Use the launch context that created it. Never pass a resumed session or a fork's source. The command keeps transcripts and refuses every id if one is unknown.
 - Never fall back from `session/resume` to `session/load`. Earlier agy builds could acknowledge a nonexistent id and fail only at the next prompt. Older `historySessionId` locators remain readable because transcripts can outlive the session database.
 - Resolve the store from HOME, USERPROFILE on Windows or the distro's Linux HOME read inside WSL. Under WSL map only agy's top-level `Path`, `AbsolutePath` and `Cwd` arguments, ACP locations and diff paths to host paths, live and in history. Leave nested MCP arguments literal.
 - Keep the default agent for main chat so its persona, rules, tools and subagents survive. Send the current prompt only as `_meta.antigravity.systemPrompt.append` on every resume. An append on `session/new` persists and stacks with later appends. Resume immediately after creation and again before the next turn when instructions change.
