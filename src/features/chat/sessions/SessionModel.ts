@@ -4,7 +4,8 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { TitleGenerationService } from '@/core/providers/types';
 import type { ChatMessage, SubagentInfo, ToolCallInfo } from '@/core/types';
-import { type BackgroundTaskList, projectBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
+import { agentKey, type BackgroundTaskList, projectBackgroundTasks } from '@/features/chat/background-tasks/ChatBackgroundTask';
+import type { LinkedSession } from '@/features/chat/background-tasks/LinkedSession';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftView } from '@/features/chat/composer/ComposerDraftController';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
@@ -241,26 +242,26 @@ export class SessionModel {
     return requested === null ? null : Math.min(requested, this.events.settledTranscriptEnd(messages));
   }
 
-  /** The provider's live work merged with the agents this transcript records. */
-  get backgroundTasks(): BackgroundTaskList {
-    const list = projectBackgroundTasks(this.session.providerBackgroundTasks, this.#transcriptAgents(), id => this.subagentManager.isTracking(id));
+  /** The provider's live work merged with the agents this transcript records and the sessions its host links to it. */
+  listBackgroundTasks(linked: readonly LinkedSession[]): BackgroundTaskList {
+    const list = projectBackgroundTasks(this.session.providerBackgroundTasks, this.#transcriptAgents(), id => this.subagentManager.isTracking(id), linked);
     if (this.#cleared.size === 0) return list;
-    return { ...list, finished: list.finished.filter(task => task.agent === null || this.#cleared.get(task.agent) !== task.run) };
+    return { ...list, finished: list.finished.filter(task => this.#cleared.get(task.key) !== task.run) };
   }
 
   /**
-   * Finished agents the user cleared from the list, by identity, with the run each had then. A later
-   * run lists the agent again. Kept for this session only: the transcript stays the record.
+   * Finished agents and resting sessions the user cleared from the list, by row key, with the run each
+   * had then. A later run lists it again. Kept for this session only: the transcript stays the record.
    */
   readonly #cleared = new Map<string, string | null>();
 
-  clearFinished(): void {
-    for (const task of this.backgroundTasks.finished) if (task.agent !== null) this.#cleared.set(task.agent, task.run);
+  clearFinished(linked: readonly LinkedSession[]): void {
+    for (const task of this.listBackgroundTasks(linked).finished) this.#cleared.set(task.key, task.run);
     this.publish('tasks');
   }
 
   restoreAgent(identity: string): void {
-    if (this.#cleared.delete(identity)) this.publish('tasks');
+    if (this.#cleared.delete(agentKey({ identity }))) this.publish('tasks');
   }
 
   /**

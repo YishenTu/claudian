@@ -1,57 +1,77 @@
 import type { ProviderBackgroundTask, ProviderBackgroundTaskKind } from '@/core/execution';
 import type { SubagentInfo } from '@/core/types';
+import type { LinkedSession } from '@/features/chat/background-tasks/LinkedSession';
 import type { TranscriptAgent } from '@/features/chat/rendering/subagents/transcriptAgents';
 
 /**
  * Who runs the task and answers for it. The bound provider session reports live tasks and stops
  * them; the transcript records agents the provider does not list, which have no Stop of their own.
+ * A linked session runs on its own and answers for itself.
  */
 export type ChatBackgroundTaskOrigin =
   | { readonly kind: 'provider'; readonly taskId: string }
-  | { readonly kind: 'transcript' };
+  | { readonly kind: 'transcript' }
+  | { readonly kind: 'session'; readonly sessionId: string; readonly relation: LinkedSession['relation']; readonly canStop: boolean };
 
 /** A finished agent's outcome; `orphaned` when its record says running but nothing tracks it. */
 export type FinishedAgentStatus = 'completed' | 'error' | 'cancelled' | 'orphaned';
 
+/** How a linked session that is not working rests; it can always work again. */
+export type RestingSessionStatus = 'error' | 'unread' | 'idle';
+
 export type ChatBackgroundTaskState =
+  /** Only a linked session: its approval or question awaits the user. */
+  | { readonly phase: 'waiting' }
   /** `since` is null when no source knows when the task started. */
   | { readonly phase: 'running'; readonly since: number | null }
-  | { readonly phase: 'finished'; readonly status: FinishedAgentStatus };
+  | { readonly phase: 'finished'; readonly status: FinishedAgentStatus | RestingSessionStatus };
 
 /** One task as the session presents it. */
 export interface ChatBackgroundTask {
   /** Unique across origins within one session's list; an agent keeps its key after it finishes. */
   readonly key: string;
   readonly origin: ChatBackgroundTaskOrigin;
-  readonly kind: ProviderBackgroundTaskKind;
+  readonly kind: ProviderBackgroundTaskKind | 'session';
   readonly description: string;
   /** What the provider states about the work, such as an agent's type or model, worded for display. */
   readonly facts: readonly string[];
   readonly state: ChatBackgroundTaskState;
-  /** The agent's latest transcript run, by run key; null for work the transcript has no run of. */
+  /**
+   * What the row last ran: an agent's latest transcript run, by run key, or a session's last activity.
+   * Null for work the transcript has no run of.
+   */
   readonly run: string | null;
   /** The transcript agent this row shows, by identity; null for work the transcript has no record of. */
   readonly agent: string | null;
 }
 
 export interface BackgroundTaskList {
+  /** The session that created this one. Its work is not this session's, so no running or waiting count includes it. */
+  readonly parent: ChatBackgroundTask | null;
+  /** Created sessions that need the user. */
+  readonly waiting: readonly ChatBackgroundTask[];
   /** Live work, oldest first. Work an agent launched shows in that agent's history instead. */
   readonly running: readonly ChatBackgroundTask[];
-  /** Agents that ended, newest first. Shells and monitors leave instead. */
+  /**
+   * Agents that ended, newest first, between the created sessions with something to review and the idle
+   * ones. Shells and monitors leave instead.
+   */
   readonly finished: readonly ChatBackgroundTask[];
 }
 
-export const EMPTY_BACKGROUND_TASK_LIST: BackgroundTaskList = { running: [], finished: [] };
+export const EMPTY_BACKGROUND_TASK_LIST: BackgroundTaskList = { parent: null, waiting: [], running: [], finished: [] };
 
 /**
  * Merges the provider's live set with the agents the transcript records. A live agent task joins
  * its transcript agent by native agent id; a transcript agent is running while the provider lists
- * it or `isTracking` says provider events can still change one of its runs.
+ * it or `isTracking` says provider events can still change one of its runs. Linked sessions join the
+ * lists by their own status.
  */
 export function projectBackgroundTasks(
   tasks: readonly ProviderBackgroundTask[],
   agents: readonly TranscriptAgent[],
   isTracking: (toolCallId: string) => boolean,
+  linked: readonly LinkedSession[] = [],
 ): BackgroundTaskList {
   const byAgentId = new Map(agents.flatMap(agent => agent.agentId ? [[agent.agentId, agent] as const] : []));
   // Until the provider names an agent in the transcript, its live task can only point at its card.
@@ -100,9 +120,20 @@ export function projectBackgroundTasks(
   }
   // Oldest first across both sources; work with no known start keeps its order after the rest.
   const started = (task: ChatBackgroundTask): number => task.state.phase === 'running' ? task.state.since ?? Infinity : Infinity;
+  const parent = linked.find(session => session.relation === 'parent');
+  const created = linked.filter(session => session.relation === 'child').map(sessionTask);
+  const resting = (statuses: readonly RestingSessionStatus[]) => created
+    .filter(({ state }) => state.phase === 'finished' && statuses.some(status => status === state.status));
   return {
-    running: running.sort((a, b) => started(a) === started(b) ? 0 : started(a) - started(b)),
-    finished: finished.sort((a, b) => b.position - a.position).map(entry => entry.row),
+    parent: parent ? sessionTask(parent) : null,
+    waiting: created.filter(task => task.state.phase === 'waiting'),
+    running: [...running, ...created.filter(task => task.state.phase === 'running')]
+      .sort((a, b) => started(a) === started(b) ? 0 : started(a) - started(b)),
+    finished: [
+      ...resting(['error', 'unread']),
+      ...finished.sort((a, b) => b.position - a.position).map(entry => entry.row),
+      ...resting(['idle']),
+    ],
   };
 }
 
@@ -111,6 +142,22 @@ export function finishedAgentStatus(info: SubagentInfo): FinishedAgentStatus {
   return info.status === 'running' || info.asyncStatus === 'orphaned' ? 'orphaned' : info.status;
 }
 
-function agentKey(agent: TranscriptAgent): string {
+/** An agent row's key. */
+export function agentKey(agent: Pick<TranscriptAgent, 'identity'>): string {
   return `agent:${agent.identity}`;
+}
+
+function sessionTask(session: LinkedSession): ChatBackgroundTask {
+  return {
+    key: `session:${session.sessionId}`,
+    origin: { kind: 'session', sessionId: session.sessionId, relation: session.relation, canStop: session.canStop },
+    kind: 'session',
+    description: session.title,
+    facts: session.facts,
+    state: session.status === 'action-required' ? { phase: 'waiting' }
+      : session.status === 'running' ? { phase: 'running', since: null }
+        : { phase: 'finished', status: session.status ?? 'idle' },
+    run: String(session.lastActivityAt),
+    agent: null,
+  };
 }

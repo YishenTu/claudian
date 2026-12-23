@@ -10,7 +10,7 @@ import { Component } from 'obsidian';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderConversationHistoryService, ProviderRegistration } from '@/core/providers/types';
-import type { ChatMessage } from '@/core/types';
+import type { ChatMessage, Conversation } from '@/core/types';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -83,7 +83,11 @@ export async function createHarness(options: {
     },
   ];
   const conversation = conversationRecord('conversation-1', { sessionId: 'main-session', messages });
-  const pool = createSessionRuntimePool(() => plugin);
+  /** Sessions besides the tab's own; an id a test did not add is an empty one. */
+  const otherConversations = new Map<string, Conversation>();
+  const findConversation = (id: string) => id === conversation.id ? conversation : otherConversations.get(id) ?? conversationRecord(id);
+  // The view refreshes its tabs' pills on every session status change.
+  const pool = createSessionRuntimePool(() => plugin, { onStatusChanged: () => tab.controllers.backgroundTasks.refresh() });
   const messaging = new SessionMessagingService({
     getHost: () => plugin,
     getActiveConversationId: () => tab.conversationId,
@@ -92,8 +96,8 @@ export async function createHarness(options: {
   const plugin = await createChatFeatureHost({
     sessionRuntimes: pool, executionPersistence: createExecutionPersistence(),
     bindSessionTools: id => messaging.bindSessionTools(id),
-    getConversationMetadata: () => conversation,
-    getConversationById: async () => conversation,
+    getConversationMetadata: findConversation,
+    getConversationById: async id => findConversation(id),
     updateConversation: async () => undefined,
     renameConversation: async () => undefined,
     getConversationSummary: id => plugin.getConversationMetadata(id),
@@ -101,11 +105,12 @@ export async function createHarness(options: {
     projects: createProjectsFake(),
   });
 
+  const openedConversations: string[] = [];
   const component = new Component();
   const tab = await createTabRuntime({
     plugin, component, containerEl: document.createElement('div'), conversation, tabId: 'tab-1',
     mentionDataProvider: new VaultMentionDataProvider(plugin.app), getProviderCatalogConfig: () => null,
-    isRuntimeLive: () => true, openConversation: async () => undefined, startNewConversation: async () => undefined,
+    isRuntimeLive: () => true, openConversation: async id => { openedConversations.push(id); }, startNewConversation: async () => undefined,
   });
   await tab.session.runtime.model.hydrate();
   tab.state.messages = messages;
@@ -146,7 +151,7 @@ export async function createHarness(options: {
   });
   return {
     backend, composerEl, controller, drafts, destinationChanges, fullHeight, imageContextManager,
-    inputContainerEl, inputEl, inputWrapperEl, lifecycleRegistry, plugin, tab,
+    inputContainerEl, inputEl, inputWrapperEl, lifecycleRegistry, openedConversations, otherConversations, plugin, tab,
   };
 }
 

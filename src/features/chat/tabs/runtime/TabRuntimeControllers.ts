@@ -2,6 +2,7 @@ import type { Component } from 'obsidian';
 
 import { detectSideChatCommand, isSideChatCommandSupported } from '@/core/commands/builtInCommands';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
+import { collectLinkedSessions, stopLinkedSession } from '@/features/chat/background-tasks/LinkedSession';
 import { PromptHistoryNavigation } from '@/features/chat/composer/PromptHistoryNavigation';
 import { BrowserSelectionController } from '@/features/chat/input/BrowserSelectionController';
 import { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
@@ -56,17 +57,21 @@ export function buildTabRuntimeControllers(
   options.registerCleanup('tab message renderer', () => renderer.dispose());
   const sessionRuntime = core.session.runtime;
   const fullHeight = new FullHeightLease();
+  const linkedSessions = () => collectLinkedSessions(plugin, sessionRuntime.conversationId);
   const backgroundTasks = new BackgroundTasksControl(dom.inputComposerEl, {
-    getTasks: () => model.backgroundTasks,
-    stop: task => task.origin.kind === 'provider'
-      ? sessionRuntime.stopBackgroundTask(task.origin.taskId)
-      : Promise.reject(new Error('Only provider tasks can be stopped.')),
+    getTasks: () => model.listBackgroundTasks(linkedSessions()),
+    stop: ({ origin }) => {
+      if (origin.kind === 'provider') return sessionRuntime.stopBackgroundTask(origin.taskId);
+      if (origin.kind === 'session') return stopLinkedSession(plugin, origin.sessionId);
+      return Promise.reject(new Error('An agent only the transcript records cannot be stopped.'));
+    },
+    openSession: id => { if (isRuntimeLive(runtimeRef.requirePublished())) void openConversation(id); },
     getAgent: identity => model.transcriptAgent(identity),
     getNestedAgent: (parent, toolCallId) => model.nestedAgent(parent, toolCallId),
     resolveAgentCall: (toolCall, siblings) => model.resolveAgentCall(toolCall, siblings),
     attachContent: rootEl => renderer.createContentSurface(rootEl),
     getProgress: toolCallId => model.subagentManager.getProgress(toolCallId),
-    clearFinished: () => model.clearFinished(),
+    clearFinished: () => model.clearFinished(linkedSessions()),
     restoreAgent: identity => model.restoreAgent(identity),
     returnFocus: () => dom.inputEl.focus(),
   }, fullHeight, dom.inputContainerEl);

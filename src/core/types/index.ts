@@ -6,6 +6,7 @@ export {
   type ContentBlock,
   type Conversation,
   type ConversationCreateInput,
+  type ConversationMatchFields,
   type ConversationMeta,
   type ConversationMetadataSnapshot,
   type ConversationModelRecoverySource,

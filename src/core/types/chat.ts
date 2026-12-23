@@ -220,6 +220,9 @@ export type ConversationSummary = Readonly<ConversationSelections & Pick<Convers
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
 }>;
 
+/** What a session lookup may match on. */
+export type ConversationMatchFields = Readonly<Pick<Conversation, 'id' | 'origin' | 'isArchived'>>;
+
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
   'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'

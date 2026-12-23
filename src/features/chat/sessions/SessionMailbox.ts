@@ -143,11 +143,17 @@ export class SessionMailbox {
     return (model ? model.inputController.canStartSessionMessage : !runtime.turns.isActive) && !this.hasCompetingWork;
   }
 
+  /** The user's Stop from outside the session's composer: also discards waiting messages; whether anything ran. */
+  stopForUser(): boolean {
+    this.clear();
+    return this.stop();
+  }
+
   /** Stops the recipient's main work as the user's Stop would, keeping waiting messages; whether anything ran. */
   private stop(): boolean {
     const runtime = this.deps.runtime;
     const model = runtime.peekModel;
-    const running = runtime.hasActiveTurn || runtime.hasMainBackgroundWork || !!model?.inputController.isPreparingMainTurn;
+    const running = runtime.hasStoppableMainWork;
     if (model) model.inputController.interruptForSessionMessage();
     else runtime.stopMainBackgroundWork();
     return running;

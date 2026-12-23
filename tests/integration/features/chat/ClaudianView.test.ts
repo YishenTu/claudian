@@ -538,6 +538,27 @@ describe('ClaudianView session status in the open history', () => {
   });
 });
 
+describe('ClaudianView linked sessions in the background-task pill', () => {
+  it('follows a created session that has no tab as it is listed, works and ends', async () => {
+    const { view, manager, plugin, pool, contentEl } = await openView();
+    await manager.openConversation('one');
+    const pill = () => contentEl.querySelector('.claudian-background-tasks-pill')?.textContent;
+    expect(pill()).toBeUndefined();
+
+    const child = conversationRecord('child', { origin: { kind: 'session-tool', conversationId: 'one' } });
+    vi.spyOn(plugin, 'getConversationList').mockReturnValue(
+      [conversationRecord('one'), child].map(record => ({ ...record, messageCount: 0, preview: '' })),
+    );
+    view.notifyConversationListChanged();
+    expect(pill()).toBe('Agents (1)');
+
+    const release = holdResponse(pool.ensure({ conversationId: 'child', providerId: 'claude', draftModel: null }).turns);
+    expect(pill()).toBe('1 Running');
+    await release();
+    expect(pill()).toBe('Agents (1)');
+  });
+});
+
 describe('ClaudianView tab controls and layout', () => {
   it.each(['en', 'zh-CN'] as const)('uses native %s navigation buttons, creates and focuses a real tab, and opens history', async locale => {
     setLocale('en');

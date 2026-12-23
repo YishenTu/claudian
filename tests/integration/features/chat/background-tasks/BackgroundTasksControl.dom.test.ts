@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
+import { holdResponse } from '@test/helpers/ConversationPorts';
 import { holdAnimationFrames } from '@test/helpers/dom/animationFrames';
+import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { createHarness, releaseSideChatHarnesses, type SideChatDOMHarness } from '@test/helpers/features/chat/SideChatDOMHarness';
 import type { FakeSideSession } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { testDate } from '@test/helpers/testClock';
@@ -9,7 +11,7 @@ import { MarkdownRenderer, Notice } from 'obsidian';
 
 import type { ProviderBackgroundTask } from '@/core/execution';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
-import type { ChatMessage, ToolCallInfo } from '@/core/types';
+import type { ChatMessage, Conversation, ToolCallInfo } from '@/core/types';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
 import type { BackgroundTaskList } from '@/features/chat/background-tasks/ChatBackgroundTask';
 import { SessionModel } from '@/features/chat/sessions/SessionModel';
@@ -234,11 +236,11 @@ it.each(['before', 'after'])('keeps the pill after a side-chat chip that collaps
   const chipRow = document.body.createDiv({ cls: 'claudian-side-chat-chip-slot' });
   const sideChat = new SideChatPanel(document.body.createDiv(), { onExpand: vi.fn(), onCollapse: vi.fn(), onDiscard: vi.fn() });
   sideChat.setCollapsedHost(chipRow);
-  const tasks: BackgroundTaskList = { running: [{
+  const tasks: BackgroundTaskList = { parent: null, waiting: [], running: [{
     key: 'shell', origin: { kind: 'provider', taskId: 'shell' }, kind: 'shell', description: 'npm run dev', facts: [],
     state: { phase: 'running', since: start }, run: null, agent: null,
   }], finished: [] };
-  const control = new BackgroundTasksControl(document.body.createDiv(), { getTasks: () => tasks, stop: vi.fn(), returnFocus: vi.fn(), getAgent: () => null, getProgress: () => null, clearFinished: vi.fn(), restoreAgent: vi.fn(), getNestedAgent: () => null, resolveAgentCall: () => null, attachContent: () => ({ renderMarkdown: vi.fn(), release: vi.fn(), dispose: vi.fn() }) });
+  const control = new BackgroundTasksControl(document.body.createDiv(), { getTasks: () => tasks, stop: vi.fn(), openSession: vi.fn(), returnFocus: vi.fn(), getAgent: () => null, getProgress: () => null, clearFinished: vi.fn(), restoreAgent: vi.fn(), getNestedAgent: () => null, resolveAgentCall: () => null, attachContent: () => ({ renderMarkdown: vi.fn(), release: vi.fn(), dispose: vi.fn() }) });
   const collapse = (): void => sideChat.setExpanded(false);
   if (order === 'before') collapse();
   control.setPanelHost(document.body.createDiv());
@@ -485,7 +487,7 @@ it('updates an open history from its agent\'s output without rebuilding the task
   await vi.waitFor(() => expect(pill()?.textContent).toBe('1 Running'));
   fireEvent.click(pill()!);
   fireEvent.click(within(panel()!).getByTitle('Open Check links'));
-  const lists = vi.spyOn(SessionModel.prototype, 'backgroundTasks', 'get');
+  const lists = vi.spyOn(SessionModel.prototype, 'listBackgroundTasks');
   // A burst of activity reads and draws the agent once, on the frame after it, from its latest record.
   const frames = holdAnimationFrames(composer().ownerDocument.defaultView!);
   const reads = vi.spyOn(SessionModel.prototype, 'transcriptAgent');
@@ -656,4 +658,139 @@ it('opens an image in an agent\'s result as the transcript does, from the panel 
   fireEvent.click(button);
   expect(document.querySelector('.claudian-image-modal')).not.toBeNull();
   document.querySelector('.claudian-image-modal-overlay')?.remove();
+});
+
+describe('linked sessions', () => {
+  const childOf = (parentId: string) => ({ origin: { kind: 'session-tool', conversationId: parentId } }) as const;
+
+  /** Lists these sessions beside the tab's own, as the repository would. */
+  function listSessions(records: Conversation[], own: Partial<Conversation> = {}): void {
+    vi.spyOn(harness.plugin, 'getConversationList').mockReturnValue([
+      conversationRecord('conversation-1', own), ...records,
+    ].map(record => ({ ...record, messageCount: 0, preview: '' })));
+    refresh();
+  }
+  const refresh = () => harness.tab.controllers.backgroundTasks.refresh();
+  const runtime = (id: string) => harness.plugin.sessionRuntimes.ensure({ conversationId: id, providerId: 'claude', draftModel: null });
+  const rows = () => Array.from(panel()!.querySelectorAll<HTMLElement>('.claudian-background-tasks-menu > ul > li'));
+  const labels = () => rows().map(row => row.querySelector('.claudian-background-task-label')?.textContent);
+  const row = (title: string) => within(panel()!).getByText(title).closest('li')!;
+
+  beforeEach(() => setTranscript(reply('agent', [agentCall])));
+
+  it('lists the sessions this one created with its agents, those that need the user first, and no others', async () => {
+    runtime('asking').attention.setActionRequired(true);
+    runtime('unread').attention.markReviewRequired();
+    const release = holdResponse(runtime('working').turns);
+    report([shellTask]);
+    listSessions([
+      conversationRecord('idle', childOf('conversation-1')),
+      conversationRecord('unread', childOf('conversation-1')),
+      conversationRecord('working', childOf('conversation-1')),
+      conversationRecord('asking', childOf('conversation-1')),
+      conversationRecord('archived', { ...childOf('conversation-1'), isArchived: true }),
+      conversationRecord('forked', { origin: { kind: 'fork', conversationId: 'conversation-1' } }),
+      conversationRecord('grandchild', childOf('idle')),
+      conversationRecord('unrelated'),
+    ]);
+
+    expect(pill()?.textContent).toBe('Needs input (1) · 2 Running');
+    fireEvent.click(pill()!);
+    expect(labels()).toEqual(['asking', 'npm run dev', 'working', 'unread', 'Survey the tests', 'idle']);
+    expect(within(row('asking')).getByText('Needs input')).toBeTruthy();
+    expect(within(row('unread')).getByText('Unread')).toBeTruthy();
+    expect(within(row('idle')).getByText('Idle')).toBeTruthy();
+    expect(within(panel()!).getAllByRole('button', { name: /^Stop/ }).map(button => button.getAttribute('aria-label')))
+      .toEqual(['Stop npm run dev', 'Stop working']);
+    expect(await axe(panel()!)).toHaveNoViolations();
+
+    await release();
+    runtime('asking').attention.setActionRequired(false);
+    report([]);
+    // Sessions count as agents once nothing runs.
+    expect(pill()?.textContent).toBe('Agents (5)');
+  });
+
+  it('marks the session that created this one, listing it first without counting its work as this session\'s', async () => {
+    setTranscript([]);
+    const release = holdResponse(runtime('planner').turns);
+    listSessions([conversationRecord('planner', { title: 'Plan the release' })], childOf('planner'));
+
+    expect(pill()?.textContent).toBe('Agents (1)');
+    fireEvent.click(pill()!);
+    expect(within(row('Plan the release')).getByText(/^Parent · /)).toBeTruthy();
+    // Neither a time, a Stop nor the pill tells that it works, so its row does.
+    expect(within(row('Plan the release')).getByRole('button', { name: /^Running/ })).toBeTruthy();
+    expect(within(row('Plan the release')).queryByRole('button', { name: /^Stop/ })).toBeNull();
+    expect(within(panel()!).queryByRole('button', { name: 'Clear finished' })).toBeNull();
+
+    report([shellTask]);
+    expect(labels()).toEqual(['Plan the release', 'npm run dev']);
+    expect(pill()?.textContent).toBe('1 Running');
+    await release();
+  });
+
+  it('opens a session from its row', () => {
+    listSessions([conversationRecord('child', { ...childOf('conversation-1'), title: 'Write the notes' })]);
+    fireEvent.click(pill()!);
+    fireEvent.click(within(panel()!).getByTitle('Open Write the notes'));
+    expect(harness.openedConversations).toEqual(['child']);
+  });
+
+  it('stops a session\'s main work and discards the messages waiting for it', async () => {
+    const child = runtime('child');
+    await child.ensureModel();
+    const release = holdResponse(child.turns);
+    const signal = new AbortController().signal;
+    await child.mailbox!.deliver({ message: { text: 'Next' }, signal });
+    listSessions([conversationRecord('child', childOf('conversation-1'))]);
+    fireEvent.click(pill()!);
+    fireEvent.click(within(panel()!).getByRole('button', { name: 'Stop child' }));
+
+    expect(child.turns.cancelRequested).toBe(true);
+    expect(child.mailbox!.hasPending).toBe(false);
+    await release();
+    expect(within(row('child')).queryByRole('button', { name: /^Stop/ })).toBeNull();
+  });
+
+  it('offers Stop for each main turn of a session whose side chat keeps running, and never for the side chat', async () => {
+    const record = conversationRecord('child', { ...childOf('conversation-1'), sessionId: 'child-session', messages: reply('child', []) });
+    harness.otherConversations.set('child', record);
+    const child = runtime('child');
+    await child.ensureModel();
+    listSessions([record]);
+    const request = harness.backend.nextRequest(({ toolPolicy }) => toolPolicy.kind === 'provider-default');
+    void child.sideChat.handleCommandSubmission('Explore', []);
+    await request;
+    fireEvent.click(pill()!);
+    const stop = () => within(row('child')).queryByRole('button', { name: /^Stop/ });
+    expect(pill()?.textContent).toBe('1 Running');
+    expect(stop()).toBeNull();
+
+    const first = holdResponse(child.turns);
+    fireEvent.click(stop()!);
+    await first();
+    expect(stop()).toBeNull();
+
+    const second = holdResponse(child.turns);
+    expect(stop()?.getAttribute('aria-label')).toBe('Stop child');
+    expect(stop()?.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(stop()!);
+    expect(child.turns.cancelRequested).toBe(true);
+    await second();
+    expect(pill()?.textContent).toBe('1 Running');
+  });
+
+  it('clears idle sessions with the finished agents until they are active again', () => {
+    const child = conversationRecord('child', childOf('conversation-1'));
+    listSessions([child]);
+    fireEvent.click(pill()!);
+    fireEvent.click(within(panel()!).getByRole('button', { name: 'Clear finished' }));
+    expect(pill()).toBeNull();
+
+    listSessions([{ ...child, title: 'Renamed' }]);
+    expect(pill()).toBeNull();
+    listSessions([{ ...child, lastActivityAt: child.lastActivityAt + 1 }]);
+    expect(pill()?.textContent).toBe('Agents (1)');
+  });
 });
