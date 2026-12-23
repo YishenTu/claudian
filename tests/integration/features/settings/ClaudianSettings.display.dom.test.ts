@@ -520,6 +520,11 @@ it('updates a disabled provider surface from its committed enablement notificati
     enableAutoTitleGeneration: true, titleGenerationModel: 'openai-codex/gpt-5.5',
   });
   const titleModels = within(h.container).getByRole('combobox', { name: t('settings.titleModel.name') });
+  // jsdom has no layout. Obsidian's measuring select has zero width while General is hidden.
+  const measure = titleModels.parentElement!.querySelector('select.is-measuring')!;
+  Object.defineProperty(measure, 'offsetWidth', {
+    get: () => measure.closest('.claudian-settings-tab-content--active') ? 124 : 0,
+  });
   expect(within(titleModels).queryByRole('option', { name: 'Codex: GPT-5.5' })).toBeNull();
   expect(within(h.container).getByRole('status').textContent).toBe(t('settings.titleModel.unavailableWarning'));
   fireEvent.click(within(h.container).getByRole('button', { name: t('settings.tabs.providers') }));
@@ -532,7 +537,9 @@ it('updates a disabled provider surface from its committed enablement notificati
   expect(content.classList.contains('claudian-settings-provider-content--disabled')).toBe(false);
   expect((await h.storage.load()).providerConfigs.codex?.enabled).toBe(true);
   expect(h.notifications).toEqual(['codex']);
-  expect(within(titleModels).getByRole('option', { name: 'Codex: GPT-5.5' })).toBeDefined();
+  fireEvent.click(within(h.container).getByRole('button', { name: t('settings.tabs.general') }));
+  expect(within(titleModels).getByRole('option', { name: 'Codex: GPT-5.5', selected: true })).toBeDefined();
+  expect(titleModels.style.getPropertyValue('--dropdown-fitted-width')).toBe('124px');
   expect(within(h.container).queryByRole('status')).toBeNull();
 });
 

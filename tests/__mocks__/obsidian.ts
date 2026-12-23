@@ -425,7 +425,9 @@ export class DropdownComponent extends ValueComponent<string> implements Obsidia
   }
   private resizeToFit(): void {
     const selected = this.selectEl.selectedOptions[0];
-    if (selected) this.measureOption.text = selected.text;
+    if (!selected) return;
+    this.measureOption.text = selected.text;
+    this.selectEl.style.setProperty('--dropdown-fitted-width', `${this.measureOption.parentElement!.offsetWidth}px`);
   }
   setDisabled(value: boolean): this { this.disabled = this.selectEl.disabled = value; return this; }
   addOption(value: string, label: string): this { this.selectEl.add(new Option(label, value)); return this; }
