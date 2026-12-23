@@ -45,12 +45,12 @@ describe('mailbox input', () => {
     fixture.input.value = 'My draft';
     const onUnsent = vi.fn();
     await fixture.controller.sendSessionMessage(message, { onUnsent, assertBeforeHandoff: () => undefined });
-    expect(onUnsent).toHaveBeenCalledWith('failed');
+    expect(onUnsent).toHaveBeenCalledWith('discarded');
     expect(fixture.native.requests).toHaveLength(0);
     expect(fixture.input.value).toBe('My draft');
   });
 
-  it('reports Stop during preparation with the cancellation reason and never submits', async () => {
+  it('discards a message stopped during preparation and never submits', async () => {
     const ready = deferred<boolean>();
     const fixture = (await createFixture({ ensureExecutionInitialized: () => ready.promise }));
     const onUnsent = vi.fn();
@@ -59,12 +59,12 @@ describe('mailbox input', () => {
     fixture.controller.cancelStreaming();
     ready.resolve(true);
     await sending;
-    expect(onUnsent).toHaveBeenCalledWith('user');
+    expect(onUnsent).toHaveBeenCalledWith('discarded');
     expect(fixture.native.requests).toHaveLength(0);
     expect(fixture.input.value).toBe('');
   });
 
-  it.each([true, false])('discards only an unaccepted error (accepted: %s)', async accepted => {
+  it.each([true, false])('does not report a provider error as definitely unsent (accepted: %s)', async accepted => {
     const fixture = (await createFixture());
     fixture.native.respond.mockImplementationOnce(run => {
       run.emit({ type: 'turn_started', accepted });
@@ -72,7 +72,7 @@ describe('mailbox input', () => {
     });
     const onUnsent = vi.fn();
     await fixture.controller.sendSessionMessage(message, { onUnsent, assertBeforeHandoff: () => undefined });
-    expect(onUnsent.mock.calls).toEqual(accepted ? [] : [['failed']]);
+    expect(onUnsent).not.toHaveBeenCalled();
     expect(fixture.state.messages).toHaveLength(accepted ? 2 : 0);
     expect(fixture.native.requests).toHaveLength(1);
   });

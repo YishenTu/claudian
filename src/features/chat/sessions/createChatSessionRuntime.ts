@@ -9,6 +9,8 @@ import { ChatSessionRuntime, type SessionIdentity } from '@/features/chat/sessio
 import { createConversationExecutionBinding } from '@/features/chat/sessions/sessionExecution';
 import { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 import { createSessionMessageId, createSessionSideChat, SessionModel } from '@/features/chat/sessions/SessionModel';
+import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
+import { recordUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
 import { t } from '@/i18n/i18n';
 
 /** Assembles a session without any tab, component, document, or window. */
@@ -52,7 +54,9 @@ export function createChatSessionRuntime(
       runtime.publish('work');
       if (writing) return plugin.sessionRuntimes.awaitNativeHistoryBaseline(runtime);
     },
+    getPermissionMode: () => getSessionSettingsSnapshot(runtime, plugin).permissionMode,
     onBackgroundWorkChanged: () => runtime.publish('work'),
+    onBackgroundTurnSettled: () => runtime.mailbox?.wake(),
     // An evicted model took its automatic turns with it; a held one must not keep waiting on them.
     onBindingReleased: bindingId => runtime.peekModel?.events.discardBinding(bindingId),
     onBackgroundTasksChanged: () => runtime.publish('tasks'),
@@ -71,6 +75,7 @@ export function createChatSessionRuntime(
       return !!target && !target.isArchived;
     },
     onDiscard: messages => {
+      if (runtime.conversationId) recordUndeliveredMessages(plugin.app, runtime.conversationId, messages);
       const senders = [...new Set(messages.flatMap(message => message.from ?? []))].join(', ');
       if (senders) new Notice(t('chat.sessionMessage.undelivered', { senders }));
     },

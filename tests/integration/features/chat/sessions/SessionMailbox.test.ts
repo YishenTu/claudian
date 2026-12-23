@@ -3,6 +3,7 @@ import { createSessionModelStub } from '@test/helpers/ConversationPorts';
 
 import type { SessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
+import type { InputController } from '@/features/chat/input/InputController';
 import { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 
@@ -16,7 +17,7 @@ function setup() {
   const hydrate = deferred<void>();
   const sent: string[] = [];
   const completions: Array<ReturnType<typeof deferred<void>>> = [];
-  const callbacks: Array<{ assertBeforeHandoff(): void; onUnsent(reason: 'deferred' | 'failed'): void }> = [];
+  const callbacks: Array<Parameters<InputController['sendSessionMessage']>[1]> = [];
   const stops = vi.fn();
   const coordinator = { hasBackgroundWork: false, cancel: vi.fn(), dispose: async () => undefined } as unknown as ChatExecutionCoordinator;
   const runtime = new ChatSessionRuntime({ conversationId: 'target', providerId: 'claude', draftModel: null }, coordinator, session => {
@@ -101,7 +102,7 @@ describe('session mailbox lifetime and dispatch', () => {
     void h.send('failed');
     void h.send('next');
     await flush();
-    h.callbacks[0].onUnsent('failed');
+    h.callbacks[0].onUnsent('discarded');
     h.completions[0].resolve();
     await flush();
     expect(h.sent).toEqual(['failed', 'next']);

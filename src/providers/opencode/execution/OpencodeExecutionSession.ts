@@ -448,7 +448,10 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     this.backgroundScopes.set(key, turn);
     this.state.setStatus('executing');
     this.#emitSessionSnapshot();
-    this.#emitBackground({ type: 'background_turn_started', providerSessionId: this.nativeSessionId ?? undefined }, turn);
+    this.#emitBackground({
+      type: 'background_turn_started', providerSessionId: this.nativeSessionId ?? undefined,
+      ...(originatingTurnId !== undefined && { subagentId: key }),
+    }, turn);
     return turn;
   }
 

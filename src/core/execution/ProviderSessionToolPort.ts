@@ -7,8 +7,11 @@ import type {
   SessionToolReadSessionResult,
   SessionToolSendMessageArgs,
   SessionToolSendMessageResult,
+  UndeliveredMessageCount,
 } from '../session-tools/sessionToolSpecs';
 import type { ProviderToolPolicy } from './ProviderExecutionRequest';
+
+type SessionToolResponse<T> = Promise<T & { readonly undeliveredMessages?: readonly UndeliveredMessageCount[] }>;
 
 /**
  * Feature-owned session tools, bound to the calling main chat session.
@@ -19,11 +22,11 @@ import type { ProviderToolPolicy } from './ProviderExecutionRequest';
  * model-facing messages.
  */
 export interface ProviderSessionToolPort {
-  listProfiles(signal: AbortSignal): Promise<{ profiles: SessionToolProfile[] }>;
-  create(args: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult>;
-  list(args: SessionToolListDestinationsArgs, signal: AbortSignal): Promise<SessionToolDestinations>;
-  send(args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult>;
-  read(args: SessionToolReadSessionArgs, signal: AbortSignal): Promise<SessionToolReadSessionResult>;
+  listProfiles(signal: AbortSignal): SessionToolResponse<{ profiles: SessionToolProfile[] }>;
+  create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;
+  list(args: SessionToolListDestinationsArgs, signal: AbortSignal): SessionToolResponse<SessionToolDestinations>;
+  send(args: SessionToolSendMessageArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;
+  read(args: SessionToolReadSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolReadSessionResult>;
 }
 
 /** Session tools are callable only under the default request policy, whatever the native approval mode. */

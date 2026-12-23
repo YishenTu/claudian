@@ -1640,6 +1640,49 @@ describe('ClaudianPlugin', () => {
       return backend;
     }
 
+    it.each(['preparing', 'running'])('reports only undelivered messages after a reload while %s without plugin unload', async phase => {
+      const backend = await setupClientBackend();
+      const { host } = fixture;
+      const sender = await host.createConversation();
+      const recipient = await host.createConversation();
+      const binding = host.bindSessionTools(sender.id);
+      const signal = new AbortController().signal;
+      const send = (text: string) => binding.port.send({ sessionId: recipient.id, text }, signal);
+      const preparing = deferred<void>();
+      const release = deferred<void>();
+      if (phase === 'preparing') {
+        vi.spyOn(host.executionPersistence, 'assertConversationExecutionAuthority').mockImplementationOnce(() => {
+          preparing.resolve();
+          return release.promise;
+        });
+      }
+      try {
+        const first = phase === 'preparing' ? preparing.promise : backend.nextRequest(() => true);
+        expect((await send('First')).status).toBe('started');
+        await first;
+        expect((await send('Waiting one')).status).toBe('queued');
+        expect((await send('Waiting two')).status).toBe('queued');
+        binding.dispose();
+        window.dispatchEvent(new Event('pagehide'));
+
+        // A reload destroys the old window without calling onunload or waiting for promises.
+        const restarted = fixture.createPlugin();
+        await restarted.onload();
+        const other = restarted['chatHost'].bindSessionTools(recipient.id);
+        const resumed = restarted['chatHost'].bindSessionTools(sender.id);
+        expect(await other.port.listProfiles(signal)).not.toHaveProperty('undeliveredMessages');
+        expect(await resumed.port.listProfiles(signal)).toMatchObject({
+          undeliveredMessages: [{ sessionId: recipient.id, count: phase === 'preparing' ? 3 : 2 }],
+        });
+        expect(await resumed.port.listProfiles(signal)).not.toHaveProperty('undeliveredMessages');
+        other.dispose();
+        resumed.dispose();
+      } finally {
+        // The old window must report drops before any asynchronous preparation can unwind.
+        release.resolve();
+      }
+    });
+
     async function setupDraftView(width: number) {
       const project = projectRecord({ id: 'research', instructions: 'Use footnotes.' });
       vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });

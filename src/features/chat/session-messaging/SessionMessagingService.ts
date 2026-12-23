@@ -35,6 +35,7 @@ import {
   type SessionChoice,
   type SessionOptions,
 } from '@/features/chat/session-messaging/sessionOptionResolution';
+import { takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
 import { throwIfAborted } from '@/utils/abort';
 
 export interface ClientSessionOptions {
@@ -85,8 +86,13 @@ export class SessionMessagingService {
 
   bindSessionTools(conversationId: string): SessionToolBinding {
     const binding = new AbortController();
-    const invoke = <T>(signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> =>
-      this.track(AbortSignal.any([signal, binding.signal]), operation);
+    const invoke = <T extends object>(signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>) =>
+      this.track(AbortSignal.any([signal, binding.signal]), async current => {
+        const result = await operation(current);
+        if (current.aborted) return result;
+        const undeliveredMessages = takeUndeliveredMessages(this.deps.getHost().app, conversationId);
+        return undeliveredMessages.length ? { ...result, undeliveredMessages } : result;
+      });
     return {
       port: {
         listProfiles: signal => invoke(signal, async () => ({ profiles: listSessionProfiles(this.deps.getHost()) })),

@@ -245,6 +245,7 @@ it.each(['background-approval', 'background-nested', 'mcp-form-late'])('keeps %s
     expect(result).not.toHaveProperty('error');
     if (!releaseBackground) await asked;
     expect(coordinator.hasBackgroundWork).toBe(true);
+    const childBlockedMainInput = coordinator.blocksSessionMessage;
     await releaseBackground?.();
     await asked;
     expect(interactions).toEqual(text === 'mcp-form-late' ? ['question'] : ['approval', 'question']);
@@ -258,6 +259,8 @@ it.each(['background-approval', 'background-nested', 'mcp-form-late'])('keeps %s
     expect(completions.filter(event => event.subagentId === 'ses_child').map(event => event.result)).toEqual(text === 'mcp-form-late' ? [] : ['Child result']);
     expect(new Set(completions.map(event => event.originatingTurnId)).size).toBe(text === 'mcp-form-late' ? 0 : 1);
     expect(coordinator.hasBackgroundWork).toBe(false);
+    // Only a pending interaction or the automatic reply should block the mailbox, not the child.
+    expect(childBlockedMainInput).toBe(text === 'mcp-form-late');
   } finally { release(); await coordinator.dispose(); await serverService.dispose(); await env.dispose(); }
 });
 

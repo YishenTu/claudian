@@ -32,7 +32,7 @@
 
 ## Session messages and plugin API
 
-- The recipient's mailbox owns session messages as queued main work. Ordinary entries wait for active, queued, background and interaction work to finish. Never merge them with composer input or return them to it. Retry only definitely unsent entries. Stop, archive, deletion and shutdown discard pending entries.
+- The recipient's mailbox owns session messages as queued main work. Ordinary entries wait for main turns (including automatic replies), user input and interactions. Independent tasks and side chats do not block delivery. Never merge them with composer input or return them to it. Retry only definitely unsent entries. Stop, archive, deletion and shutdown discard pending entries. Report definite drops to senders without storing prompts.
 - A session-message steer joins the running turn through the steering owner. Only a definitely unsent steer falls back to the mailbox. Only an admitted interrupt may stop the recipient's main work. Keep waiting entries behind it and leave side chats running.
 - For the public contract in `docs/plugin-api.md`, require `allowPluginAPIActions === true` for every call, reads included, and for every workspace event. This setting does not govern agent session tools.
 
