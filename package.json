@@ -47,7 +47,7 @@
     "@vitest/coverage-v8": "5.0.5",
     "@vitest/eslint-plugin": "^1.6.28",
     "axe-core": "4.12.1",
-    "es-toolkit": "1.53.0",
+    "es-toolkit": "1.53.1",
     "esbuild": "^0.28.1",
     "eslint": "^10.2.0",
     "eslint-plugin-obsidianmd": "^0.4.1",
