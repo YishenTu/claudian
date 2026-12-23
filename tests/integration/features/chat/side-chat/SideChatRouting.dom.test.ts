@@ -850,7 +850,8 @@ it.each(['failure', 'cancel', 'dispose'])('restores a queued command and attachm
   source.release(null);
   await Promise.all([sending, disposal]);
   await waitFor(() => expect(harness.drafts.capture('main').content).toContain(command));
-  expect(harness.drafts.capture('main').content).toContain('Later main draft');
+  // The later draft survives, but outside the command that would send it to the side chat.
+  expect(harness.drafts.capture('main').displaced).toEqual({ content: 'Later main draft', images: [] });
   expect(harness.drafts.capture('main').images).toEqual([attachment]);
   expect(native.requests).toHaveLength(1);
   if (mode === 'failure') native.complete();

@@ -77,7 +77,10 @@ function buildContextManagers(
     plugin.app.keymap,
     dom.inputContainerEl,
     dom.inputEl,
-    { onUserImagesChanged: onUserModified },
+    { onUserImagesChanged: () => {
+      onUserModified();
+      runtimeRef.current()?.controllers.drafts.handleUserEdit();
+    } },
     dom.contextRowEl,
     contextTray,
   );

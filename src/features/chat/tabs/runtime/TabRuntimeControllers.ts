@@ -99,11 +99,11 @@ export function buildTabRuntimeControllers(
         runtimeRef.requirePublished().session.claimUserOwnership();
         const quote = formatSelectionQuote(text);
         sideChatController.expand();
-        // Without a side chat the command starts one when sent; a prefilled command takes further quotes.
+        // Without a side chat the command starts one when sent; a pending command takes further quotes.
         if (sideChatController.destination === 'side' || detectSideChatCommand(dom.inputEl.value)) {
           appendQuoteToComposer(dom.inputEl, quote);
         } else {
-          drafts.prefillCommand(`/side ${quote}\n\n`);
+          drafts.restore('main', { content: `/side ${quote}\n\n` }, { merge: true, focus: true, notify: true });
         }
       },
     },

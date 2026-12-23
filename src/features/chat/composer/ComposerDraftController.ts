@@ -1,3 +1,4 @@
+import { detectSideChatCommand } from '@/core/commands/builtInCommands';
 import type { ChatMessage } from '@/core/types';
 import type { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import { appendRawDraftSuffix } from '@/features/chat/utils/draftText';
@@ -7,10 +8,7 @@ export type ComposerDestination = 'main' | 'side';
 export interface ComposerDraft {
   readonly content: string;
   readonly images: NonNullable<ChatMessage['images']>;
-  /**
-   * Main only: the draft a prefilled command took the place of. It returns when the command leaves
-   * the composer, and an unsent command that comes back goes in front of it again.
-   */
+  /** Main only: the draft set aside while a side command has the composer. It returns when the command leaves. */
   readonly displaced?: ComposerDraft;
 }
 export type UnsentDraft = Pick<ChatMessage, 'content' | 'images'> & Pick<ComposerDraft, 'displaced'>;
@@ -22,15 +20,28 @@ function isBlank(draft: ComposerDraft): boolean {
   return !draft.content.trim() && draft.images.length === 0;
 }
 
-/** Puts `draft` ahead of what is already there, or in its place when `draft` displaces it. */
-export function mergeDrafts(draft: UnsentDraft, existing: ComposerDraft): ComposerDraft {
-  const { content, images = [], displaced } = draft;
-  if (displaced) return { content, images, displaced: mergeDrafts(displaced, existing) };
-  return {
-    content: appendRawDraftSuffix(content, existing.content),
-    images: [...images, ...existing.images],
-    ...(existing.displaced ? { displaced: existing.displaced } : {}),
-  };
+/**
+ * Puts `draft` ahead of what is already there. In main, a side command keeps the composer to itself: whichever
+ * arrives first, the other input is set aside, so the side chat never receives it.
+ */
+export function mergeDrafts(destination: ComposerDestination, draft: UnsentDraft, existing: ComposerDraft): ComposerDraft {
+  const { content, images = [], displaced = BLANK } = draft;
+  const incoming = { content, images };
+  const isCommand = (text: string) => destination === 'main' && detectSideChatCommand(text) !== null;
+  const existingDisplaced = existing.displaced ?? BLANK;
+  let next: ComposerDraft;
+  let aside: ComposerDraft;
+  if (isCommand(content) && !isCommand(existing.content)) {
+    next = incoming;
+    aside = mergeDrafts(destination, displaced, existing);
+  } else if (isCommand(existing.content) && !isCommand(content)) {
+    next = { content: existing.content, images: existing.images };
+    aside = mergeDrafts(destination, draft, existingDisplaced);
+  } else {
+    next = { content: appendRawDraftSuffix(content, existing.content), images: [...images, ...existing.images] };
+    aside = isBlank(displaced) ? existingDisplaced : mergeDrafts(destination, displaced, existingDisplaced);
+  }
+  return isBlank(aside) ? next : { ...next, displaced: aside };
 }
 
 /** Owns visible and parked drafts. Destination is always derived from presentation. */
@@ -60,28 +71,28 @@ export class ComposerDraftController {
   }
 
   consume(destination: ComposerDestination = this.destination): ComposerDraft {
-    const draft = this.capture(destination);
+    const { content, images } = this.capture(destination);
+    // Brings back a displaced draft, which therefore stays out of the consumed one.
     this.restore(destination, BLANK);
-    // The displaced draft is back in the composer now; restoring this one displaces it again.
-    return draft.displaced ? { ...draft, displaced: BLANK } : draft;
+    return { content, images };
   }
 
-  /** Prefills the main composer with a command, setting any draft aside until the command leaves. */
-  prefillCommand(content: string): void {
-    this.restore('main', { content, displaced: BLANK }, { merge: true, focus: true, notify: true });
-  }
-
-  /** Clearing a prefilled command brings back the draft it displaced. */
-  handleInput(): void {
+  /** Once the user has emptied the composer, the draft set aside comes back. */
+  handleUserEdit(): void {
     if (this.destination === 'main' && this.#displaced && isBlank(this.capture())) this.restore('main', BLANK);
   }
 
   restore(destination: ComposerDestination, draft: UnsentDraft,
     options: { merge?: boolean; focus?: boolean; notify?: boolean } = {}): void {
-    let next = mergeDrafts(draft, options.merge ? this.capture(destination) : BLANK);
+    let next = mergeDrafts(destination, draft, options.merge ? this.capture(destination) : BLANK);
     if (destination === 'main') {
-      if (isBlank(next)) next = next.displaced ?? this.#displaced ?? next;
-      this.#displaced = next.displaced && !isBlank(next.displaced) ? next.displaced : null;
+      // Replacing what is visible, as a rewind does, must not discard what is out of sight.
+      let displaced = next.displaced ?? this.#displaced;
+      if (isBlank(next) && displaced) {
+        next = displaced;
+        displaced = next.displaced ?? null;
+      }
+      this.#displaced = displaced;
     }
     this.parked[destination] = next;
     if (destination === this.destination) this.show(next, options.focus, options.notify);

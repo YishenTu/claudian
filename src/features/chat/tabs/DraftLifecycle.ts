@@ -1,19 +1,27 @@
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import type { ComposerDrafts } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
 import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
-import { ParkedDrafts } from '@/features/chat/tabs/ParkedDrafts';
 import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime, TabManagerCallbacks } from '@/features/chat/tabs/types';
+
+const DESTINATIONS = ['main', 'side'] as const;
+
+function captureDrafts(tab: AssembledTabRuntime): ComposerDrafts | null {
+  const { drafts } = tab.controllers;
+  const held = { main: drafts.capture('main'), side: drafts.capture('side') };
+  return DESTINATIONS.some(destination => held[destination].content.trim() || held[destination].images.length > 0)
+    ? held : null;
+}
 
 /**
  * Owns one view's draft transfers. A compact identity and wide New can independently
  * refer to the same session. The pool keeps it alive until both holds are released.
  */
 export class DraftLifecycle {
-  readonly #parked = new ParkedDrafts();
   readonly #compact = new Map<TabId, DraftSessionHold>();
   #wide: DraftSessionHold | null = null;
 
@@ -27,7 +35,11 @@ export class DraftLifecycle {
   prepare(tab: AssembledTabRuntime, request?: DraftRequest, carryFrom?: AssembledTabRuntime): void {
     // A side draft never moves: it was written for the source session's side chat.
     if (carryFrom) tab.controllers.drafts.restore('main', carryFrom.controllers.drafts.capture('main'), { merge: true });
-    this.#parked.restoreInto(tab);
+    // Shown immediately, but still parked until `commit` in case the new presentation rolls back.
+    const parked = tab.session.runtime.parkedDrafts;
+    if (parked) for (const destination of DESTINATIONS) {
+      tab.controllers.drafts.restore(destination, parked[destination], { merge: true });
+    }
     if (!request || request.kind === 'resume' || tab.conversationId) return;
     const { linkedContentPath, projectId } = request.kind === 'fresh' ? request.options : request.seed ?? {};
     if (request.kind === 'fresh') {
@@ -56,13 +68,14 @@ export class DraftLifecycle {
   }
 
   commit(tab: AssembledTabRuntime): void {
-    this.#parked.commit(tab);
+    tab.session.runtime.parkedDrafts = null;
     tab.session.runtime.model.composer.commitRecovery();
     this.releaseCompact(tab.id);
   }
 
+  /** Holds `tab`'s unsent input for its session, replacing what was held for it. */
   park(tab: AssembledTabRuntime): void {
-    this.#parked.park(tab);
+    tab.session.runtime.parkedDrafts = captureDrafts(tab);
   }
 
   compactRuntime(tabId: TabId): ChatSessionRuntime | undefined {
@@ -125,7 +138,7 @@ export class DraftLifecycle {
 
   #needsOwner(runtime: ChatSessionRuntime, tab?: AssembledTabRuntime): boolean {
     return !runtime.conversationId && !this.compactOwner(runtime) && (
-      (tab ? this.#parked.hasInput(tab) : this.#parked.hasParkedInput(runtime)) || this.#hasPendingInput(runtime)
+      (tab ? captureDrafts(tab) : runtime.parkedDrafts) !== null || this.#hasPendingInput(runtime)
     );
   }
 

@@ -27,7 +27,7 @@ export class SessionComposer implements SessionComposerPort {
       return;
     }
     const previous = options.merge ? this.recovered.get(destination) : undefined;
-    const next = mergeDrafts(draft, previous ?? { content: '', images: [] });
+    const next = mergeDrafts(destination, draft, previous ?? { content: '', images: [] });
     if (next.content || next.images.length) this.recovered.set(destination, next);
     else this.recovered.delete(destination);
   }

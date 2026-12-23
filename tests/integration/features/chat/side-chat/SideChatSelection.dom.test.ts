@@ -9,6 +9,7 @@ import {
 import { fireEvent, within } from '@testing-library/dom';
 
 import type { ImageAttachment } from '@/core/types';
+import { createQueuedMessage } from '@/features/chat/state/chatTurnRequest';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
 afterEach(() => {
@@ -112,6 +113,41 @@ it('keeps the main draft out of a side command that could not start', async () =
   await tab.controllers.inputController.sendMessage();
   expect(sideChat.runtime).toBeNull();
   expect(input.value).toBe('/side > Noted A\n\n');
+  type(input, '');
+  expect(input.value).toBe('Unsent main draft');
+});
+
+it('gives the main draft back when removing an attachment empties the side command', async () => {
+  const { askInSideChat, composer, input, tab } = await mountTab();
+  input.value = 'Unsent main draft';
+  askInSideChat();
+  tab.ui.imageContextManager!.setImages([image]);
+  type(input, '');
+  expect(input.value).toBe('');
+
+  fireEvent.click(composer.getByRole('button', { name: /^Remove .*draft\.png/ }));
+  expect(input.value).toBe('Unsent main draft');
+});
+
+it('keeps main input returned by the queue out of a pending side command', async () => {
+  const { askInSideChat, input, tab } = await mountTab();
+  const { queue } = tab.controllers.inputController;
+  queue.enqueue(createQueuedMessage('Queued follow-up', { text: 'Queued follow-up', images: [image] }));
+  askInSideChat();
+
+  queue.withdrawToComposer();
+  expect(tab.controllers.drafts.capture('main')).toMatchObject({ content: '/side > Noted A\n\n', images: [] });
+  type(input, '');
+  expect(tab.controllers.drafts.capture('main')).toEqual({ content: 'Queued follow-up', images: [image] });
+});
+
+it('keeps the draft set aside when a restored prompt replaces the side command', async () => {
+  const { askInSideChat, input, tab } = await mountTab();
+  input.value = 'Unsent main draft';
+  askInSideChat();
+
+  tab.controllers.drafts.restore('main', { content: 'Rewound prompt' }, { focus: true, notify: true });
+  expect(input.value).toBe('Rewound prompt');
   type(input, '');
   expect(input.value).toBe('Unsent main draft');
 });
