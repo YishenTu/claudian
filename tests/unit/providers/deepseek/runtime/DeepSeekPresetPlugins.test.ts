@@ -95,11 +95,11 @@ it.each(['claudian-passive', 'claudian-read-only'] as const)('keeps session tool
   expect(buildDeepSeekPresetPlugins(preset, paths).map(row => row.id)).not.toContain('claudian-sessions');
 });
 
-// Native tool-skill injects a user's `/name` gesture in its pre-step; Inline Edit (read-only) offers skills like chat.
-it.each([['claudian', true], ['claudian-read-only', true], ['claudian-passive', false]] as const)('mounts user-invocable skills in %s: %s', (preset, mounted) => {
+// The launch artifact suite exercises tool-skill, which Inline Edit mounts through compatibility.
+it.each([['claudian', true], ['claudian-read-only', true], ['claudian-passive', false]] as const)('mounts filesystem skills in %s: %s', (preset, mounted) => {
   const paths = { compatibility: '/c.mjs', codeModeFile: '/mode', promptDirectory: '/prompts', sessions: '/sessions.mjs', sessionToolsFile: '/endpoint.json' };
   const ids = buildDeepSeekPresetPlugins(preset, paths).map(row => row.id);
-  expect(ids.includes('skill-filesystem') && ids.includes('tool-skill')).toBe(mounted);
+  expect(ids.includes('skill-filesystem')).toBe(mounted);
 });
 
 it('reserves the shell tool of the Linux target when validation runs on Windows', () => {

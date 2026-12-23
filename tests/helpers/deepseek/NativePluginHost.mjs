@@ -7,7 +7,7 @@
  *   projections and ships `list_agents` as the `/list-agents` subpath entry.
  * - 0.2.2 selects presentation by mounting an executor plugin in the agent's scope, reads turn boundaries through the
  *   Agent service and registers `list_agents` with the subagent control plugin.
- * - 0.2.3-alpha.3 and both 0.3.0 release candidates expose native and PTC root registries. The first step captures its tools
+ * - 0.2.3-alpha.3 and 0.3.0 release candidates expose native and PTC root registries. The first step captures its tools
  *   synchronously after running status, before a newly scheduled registry plugin activates.
  */
 const registryModules = {
@@ -42,6 +42,7 @@ const MODULES = {
   '0.2.3-alpha.3': registryModules,
   '0.3.0-rc.1': registryModules,
   '0.3.0-rc.2': registryModules,
+  '0.3.0-rc.5': registryModules,
 };
 const PRESENTATIONS = {
   '0.2.1': { direct: 'native', code: 'both' },
@@ -49,6 +50,7 @@ const PRESENTATIONS = {
   '0.2.3-alpha.3': { direct: 'native-tool-registry', code: 'run_code' },
   '0.3.0-rc.1': { direct: 'native-tool-registry', code: 'run_code' },
   '0.3.0-rc.2': { direct: 'native-tool-registry', code: 'run_code' },
+  '0.3.0-rc.5': { direct: 'native-tool-registry', code: 'run_code' },
 };
 
 const unmodeled = name => () => { throw new Error(`Native fixture does not model ${name}.`); };
@@ -67,7 +69,19 @@ export function createNativePluginHost(version) {
   const log = [];
   const turns = new Map();
   const turnBoundary = session => ({ lastTurn: turns.get(session.id) });
+  // tool-skill reads the winning summaries at each pre-step, before dropping provider identity.
+  let toolSkills;
   const ctx = {
+    skills: {
+      snapshot: async ({ scope }) => ({ skills: scope.skills, complete: true }),
+      get: async (name, { scope }) => scope.skills.find(skill => skill.name === name),
+      list: async ({ scope }) => scope.skills,
+    },
+    inject: (_services, apply) => apply(ctx),
+    isolate: name => {
+      if (name !== 'skills') throw new Error('Unexpected isolation: ' + name);
+      return { plugin: ctx.plugin, provide(key, value) { this[key] = value; } };
+    },
     effect: execute => execute(),
     on: (name, listener) => { (listeners[name] ??= []).push(listener); return () => {}; },
     systemPrompt: { section: section => { sections.push(section); return () => {}; }, getSectionOrder: name => name },
@@ -77,12 +91,17 @@ export function createNativePluginHost(version) {
       : registries ? { setRoot: unmodeled('preset-scope setRoot') } : {},
     loader: {
       import: async specifier => {
+        if (specifier === '@deepseek-ai/dsh-tool-skill') return { name: 'tool-skill' };
         const module = MODULES[version][specifier];
         if (module) return module;
         throw Object.assign(new Error(`Package subpath is not defined by exports: ${specifier}`), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
       },
     },
-    plugin: module => { mounted.push(module.name); return { dispose: unmodeled('disposing a preset plugin') }; },
+    plugin(module) {
+      mounted.push(module.name);
+      if (module.name === 'tool-skill') toolSkills = this.skills;
+      return { dispose: unmodeled('disposing a preset plugin') };
+    },
   };
   // All four presets mount the filesystem and search plugins.
   const inherited = ['read', 'read_image', 'glob', 'grep', 'write'].map(name => ({ name }));
@@ -150,6 +169,11 @@ export function createNativePluginHost(version) {
   };
   return {
     ctx, sections, mounted, log, agent,
+    async skillCatalog(scope) {
+      if (!toolSkills) return [];
+      return (await toolSkills.snapshot({ scope })).skills.map(skill => skill.name);
+    },
+    loadSkill: (scope, name) => toolSkills?.get(name, { scope }),
     /** Each plugin's apply result, which Cordis accepts only as a disposer or nothing. */
     apply: async (plugin, config) => {
       const result = await plugin.apply(ctx, config);

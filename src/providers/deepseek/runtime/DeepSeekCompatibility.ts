@@ -49,7 +49,30 @@ export function apply(ctx, config) {
     }), 'claudian.compatibility.section()');
   }
   // Cordis accepts only a disposer or nothing as the resolved result.
-  return Promise.all([config.listAgents === true && mountListAgents(ctx), presentTools(ctx, config)]).then(() => undefined);
+  return Promise.all([
+    config.listAgents === true && mountListAgents(ctx),
+    config.readOnlySkills === true && mountReadOnlySkills(ctx),
+    presentTools(ctx, config),
+  ]).then(() => undefined);
+}
+
+// Native publishes a skill catalog even when the skill tool is hidden. Filter only the built-in
+// reminder after native resolves project overrides. A name exclusion also disables explicit /skill loads.
+async function mountReadOnlySkills(ctx) {
+  const tool = await ctx.loader.import('@deepseek-ai/dsh-tool-skill');
+  ctx.inject(['skills'], scope => {
+    const skills = scope.skills;
+    const local = scope.isolate('skills');
+    local.provide('skills', {
+      get: skills.get.bind(skills),
+      list: skills.list.bind(skills),
+      async snapshot(options) {
+        const catalog = await skills.snapshot(options);
+        return { ...catalog, skills: catalog.skills.filter(skill => skill.provider !== 'dsh-cua' || skill.name !== 'computer-use') };
+      },
+    });
+    local.plugin(tool);
+  });
 }
 
 // dsh 0.2.2 registers list_agents with the subagent control plugin; 0.2.1 ships it as a separate entry.
