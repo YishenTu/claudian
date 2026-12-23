@@ -93,7 +93,7 @@ export function buildTabRuntimeControllers(
       appendQuoteToComposer(dom.inputEl, formatSelectionQuote(text));
     },
     sideChat: {
-      label: t('chat.quote.sideChatLabel'),
+      label: t('chat.sideChat.title'),
       isAvailable: () => isSideChatCommandSupported(getSessionCapabilities(core, plugin)),
       onAsk: (text) => {
         runtimeRef.requirePublished().session.claimUserOwnership();

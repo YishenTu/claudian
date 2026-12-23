@@ -119,8 +119,7 @@
       "reconcileFailed": "대화 분기를 동기화하지 못했습니다: {error}"
     },
     "quote": {
-      "buttonLabel": "인용",
-      "sideChatLabel": "사이드 채팅에서 질문"
+      "buttonLabel": "인용"
     },
     "codeBlock": {
       "copyAriaLabel": "{language} 코드 복사",

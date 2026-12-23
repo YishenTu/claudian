@@ -119,8 +119,7 @@
       "reconcileFailed": "会話の分岐を同期できませんでした：{error}"
     },
     "quote": {
-      "buttonLabel": "引用",
-      "sideChatLabel": "サイドチャットで質問"
+      "buttonLabel": "引用"
     },
     "codeBlock": {
       "copyAriaLabel": "{language} のコードをコピー",

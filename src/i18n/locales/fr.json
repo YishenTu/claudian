@@ -119,8 +119,7 @@
       "reconcileFailed": "Impossible de synchroniser la branche de la conversation : {error}"
     },
     "quote": {
-      "buttonLabel": "Citer",
-      "sideChatLabel": "Demander dans la conversation annexe"
+      "buttonLabel": "Citer"
     },
     "codeBlock": {
       "copyAriaLabel": "Copier le code {language}",

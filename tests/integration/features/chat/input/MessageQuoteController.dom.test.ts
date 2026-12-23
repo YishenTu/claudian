@@ -64,7 +64,7 @@ describe('MessageQuoteController', () => {
   beforeEach(() => {
     dom = createMessages();
     onQuote = vi.fn();
-    controller = new MessageQuoteController({ messagesEl: dom.messagesEl, label: 'Quote', onQuote, sideChat: { label: 'Ask in side chat', isAvailable: () => false, onAsk: () => undefined } });
+    controller = new MessageQuoteController({ messagesEl: dom.messagesEl, label: 'Quote', onQuote, sideChat: { label: 'Side chat', isAvailable: () => false, onAsk: () => undefined } });
   });
 
   afterEach(() => {

@@ -119,8 +119,7 @@
       "reconcileFailed": "无法同步对话分支：{error}"
     },
     "quote": {
-      "buttonLabel": "引用",
-      "sideChatLabel": "在侧边对话中提问"
+      "buttonLabel": "引用"
     },
     "codeBlock": {
       "copyAriaLabel": "复制 {language} 代码",

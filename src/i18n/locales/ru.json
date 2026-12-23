@@ -119,8 +119,7 @@
       "reconcileFailed": "Не удалось синхронизировать ветку разговора: {error}"
     },
     "quote": {
-      "buttonLabel": "Цитировать",
-      "sideChatLabel": "Спросить в дополнительном чате"
+      "buttonLabel": "Цитировать"
     },
     "codeBlock": {
       "copyAriaLabel": "Копировать код {language}",

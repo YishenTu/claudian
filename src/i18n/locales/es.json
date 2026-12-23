@@ -119,8 +119,7 @@
       "reconcileFailed": "No se pudo sincronizar la rama de la conversación: {error}"
     },
     "quote": {
-      "buttonLabel": "Citar",
-      "sideChatLabel": "Preguntar en el chat lateral"
+      "buttonLabel": "Citar"
     },
     "codeBlock": {
       "copyAriaLabel": "Copiar código {language}",

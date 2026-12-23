@@ -6,7 +6,7 @@ import {
   createHarness,
   releaseSideChatHarnesses,
 } from '@test/helpers/features/chat/SideChatDOMHarness';
-import { fireEvent, screen, within } from '@testing-library/dom';
+import { fireEvent, within } from '@testing-library/dom';
 
 import type { ImageAttachment } from '@/core/types';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
@@ -23,6 +23,8 @@ async function mountTab(options: Parameters<typeof createHarness>[0] = {}) {
   document.body.append(tab.dom.contentEl, tab.dom.inputComposerEl);
   for (const message of tab.state.messages) tab.renderer.addMessage(message);
   const composer = within(tab.dom.inputComposerEl);
+  // The collapsed side chat's chip has the same name as the selection action.
+  const transcript = within(tab.dom.messagesEl.parentElement!);
   const selectReply = () => {
     const reply = tab.dom.messagesEl.querySelector<HTMLElement>('.claudian-message-assistant')!;
     const range = document.createRange();
@@ -35,12 +37,12 @@ async function mountTab(options: Parameters<typeof createHarness>[0] = {}) {
     fireEvent.mouseUp(reply);
   };
   return {
-    backend, composer, selectReply, tab,
+    backend, composer, selectReply, tab, transcript,
     input: tab.dom.inputEl,
     sideChat: tab.controllers.sideChatController,
     askInSideChat() {
       selectReply();
-      fireEvent.click(screen.getByRole('button', { name: 'Ask in side chat' }));
+      fireEvent.click(transcript.getByRole('button', { name: 'Side chat' }));
     },
     collapse: () => fireEvent.click(composer.getByRole('button', { name: 'Collapse' })),
   };
@@ -135,16 +137,16 @@ it('adds the quote to the draft of an existing side chat', async () => {
 });
 
 it('offers both actions accessibly beside each other', async () => {
-  const { selectReply, tab } = await mountTab();
+  const { selectReply, tab, transcript } = await mountTab();
   selectReply();
-  expect(screen.getByRole('button', { name: 'Quote' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Ask in side chat' })).toBeTruthy();
+  expect(transcript.getByRole('button', { name: 'Quote' })).toBeTruthy();
+  expect(transcript.getByRole('button', { name: 'Side chat' })).toBeTruthy();
   expect(await axe(tab.dom.messagesEl.parentElement!)).toHaveNoViolations();
 });
 
 it('offers only Quote when the provider has no side chat', async () => {
-  const { selectReply } = await mountTab({ supportsFork: false });
+  const { selectReply, transcript } = await mountTab({ supportsFork: false });
   selectReply();
-  expect(screen.getByRole('button', { name: 'Quote' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Ask in side chat' })).toBeNull();
+  expect(transcript.getByRole('button', { name: 'Quote' })).toBeTruthy();
+  expect(transcript.queryByRole('button', { name: 'Side chat' })).toBeNull();
 });

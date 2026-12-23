@@ -119,8 +119,7 @@
       "reconcileFailed": "Konversationszweig konnte nicht abgeglichen werden: {error}"
     },
     "quote": {
-      "buttonLabel": "Zitieren",
-      "sideChatLabel": "Im Nebenchat fragen"
+      "buttonLabel": "Zitieren"
     },
     "codeBlock": {
       "copyAriaLabel": "{language}-Code kopieren",

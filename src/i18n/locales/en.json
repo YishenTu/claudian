@@ -119,8 +119,7 @@
       "reconcileFailed": "Could not reconcile conversation branch: {error}"
     },
     "quote": {
-      "buttonLabel": "Quote",
-      "sideChatLabel": "Ask in side chat"
+      "buttonLabel": "Quote"
     },
     "codeBlock": {
       "copyAriaLabel": "Copy {language} code",
