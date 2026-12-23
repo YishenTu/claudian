@@ -133,7 +133,10 @@ export interface ChatExecutionCoordinatorDeps {
   ) => void | Promise<void>;
   /** When a write starts, false means native history changed outside Claudian since the session last matched it. */
   readonly onNativeHistoryWriteChanged?: (writing: boolean) => void | boolean | Promise<void | boolean>;
+  readonly getPermissionMode?: () => string;
   readonly onBackgroundWorkChanged?: (isWorking: boolean) => void;
+  /** A native reply settled, even if child tasks keep the session busy. */
+  readonly onBackgroundTurnSettled?: () => void;
   /** A released binding delivers no more session events, so its unfinished background turns never complete. */
   readonly onBindingReleased?: (bindingId: string) => void;
   /** The bound session's live background tasks may differ: it reported a change, or a session with tasks was bound or released. */
@@ -189,7 +192,8 @@ interface ActiveExecution {
 }
 
 type ForegroundOperation =
-  | { readonly kind: 'preparing' | 'settling' | 'branch'; readonly controller: AbortController }
+  | { readonly kind: 'preparing'; readonly controller: AbortController; readonly submission: ChatTurnSubmission }
+  | { readonly kind: 'settling' | 'branch'; readonly controller: AbortController }
   | ActiveExecution;
 
 interface PendingSteerAttempt {
@@ -296,6 +300,16 @@ export class ChatExecutionCoordinator {
       throw new Error('This session cannot stop background tasks.');
     }
     await binding.session.stopBackgroundTask(taskId);
+  }
+
+  get blocksSessionMessage(): boolean {
+    const binding = this.#sessionBinding;
+    if (!binding) return false;
+    if (binding.events.hasMainBackgroundTurn || this.#historyReplacementBlocked(binding)) return true;
+    // At handoff the submission already owns its permission mode.
+    return !!binding.session.blocksSessionMessage?.(this.#foreground?.kind === 'preparing'
+      ? this.#foreground.submission.configuration.permissionMode
+      : this.deps.getPermissionMode?.());
   }
 
   get hasBackgroundWork(): boolean {
@@ -438,7 +452,7 @@ export class ChatExecutionCoordinator {
     if (this.#branchRecoveryRequired) throw new ChatExecutionPreHandoffError('Conversation branch recovery must finish before sending.');
     if (this.#foreground) throw new Error('A chat execution is already active');
     const controller = new AbortController();
-    this.#foreground = { kind: 'preparing', controller };
+    this.#foreground = { kind: 'preparing', controller, submission };
     const cancel = () => this.cancel();
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted) controller.abort();
@@ -858,6 +872,10 @@ export class ChatExecutionCoordinator {
     });
   }
 
+  #historyReplacementBlocked(binding: SessionBinding): boolean {
+    return !!binding.nativeHistoryChanged && (!!binding.session.blocksIdleRelease?.() || this.hasBackgroundWork);
+  }
+
   /**
    * A session kept for a native task when its history changed is replaced before the next turn, resuming
    * from the stored binding: the conversation may have gained its native session after this one bound.
@@ -865,7 +883,7 @@ export class ChatExecutionCoordinator {
   async #replaceChangedHistorySession(): Promise<void> {
     const stale = this.#sessionBinding;
     if (!stale?.nativeHistoryChanged || !this.#isBindingCurrent(stale)) return;
-    if (stale.session.blocksIdleRelease?.() || this.hasBackgroundWork) {
+    if (this.#historyReplacementBlocked(stale)) {
       const reason = t('chat.changedOutsideWithBackgroundTask');
       throw new ChatExecutionPreHandoffError(reason, reason);
     }
@@ -1017,7 +1035,9 @@ export class ChatExecutionCoordinator {
       // Completion listeners must be able to read the response behind earlier queued writes.
       const settle = () => {
         binding.events.settleBackgroundTurn(event.scope.turnId);
-        if (this.#sessionBinding === binding) this.#publishBackgroundWork();
+        if (this.#sessionBinding !== binding) return;
+        this.#publishBackgroundWork();
+        this.deps.onBackgroundTurnSettled?.();
       };
       if (handling) handling = handling.finally(settle);
       else settle();

@@ -2,7 +2,6 @@ import type { MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope
 import type { SessionToolDeliveryStatus, SessionToolSendMode, SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
 import { SessionMessageDeferredError } from '@/features/chat/input/MainTurnExecution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
-import type { SessionModel } from '@/features/chat/sessions/SessionModel';
 import { throwIfAborted } from '@/utils/abort';
 
 interface MailboxEntry {
@@ -12,8 +11,8 @@ interface MailboxEntry {
 }
 
 type Dispatch =
-  | { phase: 'idle' | 'selecting' | 'cancelled' | 'reported' }
-  | { phase: 'sending'; entry: MailboxEntry };
+  | { phase: 'idle' | 'selecting' | 'sending' | 'cancelled' | 'reported' }
+  | { phase: 'preparing'; entry: MailboxEntry };
 
 export interface SessionMessageDelivery {
   /** Null only for an interrupt that just stops the recipient. */
@@ -67,10 +66,14 @@ export class SessionMailbox {
 
   clear(): void {
     // A cancelled delivery still owns the dispatch slot until its send unwinds.
-    if (this.dispatch.phase === 'selecting' || this.dispatch.phase === 'sending') {
+    const discarded = this.pending.splice(0);
+    if (this.dispatch.phase === 'preparing') {
+      // Page teardown cannot wait for onUnsent. Only this side of handoff is definitely unsent.
+      discarded.unshift(this.dispatch.entry);
+      this.dispatch = { phase: 'reported' };
+    } else if (this.dispatch.phase === 'selecting' || this.dispatch.phase === 'sending') {
       this.dispatch = { phase: 'cancelled' };
     }
-    const discarded = this.pending.splice(0);
     if (discarded.length) {
       this.deps.onDiscard(discarded.map(entry => entry.message));
       this.deps.runtime.publish('work');
@@ -91,29 +94,30 @@ export class SessionMailbox {
       // Chosen once the model is ready, so nothing admitted while it hydrated is overtaken.
       const head = this.pending[0];
       if (!head || !this.canDispatch) return;
-      this.dispatch = { phase: 'sending', entry: head };
+      this.dispatch = { phase: 'preparing', entry: head };
       this.pending.shift();
       await model.inputController.sendSessionMessage(head.message, {
         assertBeforeHandoff: () => {
-          if (this.dispatch.phase !== 'sending' || !this.isAvailable) {
+          if (this.dispatch.phase !== 'preparing' || !this.isAvailable) {
             throw new Error('Session message delivery was cancelled');
           }
-          if (this.hasCompetingWork(model)) throw new SessionMessageDeferredError('The recipient has competing work');
+          if (this.hasCompetingWork) throw new SessionMessageDeferredError('The recipient has competing work');
+          this.dispatch = { phase: 'sending' };
         },
-        onUnsent: reason => {
+        onUnsent: disposition => {
           const { phase } = this.dispatch;
-          if (phase !== 'sending' && phase !== 'cancelled') return;
+          if (phase !== 'preparing' && phase !== 'sending' && phase !== 'cancelled') return;
           this.dispatch = { phase: 'reported' };
-          if (reason === 'deferred' && phase === 'sending' && this.isAvailable) {
+          if (disposition === 'deferred' && phase !== 'cancelled' && this.isAvailable) {
             this.insert(head);
           } else this.deps.onDiscard([head.message]);
         },
       });
     }).catch(() => {
       const current = this.dispatch;
-      if (current.phase !== 'selecting' && current.phase !== 'sending') return;
+      if (current.phase !== 'selecting' && current.phase !== 'preparing') return;
       // A model that cannot hydrate fails its head entry rather than retrying it forever.
-      const failed = current.phase === 'sending' ? current.entry : this.pending.shift();
+      const failed = current.phase === 'preparing' ? current.entry : this.pending.shift();
       if (failed) this.deps.onDiscard([failed.message]);
     }).finally(() => {
       this.dispatch = { phase: 'idle' };
@@ -127,17 +131,16 @@ export class SessionMailbox {
   }
 
   /** Work that defers a session message: checked when one is picked and again at provider handoff. */
-  private hasCompetingWork(model: SessionModel | null): boolean {
+  private get hasCompetingWork(): boolean {
     const runtime = this.deps.runtime;
-    return !runtime.admitsConversationOperations || runtime.hasBackgroundWork || runtime.hasPendingInteraction
-      || !!model?.conversationController.hasBranchDraft;
+    // Automatic replies own the main transcript. Detached tasks and side chats can run alongside it.
+    return !runtime.admitsConversationOperations || runtime.hasPendingInteraction || runtime.executionCoordinator.blocksSessionMessage;
   }
 
   private get canDispatch(): boolean {
     const runtime = this.deps.runtime;
     const model = runtime.peekModel;
-    return !this.hasCompetingWork(model) && !runtime.turns.isActive
-      && (!model || model.inputController.canStartSessionMessage);
+    return (model ? model.inputController.canStartSessionMessage : !runtime.turns.isActive) && !this.hasCompetingWork;
   }
 
   /** Stops the recipient's main work as the user's Stop would, keeping waiting messages; whether anything ran. */

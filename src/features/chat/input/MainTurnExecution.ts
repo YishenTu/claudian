@@ -29,14 +29,14 @@ import { captureSelectionSnapshots, createQueuedMessage } from '@/features/chat/
 import type { ChatTurnRequest, TabReviewOutcome } from '@/features/chat/state/types';
 import { ResponseStream } from '@/features/chat/turns/ResponseStream';
 import type { StreamController } from '@/features/chat/turns/StreamController';
-import type { TurnCancelReason, TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
+import type { TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
 import type { TurnQueue } from '@/features/chat/turns/TurnQueue';
 import type { TurnSteering } from '@/features/chat/turns/TurnSteering';
 import { t } from '@/i18n/i18n';
 import { toError } from '@/utils/error';
 
-/** Why a session message never reached its recipient's provider. */
-export type SessionMessageUnsentReason = TurnCancelReason | 'failed' | 'deferred' | 'deleted' | 'archived';
+/** Only definitely unsent messages return to the mailbox for a decision. */
+export type UnsentMessageDisposition = 'deferred' | 'discarded';
 
 /** The recipient's mailbox defers a session message while competing work runs. */
 export class SessionMessageDeferredError extends Error {}
@@ -44,7 +44,7 @@ export class SessionMessageDeferredError extends Error {}
 /** A main turn admitted for execution, with everything captured when it was admitted. */
 export interface MainTurn {
   origin: 'user' | 'session-message';
-  onUnsent?: (reason: SessionMessageUnsentReason) => void;
+  onUnsent?: (disposition: UnsentMessageDisposition) => void;
   displayContent: string;
   request: ChatTurnRequest;
   images?: ImageAttachment[];
@@ -155,10 +155,9 @@ export class MainTurnExecution {
     const { state, streamController, conversationController } = this.deps;
     const { displayContent, request: turnRequest, images: imagesForMessage } = turn;
     const isCompact = parseCompactCommand(turnRequest.text) !== null;
-    const restoreUnsentInput = (request: ChatTurnRequest, unsentReason: SessionMessageUnsentReason = 'failed'): void => {
+    const restoreUnsentInput = (request: ChatTurnRequest, disposition: UnsentMessageDisposition = 'discarded'): void => {
       if (turn.origin === 'session-message') {
-        const reason: unknown = signal.aborted ? signal.reason : unsentReason;
-        turn.onUnsent?.(reason === 'user' || reason === 'shutdown' || reason === 'new-conversation' || reason === 'deferred' ? reason : 'failed');
+        turn.onUnsent?.(signal.aborted ? 'discarded' : disposition);
         return;
       }
       // Unadmitted interaction replies stay with their prompt; queued replies use normal draft recovery.
@@ -300,12 +299,11 @@ export class MainTurnExecution {
     try {
       userMsg.content = admittedTurnRequest.text;
       userMsg.linkedContentPath = admittedTurnRequest.linkedContentPath;
-      const submission = await this.createSubmission(
-        displayContent,
-        admittedTurnRequest,
-        userMsg,
-        assistantMsg,
-      );
+      const submission = await this.createSubmission(displayContent, admittedTurnRequest, userMsg, assistantMsg).catch(error => {
+        // All mailbox preparation failures precede provider execution, including workspace resolution.
+        if (turn.origin !== 'session-message' || error instanceof ChatExecutionPreHandoffError) throw error;
+        throw new ChatExecutionPreHandoffError(error);
+      });
       if (turn.assertBeforeHandoff) submission.assertBeforeHandoff = turn.assertBeforeHandoff;
       const result = await coordinator.execute(submission, signal);
       end = result.status === 'invalidated'
@@ -324,7 +322,8 @@ export class MainTurnExecution {
         }
       }
       if (!result.accepted && turn.origin === 'session-message') {
-        restoreUnsentInput(admittedTurnRequest);
+        // Stop or transport loss can beat the provider's acknowledgement. Only a definite
+        // pre-handoff rejection below can tell the sender it is safe to retry.
         rollbackFailedTurn(assistantMsg);
         end = { kind: 'unsent', invalidated: result.status === 'invalidated' };
       }
@@ -343,7 +342,7 @@ export class MainTurnExecution {
       if (error instanceof ChatExecutionPreHandoffError) {
         if (!turn.assertBeforeHandoff && (turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id))) return;
         const deferred = error.cause instanceof SessionMessageDeferredError;
-        restoreUnsentInput(admittedTurnRequest, deferred ? 'deferred' : 'failed');
+        restoreUnsentInput(admittedTurnRequest, deferred ? 'deferred' : 'discarded');
         rollbackFailedTurn(assistantMsg);
         end = { kind: 'unsent', invalidated: end.kind === 'invalidated' };
         if (deferred) scheduledContinuation = this.deps.queue.scheduleContinuation();

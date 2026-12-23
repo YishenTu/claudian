@@ -25,7 +25,7 @@ import { FirstTurnAdmission } from '@/features/chat/conversation/FirstTurnAdmiss
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { BuiltInCommandController } from '@/features/chat/input/BuiltInCommandController';
 import type { ComposerSelections } from '@/features/chat/input/ComposerSelections';
-import { type MainTurn, MainTurnExecution, type SessionMessageUnsentReason } from '@/features/chat/input/MainTurnExecution';
+import { type MainTurn, MainTurnExecution, SessionMessageDeferredError, type UnsentMessageDisposition } from '@/features/chat/input/MainTurnExecution';
 import { SubmissionPreparations } from '@/features/chat/input/SubmissionPreparations';
 import { deliverAsyncQuestion } from '@/features/chat/interactions/asyncQuestionDelivery';
 import type { SessionInteractions } from '@/features/chat/interactions/SessionInteractions';
@@ -239,21 +239,26 @@ export class InputController {
    * block it: dispatch loads the history first, which also retries a failed reload.
    */
   get canStartSessionMessage(): boolean {
-    return this.deps.canStartTurn() && !this.turns.isActive && !this.queue.message && this.deps.historyRefresh() !== 'checking'
-      && !this.preparations.pendingMainAdmission && !this.isPreparingMainTurn
-      && !this.deps.conversationController.hasBranchDraft;
+    return this.deps.canStartTurn() && !this.turns.isActive && this.deps.historyRefresh() !== 'checking'
+      && !this.hasCompetingInput;
+  }
+
+  /** User input can take priority even after the mailbox has reserved the active turn. */
+  private get hasCompetingInput(): boolean {
+    return !!this.queue.message || !!this.preparations.pendingMainAdmission || this.hasUnsettledMainWork
+      || this.deps.conversationController.hasBranchDraft;
   }
 
   async sendSessionMessage(message: MailboxMessage, options: {
     assertBeforeHandoff(): void;
-    onUnsent(reason: SessionMessageUnsentReason): void;
+    onUnsent(disposition: UnsentMessageDisposition): void;
   }): Promise<void> {
     if (!this.canStartSessionMessage) {
       options.onUnsent('deferred');
       return;
     }
     if (this.deps.getTabProviderId() === null) {
-      options.onUnsent('failed');
+      options.onUnsent('discarded');
       return;
     }
     await this.turns.run(signal => this.execution.run({
@@ -262,7 +267,11 @@ export class InputController {
       request: { text: encodeSessionMessage(message), images: [], editorSelection: null, browserSelection: null, canvasSelection: null },
       images: [],
       composerDraft: 'none',
-      ...options,
+      onUnsent: disposition => options.onUnsent(disposition),
+      assertBeforeHandoff: () => {
+        if (this.hasCompetingInput) throw new SessionMessageDeferredError('The recipient has pending user input');
+        options.assertBeforeHandoff();
+      },
     }, signal));
   }
 

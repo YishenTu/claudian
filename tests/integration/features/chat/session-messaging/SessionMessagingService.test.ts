@@ -354,6 +354,119 @@ it('reads a live session from its runtime, omitting the turn still running', asy
   expect(read.content).toContain('## T1 assistant\nLooks good');
 });
 
+it('reports a definite drop when working directory resolution fails before handoff', async () => {
+  const h = await setup();
+  const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+  await runtime.withModel(async model => {
+    await model.ensureExecutionInitialized();
+    vi.spyOn(ProviderRegistry, 'resolveExecutionWorkingDirectory').mockRejectedValueOnce(new Error('Unmappable workspace'));
+    const receipt = await h.binding.port.send({ sessionId: 'recipient', text: 'Never submitted' }, signal());
+    expect(receipt.status).toBe('started');
+    await waitFor(() => expect(h.settled).toEqual(['recipient']));
+    expect(h.backend.latest.requests).toEqual([]);
+    expect(await h.binding.port.listProfiles(signal())).toMatchObject({
+      undeliveredMessages: [{ sessionId: 'recipient', count: 1 }],
+    });
+    expect(model.state.messages).toEqual([]);
+  });
+});
+
+it('checks the captured permission mode at handoff and the new choice for the next message', async () => {
+  const h = await setup();
+  const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+  await runtime.withModel(async model => {
+    await model.ensureExecutionInitialized();
+    const native = h.backend.latest;
+    // A live child prevents changing the provider's current mode.
+    native.blocksSessionMessage = mode => mode !== 'manual';
+    vi.spyOn(h.host.executionPersistence, 'assertConversationExecutionAuthority').mockImplementationOnce(async () => {
+      await h.host.updateConversation('recipient', { selectedPermissionMode: 'yolo' });
+    });
+    await h.binding.port.send({ sessionId: 'recipient', text: 'In preparation' }, signal());
+    await waitFor(() => expect(native.requests).toHaveLength(1));
+    expect(native.requests[0].configuration.permissionMode).toBe('manual');
+    native.complete();
+    await runtime.turns.drain();
+
+    const next = await h.binding.port.send({ sessionId: 'recipient', text: 'New choice' }, signal());
+    expect(next.status).toBe('queued');
+    native.blocksSessionMessage = () => false;
+    native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
+    await waitFor(() => expect(native.requests).toHaveLength(2));
+    expect(native.requests[1].configuration.permissionMode).toBe('yolo');
+    native.complete();
+    await runtime.turns.drain();
+  });
+});
+
+it('yields to user input arriving during mailbox preparation and retries the message once', async () => {
+  const h = await setup();
+  const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+  await runtime.withModel(async model => {
+    vi.spyOn(h.host.executionPersistence, 'assertConversationExecutionAuthority').mockImplementationOnce(async () => {
+      await model.inputController.sendMessage({ content: 'User priority' });
+    });
+    await h.binding.port.send({ sessionId: 'recipient', text: 'Mailbox' }, signal());
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const native = h.backend.latest;
+    expect(requestText(native.requests[0])).toBe('User priority');
+    native.complete();
+    await waitFor(() => expect(native.requests).toHaveLength(2));
+    expect(decodeSessionMessage(requestText(native.requests[1]))?.text).toBe('Mailbox');
+    native.complete();
+    await runtime.turns.drain();
+    expect(runtime.mailbox!.hasPending).toBe(false);
+    expect(await h.binding.port.listProfiles(signal())).not.toHaveProperty('undeliveredMessages');
+  });
+});
+
+it('does not report a prompt as dropped when Stop beats the provider acknowledgement', async () => {
+  const h = await setup();
+  const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+  await runtime.withModel(async model => {
+    await model.ensureExecutionInitialized();
+    const native = h.backend.latest;
+    native.confirmOnExecute = false;
+    const first = h.backend.nextRequest(() => true);
+    await h.binding.port.send({ sessionId: 'recipient', text: 'Unconfirmed' }, signal());
+    await first;
+    runtime.cancelTurn('user');
+    await runtime.turns.drain();
+    expect(await h.binding.port.listProfiles(signal())).not.toHaveProperty('undeliveredMessages');
+    expect(native.requests).toHaveLength(1);
+  });
+});
+
+it('holds an interrupt until background Stop finishes and delivers it ahead of later messages', async () => {
+  const h = await setup();
+  const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+  await runtime.withModel(async model => {
+    await model.ensureExecutionInitialized();
+    const native = h.backend.latest;
+    let stopping = false;
+    native.hasBackgroundWork = () => true;
+    native.blocksSessionMessage = () => stopping;
+    const changed = () => native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
+    changed();
+    vi.spyOn(native, 'cancel').mockImplementationOnce(() => { stopping = true; changed(); });
+    const first = h.backend.nextRequest(() => true);
+    const interrupt = await h.binding.port.send({ sessionId: 'recipient', text: 'Replacement', mode: 'interrupt' }, signal());
+    expect(interrupt.status).toBe('interrupted');
+    expect(stopping).toBe(true);
+    expect(runtime.mailbox!.hasPending).toBe(true);
+    await h.binding.port.send({ sessionId: 'recipient', text: 'Later' }, signal());
+    expect(native.requests).toHaveLength(0);
+    stopping = false;
+    changed();
+    expect(decodeSessionMessage(requestText(await first))?.text).toBe('Replacement');
+    const next = h.backend.nextRequest(() => true);
+    native.complete();
+    expect(decodeSessionMessage(requestText(await next))?.text).toBe('Later');
+    native.complete();
+    await runtime.turns.drain();
+  });
+});
+
 it('interrupts a running recipient, delivers the interrupting message next and keeps other queued messages', async () => {
   const h = (await setup());
   await h.binding.port.send({ sessionId: 'recipient', text: 'Long task' }, signal());
@@ -685,7 +798,25 @@ it('revokes released caller bindings without cancelling an already admitted reci
   await h.pool.get('recipient')!.turns.drain();
 });
 
-it('defers a message when native background work starts during preparation, then resumes once', async () => {
+it('starts a message while a child scope remains open between turns', async () => {
+  const h = await setup();
+  const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
+  await runtime.withModel(async model => {
+    await model.ensureExecutionInitialized();
+    const native = h.backend.latest;
+    native.emitBackgroundEvent({ type: 'background_turn_started', subagentId: 'child' }, 'child-turn');
+    const first = h.backend.nextRequest(() => true);
+    const receipt = await h.binding.port.send({ sessionId: 'recipient', text: 'Between turns' }, signal());
+    expect(receipt.status).toBe('started');
+    expect(decodeSessionMessage(requestText(await first))?.text).toBe('Between turns');
+    native.complete();
+    await runtime.turns.drain();
+    expect(runtime.hasBackgroundWork).toBe(true);
+    native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed' }, 'child-turn');
+  });
+});
+
+it('defers a message during an automatic reply and resumes once even if a native child is still running', async () => {
   const h = (await setup());
   const preparing = deferred<void>();
   vi.spyOn(h.host.executionPersistence, 'assertConversationExecutionAuthority').mockImplementationOnce(() => preparing.promise);
@@ -700,6 +831,7 @@ it('defers a message when native background work starts during preparation, then
   expect(native.requests).toHaveLength(0);
   expect(runtime.mailbox!.hasPending).toBe(true);
   expect((await h.binding.port.list(listArgs(), signal())).sessions.find(item => item.sessionId === 'recipient')?.status).toBe('running');
+  native.hasBackgroundWork = () => true;
   native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'provider-ended' });
   await waitFor(() => expect(native.requests).toHaveLength(1));
   native.complete();
@@ -1075,7 +1207,12 @@ describe('outside-client API', () => {
     });
   });
 
-  it.each([false, true])('waits for a main subagent and ends every completed turn (queued follow-up %s)', async queued => {
+  it.each([
+    { followUp: 'none', turns: 1 },
+    { followUp: 'user', turns: 2 },
+    { followUp: 'mailbox during turn', turns: 2, status: 'queued' },
+    { followUp: 'mailbox between turns', turns: 2, status: 'started' },
+  ])('defers turn-ended events while a subagent runs and accepts input (follow-up $followUp)', async ({ followUp, turns, status }) => {
     const h = await setup();
     const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
     await runtime.withModel(async model => {
@@ -1092,13 +1229,19 @@ describe('outside-client API', () => {
         type: 'tool_completed', toolCallId: 'task', toolScope: { kind: 'main' }, content: 'Launched',
         providerPayload: { rawOutput: { isAsync: true, status: 'async_launched', agentId: 'agent' } },
       });
-      const next = queued ? h.backend.nextRequest(() => true) : null;
-      if (queued) await model.inputController.sendMessage({ content: 'Follow up' });
+      if (followUp === 'user') await model.inputController.sendMessage({ content: 'Follow up' });
+      const send = () => h.binding.port.send({ sessionId: 'recipient', text: 'Follow up' }, signal());
+      let receipt;
+      if (followUp === 'mailbox during turn') receipt = await send();
       native.complete();
       await sending;
-      if (next) {
-        await next;
-        h.backend.latest.complete();
+      if (followUp === 'mailbox between turns') receipt = await send();
+      expect(receipt?.status).toBe(status);
+      await waitFor(() => expect(native.requests).toHaveLength(turns));
+      const incoming = native.requests.slice(1).map(request => decodeSessionMessage(requestText(request))?.text);
+      expect(incoming.filter(Boolean)).toEqual(status ? ['Follow up'] : []);
+      if (turns === 2) {
+        native.complete();
         await runtime.turns.drain();
       }
       expect(runtime.isMainWorking).toBe(true);
@@ -1109,7 +1252,7 @@ describe('outside-client API', () => {
       });
       await runtime.awaitBackgroundWork();
       expect(runtime.isMainWorking).toBe(false);
-      expect(h.settled).toEqual(queued ? ['recipient', 'recipient'] : ['recipient']);
+      expect(h.settled).toEqual(Array(turns).fill('recipient'));
     });
   });
 

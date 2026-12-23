@@ -311,6 +311,19 @@ export class AntigravityNativeProcess {
     return this.child;
   }
 
+  /** `agy conversations clean --yes <id...>` (verified on agy 1.6.2): one unknown id refuses the whole request. */
+  cleanConversations(args: readonly string[]): ChildProcessWithoutNullStreams {
+    const [group, command, confirm, ...ids] = args;
+    if (group !== 'conversations' || command !== 'clean' || confirm !== '--yes') throw new Error(`Unmodeled agy command: ${args.join(' ')}`);
+    setImmediate(() => {
+      const code = ids.length > 0 && ids.every(id => this.knownSessions.has(id)) ? 0 : 1;
+      if (code === 0) for (const id of ids) this.knownSessions.delete(id);
+      this.child.emit('exit', code, null);
+      this.child.emit('close', code, null);
+    });
+    return this.child;
+  }
+
   /** Exercise the actual MCP route supplied by the client after resume. */
   async callMCP(sessionId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
     return this.#requestMCP(this.#sessionToolServer(sessionId), 'tools/call', { name, arguments: args });

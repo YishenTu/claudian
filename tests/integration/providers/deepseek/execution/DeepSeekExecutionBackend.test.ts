@@ -600,9 +600,15 @@ it('buffers an early child question until its native turn is observed while the 
   expect(port.askUserQuestion).toHaveBeenCalledWith(expect.objectContaining({ turnId: started.scope.kind === 'background' ? started.scope.turnId : undefined }), expect.any(AbortSignal));
   reply({ interactionId: 'child-question', answers: { q: 'Yes' } });
   await until(() => peer.calls.some(c => c.method === '$events/result'));
+  const samePermission = session.blocksSessionMessage?.('normal');
+  const changedPermission = session.blocksSessionMessage?.('yolo');
   childFollow({ type: 'event', event: { type: 'turn/end', seq: 1, time, data: { turn: 0, reason: { kind: 'completed' } } } });
   await until(() => !session.hasBackgroundWork?.());
   expect(session.getSnapshot().status).toBe('idle');
+  expect(started).toMatchObject({ subagentId: 'child' });
+  expect(samePermission).toBe(false);
+  expect(changedPermission).toBe(true);
+  expect(session.blocksSessionMessage?.('yolo')).toBe(false);
   expect(sessionEvents.filter(e => e.type === 'background_turn_completed')).toHaveLength(1);
 });
 
@@ -1850,12 +1856,15 @@ it('rejects a send while background Stop is running and admits after Stop settle
   await until(() => session.getSnapshot().status !== 'executing');
   expect(session.getSnapshot().status).toBe('cancelling');
   const events: ProviderExecutionEvent[] = [];
+  const blockedDuringStop = session.blocksSessionMessage?.('normal');
   await collect(session.execute(request('during stop')).events, events);
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'configuration', recoverable: true, message: expect.stringContaining('Wait for Stop to finish') });
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(1);
   expect(session.getSnapshot().status).toBe('cancelling');
   release();
   await until(() => !session.hasBackgroundWork?.());
+  expect(blockedDuringStop).toBe(true);
+  expect(session.blocksSessionMessage?.('normal')).toBe(false);
   await completeRequest('after stop');
   expect(peer.calls.filter(c => c.method === 'session/prompt')).toHaveLength(2);
 });

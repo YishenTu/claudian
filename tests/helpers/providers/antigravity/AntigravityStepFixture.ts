@@ -33,8 +33,10 @@ export function planner(index: number, ids: readonly string[], metadata?: number
   return { index, type: 15, metadata, payload: field(20, ids.flatMap(id => field(7, field(1, id)))) };
 }
 
-export function resultStep(index: number, id: string, name: string, output: string): Step {
-  return { index, type: 132, metadata: field(4, [...field(1, id), ...field(2, name)]),
+/** `rewritten` holds the arguments a pre-tool hook replaced; agy 1.6.2 stores that second call only when one did. */
+export function resultStep(index: number, id: string, name: string, output: string, rewritten?: Record<string, unknown>): Step {
+  const call = [...field(1, id), ...field(2, name)];
+  return { index, type: 132, metadata: [...field(4, call), ...(rewritten ? field(29, [...call, ...field(3, JSON.stringify(rewritten))]) : [])],
     payload: field(140, field(2, field(1, output))) };
 }
 

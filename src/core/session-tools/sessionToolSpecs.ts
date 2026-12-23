@@ -7,6 +7,11 @@ import {
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
 
+export interface UndeliveredMessageCount {
+  readonly sessionId: string;
+  count: number;
+}
+
 export type SessionToolSessionStatus = 'idle' | 'running' | 'awaiting-user';
 
 export interface SessionToolSessionSummary {
@@ -226,7 +231,7 @@ const SEND_MESSAGE_PROPERTIES = {
   mode: {
     type: 'string',
     description: [
-      '"queue" (default): delivered when the recipient finishes its current work.',
+      '"queue" (default): waits for the recipient\'s current turn and queued user input.',
       '"steer": added to the recipient\'s running turn; it is queued instead when there is no running turn to join.',
       '"interrupt": stops the recipient\'s current work like the user\'s Stop, then delivers the message first.',
     ].join(' '),
@@ -273,10 +278,11 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     name: TOOL_CLAUDIAN_SEND_MESSAGE,
     description: [
       'Send a message to another existing, non-archived Claudian chat session.',
-      'The message starts a turn in the recipient, or queues until it is free.',
+      'The message starts a turn or waits for the current turn, queued user input and pending interactions. Background tasks can continue.',
       'Returns {sessionId, title, provider, status} immediately, naming the recipient; it does not wait for the turn or a reply.',
-      'status is "started" or "queued" for a delivered message, "steered" when it joined the running turn, "uncertain" when a steer may or may not have arrived (do not resend),',
+      'status is "started" or "queued" for mailbox admission (delivery is not confirmed), "steered" when it joined the running turn, "uncertain" when a steer may or may not have arrived (do not resend),',
       '"interrupted" when running work was stopped (the message, if any, is next), or "idle" when an interrupt without text found nothing running.',
+      'If messages are discarded before delivery, your next successful session tool result includes undeliveredMessages: [{sessionId, count}] by recipient.',
       'A session cannot message itself.',
       'Messages from other sessions arrive wrapped in <session_message from="…" session_id="…">.',
       `Replying is optional: call ${TOOL_CLAUDIAN_SEND_MESSAGE} with that session_id only if a response is needed.`,

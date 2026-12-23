@@ -190,6 +190,19 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void { return this.snapshots.onEvent(listener); }
   hasBackgroundWork(): boolean { return !!this.stopTask || !!this.detaching || (this.observer?.hasWork() ?? false); }
 
+  blocksSessionMessage(permissionMode = 'normal'): boolean {
+    return this.admissionBlocker(permissionMode) !== undefined;
+  }
+
+  /** Stop also drains notices. Check permission switches only once the native state is known. */
+  private admissionBlocker(desired?: string): string | undefined {
+    if (this.stopTask) return 'DeepSeek is stopping background work. Wait for Stop to finish before sending.';
+    if (desired !== undefined && this.#link?.phase === 'bound' && this.permission !== desired
+      && !this.#link.observer.permissionBoundaryAvailable()) {
+      return 'DeepSeek cannot change permissions while a turn, tool, or question is active. Use Stop, then resend your draft.';
+    }
+  }
+
   getBackgroundTasks(): readonly ProviderBackgroundTask[] { return this.tasks.list; }
 
   /** Stops one row; native then wakes its owner into a new turn, as on completion. */
@@ -312,7 +325,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     if (this.reloadError) throw new AdmissionError(this.reloadError.message);
     this.assertRequest(requested);
     const input = requested.input;
-    if (this.stopTask) throw new AdmissionError('DeepSeek is stopping background work. Wait for Stop to finish before sending.');
+    const stopping = this.admissionBlocker();
+    if (stopping) throw new AdmissionError(stopping);
     const prompt = await this.bind(requested);
     this.assertRequest(requested);
     const lease = this.lease!;
@@ -329,7 +343,8 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     const current = this.permission ??= await readDeepSeekPermission(lease.client, this.nativeId!);
     if (current !== desired) {
       this.assertRequest(requested);
-      if (!observer.permissionBoundaryAvailable()) throw new AdmissionError('DeepSeek cannot change permissions while a turn, tool, or question is active. Use Stop, then resend your draft.');
+      const blocker = this.admissionBlocker(desired);
+      if (blocker) throw new AdmissionError(blocker);
       this.permission = await applyDeepSeekPermission(lease.client, this.nativeId!, desired);
       this.snapshots.bumpRevision();
       // Claudian chose this mode; reporting it as a native change could overwrite a newer pick made meanwhile.
@@ -884,7 +899,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
         if (!child) continue;
         if (!child.interactionScope) {
           child.interactionScope = true;
-          this.background(child, { type: 'background_turn_started', nativeTurnId: String(child.native) });
+          this.background(child, { type: 'background_turn_started', nativeTurnId: String(child.native), subagentId: agentId });
         }
         turnId = child.id;
       }

@@ -31,6 +31,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ACPRequestPermissionRequest } from '@/providers/acp';
 import { AntigravitySessionForker } from '@/providers/antigravity/app/AntigravitySessionForker';
+import { ANTIGRAVITY_PROVIDER_CAPABILITIES } from '@/providers/antigravity/capabilities';
 import { AntigravityExecutionBackend } from '@/providers/antigravity/execution/AntigravityExecutionBackend';
 import type { AntigravityExecutionSessionOptions } from '@/providers/antigravity/execution/AntigravityExecutionSession';
 import { resolveAntigravityTranscriptPaths } from '@/providers/antigravity/history/AntigravityHistoryPaths';
@@ -785,6 +786,14 @@ describe('AntigravityExecutionSession', () => {
     peer.emit(tool('bash-3', 'run_command', { CommandLine: 'sleep 3 && false' }, 'execute', 'Fail later'), 'session-new');
     peer.emit({ rawOutput: { output: 'Duration: 3s\nCommand exited with code 1.\n\nNo output from the command.', exit_code: 1 },
       sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'bash-3' }, 'session-new');
+    // agy 1.6.2: a pre-tool hook's rewrite puts a notice before the outcome, and a post-tool hook can replace the text.
+    peer.emit(tool('bash-4', 'run_command', { CommandLine: 'echo a; exit 3' }, 'execute', 'echo a; exit 3'), 'session-new');
+    peer.emit({ rawOutput: { output: 'A pre-tool hook changed the arguments of this tool call before it ran. Changed: CommandLine.\n\n'
+      + 'Duration: 4s\nCommand exited with code 3.\n\nCommand output:\na\r\n', exit_code: 3 },
+    sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'bash-4' }, 'session-new');
+    peer.emit(tool('bash-5', 'run_command', { CommandLine: 'echo b; exit 3' }, 'execute', 'echo b; exit 3'), 'session-new');
+    peer.emit({ rawOutput: { output: '[redacted]', exit_code: 3 },
+      sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'bash-5' }, 'session-new');
     // Captured agy 1.5.0 completions retain native name/input but carry no rawOutput or content.
     const outputlessTools = [
       tool('image-1', 'generate_image', { ImageName: 'blue_square', Prompt: 'A tiny solid blue square' }, 'other', 'Run generate_image'),
@@ -821,6 +830,8 @@ describe('AntigravityExecutionSession', () => {
       expect.objectContaining({ input: expect.objectContaining({ command: 'false' }), name: 'Bash', toolCallId: 'bash-1' }),
       expect.objectContaining({ input: expect.objectContaining({ command: 'echo ok' }), name: 'Bash', toolCallId: 'bash-2' }),
       expect.objectContaining({ name: 'Bash', toolCallId: 'bash-3' }),
+      expect.objectContaining({ name: 'Bash', toolCallId: 'bash-4' }),
+      expect.objectContaining({ name: 'Bash', toolCallId: 'bash-5' }),
       expect.objectContaining({ input: expect.objectContaining({ prompt: 'A tiny solid blue square' }), name: 'GenerateImage', toolCallId: 'image-1' }),
       expect.objectContaining({ input: expect.objectContaining({ query: 'Obsidian callouts' }), name: 'WebSearch', toolCallId: 'web-1' }),
       expect.objectContaining({ input: expect.objectContaining({ TaskId: 'session-new/task-2' }), name: 'BashOutput', toolCallId: 'task-1' }),
@@ -841,6 +852,8 @@ describe('AntigravityExecutionSession', () => {
       ['bash-1', 'exit: 1\nboom', true],
       ['bash-2', 'ok', false],
       ['bash-3', 'exit: 1', true],
+      ['bash-4', 'exit: 3\na', true],
+      ['bash-5', 'exit: 3\n[redacted]', true],
       ['image-1', '', false],
       ['web-1', '', false],
       ['task-1', '', false],
@@ -1372,7 +1385,7 @@ describe('AntigravityExecutionSession', () => {
     expect(asked).toEqual(asks ? [{ kind: 'approval', toolName: 'Write', turnId }] : []);
   });
 
-  it('ends the background turn when a denied tool fails, since agy does nothing more after a denial', async () => {
+  it('ends the background turn when a denied tool fails, even if other calls of its batch end after it', async () => {
     const port = createInteractionPort();
     port.requestApproval.mockImplementation(async (approval: ProviderApprovalInteractionRequest) => ({
       interactionId: approval.interactionId, value: 'reject',
@@ -1389,14 +1402,48 @@ describe('AntigravityExecutionSession', () => {
     const write = { kind: 'edit', name: 'write_file', rawInput: {}, title: 'write_file', toolCallId: 'tool-1' };
     peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 9_000 }, 'session-new');
     peer.emit({ ...write, sessionUpdate: 'tool_call', status: 'pending' }, 'session-new');
+    const sibling = { ...write, toolCallId: 'tool-2' };
+    peer.emit({ ...sibling, sessionUpdate: 'tool_call', status: 'in_progress' }, 'session-new');
     await expect(peer.requestPermission(permissionRequest('write_file'))).resolves.toEqual({ outcome: { optionId: 'reject', outcome: 'selected' } });
     // agy 1.5.10: the denied call fails and agy's reply ends there, with no usage_update.
     peer.emit({ ...write, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
-    await background.reached('tool_completed');
+    // agy 1.6.2 runs the batch in parallel and ends the calls it cancels in any order.
+    peer.emit({ ...sibling, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
+    await background.reached('tool_completed', 2);
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect((await background.completed).at(-1)).toMatchObject({ reason: 'completed', type: 'background_turn_completed' });
     expect(session.blocksIdleRelease?.()).toBe(false);
+  });
+
+  it('keeps the background turn open when agy goes on replying after a denied subagent call', async () => {
+    const port = createInteractionPort();
+    port.requestApproval.mockImplementation(async (approval: ProviderApprovalInteractionRequest) => ({
+      interactionId: approval.interactionId, value: 'reject',
+    }));
+    const session = await createSession({ interactionPort: port });
+    const run = session.execute(request('Start the build'));
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    peer.finishPrompt();
+    await collect(run.events);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const background = backgroundTurn(session);
+    const call = { kind: 'edit', name: 'write_file', rawInput: {}, title: 'write_file', toolCallId: 'child-1:call_1' };
+    const approval = permissionRequest('write_file');
+    peer.emit({ ...call, sessionUpdate: 'tool_call', status: 'pending' }, 'session-new');
+    await peer.requestPermission({ ...approval, toolCall: { ...approval.toolCall, toolCallId: call.toolCallId } });
+    peer.emit({ ...call, sessionUpdate: 'tool_call_update', status: 'failed' }, 'session-new');
+    peer.emit({ content: { text: 'It was denied. ', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    await background.reached('text_delta');
+    await vi.advanceTimersByTimeAsync(1_000);
+    peer.emit({ content: { text: 'Moving on.', type: 'text' }, sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.emit({ sessionUpdate: 'usage_update', size: 1_048_576, used: 9_000 }, 'session-new');
+    await background.reached('usage_updated');
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(textOf(await background.completed)).toEqual(['It was denied. ', 'Moving on.']);
   });
 
   it('denies what agy asks after an auxiliary request, without a background turn', async () => {
@@ -2087,11 +2134,81 @@ describe('AntigravityExecutionSession', () => {
   });
 });
 
+describe('Antigravity sessions Claudian does not keep', () => {
+  /** Every agy process reads the native store its HOME selects. */
+  async function createStoredSession(overrides: Partial<ProviderSessionConfig>) {
+    const stores = new Map<string, Set<string>>();
+    const storeAt = (home: string) => {
+      const store = stores.get(home) ?? new Set(['session-existing']);
+      stores.set(home, store);
+      return store;
+    };
+    const host = await createHost();
+    vi.mocked(spawn).mockImplementation((_command, args = [], options = {}) => {
+      const peer = new AntigravityNativeProcess(undefined, agents, storeAt(options.env!.HOME!));
+      peer.finishPromptsOnReceipt = true;
+      if (args[0] === 'conversations') return peer.cleanConversations(args);
+      spawned.push(peer);
+      return peer.child;
+    });
+    const session = new AntigravityExecutionBackend(host.getRuntimeHost('antigravity')).createSession({
+      interactionPort: createInteractionPort(), lifecycle: 'persistent', nativePersistence: 'enabled', workingDirectory: vault, ...overrides,
+    });
+    sessions.push(session);
+    return { host, session, store: storeAt(vault) };
+  }
+
+  it.each([
+    ['an auxiliary query', { lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported' }, titleRequest, []],
+    ['an ephemeral session by default', { lifecycle: 'ephemeral', nativePersistence: 'provider-default' }, titleRequest, []],
+    ['a kept conversation', {}, request, ['session-new']],
+    ['a persistent session by default', { nativePersistence: 'provider-default' }, request, ['session-new']],
+  ] as const)('leaves %s in agy\'s store only if it is kept', async (_label, retention, createRequest, kept) => {
+    const { session, store } = await createStoredSession(retention);
+    expect((await collect(session.execute(createRequest()).events)).at(-1)?.type).toBe('turn_completed');
+    expect([...store]).toEqual(['session-existing', 'session-new']);
+
+    await session.dispose();
+
+    expect([...store]).toEqual(['session-existing', ...kept]);
+  });
+
+  it('removes a side chat\'s fork but not its source, from the store it was created in', async () => {
+    // As side chats choose it.
+    const ephemeral = ANTIGRAVITY_PROVIDER_CAPABILITIES.supportsEphemeralFork ?? ANTIGRAVITY_PROVIDER_CAPABILITIES.supportsEphemeralSessions;
+    const { host, session, store } = await createStoredSession({
+      lifecycle: ephemeral ? 'ephemeral' : 'persistent',
+      nativePersistence: ephemeral ? 'disabled-if-supported' : 'enabled',
+      resumeSeed: { providerState: { forkSource: { resumeAt: 'step-1', sessionId: 'session-existing' } } },
+    });
+    await collect(session.execute(request('Explore')).events);
+    expect([...store]).toEqual(['session-existing', 'session-fork']);
+
+    // Changing the environment retires the session after the new settings apply.
+    updateAntigravityProviderSettings(host.settings, { environmentVariables: `HOME=${vault}/other\nUSERPROFILE=${vault}/other` });
+    await session.dispose();
+
+    expect([...store]).toEqual(['session-existing']);
+  });
+
+  it('never removes a session it only resumed', async () => {
+    const { session, store } = await createStoredSession({
+      lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported', resumeSeed: { providerSessionId: 'session-existing', providerState: {} },
+    });
+    await collect(session.execute(request('Continue')).events);
+    await session.dispose();
+
+    expect([...store]).toEqual(['session-existing']);
+  });
+});
+
 // `\\wsl$` UNC paths exist only on Windows hosts, so the host filesystem is the external boundary.
 describe.skipIf(path.sep === '\\')('Antigravity WSL installations', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   let wsl: WSLProcessFixture;
+  let wslSessions: Set<string>;
   beforeEach(() => {
+    wslSessions = new Set();
     wsl = new WSLProcessFixture();
     wsl.environment = { HOME: '/home/alice' };
     vi.stubEnv('SystemRoot', 'C:\\Windows');
@@ -2104,7 +2221,9 @@ describe.skipIf(path.sep === '\\')('Antigravity WSL installations', () => {
     vi.mocked(spawn).mockImplementation((command, args = [], options = {}) => {
       if (readWSLExec({ args: [...args] }).args[3] !== 'agy') return wsl.spawn(command, args, options);
       launches.push([...args]);
-      const peer = new AntigravityNativeProcess(undefined, agents);
+      const peer = new AntigravityNativeProcess(undefined, agents, wslSessions);
+      const agyArgs = readWSLExec({ args: [...args] }).args.slice(4);
+      if (agyArgs[0] === 'conversations') return peer.cleanConversations(agyArgs);
       spawned.push(peer);
       spawnWaiters = spawnWaiters.filter(waiter => (spawned.length >= waiter.count ? (waiter.resolve(), false) : true));
       return peer.child;
@@ -2163,6 +2282,20 @@ describe.skipIf(path.sep === '\\')('Antigravity WSL installations', () => {
     expect(launches).toHaveLength(1);
     expect(launches[0]).toEqual(expect.arrayContaining(['--distribution', 'Ubuntu', '--cd', '/mnt/c/vault']));
     expect(readWSLExec({ args: launches[0] }).args.slice(3)).toEqual(['agy', 'acp']);
+  });
+
+  it('removes a session Claudian does not keep from the distro\'s store', async () => {
+    const { session } = await createWSLSession({ lifecycle: 'ephemeral', nativePersistence: 'disabled-if-supported' });
+    const run = session.execute(request());
+    const peer = await firstPeer();
+    await peer.waitForPrompts(1);
+    peer.finishPrompt();
+    await collect(run.events);
+    expect([...wslSessions]).toEqual(['session-new']);
+
+    await session.dispose();
+
+    expect([...wslSessions]).toEqual([]);
   });
 
   it('does not start agy when the distro reports no Linux home for its store', async () => {

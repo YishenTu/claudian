@@ -583,8 +583,8 @@ describe('MainTurnExecution', () => {
       { assertBeforeHandoff: () => undefined, onUnsent },
     );
 
-    // The unsent message returns to its mailbox; the rolled-back turn has no reply to carry the error.
-    expect(onUnsent).toHaveBeenCalled();
+    // A transport failure can lose the acknowledgement of a delivered prompt.
+    expect(onUnsent).not.toHaveBeenCalled();
     expect(fixture.state.messages).toEqual([]);
     expect(fixture.state.activity?.kind).not.toBe('error');
   });
