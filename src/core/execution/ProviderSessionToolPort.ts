@@ -1,3 +1,4 @@
+import type { UndeliveredMessageCount } from '../messaging/messageDelivery';
 import type {
   SessionToolCreateSessionArgs,
   SessionToolDestinations,
@@ -7,7 +8,6 @@ import type {
   SessionToolReadSessionResult,
   SessionToolSendMessageArgs,
   SessionToolSendMessageResult,
-  UndeliveredMessageCount,
 } from '../session-tools/sessionToolSpecs';
 import type { ProviderToolPolicy } from './ProviderExecutionRequest';
 

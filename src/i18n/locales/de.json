@@ -673,6 +673,7 @@
     },
     "sessionMessage": {
       "undelivered": "Nachrichten von {senders} konnten nicht zugestellt werden.",
+      "undeliveredPlugin": "Eine Nachricht von einem anderen Plugin konnte nicht zugestellt werden.",
       "fromLabel": "Von Sitzung:"
     },
     "lifecycleFeedback": {

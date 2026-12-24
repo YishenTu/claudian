@@ -673,6 +673,7 @@
     },
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",
+      "undeliveredPlugin": "無法傳遞來自其他外掛的訊息。",
       "fromLabel": "來自工作階段："
     },
     "lifecycleFeedback": {

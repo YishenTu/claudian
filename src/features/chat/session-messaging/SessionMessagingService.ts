@@ -1,9 +1,10 @@
+import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
+import type { MessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ProviderId } from '@/core/providers/types';
 import {
   decodeSessionListOptions,
   type SessionListFilters,
   type SessionToolCreateSessionArgs,
-  type SessionToolDeliveryStatus,
   type SessionToolDestinations,
   type SessionToolListDestinationsArgs,
   type SessionToolProfile,
@@ -13,8 +14,6 @@ import {
   type SessionToolReadSessionResult,
   type SessionToolSendMessageArgs,
   type SessionToolSendMessageResult,
-  type SessionToolSendMode,
-  type SessionToolSendStatus,
   type SessionToolSessionStatus,
   type SessionToolSessionSummary,
 } from '@/core/session-tools/sessionToolSpecs';
@@ -47,19 +46,40 @@ export interface ClientCreateSessionOptions extends SessionOptions {
   readonly text: string;
 }
 
-type SessionStart =
-  | { kind: 'plugin'; options: ClientCreateSessionOptions }
-  | { kind: 'session'; caller: ConversationSummary; options: SessionToolCreateSessionArgs };
+/** One message to an existing session, whoever sends it. */
+interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
+  readonly sender: MessageSender;
+  readonly sessionId: string;
+  /** Omitted only by an interrupt that just stops the session. */
+  readonly text?: string;
+  readonly mode?: MessageSendMode;
+}
+
+/** A new session and its first message. */
+interface StartRequest {
+  readonly sender: MessageSender;
+  readonly options: ClientCreateSessionOptions;
+  /** The session this one is recorded as started by; it lends its project when none is chosen. */
+  readonly parent?: ConversationSummary;
+  /** Refuse the first message when creation could not keep the chosen project. */
+  readonly requireProject?: true;
+  /** The session exists from here on, even if its first message fails. */
+  onCreated?(id: string): void;
+}
+
+const USER: MessageSender = { kind: 'user' };
+const fromSession = ({ id, title }: ConversationSummary): MessageSender =>
+  ({ kind: 'session', session: { from: title, sessionId: id } });
 
 export interface ClientCreatedSession {
   readonly sessionId: string;
-  readonly status: SessionToolDeliveryStatus;
+  readonly status: MessageDeliveryStatus;
 }
 
 export interface ClientSendOptions {
   /** Required unless `mode` is `interrupt`, which without text only stops the session. */
   readonly text?: string;
-  readonly mode?: 'queue' | SessionToolSendMode;
+  readonly mode?: 'queue' | MessageSendMode;
 }
 
 export type ClientSessionListOptions = Partial<SessionListFilters>;
@@ -70,7 +90,7 @@ export interface ClientSessionList {
   readonly truncated?: true;
 }
 
-/** Owns caller-bound tool and outside-client operations; recipient execution belongs to its session runtime. */
+/** Owns the one send path shared by session tools and outside clients, and each one's rules; recipient execution belongs to its session runtime. */
 export class SessionMessagingService {
   private readonly shutdown = new AbortController();
   private readonly pending = new Set<Promise<unknown>>();
@@ -121,23 +141,32 @@ export class SessionMessagingService {
   }
 
   createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession> {
-    const start = { kind: 'plugin', options: { ...options } } as const;
+    const captured = { ...options };
     return this.track(this.shutdown.signal, async signal => {
-      const { sessionId, status } = await this.startSession(start, signal);
-      return { sessionId, status };
+      let created: string | undefined;
+      try {
+        const { target, status } = await this.startSession({
+          sender: USER, options: captured, requireProject: true, onCreated: id => { created = id; },
+        }, signal);
+        return { sessionId: target.id, status };
+      } catch (cause) {
+        if (created === undefined) throw cause;
+        throw Object.assign(new Error('Session created but the first message could not be submitted', { cause }), {
+          sessionId: created,
+        });
+      }
     });
   }
 
   /** An outside client's send: plain user input, or a stop when an interrupt has no text. */
-  sendAsUser(sessionId: string, options: ClientSendOptions): Promise<SessionToolSendStatus> {
+  sendAsUser(sessionId: string, options: ClientSendOptions): Promise<MessageSendStatus> {
     const { text, mode = 'queue' } = options;
     if (text === undefined ? mode !== 'interrupt' : typeof text !== 'string' || !text.trim()) {
       return Promise.reject(new Error('"text" is required unless mode is "interrupt"'));
     }
     return this.track(this.shutdown.signal, async signal => {
-      const target = await this.resolveRecipient(sessionId, signal);
-      const mailbox = await this.ensureRecipient(target, signal);
-      return mailbox.deliver({ message: text === undefined ? null : { text }, ...(mode === 'queue' ? {} : { mode }), signal });
+      const { status } = await this.sendMessage({ sender: USER, sessionId, text, ...(mode === 'queue' ? {} : { mode }) }, signal);
+      return status;
     });
   }
 
@@ -329,9 +358,9 @@ export class SessionMessagingService {
     return mailbox;
   }
 
-  private startSession(start: SessionStart, signal: AbortSignal) {
+  private startSession(request: StartRequest, signal: AbortSignal) {
     // Bind the operation before creation can publish its id, even for a synchronous host.
-    const delivery = Promise.resolve().then(() => this.createAndDeliver(start, signal, id => {
+    const delivery = Promise.resolve().then(() => this.createAndDeliver(request, signal, id => {
       this.firstDeliveries.set(id, delivery);
       const release = () => this.firstDeliveries.delete(id);
       void delivery.then(release, release);
@@ -339,13 +368,12 @@ export class SessionMessagingService {
     return delivery;
   }
 
-  private async createAndDeliver(start: SessionStart, signal: AbortSignal, onIdAllocated: (id: string) => void) {
-    const args = start.options;
-    const { text, projectId } = args;
+  private async createAndDeliver(request: StartRequest, signal: AbortSignal, onIdAllocated: (id: string) => void) {
+    const { sender, options, parent } = request;
+    const { text, projectId } = options;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
-    const choice = resolveNewSessionOptions(host, args);
-    const parent = start.kind === 'session' ? start.caller : undefined;
+    const choice = resolveNewSessionOptions(host, options);
     const destination = projectId ?? parent?.projectId;
     throwIfAborted(signal, 'Session tool call was cancelled');
     const created = await host.createConversation({
@@ -355,74 +383,70 @@ export class SessionMessagingService {
       ...(parent ? { origin: { kind: 'session-tool', conversationId: parent.id } } : {}),
     });
     // The session is now published. A failed first delivery must leave it addressable.
-    try {
-      throwIfAborted(signal, 'Session tool call was cancelled');
-      const target = await this.resolve(created.id, signal);
-      // Creation may have queued behind an archive and dropped the requested membership.
-      if (start.kind === 'plugin' && projectId !== undefined && target.projectId !== projectId) {
-        throw new Error(`Project "${projectId}" became unavailable during session creation`);
-      }
-      const mailbox = await this.ensureRecipient(target, signal);
-      const message = parent ? { from: parent.title, sessionId: parent.id, text } : { text };
-      const status = await mailbox.deliver({ message, signal });
-      return { sessionId: target.id, title: target.title, provider: target.providerId, status };
-    } catch (cause) {
-      if (start.kind === 'session') throw cause;
-      throw Object.assign(new Error('Session created but the first message could not be submitted', { cause }), {
-        sessionId: created.id,
-      });
+    request.onCreated?.(created.id);
+    throwIfAborted(signal, 'Session tool call was cancelled');
+    // Resolved directly: `resolveRecipient` would wait for this very delivery.
+    const target = await this.resolve(created.id, signal);
+    // Creation may have queued behind an archive and dropped the requested membership.
+    if (request.requireProject && projectId !== undefined && target.projectId !== projectId) {
+      throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
+    const mailbox = await this.ensureRecipient(target, signal);
+    return { target, status: await mailbox.deliver({ message: { sender, text }, signal }) };
   }
 
-  private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal) {
+  /** Every message to an existing session goes through here. */
+  private async sendMessage(request: SendRequest, signal: AbortSignal): Promise<{ target: ConversationSummary; status: MessageSendStatus }> {
+    const target = await this.resolveRecipient(request.sessionId, signal);
+    const host = this.deps.getHost();
+    const { sender, text, mode, model, reasoning } = request;
+    if (text === undefined) {
+      throwIfAborted(signal, 'Session tool call was cancelled');
+      // Nothing to deliver: stopping is a session operation, and an unloaded session has nothing to stop.
+      return { target, status: host.sessionRuntimes.get(target.id)?.stopMainWork() ? 'interrupted' : 'idle' };
+    }
+    const deliver = async (recipient: ConversationSummary, choice?: SessionChoice) => {
+      throwIfAborted(signal, 'Session tool call was cancelled');
+      const mailbox = await this.ensureRecipient(recipient, signal);
+      if (choice) {
+        await this.switchSelection(recipient, request, choice);
+        // As with a user choice, a later switch wins and a cancelled or failed delivery keeps a committed switch.
+        throwIfAborted(signal, 'Session tool call was cancelled');
+      }
+      return { target: recipient, status: await mailbox.deliver({ message: { sender, text }, mode, signal }) };
+    };
+    if (model === undefined && reasoning === undefined) return deliver(target);
+    // History can supersede a usage hint or default. Validate effort against the recovered model
+    // before acquiring a runtime. An explicit model takes precedence without waiting for recovery.
+    if (model === undefined && !target.selectedModel) {
+      return host.withRecoveredModel(target.id, summary => {
+        throwIfAborted(signal, 'Session tool call was cancelled');
+        const current = this.requireActiveSession(summary);
+        return deliver(current, resolveSessionChoice(request, host.settings, current));
+      });
+    }
+    return deliver(target, resolveSessionChoice(request, host.settings, target));
+  }
+
+  private async switchSelection(target: ConversationSummary, request: SendRequest, choice: SessionChoice): Promise<void> {
+    // A pending model write can change the recipient after the summary was read.
+    await this.deps.getHost().updateConversation(target.id, {
+      ...(request.model !== undefined && { selectedModel: choice.model }),
+      ...(choice.reasoning !== undefined && { selectedReasoning: choice.reasoning }),
+    });
+    try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
+  }
+
+  private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
     const caller = await this.resolve(callerId, signal);
-    return this.startSession({ kind: 'session', caller, options }, signal);
+    const { target, status } = await this.startSession({ sender: fromSession(caller), options, parent: caller }, signal);
+    return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }
 
   private async send(callerId: string, args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
     const caller = await this.resolve(callerId, signal);
     if (args.sessionId === callerId) throw new Error('A session cannot send a message to itself');
-    const target = await this.resolveRecipient(args.sessionId, signal);
-    const host = this.deps.getHost();
-    let choice: SessionChoice | undefined;
-    if (args.model !== undefined || args.reasoning !== undefined) {
-      // History can supersede a usage hint or default. Validate effort against the recovered model
-      // before acquiring a runtime. An explicit model takes precedence without waiting for recovery.
-      if (args.model === undefined && !target.selectedModel) {
-        return host.withRecoveredModel(target.id, summary => {
-          throwIfAborted(signal, 'Session tool call was cancelled');
-          const current = this.requireActiveSession(summary);
-          return this.deliver(caller, current, args, resolveSessionChoice(args, host.settings, current), signal);
-        });
-      }
-      choice = resolveSessionChoice(args, host.settings, target);
-    }
-    return this.deliver(caller, target, args, choice, signal);
-  }
-
-  private async deliver(
-    caller: ConversationSummary,
-    target: ConversationSummary,
-    args: SessionToolSendMessageArgs,
-    choice: SessionChoice | undefined,
-    signal: AbortSignal,
-  ): Promise<SessionToolSendMessageResult> {
-    const host = this.deps.getHost();
-    throwIfAborted(signal, 'Session tool call was cancelled');
-    const mailbox = await this.ensureRecipient(target, signal);
-    const recipient = { sessionId: target.id, title: target.title, provider: target.providerId };
-    const message = args.text === undefined ? null : { from: caller.title, sessionId: caller.id, text: args.text };
-    if (choice) {
-      // A pending model write can change the recipient after the summary was read.
-      await host.updateConversation(target.id, {
-        ...(args.model !== undefined && { selectedModel: choice.model }),
-        ...(choice.reasoning !== undefined && { selectedReasoning: choice.reasoning }),
-      });
-      throwIfAborted(signal, 'Session tool call was cancelled');
-      try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
-    }
-    // As with a user choice, a later switch wins and a failed delivery keeps a committed switch.
-    const status = await mailbox.deliver({ message, mode: args.mode, signal });
-    return { ...recipient, status };
+    const { target, status } = await this.sendMessage({ sender: fromSession(caller), ...args }, signal);
+    return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }
 }

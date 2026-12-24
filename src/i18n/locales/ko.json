@@ -673,6 +673,7 @@
     },
     "sessionMessage": {
       "undelivered": "{senders}의 메시지를 전달하지 못했습니다.",
+      "undeliveredPlugin": "다른 플러그인의 메시지를 전달하지 못했습니다.",
       "fromLabel": "보낸 세션:"
     },
     "lifecycleFeedback": {

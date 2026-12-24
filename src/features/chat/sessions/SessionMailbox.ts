@@ -1,5 +1,5 @@
-import type { MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
-import type { SessionToolDeliveryStatus, SessionToolSendMode, SessionToolSendStatus } from '@/core/session-tools/sessionToolSpecs';
+import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
+import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { SessionMessageDeferredError } from '@/features/chat/input/MainTurnExecution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { throwIfAborted } from '@/utils/abort';
@@ -19,15 +19,14 @@ type Dispatch =
   | { phase: 'waiting-for-history'; timer: number };
 
 export interface SessionMessageDelivery {
-  /** Null only for an interrupt that just stops the recipient. */
-  readonly message: MailboxMessage | null;
+  readonly message: MailboxMessage;
   /** Omitted for a queued message. */
-  readonly mode?: SessionToolSendMode;
+  readonly mode?: MessageSendMode;
   readonly signal: AbortSignal;
 }
 
 /**
- * Recipient-owned delivery of session messages: queue order, steering into a running turn, and
+ * Recipient-owned delivery of messages from other senders: queue order, steering into a running turn, and
  * interrupts. User input and the existing execution owners decide when a queued message can start.
  */
 export class SessionMailbox {
@@ -43,10 +42,10 @@ export class SessionMailbox {
 
   get hasPending(): boolean { return this.pending.length > 0; }
 
-  deliver(delivery: { message: MailboxMessage; mode?: undefined; signal: AbortSignal }): Promise<SessionToolDeliveryStatus>;
-  deliver(delivery: SessionMessageDelivery): Promise<SessionToolSendStatus>;
-  async deliver({ message, mode, signal }: SessionMessageDelivery): Promise<SessionToolSendStatus> {
-    if (mode === 'steer' && message) {
+  deliver(delivery: { message: MailboxMessage; mode?: undefined; signal: AbortSignal }): Promise<MessageDeliveryStatus>;
+  deliver(delivery: SessionMessageDelivery): Promise<MessageSendStatus>;
+  async deliver({ message, mode, signal }: SessionMessageDelivery): Promise<MessageSendStatus> {
+    if (mode === 'steer') {
       const model = this.deps.runtime.peekModel;
       const steered = model ? await model.inputController.steerSessionMessage(message, signal) : 'not-sent';
       if (steered === 'accepted') return 'steered';
@@ -54,14 +53,13 @@ export class SessionMailbox {
       // With no turn to join, the message is queued like a normal send.
       throwIfAborted(signal, 'Session tool call was cancelled');
     }
-    if (!message) return this.stop() ? 'interrupted' : 'idle';
     if (!this.isAvailable) throw new Error('The target session is unavailable');
 
     const admission = ++this.admissions;
     const entry: MailboxEntry = { message, rank: mode === 'interrupt' ? -admission : admission };
     // Stopped before the entry is queued; a dispatch woken meanwhile picks its head only after the
     // model is ready, by which time the entry is already first.
-    const interrupted = mode === 'interrupt' && this.stop();
+    const interrupted = mode === 'interrupt' && this.deps.runtime.stopMainWork();
     this.insert(entry);
     if (this.pending[0] === entry && this.dispatch.phase === 'waiting-for-history') {
       window.clearTimeout(this.dispatch.timer);
@@ -166,22 +164,6 @@ export class SessionMailbox {
     const runtime = this.deps.runtime;
     const model = runtime.peekModel;
     return (model ? model.inputController.canStartSessionMessage : !runtime.turns.isActive) && !this.hasCompetingWork;
-  }
-
-  /** The user's Stop from outside the session's composer: also discards waiting messages; whether anything ran. */
-  stopForUser(): boolean {
-    this.clear();
-    return this.stop();
-  }
-
-  /** Stops the recipient's main work as the user's Stop would, keeping waiting messages; whether anything ran. */
-  private stop(): boolean {
-    const runtime = this.deps.runtime;
-    const model = runtime.peekModel;
-    const running = runtime.hasStoppableMainWork;
-    if (model) model.inputController.interruptForSessionMessage();
-    else runtime.stopMainBackgroundWork();
-    return running;
   }
 
   /** Also how a deferred entry returns: to its own place, not the front. */

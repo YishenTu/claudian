@@ -1,8 +1,8 @@
 import * as path from 'node:path';
 
 import { estimateBase64ByteLength, normalizeImageMediaType } from '@/core/execution/imageAttachment';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ExecutionPathMapper } from '@/core/process/execution-target/types';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import type { ACPSessionNotification } from '@/providers/acp';
 import { extractACPDiffResultDetails } from '@/providers/acp/ACPToolResultNormalization';
@@ -711,9 +711,8 @@ function finalizeTurn(
   const assistantId = turn.assistantId
     ?? promptId
     ?? `grok-${scope}-turn-${turn.turnIndex}-assistant`;
-  const sessionMessage = decodeSessionMessage(turn.userContent);
   const user: ChatMessage = {
-    ...(sessionMessage ? { sessionMessage: { from: sessionMessage.from, sessionId: sessionMessage.sessionId } } : {}),
+    ...sessionMessageSender(turn.userContent),
     content: turn.userContent,
     id: userId,
     role: 'user',

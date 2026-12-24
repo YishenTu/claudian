@@ -1,6 +1,6 @@
 import { buildSDKMessage } from '@test/helpers/sdkMessages';
 
-import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { ClaudeExecutionEventNormalizer } from '@/providers/claude/execution/ClaudeExecutionEventNormalizer';
 import { parseSDKMessageToChat } from '@/providers/claude/history/sdkMessageParsing';
 

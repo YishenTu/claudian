@@ -2,8 +2,8 @@ import {
   buildImageAttachmentFromBase64,
   parseImageDataUri,
 } from '@/core/execution/imageAttachment';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isCompactionCanceledStderr, isInterruptSignalText } from '@/providers/claude/history/interrupt';
 
@@ -206,7 +206,6 @@ export function parseSDKMessageToChat(
       : extractUserDisplayContent(textContent);
   }
 
-  const sessionMessage = sdkMsg.type === 'user' ? decodeSessionMessage(textContent) : null;
   const isInterrupt = sdkMsg.type === 'user' && isInterruptSignalText(textContent);
 
   return {
@@ -214,7 +213,7 @@ export function parseSDKMessageToChat(
     role: sdkMsg.type,
     content: textContent,
     displayContent,
-    ...(sessionMessage ? { sessionMessage: { from: sessionMessage.from, sessionId: sessionMessage.sessionId } } : {}),
+    ...(sdkMsg.type === 'user' ? sessionMessageSender(textContent) : {}),
     timestamp,
     toolCalls: sdkMsg.type === 'assistant' ? extractToolCalls(content, toolResults) : undefined,
     contentBlocks: sdkMsg.type === 'assistant' ? mapContentBlocks(content) : undefined,

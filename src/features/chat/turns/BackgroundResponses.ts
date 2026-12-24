@@ -1,4 +1,5 @@
 import type { ProviderBackgroundOutputEvent, ProviderSessionEvent, ProviderUserMessageStartedEvent } from '@/core/execution';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ChatMessage } from '@/core/types';
 import {
   AutoTriggeredTurn,
@@ -27,9 +28,10 @@ export class BackgroundResponses {
     const previous = response?.insertionAnchor;
     if (!response || !previous) return;
     const displayContent = expected?.displayContent ?? event.content ?? '';
+    const content = expected?.persistedContent ?? displayContent;
     const message: ChatMessage = {
       id: this.host.createMessageId(), role: 'user', timestamp: Date.now(),
-      content: expected?.persistedContent ?? displayContent, displayContent,
+      ...sessionMessageSender(content), content, displayContent,
       images: expected?.images, linkedContentPath: expected?.linkedContentPath,
       userMessageId: event.nativeUserMessageId,
     };

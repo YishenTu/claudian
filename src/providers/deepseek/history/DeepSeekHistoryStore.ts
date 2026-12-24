@@ -1,4 +1,4 @@
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isWriteEditTool } from '@/core/tools/toolNames';
 import { applyToolResultPresentation } from '@/core/tools/toolResultDetails';
@@ -141,10 +141,9 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
         turn.reply = { kind: 'requested' };
         const read = await recordImages(record);
         const images = read.kind === 'input' ? read.images : [];
-        const sender = decodeSessionMessage(deepseekText(record.data.content));
         messages.push({ id: `deepseek:${sessionId}:user:${record.seq}`, role: 'user', timestamp: record.time,
           content: deepseekText(record.data.content), userMessageId: typeof record.data.id === 'string' ? record.data.id : undefined,
-          ...(sender ? { sessionMessage: { from: sender.from, sessionId: sender.sessionId } } : {}),
+          ...sessionMessageSender(deepseekText(record.data.content)),
           ...(images.length ? { images } : {}),
         });
       } else if (source.kind === 'tool-jobs' || source.kind === 'subagent-settled') {

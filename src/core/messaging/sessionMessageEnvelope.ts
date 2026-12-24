@@ -1,23 +1,22 @@
 import { escapePromptXMLAttribute, formatPromptXMLCdata } from '@/core/prompt/promptXML';
 import { TOOL_CLAUDIAN_SEND_MESSAGE } from '@/core/tools/toolNames';
+import type { ChatMessage, SessionMessageSender } from '@/core/types/chat';
 
 /** A message delivered from another Claudian session, as carried in the recipient's native prompt. */
-export interface SessionMessage {
-  /** Sender session title. */
-  readonly from: string;
-  /** Sender conversation id; the recipient replies to it. */
-  readonly sessionId: string;
+export interface SessionMessage extends SessionMessageSender {
   readonly text: string;
 }
 
-/** Text from a client outside Claudian's sessions, delivered as the user's own prompt without an envelope. */
-export interface ClientMessage {
-  readonly text: string;
-  readonly from?: undefined;
-  readonly sessionId?: undefined;
-}
+/** Who a message is from: another session, which the recipient can message back, or the user. */
+export type MessageSender =
+  | { readonly kind: 'user' }
+  | { readonly kind: 'session'; readonly session: SessionMessageSender };
 
-export type MailboxMessage = SessionMessage | ClientMessage;
+/** One-way mail for a session. Its delivery is a prompt; the recipient's reply is never routed back. */
+export interface MailboxMessage {
+  readonly sender: MessageSender;
+  readonly text: string;
+}
 
 const REPLY_HINT = `Replying is optional. If a response is needed, call ${TOOL_CLAUDIAN_SEND_MESSAGE} with this session_id.`;
 
@@ -34,8 +33,12 @@ const XML_ATTRIBUTE_ENTITIES: Record<string, string> = {
   amp: '&', quot: '"', lt: '<', gt: '>', '#9': '\t', '#10': '\n', '#13': '\r',
 };
 
-export function encodeSessionMessage(envelope: MailboxMessage): string {
-  if (envelope.sessionId === undefined) return envelope.text;
+/** The native prompt for a message: the user's own words as they are, another session's in an envelope. */
+export function formatMessagePrompt({ sender, text }: MailboxMessage): string {
+  return sender.kind === 'user' ? text : encodeSessionMessage({ ...sender.session, text });
+}
+
+export function encodeSessionMessage(envelope: SessionMessage): string {
   const from = escapePromptXMLAttribute(envelope.from);
   const sessionId = escapePromptXMLAttribute(envelope.sessionId);
   return `<session_message from="${from}" session_id="${sessionId}">\n`
@@ -60,6 +63,12 @@ export function decodeSessionMessage(prompt: string): SessionMessage | null {
     sessionId: unescapeXMLAttribute(match[2]),
     text: match[3].replace(SPLIT_CDATA_END, ']]>'),
   };
+}
+
+/** The sender of a received prompt, to spread into its transcript message; empty for the user's own prompts. */
+export function sessionMessageSender(prompt: string): Pick<ChatMessage, 'sessionMessage'> {
+  const message = decodeSessionMessage(prompt);
+  return message ? { sessionMessage: { from: message.from, sessionId: message.sessionId } } : {};
 }
 
 function unescapeXMLAttribute(value: string): string {

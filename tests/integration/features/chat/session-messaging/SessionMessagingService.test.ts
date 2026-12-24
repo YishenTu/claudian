@@ -15,20 +15,20 @@ import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarn
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
 import { testDate, testTime } from '@test/helpers/testClock';
 import { waitFor } from '@testing-library/dom';
-import { App } from 'obsidian';
+import { App, Notice } from 'obsidian';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ProfileService } from '@/app/profiles/ProfileService';
 import { ProfileStore } from '@/app/profiles/ProfileStore';
 import type { ConversationPersistence } from '@/app/storage/ConversationPersistenceStore';
 import { type ProviderExecutionRequest } from '@/core/execution';
+import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
 import type { Profile } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
@@ -501,6 +501,22 @@ it('stops without a message, returning the user\'s queued input to the composer'
   });
   expect(await h.binding.port.send({ sessionId: 'recipient', mode: 'interrupt' }, signal())).toMatchObject({ status: 'idle' });
   expect(h.backend.latest.cancelCalls).toBe(1);
+});
+
+it('leaves the recipient running when an interrupt is cancelled as its recipient resolves', async () => {
+  const h = await setup();
+  await h.binding.port.send({ sessionId: 'recipient', text: 'Long task' }, signal());
+  await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+  const cancellation = new AbortController();
+  const summary = h.host.getConversationSummary.bind(h.host);
+  vi.spyOn(h.host, 'getConversationSummary').mockImplementation(id => {
+    if (id === 'recipient') cancellation.abort();
+    return summary(id);
+  });
+  await expect(h.binding.port.send({ sessionId: 'recipient', mode: 'interrupt' }, cancellation.signal)).rejects.toThrow();
+  expect(h.backend.latest.cancelCalls).toBe(0);
+  h.backend.latest.complete();
+  await h.pool.get('recipient')!.turns.drain();
 });
 
 it('steers into a running turn with a sender line, and queues when the recipient cannot take a steer', async () => {
@@ -1188,6 +1204,19 @@ describe('outside-client API', () => {
     });
     expect(prompt).toMatchObject({ content: 'What is next?', displayContent: 'What is next?' });
     expect(prompt.sessionMessage).toBeUndefined();
+  });
+
+  it('tells the user when a queued plugin message is dropped', async () => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await api.send('recipient', { text: 'Running' });
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    expect(await api.send('recipient', { text: 'Waiting' })).toBe('queued');
+    vi.mocked(Notice).mockClear();
+    const runtime = h.pool.get('recipient')!;
+    runtime.cancelTurn('user');
+    expect(vi.mocked(Notice).mock.calls).toEqual([['A message from another plugin could not be delivered.']]);
+    await runtime.turns.drain();
   });
 
   it('ends a started turn even if it rolls back before provider handoff', async () => {

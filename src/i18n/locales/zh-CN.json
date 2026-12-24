@@ -673,6 +673,7 @@
     },
     "sessionMessage": {
       "undelivered": "无法投递来自 {senders} 的消息。",
+      "undeliveredPlugin": "无法投递来自其他插件的消息。",
       "fromLabel": "来自会话："
     },
     "lifecycleFeedback": {

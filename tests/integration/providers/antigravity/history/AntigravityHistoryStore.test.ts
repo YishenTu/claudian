@@ -6,6 +6,8 @@ import * as path from 'node:path';
 import { installAntigravitySteps, planner, promptStep, resultStep, timedReply } from '@test/helpers/providers/antigravity/AntigravityStepFixture';
 import { testClock, testDate } from '@test/helpers/testClock';
 
+import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
+import { extractUserDisplayContent } from '@/core/prompt/promptContext';
 import type { ChatMessage } from '@/core/types';
 import { isInterruptedResponse, isInterruptMarker } from '@/features/chat/rendering/ResponseLayout';
 import { loadAntigravityHistory } from '@/providers/antigravity/history/AntigravityHistoryStore';
@@ -795,6 +797,16 @@ describe('loadAntigravityHistory', () => {
     const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
 
     expect(messages[1].toolCalls?.[0].resolvedAnswers).toEqual({ 'Color?': 'Green, my own\nsecond line', 'Fruit?': 'Apple, Cherry' });
+  });
+
+  it('restores the sender of a message from another session', async () => {
+    await installSteps([
+      userStep(0, encodeSessionMessage({ from: 'Sender & reviewer', sessionId: 'sender-id', text: 'Please review.' })),
+      replyStep(1, { content: 'Reviewed.' }),
+    ]);
+    const [prompt] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    expect(prompt.sessionMessage).toEqual({ from: 'Sender & reviewer', sessionId: 'sender-id' });
+    expect(extractUserDisplayContent(prompt.content)).toBe('Please review.');
   });
 
   it('returns no messages for a session without a transcript', async () => {
