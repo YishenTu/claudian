@@ -673,6 +673,7 @@
     },
     "sessionMessage": {
       "undelivered": "{senders} からのメッセージを配信できませんでした。",
+      "undeliveredPlugin": "別のプラグインからのメッセージを配信できませんでした。",
       "fromLabel": "送信元セッション："
     },
     "lifecycleFeedback": {

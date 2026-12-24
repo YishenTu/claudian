@@ -77,6 +77,7 @@ export function createChatSessionRuntime(
       if (runtime.conversationId) recordUndeliveredMessages(plugin.app, runtime.conversationId, messages);
       const senders = [...new Set(messages.flatMap(({ sender }) => sender.kind === 'session' ? sender.session.from : []))].join(', ');
       if (senders) new Notice(t('chat.sessionMessage.undelivered', { senders }));
+      if (messages.some(({ sender }) => sender.kind === 'user')) new Notice(t('chat.sessionMessage.undeliveredPlugin'));
     },
   }));
   runtime.installSideChat(createSessionSideChat(runtime, plugin));

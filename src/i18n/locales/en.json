@@ -673,6 +673,7 @@
     },
     "sessionMessage": {
       "undelivered": "Messages from {senders} could not be delivered.",
+      "undeliveredPlugin": "A message from another plugin could not be delivered.",
       "fromLabel": "From session:"
     },
     "lifecycleFeedback": {

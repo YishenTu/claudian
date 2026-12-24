@@ -15,7 +15,7 @@ import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarn
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
 import { testDate, testTime } from '@test/helpers/testClock';
 import { waitFor } from '@testing-library/dom';
-import { App } from 'obsidian';
+import { App, Notice } from 'obsidian';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ProfileService } from '@/app/profiles/ProfileService';
@@ -1204,6 +1204,19 @@ describe('outside-client API', () => {
     });
     expect(prompt).toMatchObject({ content: 'What is next?', displayContent: 'What is next?' });
     expect(prompt.sessionMessage).toBeUndefined();
+  });
+
+  it('tells the user when a queued plugin message is dropped', async () => {
+    const h = await setup();
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await api.send('recipient', { text: 'Running' });
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    expect(await api.send('recipient', { text: 'Waiting' })).toBe('queued');
+    vi.mocked(Notice).mockClear();
+    const runtime = h.pool.get('recipient')!;
+    runtime.cancelTurn('user');
+    expect(vi.mocked(Notice).mock.calls).toEqual([['A message from another plugin could not be delivered.']]);
+    await runtime.turns.drain();
   });
 
   it('ends a started turn even if it rolls back before provider handoff', async () => {
