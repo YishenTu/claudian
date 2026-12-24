@@ -22,7 +22,6 @@ import ClaudianPlugin from '@/main';
 import * as sdkSession from '@/providers/claude/history/ClaudeHistoryStore';
 import { codexProviderRegistration } from '@/providers/codex/registration';
 
-vi.mock('fs');
 
 describe('ClaudianPlugin', () => {
   let fixture: ClaudianPluginFixture;

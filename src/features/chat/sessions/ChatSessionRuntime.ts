@@ -269,7 +269,7 @@ export class ChatSessionRuntime {
    * then cancels provider execution. Non-user reasons also release the turn's presentation.
    */
   cancelTurn(reason: TurnCancelReason, options: TurnCancelOptions = {}): boolean {
-    if (!options.keepMailbox) this.mailboxOwner?.clear();
+    if (!options.keepMailbox && reason !== 'shutdown') this.mailboxOwner?.clear();
     const cancelled = this.turns.cancel(reason);
     try {
       if (options.dismissInteractions) this.currentModel?.dismissInteractions();
@@ -315,7 +315,7 @@ export class ChatSessionRuntime {
    */
   beginShutdown(): void {
     if (!this.disposal.begin()) return;
-    this.mailboxOwner?.clear();
+    this.mailboxOwner?.suspend();
     this.turns.cancel('shutdown');
     this.childOwner?.beginShutdown();
   }

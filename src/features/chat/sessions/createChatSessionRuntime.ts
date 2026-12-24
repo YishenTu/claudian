@@ -69,6 +69,7 @@ export function createChatSessionRuntime(
   );
   runtime.installMailbox(new SessionMailbox({
     runtime,
+    storage: plugin.storage.mailbox,
     isTargetAvailable: () => {
       const target = runtime.conversationId && plugin.getConversationSummary(runtime.conversationId);
       return !!target && !target.isArchived;

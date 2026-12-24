@@ -93,11 +93,13 @@ Each session has its own mailbox. A queued message waits for the current turn, i
 
 `started` means the mailbox began preparing the message. `queued` means the mailbox accepted it to send later. Neither confirms that the provider received it.
 
-If Claudian drops a message before delivery, the sender's next successful session tool call includes `undeliveredMessages`, for example `[{"sessionId":"recipient-id","count":2}]`. The report appears once. It survives a normal Obsidian reload or quit in the same vault on the same device. Claudian saves only recipient IDs and counts for each sender. It does not replay pending messages or report a message as lost when delivery is uncertain.
+If Claudian drops a message before delivery, the sender's next successful session tool call includes `undeliveredMessages`, for example `[{"sessionId":"recipient-id","count":2}]`. The report appears once, and holds only recipient IDs and counts. Claudian does not report a message as lost when delivery is uncertain.
+
+Waiting messages survive a reload or quit. Claudian saves them, with their text, in `.claudian/mailbox/<device>.json` in the vault, and removes each one just before sending it. Each device has its own file and sends only from that one. The next time the vault opens, Claudian sends what is still waiting, in the same order and without opening tabs. A message that was being sent when Obsidian closed is not sent again, since it may have arrived.
 
 - Messages are delivered one per turn, in arrival order, and are never merged with each other or put into the composer. Interrupts go ahead of ordinary messages, the newest first.
 - A recipient that isn't open in a tab is loaded in the background without opening one.
-- Stopping, archiving or deleting a session drops its pending messages. So does shutting down Claudian. Claudian shows a notice naming the senders whose messages could not be delivered.
+- Stopping, archiving or deleting a session drops its pending messages. Claudian shows a notice naming the senders whose messages could not be delivered.
 - A message from another session does not clear the recipient's unread mark.
 - If the recipient asks for a permission or a question during the turn, the turn waits until you answer on screen.
 

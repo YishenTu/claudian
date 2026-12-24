@@ -2,8 +2,10 @@ import { Notice, type Plugin } from 'obsidian';
 
 import type { SharedAppStorage } from '@/core/bootstrap/storage';
 import { getInstallationKey, type InstallationKey } from '@/core/device/InstallationKey';
+import { MailboxFile } from '@/core/messaging/MailboxFile';
 import { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ClaudianSettings } from '@/core/types';
+import { getVaultPath } from '@/utils/path';
 
 import { ProfileStore } from '../profiles/ProfileStore';
 import { ProjectStore } from '../projects/ProjectStore';
@@ -21,6 +23,7 @@ export class SharedStorageService implements SharedAppStorage {
   readonly profiles: ProfileStore;
   readonly projects: ProjectStore;
   readonly widgetGuide: WidgetGuideStore;
+  readonly mailbox: MailboxFile;
 
   private adapter: VaultFileAdapter;
   private obsoleteSessionInputs: string[] = [];
@@ -34,6 +37,7 @@ export class SharedStorageService implements SharedAppStorage {
     this.profiles = new ProfileStore(this.adapter);
     this.projects = new ProjectStore(this.adapter);
     this.widgetGuide = new WidgetGuideStore(this.adapter);
+    this.mailbox = new MailboxFile(getVaultPath(plugin.app), deviceKey);
   }
 
   async initialize(): Promise<{ claudian: Record<string, unknown> }> {

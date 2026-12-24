@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { waitFor } from '@testing-library/dom';
 import { App, type PluginManifest, WorkspaceLeaf } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -14,7 +18,8 @@ function createApp() {
     vault: Object.assign(app.vault, {
       on: vi.fn().mockReturnValue({ id: 'vault-event' }),
       adapter: Object.assign(app.vault.adapter, {
-        basePath: '/test/vault',
+        // Waiting messages are written to disk directly; everything else goes through the fakes below.
+        basePath: mkdtempSync(join(tmpdir(), 'claudian-plugin-')),
         exists: vi.fn<import('obsidian').DataAdapter['exists']>().mockResolvedValue(false),
         read: vi.fn<import('obsidian').DataAdapter['read']>().mockResolvedValue(''),
         write: vi.fn<import('obsidian').DataAdapter['write']>().mockResolvedValue(undefined),
@@ -151,6 +156,7 @@ export function createPluginFixture(Plugin: typeof ClaudianPlugin) {
     vi.unstubAllEnvs();
     for (const instance of instances) instance.onunload();
     await Promise.allSettled(instances.map(instance => instance['applicationShutdownPromise']));
+    rmSync(app.vault.adapter.basePath, { recursive: true, force: true });
   }
 
   return {

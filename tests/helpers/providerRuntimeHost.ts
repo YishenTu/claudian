@@ -27,14 +27,14 @@ export async function createProviderHostFixture(options: ProviderHostFixtureOpti
     { DesktopVault }, { DEFAULT_CLAUDIAN_SETTINGS }, { ClaudianSettingsStorage },
     { ClaudianProviderHost }, { ProviderExecutionLifecycleRegistry }, { LoopbackSessionToolServer },
     { getInstallationKey }, { EnvironmentSettingsService }, { RuntimeSettingsCoordinator },
-    { ProviderRegistry }, { ProviderSettingsCoordinator },
+    { ProviderRegistry }, { ProviderSettingsCoordinator }, { MailboxFile }, { getVaultPath },
   ] = await Promise.all([
     import('@test/helpers/core/DesktopVault'), import('@test/helpers/defaultSettings'),
     import('@/app/settings/ClaudianSettingsStorage'), import('@/composition/ClaudianProviderHost'),
     import('@/core/execution'), import('@/core/session-tools/LoopbackSessionToolServer'),
     import('@/core/device/InstallationKey'), import('@/app/settings/EnvironmentSettingsService'),
     import('@/app/settings/RuntimeSettingsCoordinator'), import('@/core/providers/ProviderRegistry'),
-    import('@/core/providers/ProviderSettingsCoordinator'),
+    import('@/core/providers/ProviderSettingsCoordinator'), import('@/core/messaging/MailboxFile'), import('@/utils/path'),
   ]);
   const vault = options.vault ?? await DesktopVault.create();
   const settings = Object.assign(structuredClone(DEFAULT_CLAUDIAN_SETTINGS), options.settings);
@@ -45,7 +45,10 @@ export async function createProviderHostFixture(options: ProviderHostFixtureOpti
   }, options.afterPublish);
   const lifecycle = new ProviderExecutionLifecycleRegistry();
   const endpoint = new LoopbackSessionToolServer();
-  const storage = { installationKey: getInstallationKey(), getAdapter: () => vault.files };
+  const storage = {
+    installationKey: getInstallationKey(), getAdapter: () => vault.files,
+    mailbox: new MailboxFile(getVaultPath(vault.app), getInstallationKey()),
+  };
   const notifications: ProviderId[] = [];
   let environmentService: InstanceType<typeof EnvironmentSettingsService> | undefined;
   function environment() {
