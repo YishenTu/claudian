@@ -1,5 +1,4 @@
 import { copyProviderHistoryState } from '@/core/providers/providerHistory';
-import { readFileRevision } from '@/utils/fileRevision';
 
 import type {
   ProviderConversationHistoryService,
@@ -32,6 +31,7 @@ import {
   readCodexSessionModel,
   readCodexSessionRecords,
 } from './CodexHistoryStore';
+import { readCodexRolloutRevision } from './codexRolloutRevision';
 import { hydrateCodexSubagentHistory } from './CodexSubagentHistory';
 
 const RETIRED_CODEX_PROVIDER_STATE_KEYS: ReadonlySet<string> = new Set([
@@ -216,7 +216,7 @@ export class CodexConversationHistoryService implements ProviderConversationHist
         pathContext,
         Date.now() + CODEX_HISTORY_LOOKUP_TIMEOUT_MS,
       );
-      return sessionFilePath ? await readFileRevision(sessionFilePath) : null;
+      return sessionFilePath ? await readCodexRolloutRevision(sessionFilePath) : null;
     } catch {
       return null;
     }

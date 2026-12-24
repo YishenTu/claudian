@@ -17,6 +17,8 @@ import type {
   ProviderExecutionSession,
   ProviderInteractionDismissReason,
   ProviderInteractionPort,
+  ProviderNativeHistoryCheck,
+  ProviderNativeHistoryWrite,
   ProviderNativeResumeSeed,
   ProviderSessionEvent,
   ProviderSessionSnapshot,
@@ -113,6 +115,14 @@ export interface ChatExecutionEventContext {
   readonly session: ProviderExecutionSession;
 }
 
+/** Only the executor knows which operations reached the native provider. */
+export interface NativeHistoryPort {
+  beforeIdleRelease(): Promise<void>;
+  beforeWrite(): Promise<'current' | 'stale' | 'unavailable'>;
+  settled(write: ProviderNativeHistoryWrite): void;
+  uncertain(): void;
+}
+
 export interface ChatExecutionCoordinatorDeps {
   readonly lifecycleRegistry: ProviderExecutionLifecycleRegistry;
   readonly resolveBackend: (providerId: ProviderId) => ProviderExecutionBackend;
@@ -131,8 +141,8 @@ export interface ChatExecutionCoordinatorDeps {
     event: ProviderSessionEvent,
     context: ChatExecutionEventContext,
   ) => void | Promise<void>;
-  /** When a write starts, false means native history changed outside Claudian since the session last matched it. */
-  readonly onNativeHistoryWriteChanged?: (writing: boolean) => void | boolean | Promise<void | boolean>;
+  readonly onNativeHistoryWriteChanged?: () => void;
+  readonly history?: NativeHistoryPort;
   readonly getPermissionMode?: () => string;
   readonly onBackgroundWorkChanged?: (isWorking: boolean) => void;
   /** A native reply settled, even if child tasks keep the session busy. */
@@ -222,6 +232,17 @@ export class ChatExecutionPreHandoffError extends Error {
   }
 }
 
+/** The provider has not received the submission and a later check can retry it. */
+export class ChatHistoryUnavailableError extends ChatExecutionPreHandoffError {}
+
+/** A mailbox submission can retry when the earlier session's native task ends. */
+export class ChatHistoryReplacementBlockedError extends ChatExecutionPreHandoffError {
+  constructor() {
+    const reason = t('chat.changedOutsideWithBackgroundTask');
+    super(reason, reason);
+  }
+}
+
 export class ChatExecutionCoordinator {
   readonly #supervisor: ExecutionSessionSupervisor;
   readonly #interactions: ExecutionInteractions;
@@ -305,7 +326,7 @@ export class ChatExecutionCoordinator {
   get blocksSessionMessage(): boolean {
     const binding = this.#sessionBinding;
     if (!binding) return false;
-    if (binding.events.hasMainBackgroundTurn || this.#historyReplacementBlocked(binding)) return true;
+    if (binding.events.hasMainBackgroundTurn || (binding.nativeHistoryChanged && this.historyReplacementBlocked)) return true;
     // At handoff the submission already owns its permission mode.
     return !!binding.session.blocksSessionMessage?.(this.#foreground?.kind === 'preparing'
       ? this.#foreground.submission.configuration.permissionMode
@@ -468,33 +489,54 @@ export class ChatExecutionCoordinator {
     return this.#foreground?.kind === 'active' ? this.#foreground : null;
   }
 
+  async #prepareTurnBinding(signal: AbortSignal): Promise<SessionBinding> {
+    const conversation = this.#requireConversation();
+    throwIfAborted(signal, 'Turn cancelled before provider handoff');
+    await this.prepare();
+    throwIfAborted(signal, 'Turn cancelled before provider handoff');
+    if (!sameConversationBinding(conversation, this.#conversation)) {
+      throw new Error('Chat execution binding changed before provider handoff');
+    }
+    const binding = this.#requireCurrentSessionBinding();
+    await this.deps.persistence.assertConversationExecutionAuthority(
+      conversation.conversationId, binding.bindingId, binding.generation,
+    );
+    const history = await this.deps.history?.beforeWrite();
+    throwIfAborted(signal, 'Turn cancelled before provider handoff');
+    if (!this.#isBindingCurrent(binding)) throw new Error('Chat execution binding changed before provider handoff');
+    if (history === 'unavailable') throw new ChatHistoryUnavailableError('Native history cannot be verified');
+    return binding;
+  }
+
+  /** A target selected from the displayed transcript must still belong to it. */
+  async #canMutateHistory(binding: SessionBinding): Promise<boolean> {
+    const history = await this.deps.history?.beforeWrite();
+    return (!history || history === 'current') && !binding.nativeHistoryChanged && this.#isBindingCurrent(binding);
+  }
+
   async #executeProtected(
     submission: ChatTurnSubmission,
     controller: AbortController,
   ): Promise<ChatExecutionResult> {
-    let conversation: ChatExecutionConversationBinding;
     let binding: SessionBinding;
     let run: ProviderExecutionRun;
     try {
+      throwIfAborted(controller.signal, 'Turn cancelled before provider handoff');
       await this.#replaceChangedHistorySession();
-      conversation = this.#requireConversation();
-      throwIfAborted(controller.signal, 'Turn cancelled before provider handoff');
-      await this.prepare();
-      throwIfAborted(controller.signal, 'Turn cancelled before provider handoff');
-      if (!sameConversationBinding(conversation, this.#conversation)) {
-        throw new Error('Chat execution binding changed before provider handoff');
+      binding = await this.#prepareTurnBinding(controller.signal);
+      if (binding.nativeHistoryChanged) {
+        // The final comparison may have invalidated the just-prepared process. A
+        // replacement must pass the same checks against the new checkpoint.
+        await this.#replaceChangedHistorySession();
+        binding = await this.#prepareTurnBinding(controller.signal);
+        if (binding.nativeHistoryChanged) throw new ChatHistoryUnavailableError('Native history changed again');
       }
-      binding = this.#requireCurrentSessionBinding();
+      // Preparation and the final native read can both yield to deletion or rebinding.
       await this.deps.persistence.assertConversationExecutionAuthority(
-        conversation.conversationId,
-        binding.bindingId,
-        binding.generation,
+        binding.conversation.conversationId, binding.bindingId, binding.generation,
       );
-      if (!sameConversationBinding(conversation, this.#conversation)) {
-        throw new Error('Chat execution binding changed before provider handoff');
-      }
       throwIfAborted(controller.signal, 'Turn cancelled before provider handoff');
-      binding = this.#requireCurrentSessionBinding();
+      if (!this.#isBindingCurrent(binding)) throw new Error('Chat execution binding changed before provider handoff');
       submission.assertBeforeHandoff?.();
       binding.model = submission.configuration.model;
       run = binding.session.execute(
@@ -515,7 +557,17 @@ export class ChatExecutionCoordinator {
     this.#foreground = active;
 
     try {
-      return await this.#consumeRequestedEvents(active);
+      const result = await this.#consumeRequestedEvents(active);
+      if (result.accepted && this.#isBindingCurrent(binding)) {
+        this.deps.history?.settled({
+          kind: 'turn', turnId: run.turnId,
+          nativeCheckpointId: result.status === 'completed' ? result.nativeCheckpointId : undefined,
+        });
+      } else if (result.status !== 'completed') this.deps.history?.uncertain();
+      return result;
+    } catch (error) {
+      if (!(error instanceof ChatExecutionPreHandoffError)) this.deps.history?.uncertain();
+      throw error;
     } finally {
       this.#interactions.dismissTurn(active.run.turnId, 'native-rejected');
       this.#foreground = { kind: 'settling', controller };
@@ -558,19 +610,20 @@ export class ChatExecutionCoordinator {
         }, new AbortController().signal, isCurrent);
         const selected = denials.find(option => option.value === response.value);
         if (!selected) return 'dismissed';
-        // The session pool checks for prior external changes and records the settled revision.
+        // Keep the binding while the picker commits even if no response turn starts.
         this.#nativeHistoryWrites++;
         try {
-          const historyMatches = await this.deps.onNativeHistoryWriteChanged?.(true);
-          // An approval would land in history the selected denial may no longer belong to.
-          if (historyMatches === false || !isCurrent()) return 'dismissed';
+          this.deps.onNativeHistoryWriteChanged?.();
+          if (!await this.#canMutateHistory(binding)) return 'dismissed';
           await this.deps.persistence.assertConversationExecutionAuthority(
             binding.conversation.conversationId, binding.bindingId, binding.generation,
           );
-          return isCurrent() && await selected.approve() ? 'approved' : 'dismissed';
+          if (!isCurrent() || !await selected.approve()) return 'dismissed';
+          this.deps.history?.settled({ kind: 'approval' });
+          return 'approved';
         } finally {
           this.#nativeHistoryWrites--;
-          await this.deps.onNativeHistoryWriteChanged?.(this.isWritingNativeHistory);
+          this.deps.onNativeHistoryWriteChanged?.();
         }
       } catch (error) {
         if (error instanceof ChatExecutionInteractionStaleError) return 'dismissed';
@@ -726,6 +779,10 @@ export class ChatExecutionCoordinator {
         await this.deps.persistence.assertConversationExecutionAuthority(
           binding.conversation.conversationId, binding.bindingId, binding.generation,
         );
+        // Recovery reads back the result of an uncertain operation. Only a new edit needs admission.
+        if ('userMessageId' in request && !await this.#canMutateHistory(binding)) {
+          return { status: 'failed', error: t('chat.fork.errorHistoryUnavailable') };
+        }
         if (!this.#isBindingCurrent(binding) || controller.signal.aborted) return { status: 'cancelled' };
         const result = 'userMessageId' in request
           ? await binding.session.navigateConversationBranch({ ...request, signal: controller.signal })
@@ -734,6 +791,8 @@ export class ChatExecutionCoordinator {
         try {
           await this.#persistSnapshot(binding, binding.session.getSnapshot(), true);
           if (result.status !== 'failed') this.#branchRecoveryRequired = result.status === 'recovery-required';
+          if (result.status === 'committed') this.deps.history?.settled({ kind: 'branch' });
+          else if (result.status === 'recovery-required') this.deps.history?.uncertain();
           return result;
         } catch (error) {
           this.#branchRecoveryRequired = true;
@@ -784,6 +843,9 @@ export class ChatExecutionCoordinator {
     if (!isRewindableExecutionSession(binding.session)) {
       return { canRewind: false, error: 'Rewind is not supported by this provider.' };
     }
+    if (!await this.#canMutateHistory(binding)) {
+      return { canRewind: false, error: t('chat.fork.errorHistoryUnavailable') };
+    }
     const result = await binding.session.rewind(
       userMessageId,
       assistantMessageId,
@@ -796,6 +858,7 @@ export class ChatExecutionCoordinator {
     } else {
       await this.#persistSnapshot(binding, binding.session.getSnapshot());
     }
+    this.deps.history?.settled({ kind: 'rewind' });
     return result;
   }
 
@@ -858,22 +921,37 @@ export class ChatExecutionCoordinator {
     this.#idleRelease = null;
   }
 
-  /**
-   * Native history changed outside Claudian, so the provider process's context predates it. Releases it
-   * now when idle; otherwise (a native task still runs in it) it stays bound for that work, and the next
-   * send replaces it once it can be released, or is refused while it cannot.
-   */
+  /** Invalidate only the binding that predates the change, even if the model reload is delayed. */
+  markNativeHistoryChanged(): void {
+    if (this.#sessionBinding) this.#sessionBinding.nativeHistoryChanged = true;
+  }
+
+  /** A native task may retain this binding until a later reload or the next send. */
   releaseForChangedHistory(): Promise<void> {
     return this.#enqueuePreparation(async () => {
-      const binding = this.#sessionBinding;
-      if (!binding) return;
-      binding.nativeHistoryChanged = true;
-      await this.#releaseIdleBinding();
+      if (this.#sessionBinding?.nativeHistoryChanged) await this.#releaseIdleBinding();
     });
   }
 
-  #historyReplacementBlocked(binding: SessionBinding): boolean {
-    return !!binding.nativeHistoryChanged && (!!binding.session.blocksIdleRelease?.() || this.hasBackgroundWork);
+  get hasNativeBackgroundTurn(): boolean {
+    return this.#sessionBinding?.events.writingMainHistory ?? false;
+  }
+
+  beginNativeHistoryCheck(): ProviderNativeHistoryCheck | null {
+    const binding = this.#sessionBinding;
+    if (!binding || !this.#isBindingCurrent(binding)) return null;
+    const check = binding.session.beginNativeHistoryCheck?.();
+    if (!check) return null;
+    return {
+      exclusiveWriter: revision => this.#isBindingCurrent(binding) ? check.exclusiveWriter?.(revision) : undefined,
+      isCurrent: () => this.#isBindingCurrent(binding) && (check.isCurrent?.() ?? true),
+      classify: (previous, current, write, signal) => check.classify(previous, current, write, signal),
+      dispose: () => check.dispose(),
+    };
+  }
+
+  get historyReplacementBlocked(): boolean {
+    return !!this.#sessionBinding?.session.blocksIdleRelease?.() || this.hasBackgroundWork;
   }
 
   /**
@@ -883,10 +961,7 @@ export class ChatExecutionCoordinator {
   async #replaceChangedHistorySession(): Promise<void> {
     const stale = this.#sessionBinding;
     if (!stale?.nativeHistoryChanged || !this.#isBindingCurrent(stale)) return;
-    if (this.#historyReplacementBlocked(stale)) {
-      const reason = t('chat.changedOutsideWithBackgroundTask');
-      throw new ChatExecutionPreHandoffError(reason, reason);
-    }
+    if (this.historyReplacementBlocked) throw new ChatHistoryReplacementBlockedError();
     await this.#enqueuePreparation(async () => {
       if (this.#sessionBinding !== stale) return;
       await this.#persistSnapshot(stale, stale.session.getSnapshot());
@@ -913,6 +988,7 @@ export class ChatExecutionCoordinator {
     const binding = this.#sessionBinding;
     if (!binding || check !== this.#idleRelease) return;
     try {
+      if (this.#isIdle()) await this.deps.history?.beforeIdleRelease();
       await this.#releaseIdleBinding(() => check === this.#idleRelease);
     } finally {
       // Retry busy or failed releases without replacing a newer activity timer.
@@ -1034,8 +1110,10 @@ export class ChatExecutionCoordinator {
     if (event.type === 'background_turn_completed') {
       // Completion listeners must be able to read the response behind earlier queued writes.
       const settle = () => {
+        const writing = binding.events.writingMainHistory;
         binding.events.settleBackgroundTurn(event.scope.turnId);
         if (this.#sessionBinding !== binding) return;
+        if (writing && !binding.events.writingMainHistory) this.deps.history?.settled({ kind: 'automatic' });
         this.#publishBackgroundWork();
         this.deps.onBackgroundTurnSettled?.();
       };

@@ -39,6 +39,9 @@ export class GrokBackgroundWork {
    */
   #tasks = new Map<string, WorkRow>();
   readonly #subagents = new Map<string, WorkRow>();
+  // Process-scoped spawn identities outlive the running rows. The parent log
+  // can receive a finish either before or after the live task list loses it.
+  readonly #attempts = new Map<string, string>();
   /** Background subagents' spawn calls by subagent id; Grok can report a call's result before the row. */
   readonly #cards = new Map<string, string>();
   /** Spawn calls still running, by call id, with their description. */
@@ -59,6 +62,10 @@ export class GrokBackgroundWork {
 
   get tasks(): readonly ProviderBackgroundTask[] {
     return this.#projection;
+  }
+
+  ownsAgentAttempt(agentId: string, attemptId: string): boolean {
+    return this.#attempts.get(agentId) === attemptId;
   }
 
   /** A native update of the owning session. */
@@ -111,6 +118,9 @@ export class GrokBackgroundWork {
         this.#spawnCards.set(data.subagent_id, spawns[0][0]);
         this.#runningSpawns.delete(spawns[0][0]);
       }
+      const attempt = readText(data.attempt_id);
+      if (attempt) this.#attempts.set(data.subagent_id, attempt);
+      else this.#attempts.delete(data.subagent_id);
       this.#subagents.set(data.subagent_id, {
         description: description ?? data.subagent_id,
         kind: 'agent',
@@ -193,6 +203,7 @@ export class GrokBackgroundWork {
     const listed = this.#projection.length > 0;
     this.#tasks = new Map();
     this.#subagents.clear();
+    this.#attempts.clear();
     this.#cards.clear();
     this.#runningSpawns.clear();
     this.#spawnCards.clear();

@@ -63,7 +63,11 @@ it.each([false, true])('edits, switches and resumes native branches without losi
     await send('A');
     if (!isBranchableExecutionSession(session)) throw new Error('Missing tree capability');
     const original = await fs.readFile(sessionFile, 'utf8');
+    const beforeNavigation = session.beginNativeHistoryCheck!();
+    expect(beforeNavigation.isCurrent?.()).toBe(true);
     const edit = await session.navigateConversationBranch({ userMessageId: 'pi-user-1', configuration });
+    expect(beforeNavigation.isCurrent?.()).toBe(false);
+    beforeNavigation.dispose();
     expect(edit).toEqual({ status: 'committed', messages: [], usage: null });
     expect(await fs.readFile(sessionFile, 'utf8')).toBe(original);
     const saved = session.getSnapshot().providerState!;

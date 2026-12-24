@@ -13,6 +13,7 @@ import { type DeepSeekExecutionContext, toDeepSeekHostPath } from '../runtime/De
 import { isSameDeepSeekHome } from '../runtime/DeepSeekHome';
 import type { DeepSeekHost } from '../runtime/DeepSeekHost';
 import { decodeDeepSeekCheckpoint, decodeDeepSeekState } from '../types';
+import { deepSeekRevision } from './DeepSeekHistoryEvidence';
 import { loadDeepSeekHistory } from './DeepSeekHistoryStore';
 import { readDeepSeekProjection } from './DeepSeekJournal';
 
@@ -59,11 +60,11 @@ export class DeepSeekConversationHistoryService implements ProviderConversationH
     const id = input.sessionId;
     try {
       const host = await this.resolveHost(context);
-      const asOfSeq = await host.readIfRunning((reader, home, execution) => {
+      const revision = await host.readIfRunning((reader, home, execution) => {
         this.assertSameHome(input, home, execution);
-        return readDeepSeekProjection(reader, id).then(projection => projection.asOfSeq);
+        return readDeepSeekProjection(reader, id).then(projection => deepSeekRevision(home, id, projection.asOfSeq));
       });
-      return asOfSeq === undefined ? null : `seq:${asOfSeq}`;
+      return revision ?? null;
     } catch { return null; }
   }
 

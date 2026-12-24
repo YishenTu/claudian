@@ -6,8 +6,8 @@ const pools: SessionRuntimePool[] = [];
 
 export type RuntimePoolFixtureOptions = Partial<Pick<
   ConstructorParameters<typeof SessionRuntimePool>[0],
-  'onChanged' | 'onStatusChanged' | 'onTurnEnded' | 'onSessionSignal' | 'releaseHistory' | 'readNativeHistoryRevision' | 'onError' | 'retainedDetachedSessions'
->>;
+  'onChanged' | 'onStatusChanged' | 'onTurnEnded' | 'onSessionSignal' | 'releaseHistory' | 'onError' | 'retainedDetachedSessions'
+>> & { readNativeHistoryRevision?: (id: string) => Promise<string | null> };
 
 /** Real session ownership for view fixtures; persistence remains their supplied application port. */
 export function createSessionRuntimePool(
@@ -15,13 +15,12 @@ export function createSessionRuntimePool(
   options: RuntimePoolFixtureOptions = {},
 ): SessionRuntimePool {
   const pool = new SessionRuntimePool({
-    createRuntime: (identity, claim) => createChatSessionRuntime(getHost(), identity, claim),
+    createRuntime: (identity, claim) => createChatSessionRuntime(getHost(), identity, claim, options.readNativeHistoryRevision),
     releaseHistory: options.releaseHistory ?? (async (_id, canRelease) => canRelease()),
     retainedDetachedSessions: options.retainedDetachedSessions,
     onChanged: options.onChanged ?? (() => undefined),
     onStatusChanged: options.onStatusChanged ?? (() => undefined),
     ...(options.onTurnEnded ? { onTurnEnded: options.onTurnEnded } : {}),
-    ...(options.readNativeHistoryRevision ? { readNativeHistoryRevision: options.readNativeHistoryRevision } : {}),
     ...(options.onSessionSignal ? { onSessionSignal: options.onSessionSignal } : {}),
     onError: options.onError ?? (() => undefined),
   });

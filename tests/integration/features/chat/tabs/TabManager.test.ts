@@ -12,7 +12,7 @@ import { Notice } from 'obsidian';
 import { decodeTabWorkspaceViewState } from '@/core/bootstrap/tabManagerState';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { Conversation } from '@/core/types';
-import { NATIVE_REVISION_READ_TIMEOUT_MS } from '@/features/chat/sessions/SessionRuntimePool';
+import { NATIVE_REVISION_READ_TIMEOUT_MS } from '@/features/chat/sessions/SessionHistorySync';
 import { createQueuedMessage } from '@/features/chat/state/chatTurnRequest';
 import type { TabManager } from '@/features/chat/tabs/TabManager';
 import { t as translate } from '@/i18n/i18n';

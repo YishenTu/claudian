@@ -11,6 +11,7 @@ import { t } from '@/i18n/i18n';
 import { OpencodeHTTPSessionKernel } from '@/providers/opencode/execution/OpencodeHTTPSessionKernel';
 import type { OpencodeNativeOutput } from '@/providers/opencode/execution/OpencodeSessionContract';
 import { OpencodeSessionPersistence } from '@/providers/opencode/execution/OpencodeSessionPersistence';
+import { readOpencodeRevision } from '@/providers/opencode/history/OpencodeHistoryEvidence';
 import type { OpencodeHTTPEvent } from '@/providers/opencode/http/OpencodeHTTPClient';
 
 
@@ -22,6 +23,9 @@ let receive: (event: OpencodeHTTPEvent) => void;
 let output: Array<{ event: OpencodeNativeOutput; session?: string }>;
 let read: Mock;
 let requests: string[];
+let history: Record<string, unknown>[];
+let metadata: Record<string, unknown>;
+let server: ReturnType<typeof createOpencodeKernelLease>['lease'];
 let bodies: unknown[];
 let skills: () => Promise<unknown>;
 const event = (type: string, data: Record<string, unknown> = {}) => receive({ type, data: {
@@ -40,11 +44,22 @@ beforeEach(async () => {
   output = []; requests = []; bodies = [];
   skills = async () => ({ data: [] });
   read = vi.fn().mockResolvedValue({ data: { output: '', cursor: 0, size: 0, truncated: false } });
-  const { lease, service } = createOpencodeKernelLease();
+  const { lease, service } = createOpencodeKernelLease('/workspace/opencode.db');
+  server = lease;
+  history = [];
+  metadata = { time: { updated: 1 } };
   vi.mocked(lease.subscribe).mockImplementation(async (callback, _error, _interactive, resolver) => { receive = callback; resolveCaller = resolver; });
   vi.mocked(lease.request).mockImplementation(async (route: string, options?: { body?: unknown }) => {
       requests.push(route);
       if (options?.body !== undefined) bodies.push(options.body);
+      if (route.startsWith('/api/session/ses_main/message?')) {
+        const params = new URL(route, 'http://localhost').searchParams;
+        const start = Number(params.get('cursor'));
+        const end = start + Number(params.get('limit'));
+        return { data: history.slice().reverse().slice(start, end), cursor: { next: end < history.length ? String(end) : null } };
+      }
+      if (route === '/api/session/ses_main') return { data: { id: 'ses_main', ...metadata } };
+      if (route.endsWith('/prompt')) return { data: { id: (options?.body as { id: string }).id } };
       if (route === '/api/skill') return skills();
       if (route.startsWith('/api/shell/')) return read(route, options);
       if (route === '/api/model') return { data: [{ id: 'model', providerID: 'test', enabled: true }, { id: {}, providerID: 'test', enabled: true }] };
@@ -61,6 +76,111 @@ beforeEach(async () => {
 });
 
 afterEach(async () => { await kernel.dispose(); vi.useRealTimers(); });
+
+it('checks title, streamed edits, mixed inputs and shell reports against the same native kernel', async () => {
+  const check = kernel.beginNativeHistoryCheck();
+  const sample = async () => (await readOpencodeRevision(server, 'ses_main'))!;
+  const initial = await sample();
+  const prompt = kernel.prompt('ses_main', { text: 'Run', files: [], userTextLength: 3 });
+  await vi.advanceTimersByTimeAsync(0);
+  event('session.execution.started');
+  const submitted = (bodies.at(-1) as { id: string }).id;
+  event('session.inbox.delivered', { inboxID: submitted });
+  event('session.step.started');
+  start();
+  event('session.tool.success', { metadata: { shellID: 'sh_tool_shell', status: 'running' } });
+  const steering = kernel.steer('ses_main', { text: 'More', files: [], userTextLength: 4 });
+  await vi.advanceTimersByTimeAsync(0);
+  const steer = (bodies.at(-1) as { id: string }).id;
+  event('session.inbox.delivered', { inboxID: steer });
+  expect(await steering).toBe(true);
+  event('session.execution.succeeded');
+  await prompt;
+  history.push({ id: 'model', type: 'model-switched' }, { id: submitted, type: 'user' },
+    { id: steer, type: 'user' }, { id: 'msg_main', type: 'assistant' }, { id: 'idle', type: 'idle' });
+  const completed = await sample();
+  metadata = { title: 'New title', time: { updated: 2 } };
+  const titled = await sample();
+  expect(await check.classify(initial, completed)).toBe('local');
+  expect(await check.classify(completed, titled)).toBe('local');
+  history[3].content = [{ type: 'text', text: 'edited' }];
+  expect(await check.classify(completed, await sample())).toBe('external');
+  delete history[3].content;
+  history.splice(2, 0, { id: 'other', type: 'user' }, { id: 'unknown', type: 'extension' });
+  expect(await check.classify(initial, await sample(), { kind: 'automatic' })).toBe('external');
+  history.splice(2, 2);
+  history.push({ id: 'report', type: 'synthetic', metadata: { source: 'shell', shellID: 'sh_tool_shell', jobID: 'sh_tool_shell' } });
+  const report = await sample();
+  expect(await check.classify(titled, report)).toBe('pending');
+  event('session.inbox.enqueued', { inboxID: 'report', item: { type: 'synthetic', payload: history.at(-1) } });
+  event('session.execution.started');
+  event('session.inbox.delivered', { inboxID: 'report' });
+  event('session.step.started', { assistantMessageID: 'answer' });
+  event('session.tool.input.started', { name: 'shell', assistantMessageID: 'answer' });
+  event('session.tool.success', { assistantMessageID: 'answer', metadata: { shellID: 'followup', status: 'running' } });
+  event('session.execution.succeeded');
+  history.push({ id: 'answer', type: 'assistant' }, { id: 'finished', type: 'idle' });
+  expect(await check.classify(titled, await sample())).toBe('local');
+  expect(await check.classify(report, await sample())).toBe('external');
+  // A replay of the server's own job must not conceal a foreign assistant followed by a known one.
+  history.splice(-2, 0, { id: 'foreign-assistant', type: 'assistant' });
+  expect(await check.classify(titled, await sample())).toBe('external');
+  history.splice(-3, 1);
+  const afterReply = await sample();
+  history.push({ id: 'next', type: 'synthetic', metadata: { source: 'shell', shellID: 'followup' } });
+  expect(await check.classify(afterReply, await sample())).toBe('pending');
+  event('session.execution.started');
+  event('session.inbox.delivered', { inboxID: 'peer-prompt' });
+  event('session.step.started', { assistantMessageID: 'peer-answer' });
+  event('session.tool.input.started', { name: 'shell', assistantMessageID: 'peer-answer' });
+  event('session.tool.success', { assistantMessageID: 'peer-answer', metadata: { shellID: 'another', status: 'running' } });
+  event('session.execution.succeeded');
+  history.push({ id: 'outside', type: 'synthetic', metadata: { source: 'shell', shellID: 'another' } });
+  expect(await check.classify(titled, await sample())).toBe('external');
+  check.dispose();
+});
+
+it('leaves a command that only updated session metadata unattributed without ignoring idle changes', async () => {
+  const check = kernel.beginNativeHistoryCheck();
+  const sample = async () => (await readOpencodeRevision(server, 'ses_main'))!;
+  const before = await sample();
+  metadata = { time: { updated: 2 } };
+  const after = await sample();
+  expect(await check.classify(before, after)).toBe('external');
+  expect(await check.classify(before, after, { kind: 'turn', turnId: 'command' })).toBe('unknown');
+  check.dispose();
+});
+
+it('reads OpenCode pages back from the sampled head and bounds a missing anchor', async () => {
+  const sample = async () => (await readOpencodeRevision(server, 'ses_main'))!;
+  const check = kernel.beginNativeHistoryCheck();
+  history.push({ type: 'idle', id: 'before' });
+  const before = await sample();
+  const prompt = kernel.prompt('ses_main', { text: 'Run', files: [], userTextLength: 3 });
+  await vi.advanceTimersByTimeAsync(0);
+  event('session.execution.started');
+  const user = (bodies.at(-1) as { id: string }).id;
+  event('session.inbox.delivered', { inboxID: user });
+  history.push({ type: 'user', id: user });
+  for (let i = 0; i < 24; i++) {
+    event('session.step.started', { assistantMessageID: 'step-' + i });
+    history.push({ type: 'assistant', id: 'step-' + i });
+  }
+  event('session.execution.succeeded');
+  await prompt;
+  history.push({ type: 'idle', id: 'local' });
+  const owned = await sample();
+  history.push({ type: 'user', id: 'later' });
+  expect(await check.classify(before, owned)).toBe('local');
+  expect(await check.classify(before, await sample())).toBe('external');
+  history.splice(1, 0, { type: 'user', id: 'hidden' });
+  expect(await check.classify(before, owned)).toBe('external');
+  history.splice(0, 2);
+  expect(await check.classify(before, owned)).toBe('external');
+  history.push(...Array.from({ length: 1100 }, (_, i) => ({ type: 'model-switched', id: 'model-' + i })));
+  expect(await check.classify(before, await sample())).toBe('unknown');
+  check.dispose();
+});
 
 it('reads native shell deltas by byte cursor before completion, once per tool', async () => {
   read.mockResolvedValueOnce({ data: { output: '你', cursor: 3, size: 3, truncated: false } })

@@ -18,6 +18,7 @@ export function createChatSessionRuntime(
   plugin: ChatFeatureHost,
   identity: SessionIdentity,
   claimConversation: (id: string) => void,
+  readRevision?: (id: string) => Promise<string | null>,
 ): ChatSessionRuntime {
   const coordinator = new ChatExecutionCoordinator({
     lifecycleRegistry: plugin.providerHost.executionLifecycleRegistry,
@@ -50,10 +51,8 @@ export function createChatSessionRuntime(
         else await model.events.enqueue(event, context);
       });
     },
-    onNativeHistoryWriteChanged: writing => {
-      runtime.publish('work');
-      if (writing) return plugin.sessionRuntimes.awaitNativeHistoryBaseline(runtime);
-    },
+    onNativeHistoryWriteChanged: () => runtime.publish('work'),
+    get history() { return runtime.history; },
     getPermissionMode: () => getSessionSettingsSnapshot(runtime, plugin).permissionMode,
     onBackgroundWorkChanged: () => runtime.publish('work'),
     onBackgroundTurnSettled: () => runtime.mailbox?.wake(),
@@ -66,7 +65,7 @@ export function createChatSessionRuntime(
     onIdleRelease: () => runtime.publish('commands'),
   });
   const runtime: ChatSessionRuntime = new ChatSessionRuntime(
-    identity, coordinator, session => new SessionModel(session, plugin), claimConversation,
+    identity, coordinator, session => new SessionModel(session, plugin), claimConversation, readRevision,
   );
   runtime.installMailbox(new SessionMailbox({
     runtime,

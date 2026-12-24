@@ -40,6 +40,7 @@ import {
   type ProviderExecutionRequest,
   type ProviderExecutionRun,
   type ProviderExecutionSession,
+  type ProviderNativeHistoryCheck,
   type ProviderSessionConfig,
   type ProviderSessionEvent,
   type ProviderSessionInvalidation,
@@ -54,13 +55,14 @@ import { ProviderModelUnavailableError } from '../../../core/providers/models/Pr
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import { createTurnStats, type SlashCommand } from '../../../core/types';
 import { decodeGrokConfig } from '../config';
-import { readGrokAgentHostWorkspace, resolveGrokAgentHostSessionDirectory } from '../history/GrokAgentHostStore';
+import { isGrokAgentHostRevision, readGrokAgentHostWorkspace, resolveGrokAgentHostSessionDirectory } from '../history/GrokAgentHostStore';
 import { type GrokHistoryEnvironment,resolveGrokHistoryEnvironment } from '../history/GrokHistoryEnvironment';
 import {
   resolveGrokSessionCwd,
   resolveGrokSessionDirectory,
 } from '../history/GrokHistoryPathResolver';
 import {
+  grokAgentFinishes,
   isHiddenGrokUserChunk,
   nameGrokReplyAfterPrompt,
   readGrokTaskReminder,
@@ -194,7 +196,7 @@ interface GrokNativeOwner {
   readonly historyContext: GrokHistoryEnvironment;
   state:
     | { phase: 'initializing' | 'ready' }
-    | { phase: 'loaded'; session: GrokLoadedSession }
+    | { phase: 'loaded'; session: GrokLoadedSession; lease: symbol }
     | { phase: 'stopping'; completion: Promise<void> };
   modeUnsubscribe: () => void;
   interjectionUnsubscribe: () => void;
@@ -339,6 +341,29 @@ GrokSessionLeaseHolder {
     const sessionId = this.providerSessionId;
     if (!owner || !sessionId) return undefined;
     return owner.commandsBySession.get(sessionId)?.map(command => ({ ...command }));
+  }
+
+  beginNativeHistoryCheck(): ProviderNativeHistoryCheck {
+    const owner = this.nativeSlot.current;
+    const sessionId = this.providerSessionId;
+    const loaded = owner?.build === 'unified' && owner.state.phase === 'loaded' ? owner.state : null;
+    return {
+      // Unified rejects a second writer until session/close. A reload in this very
+      // process can follow a different client's turn, so the lease belongs to one load.
+      exclusiveWriter: revision => {
+        if (!owner || !loaded || owner.state !== loaded || !this.#isCurrentNativeOwner(owner)
+          || !owner.native.isAlive?.() || loaded.session.id !== sessionId || this.providerSessionId !== sessionId) return undefined;
+        return isGrokAgentHostRevision(revision, sessionId, owner.historyContext) ? loaded.lease : undefined;
+      },
+      classify: (previous, current, write) => {
+        const finishes = grokAgentFinishes(previous, current);
+        if (!finishes) return write ? 'unknown' : 'external';
+        if (!owner || !this.#isCurrentNativeOwner(owner) || sessionId !== this.providerSessionId) return 'external';
+        return finishes.every(item => item.sessionId === sessionId
+          && owner.backgroundWork.ownsAgentAttempt(item.agentId, item.attemptId)) ? 'local' : 'external';
+      },
+      dispose() {},
+    };
   }
 
   getBackgroundTasks(): readonly ProviderBackgroundTask[] {
@@ -716,6 +741,7 @@ GrokSessionLeaseHolder {
     this.#throwIfCancellationRequested(active);
     owner.state = {
       phase: 'loaded',
+      lease: Symbol(),
       session: { configurationKey: sessionConfigurationKey, id: response.sessionId, meta },
     };
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
@@ -752,7 +778,7 @@ GrokSessionLeaseHolder {
         : undefined,
     );
     this.#throwIfCancellationRequested(active);
-    owner.state = { phase: 'loaded', session: { ...settings, id: loadedSessionId } };
+    owner.state = { phase: 'loaded', lease: Symbol(), session: { ...settings, id: loadedSessionId } };
     this.#updateSnapshot(this.active ? 'executing' : 'idle');
     this.#emitCurrentSnapshot();
     await this.#publishSessionModels(response, owner.modelContextKey);

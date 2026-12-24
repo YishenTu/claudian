@@ -15,6 +15,7 @@ import {
   type ConversationBranchRequest,
   type ConversationBranchResult,
   type ConversationBranchState,
+  NO_NATIVE_HISTORY_EVIDENCE,
   type ProviderBackgroundEventScope,
   type ProviderBackgroundOutputEvent,
   type ProviderBackgroundTask,
@@ -47,6 +48,7 @@ import {
 } from '../config';
 import { PiConversationHistoryService } from '../history/PiConversationHistoryService';
 import { PiHistoryContextResolver } from '../history/PiHistoryContextResolver';
+import { PiHistoryEvidence } from '../history/PiHistoryEvidence';
 import {
   isPiSessionPathReference,
   resolvePiSessionFileHint,
@@ -200,6 +202,8 @@ interface RunningKernel {
   resume: { phase: 'validating'; target: string } | { phase: 'aligning' | 'ready' };
   // Model and protocol capabilities are reported independently during the process lifetime.
   settlement: PiSettlementSignal | null;
+  // File evidence starts after native load and is revoked by a tree reload, independently of the process.
+  history?: PiHistoryEvidence;
   model: string | null;
 }
 
@@ -459,6 +463,8 @@ implements ProviderExecutionSession, SteerableExecutionSession {
   async #treeRequest(payload: Record<string, unknown>, signal?: AbortSignal): Promise<{ cancelled: boolean; leafId: string | null }> {
     if (!this.kernel || signal?.aborted) throw new Error('Pi navigation is unavailable.');
     const state = getPiState(this.state.providerState);
+    const running = this.#running;
+    if (running && payload.operation === 'restore') running.history = undefined;
     const result = await this.kernel.request<Record<string, unknown>>('claudian_tree', {
       ...payload, sessionFile: state.sessionFile ? piTargetPath(state.sessionFile, this.kernel.launchSpec.executionTarget) : undefined, sessionId: state.sessionId,
     }, 10_000, signal).catch(async (error: unknown) => {
@@ -481,6 +487,9 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       if (anchor?.type !== 'custom' || anchor.raw.customType !== 'claudian-tree-anchor' || anchor.parentId !== payload.leafId) {
         throw new Error('Pi navigation did not reach the selected branch.');
       }
+    }
+    if (running && payload.operation === 'restore' && state.sessionId) {
+      running.history = await PiHistoryEvidence.loaded(state.sessionFile, state.sessionId);
     }
     return { cancelled: false, leafId: result.leafId };
   }
@@ -627,6 +636,16 @@ implements ProviderExecutionSession, SteerableExecutionSession {
 
   getSnapshot(): ProviderSessionSnapshot {
     return this.state.getSnapshot();
+  }
+
+  beginNativeHistoryCheck() {
+    const running = this.#running;
+    const history = running?.history;
+    if (!running || !history || running.resume.phase !== 'ready') return NO_NATIVE_HISTORY_EVIDENCE;
+    return history.check(
+      () => this.#isCurrentKernel(running) && running.history === history,
+      (since, signal) => running.kernel.request('get_entries', { since }, undefined, signal),
+    );
   }
 
   /** Idle release ends Pi's process, and with it any Peeps child still working. */
@@ -1021,6 +1040,10 @@ implements ProviderExecutionSession, SteerableExecutionSession {
       reportedIdentity,
       kernel.launchSpec.executionTarget,
     )) {
+      if (reportedIdentity.sessionFile && reportedIdentity.sessionId) {
+        running.history = await PiHistoryEvidence.loaded(piHostPath(reportedIdentity.sessionFile, kernel.launchSpec.executionTarget), reportedIdentity.sessionId);
+        if (!this.#isCurrentKernel(running)) return;
+      }
       running.resume = { phase: 'aligning' };
       if (reportedIdentity.sessionFile) this.#setProviderStateValue('sessionFile', piHostPath(reportedIdentity.sessionFile, kernel.launchSpec.executionTarget));
       if (reportedIdentity.sessionId) {
@@ -1624,6 +1647,15 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const parentSession = (reportedParent && isPiSessionPathReference(reportedParent)
       ? resolvePiReportedPath(reportedParent, this.kernel.launchSpec)
       : reportedParent) ?? getPiState(this.state.providerState).parentSession;
+    const running = this.#running;
+    if (running) {
+      const file = reported.sessionFile && piHostPath(reported.sessionFile, running.kernel.launchSpec.executionTarget);
+      if (!file || !reported.sessionId) running.history = undefined;
+      else if (running.history?.session !== reported.sessionId || running.history.file !== file) {
+        running.history = await PiHistoryEvidence.loaded(file, reported.sessionId);
+        if (!this.#isCurrentKernel(running)) return;
+      }
+    }
     this.providerSessionId = sessionId ?? null;
     this.#setOptionalProviderStateValue('sessionId', sessionId);
     this.#setOptionalProviderStateValue('sessionFile', sessionFile ? piHostPath(sessionFile, this.kernel?.launchSpec.executionTarget) : undefined);

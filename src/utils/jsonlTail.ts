@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 
 import { JSONL_IDLE_TIMEOUT_MS } from '@/utils/jsonlFile';
@@ -22,12 +23,13 @@ export interface JSONLTailOptions {
  * Finds the newest JSONL line `match` accepts by reading whole lines backward from the end of the file
  * in doubling windows, so the latest record of an append-only log costs a tail read instead of a parse of
  * the whole file. `match` returns null to keep searching; it receives every line, including a partially
- * appended last line and blank lines. Returns null when the file cannot be opened or read, or an operation
+ * appended last line and blank lines. The byte range [start, end) and stat come from the same handle.
+ * Returns null when the file cannot be opened or read, or an operation
  * stalls for the forward reader's idle timeout.
  */
 export async function findLastJSONLLine<T>(
   filePath: string,
-  match: (line: string) => T | null,
+  match: (line: string, end: number, start: number, stat: Stats) => T | null,
   options: JSONLTailOptions = {},
 ): Promise<JSONLTailSearch<T> | null> {
   const opening = fs.open(filePath, 'r');
@@ -40,7 +42,8 @@ export async function findLastJSONLLine<T>(
     return null;
   }
   try {
-    const { size } = await withIdleTimeout(file.stat());
+    const stat = await withIdleTimeout(file.stat());
+    const { size } = stat;
     const maxWindow = options.maxWindowBytes ?? MAX_WINDOW_BYTES;
     // Exclusive end of the newest line not yet tested; lines after it were tested by a smaller window.
     let untestedEnd = size;
@@ -62,7 +65,7 @@ export async function findLastJSONLLine<T>(
         let end = text.length;
         for (;;) {
           const lineStart = Math.max(end === 0 ? 0 : text.lastIndexOf(0x0a, end - 1) + 1, firstWhole);
-          const value = match(text.subarray(lineStart, end).toString('utf8'));
+          const value = match(text.subarray(lineStart, end).toString('utf8'), start + end, start + lineStart, stat);
           if (value !== null) return { kind: 'found', value, end: start + end };
           if (lineStart === firstWhole) break;
           end = lineStart - 1;

@@ -1,4 +1,4 @@
-import type { ProviderAsyncSubagentCompletedEvent, ProviderBackgroundOutputEvent, ProviderBackgroundTask, ProviderExecutionRequest,ProviderSessionConfig } from '@/core/execution';
+import type { ProviderAsyncSubagentCompletedEvent, ProviderBackgroundOutputEvent, ProviderBackgroundTask, ProviderExecutionRequest, ProviderNativeHistoryCheck, ProviderSessionConfig } from '@/core/execution';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ForkSource, SubagentProgress, TurnStats } from '@/core/types';
 
@@ -69,6 +69,7 @@ export interface OpencodePromptRun extends Pick<ProviderExecutionRequest, 'toolP
 }
 
 export interface OpencodeSessionKernel {
+  beginNativeHistoryCheck?(): ProviderNativeHistoryCheck;
   readonly hasNativeWork: boolean;
   /** The submitted prompt's id once OpenCode admitted it, until its user boundary is announced. */
   readonly unannouncedPromptId: string | undefined;

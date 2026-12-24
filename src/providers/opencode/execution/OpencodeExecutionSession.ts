@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import {
   type ChatRewindMode,
+  NO_NATIVE_HISTORY_EVIDENCE,
   type ProviderBackgroundTask,
   type ProviderBackgroundTurnCompletedEvent,
   type ProviderBackgroundTurnStartedEvent,
@@ -225,6 +226,10 @@ export class OpencodeExecutionSession implements ProviderExecutionSession, Steer
     const kernel = this.#currentKernel();
     if (!kernel) return Promise.reject(new Error('OpenCode is not running.'));
     return kernel.stopBackgroundTask(taskId);
+  }
+
+  beginNativeHistoryCheck() {
+    return this.#currentKernel()?.beginNativeHistoryCheck?.() ?? NO_NATIVE_HISTORY_EVIDENCE;
   }
 
   /** Releasing disposes the kernel, which interrupts its child sessions and forgets the jobs. */

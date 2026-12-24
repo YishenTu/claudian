@@ -39,6 +39,7 @@ import { createClaudeWorkspaceServices } from '@/providers/claude/app/ClaudeWork
 import { ClaudeExecutionBackend } from '@/providers/claude/execution/ClaudeExecutionBackend';
 import { ClaudeExecutionSession } from '@/providers/claude/execution/ClaudeExecutionSession';
 import * as historyStore from '@/providers/claude/history/ClaudeHistoryStore';
+import { readSDKSessionRevision } from '@/providers/claude/history/sdkSessionRevision';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { assertClaudeModelAvailable } from '@/providers/claude/runtime/ClaudeModelAvailability';
 import { getClaudeProviderSettings, updateClaudeProviderSettings } from '@/providers/claude/settings';
@@ -3752,7 +3753,7 @@ function launchedBackgroundAgent(): unknown[] {
 }
 
 function consumedTaskNotification(taskId = 'task') {
-  return { type: 'user', uuid: 'notification-consumed', parent_tool_use_id: null, isReplay: true, isSynthetic: true,
+  return { type: 'user' as const, uuid: 'notification-consumed', parent_tool_use_id: null, isReplay: true, isSynthetic: true,
     message: { role: 'user', content: `<task-notification><task-id>${taskId}</task-id><status>completed</status><summary>Task finished</summary></task-notification>` } };
 }
 
@@ -3785,6 +3786,122 @@ it.each([
     const expected = scenario.expected ? ['Task result'] : [];
     expect(events.filter(event => event.type === 'task_notification').map(event => event.content)).toEqual(expected);
   } finally { await session.dispose(); }
+});
+
+it.each(['automatic output', 'user echo'] as const)('keeps ownership during a history read across %s', async boundary => {
+  const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig());
+  const task = { session_id: 'session-1', task_id: 'task', run_id: 'my-run' };
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-overlap-'));
+  const file = path.join(directory, 'session-1.jsonl');
+  try {
+    await fs.writeFile(file, JSON.stringify({ type: 'assistant', uuid: 'parent' }) + '\n');
+    const previous = (await readSDKSessionRevision(file))!;
+    await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'task_started', is_backgrounded: true, ...task }), 1);
+    await session.handleNativeMessage(buildSDKMessage({
+      type: 'system', subtype: 'task_notification', status: 'completed', summary: 'Task finished', ...task,
+    }), 1);
+    const prompt = {
+      ...consumedTaskNotification(), parentUuid: 'parent', sessionId: task.session_id,
+      origin: { kind: 'task-notification', runId: task.run_id },
+    };
+    await fs.appendFile(file, JSON.stringify(prompt) + '\n');
+    const check = session.beginNativeHistoryCheck();
+    const sampled = (await readSDKSessionRevision(file))!;
+    await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'init', session_id: task.session_id }), 1);
+    if (boundary === 'automatic output') {
+      await session.handleNativeMessage(buildSDKMessage({
+        type: 'assistant', message: { id: 'automatic', content: [{ type: 'text', text: 'Automatic output' }] },
+      }), 1);
+    } else {
+      await session.handleNativeMessage(buildSDKMessage(consumedTaskNotification()), 1);
+    }
+    expect(check.classify(previous, sampled)).toBe('local');
+    const later = session.beginNativeHistoryCheck();
+    expect(later.classify(previous, sampled)).toBe('external');
+    later.dispose();
+    session.handleNativeQueryOpened({} as sdkModule.Query);
+    expect(check.classify(previous, sampled)).toBe('external');
+    check.dispose();
+  } finally {
+    await session.dispose();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('attributes only the pending local task notification and its linked hooks to the live query', async () => {
+  const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig());
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-notification-'));
+  const file = path.join(directory, 'session-1.jsonl');
+  const append = (...entries: object[]) => fs.appendFile(file, entries.map(entry => JSON.stringify(entry) + '\n').join(''));
+  const anchor = { type: 'assistant', uuid: 'last-reply' };
+  const prompt = {
+    ...consumedTaskNotification(), parentUuid: anchor.uuid, sessionId: 'session-1',
+    origin: { kind: 'task-notification', runId: 'my-run' },
+  };
+  const hook = { type: 'attachment', attachment: { type: 'hook_success' }, uuid: 'hook', parentUuid: prompt.uuid };
+  try {
+    await append(anchor);
+    const baseline = (await readSDKSessionRevision(file))!;
+    const classify = async (previous = baseline, current?: string) => {
+      const check = session.beginNativeHistoryCheck();
+      try { return check.classify(previous, current ?? (await readSDKSessionRevision(file))!); }
+      finally { check.dispose(); }
+    };
+    const task = { session_id: 'session-1', task_id: 'task', run_id: 'my-run' };
+    await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'task_started', is_backgrounded: true, ...task }), 1);
+    await append(prompt);
+    expect(await classify()).toBe('pending');
+    await session.handleNativeMessage(buildSDKMessage({
+      type: 'system', subtype: 'task_notification', summary: 'Task finished', ...task,
+    }), 1);
+    expect(await classify()).toBe('local');
+    const afterPrompt = (await readSDKSessionRevision(file))!;
+    await append(hook);
+    expect(await classify()).toBe('local');
+    expect(await classify(afterPrompt)).toBe('local');
+    const afterHook = (await readSDKSessionRevision(file))!;
+    await append({ ...hook, uuid: 'second-hook', parentUuid: hook.uuid });
+    expect(await classify(afterHook)).toBe('local');
+    expect(await classify(afterHook, afterPrompt)).toBe('external');
+    await append({ type: 'assistant', uuid: 'external', parentUuid: 'second-hook' });
+    expect(await classify()).toBe('external');
+    for (const entries of [
+      [hook],
+      [prompt, { ...hook, parentUuid: 'other' }],
+      [prompt, { ...hook, attachment: { type: 'file' } }],
+      [{ ...prompt, origin: { kind: 'task-notification', runId: 'other-run' } }],
+      [{ ...prompt, sessionId: 'other-session' }],
+      [{ type: 'user', uuid: 'outside' }, prompt, hook],
+    ]) {
+      await fs.truncate(file);
+      await append(anchor, ...entries);
+      expect(await classify()).toBe('external');
+    }
+    // Two completions can arrive between samples. Every link and both live identities must match.
+    const second = { ...consumedTaskNotification('other'), uuid: 'other', parentUuid: hook.uuid,
+      sessionId: 'session-1', origin: { kind: 'task-notification', runId: 'other-run' } };
+    const other = { session_id: 'session-1', task_id: 'other', run_id: 'other-run' };
+    await fs.truncate(file);
+    await append(anchor, prompt, hook, second);
+    expect(await classify()).toBe('external');
+    await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'task_started', is_backgrounded: true, ...other }), 1);
+    expect(await classify()).toBe('pending');
+    await session.handleNativeMessage(buildSDKMessage({
+      type: 'system', subtype: 'task_notification', summary: 'Other finished', ...other,
+    }), 1);
+    expect(await classify()).toBe('local');
+    expect(await classify(afterHook)).toBe('local');
+    await fs.truncate(file);
+    await append(anchor, prompt, hook, { type: 'assistant', uuid: 'outside', parentUuid: hook.uuid }, { ...second, parentUuid: 'outside' });
+    expect(await classify()).toBe('external');
+    await fs.truncate(file);
+    await append(anchor, prompt, hook);
+    session.handleNativeQueryOpened({} as sdkModule.Query);
+    expect(await classify()).toBe('external');
+  } finally {
+    await session.dispose();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
 });
 
 it('blocks idle release while Claude Code reports a live background task', async () => {

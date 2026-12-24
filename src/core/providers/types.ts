@@ -461,9 +461,10 @@ export interface ProviderConversationHistoryService {
   ): Promise<ProviderHistoryUpdate>;
   /**
    * An opaque token that changes whenever the conversation's live native history changes, including
-   * writes by processes other than Claudian. Callers only compare tokens for equality. Returns null when
-   * the history cannot be observed cheaply (no live native session, unreadable store, or a store that is
-   * not running), and must never start provider processes or create sessions to answer.
+   * writes by processes other than Claudian. Callers compare tokens for equality and can pass a pair
+   * back to the live provider's beginNativeHistoryCheck for attribution. Keep evidence bounded and
+   * free of transcript content. Return null when the history cannot be observed cheaply (no live
+   * session, unreadable store, or stopped host). Never start a process or create a session to answer.
    */
   readNativeHistoryRevision(
     conversation: ProviderHistoryInput,

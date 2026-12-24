@@ -28,6 +28,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ClaudianSettings } from '@/core/types';
 import { GrokExecutionBackend, type GrokExecutionBackendOptions } from '@/providers/grok/execution/GrokExecutionBackend';
 import { GrokSessionLeases } from '@/providers/grok/execution/GrokSessionLeases';
+import { readGrokAgentHostRevision } from '@/providers/grok/history/GrokAgentHostStore';
 import { encodeGrokSessionCwd } from '@/providers/grok/history/GrokHistoryPathResolver';
 import { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import { updateGrokProviderSettings } from '@/providers/grok/settings';
@@ -1016,11 +1017,11 @@ describe('on Grok Build unified', () => {
   afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
 
   /** Unified keeps each session in its own store, which records the folder the session works in. */
-  async function writeUnifiedSession(id: string) {
+  async function writeUnifiedSession(id: string, revision = 'root-1') {
     const directory = path.join(root, 'agent-host', 'sessions', id);
     await fs.mkdir(directory, { recursive: true });
     await fs.writeFile(path.join(directory, 'meta.json'), JSON.stringify({
-      latestRootBlobIdHex: 'root-1', sessionId: id, workspacePaths: ['/work/source'],
+      latestRootBlobIdHex: revision, sessionId: id, workspacePaths: ['/work/source'],
     }));
   }
 
@@ -1060,8 +1061,10 @@ describe('on Grok Build unified', () => {
     for (const native of natives) vi.mocked(spawn).mockImplementationOnce(() => native.child);
     const runtimeHost = host.getRuntimeHost('grok');
     const cliBuild = new GrokCLIBuildDetector(runtimeHost, createGrokVersionRunner(version));
-    const backend = new GrokExecutionBackend(runtimeHost, { cliBuild });
+    const sessionLeases = new GrokSessionLeases();
+    const backend = new GrokExecutionBackend(runtimeHost, { cliBuild, sessionLeases });
     return {
+      sessionLeases,
       createSession(config: ProviderSessionConfig) {
         const session = backend.createSession(config);
         sessions.push(session);
@@ -1074,6 +1077,50 @@ describe('on Grok Build unified', () => {
     if (!isRewindableExecutionSession(session)) throw new Error('Expected Grok rewind capability.');
     return session;
   }
+
+  it('proves exclusive ownership only for the same live load of a unified history store', async () => {
+    const native = unifiedGrok();
+    const id = 'session-existing';
+    const backend = createUnifiedBackend(await createUnifiedHost([id, 'other']), [native]);
+    const session = backend.createSession({ ...sessionConfig, workingDirectory: root });
+    const revision = async (name: string) => (await readGrokAgentHostRevision(path.join(root, 'agent-host', 'sessions', name)))!;
+    const beforeLoad = session.beginNativeHistoryCheck!();
+    await collect(session.execute(executionRequest()).events);
+    const first = session.beginNativeHistoryCheck!();
+    const rootAtResponse = await revision(id);
+    const lease = first.exclusiveWriter?.(rootAtResponse);
+    expect(lease).toBeTypeOf('symbol');
+    expect(beforeLoad.exclusiveWriter?.(rootAtResponse)).toBeUndefined();
+    beforeLoad.dispose();
+    expect(first.exclusiveWriter?.(await revision('other'))).toBeUndefined();
+    const otherStore = path.join(root, 'other-home', 'agent-host', 'sessions', id);
+    await fs.mkdir(otherStore, { recursive: true });
+    await fs.copyFile(path.join(root, 'agent-host', 'sessions', id, 'meta.json'), path.join(otherStore, 'meta.json'));
+    const otherRevision = (await readGrokAgentHostRevision(otherStore))!;
+    expect(otherRevision).not.toBe(rootAtResponse);
+    expect(first.exclusiveWriter?.(otherRevision)).toBeUndefined();
+    first.dispose();
+
+    // 2.0.25 updates latestRootBlobIdHex again after session/prompt has returned.
+    await writeUnifiedSession(id, 'root-2');
+    const later = await revision(id);
+    const pending = session.beginNativeHistoryCheck!();
+    expect(pending.exclusiveWriter?.(later)).toBe(lease);
+    expect(await backend.sessionLeases.release(id)).toBe(true);
+    expect(pending.exclusiveWriter?.(later)).toBeUndefined();
+    await collect(session.execute(executionRequest('reload')).events);
+    expect(pending.exclusiveWriter?.(later)).toBeUndefined();
+    pending.dispose();
+    const reloaded = session.beginNativeHistoryCheck!();
+    const next = reloaded.exclusiveWriter?.(later);
+    expect(next).toBeTypeOf('symbol');
+    expect(next).not.toBe(lease);
+    const exited = once(native.child, 'exit');
+    native.child.kill();
+    await exited;
+    expect(reloaded.exclusiveWriter?.(later)).toBeUndefined();
+    reloaded.dispose();
+  });
 
   it('rewinds to the selected prompt, located in the replay of a reload that keeps the session\'s settings', async () => {
     const native = unifiedGrok();
