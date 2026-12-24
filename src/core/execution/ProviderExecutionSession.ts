@@ -23,6 +23,43 @@ export interface ProviderExecutionRun {
 }
 
 /**
+ * A mutation reported by the execution path that performed it. The request id belongs
+ * to Claudian. A native checkpoint, when supplied, belongs to the provider.
+ */
+export type ProviderNativeHistoryWrite =
+  | { readonly kind: 'turn'; readonly turnId: string; readonly nativeCheckpointId?: string }
+  | { readonly kind: 'automatic' | 'approval' | 'rewind' | 'branch' };
+
+export type ProviderNativeHistoryChange = 'local' | 'pending' | 'external' | 'unknown';
+
+/** Evidence from one live provider binding, valid only for the duration of a revision read. */
+export interface ProviderNativeHistoryCheck {
+  /**
+   * Identity of an exclusive native writer lease held throughout this read of this store.
+   * Issue a new symbol on every acquisition, even if the process and session id are reused.
+   * Return undefined if the lease ended or the revision belongs to a different store.
+   */
+  exclusiveWriter?(revision: string): symbol | undefined;
+  /**
+   * Only claim a completely local delta. A write identifies the operation being settled
+   * or a prior one whose append has not yet been observed. Pending preserves the old
+   * checkpoint while an event is in flight. Unknown delegates to the caller's policy
+   * for providers that cannot identify the author of this kind of change.
+   * Reject a failed lookup. Never return unknown for a transport failure.
+   * Inspect the whole range so a known foreign write wins over partial evidence.
+   */
+  classify(previous: string, current: string, write?: ProviderNativeHistoryWrite, signal?: AbortSignal): ProviderNativeHistoryChange | Promise<ProviderNativeHistoryChange>;
+  /** Whether the native session that supplied the evidence is still loaded. */
+  isCurrent?(): boolean;
+  dispose(): void;
+}
+
+export const NO_NATIVE_HISTORY_EVIDENCE: ProviderNativeHistoryCheck = {
+  classify: () => 'unknown',
+  dispose() {},
+};
+
+/**
  * One independent provider-native session lifecycle. A provider may share its
  * runtime process across sessions while isolating native work and cancellation.
  *
@@ -39,6 +76,8 @@ export interface ProviderExecutionSession {
   execute(request: ProviderExecutionRequest): ProviderExecutionRun;
   cancel(): void;
   getSnapshot(): ProviderSessionSnapshot;
+  /** Open before reading native history so a concurrent provider event cannot erase its attribution. */
+  beginNativeHistoryCheck?(): ProviderNativeHistoryCheck;
   /** Native work that outlives a requested turn prevents idle session release. */
   hasBackgroundWork?(): boolean;
   /** Temporary native constraint on starting a mailbox turn. Publish a session state change when it clears. */

@@ -1,7 +1,8 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
-import type { ProviderBackgroundTask, ProviderBackgroundTaskKind } from '@/core/execution';
+import type { ProviderBackgroundTask, ProviderBackgroundTaskKind, ProviderNativeHistoryCheck } from '@/core/execution';
 
+import { getAppendedNotifications } from '../history/sdkSessionRevision';
 import { parseClaudeTaskNotification } from '../normalization/claudeTaskNotification';
 
 type TaskLevelState =
@@ -32,13 +33,27 @@ interface ClaudeTaskRecord {
   level: TaskLevelState;
 }
 
+interface NotificationIdentity {
+  taskId: string;
+  sessionId: string;
+  runId: string;
+}
+
+interface PendingNotification {
+  content: string;
+  sessionId: string;
+  runId?: string;
+}
+
 /** Bridges completion edges to transcript boundaries, including SDK turns without user echoes. */
 export class ClaudeTaskNotificationQueue {
   private readonly tasks = new Map<string, ClaudeTaskRecord>();
   /** Main-thread assistant message ids this process reported, in transcript order. */
   private readonly checkpoints = new Map<string, number>();
-  private readonly pending = new Map<string, { content: string }>();
-  private turnNotifications = new Map<string, { content: string }>();
+  private readonly pending = new Map<string, PendingNotification>();
+  private turnNotifications = new Map<string, PendingNotification>();
+  /** Only overlapping reads can still see a consumed prompt. Never retain the task output for them. */
+  private readonly historyChecks = new Set<NotificationIdentity[]>();
 
   /** Returns whether the live background task projection changed. */
   observe(message: SDKMessage): boolean {
@@ -183,14 +198,51 @@ export class ClaudeTaskNotificationQueue {
       // A finishing task leaves the level after its notification; until then it still runs.
       if (record.level.phase !== 'live') this.tasks.delete(message.task_id);
     }
-    if (!foreground && !message.skip_transcript && content) this.pending.set(message.task_id, { content });
+    if (!foreground && !message.skip_transcript && content) {
+      this.pending.set(message.task_id, { content, sessionId: message.session_id, runId: message.run_id });
+    }
     return !late;
+  }
+
+  beginNativeHistoryCheck(): ProviderNativeHistoryCheck {
+    const consumed: NotificationIdentity[] = [];
+    this.historyChecks.add(consumed);
+    return {
+      classify: (previous, current, write) => {
+        if (!this.historyChecks.has(consumed)) return 'external';
+        // Requested and automatic replies are not notification-only appends.
+        const notifications = getAppendedNotifications(previous, current);
+        if (!notifications) return write ? 'unknown' : 'external';
+        let result: 'local' | 'pending' = 'local';
+        for (const { taskId, sessionId, runId } of notifications) {
+          const pending = this.pending.get(taskId);
+          if (pending?.sessionId === sessionId && pending.runId === runId) continue;
+          if (consumed.some(item => item.taskId === taskId && item.sessionId === sessionId && item.runId === runId)) continue;
+          // A file append can precede its completion event. Still check every older group.
+          const task = this.tasks.get(taskId);
+          if (task?.start?.sessionId !== sessionId || task.runId !== runId || task.settled || task.backgrounded === false) {
+            return 'external';
+          }
+          result = 'pending';
+        }
+        return result;
+      },
+      dispose: () => this.historyChecks.delete(consumed),
+    };
+  }
+
+  #consumePending(taskId: string): void {
+    const pending = this.pending.get(taskId);
+    if (pending?.runId) {
+      for (const check of this.historyChecks) check.push({ taskId, sessionId: pending.sessionId, runId: pending.runId });
+    }
+    this.pending.delete(taskId);
   }
 
   consume(content: unknown): string | null {
     const notification = parseClaudeTaskNotification(content);
     if (!notification) return null;
-    this.pending.delete(notification.taskId);
+    this.#consumePending(notification.taskId);
     this.turnNotifications.delete(notification.taskId);
     return notification.content;
   }
@@ -204,7 +256,7 @@ export class ClaudeTaskNotificationQueue {
     const contents: string[] = [];
     for (const [taskId, notification] of this.turnNotifications) {
       contents.push(notification.content);
-      if (this.pending.get(taskId) === notification) this.pending.delete(taskId);
+      if (this.pending.get(taskId) === notification) this.#consumePending(taskId);
     }
     this.turnNotifications.clear();
     return contents;
@@ -213,6 +265,7 @@ export class ClaudeTaskNotificationQueue {
   /** Returns whether a live background task was dropped. */
   reset(): boolean {
     const hadLiveTasks = this.hasLiveBackgroundTask();
+    this.historyChecks.clear();
     this.pending.clear();
     this.tasks.clear();
     this.checkpoints.clear();

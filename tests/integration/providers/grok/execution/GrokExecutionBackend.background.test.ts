@@ -1,9 +1,11 @@
+import { appendFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
 import backgroundWork from '@test/fixtures/providers/grok/runtime/background-work.json';
 import unifiedBackgroundWork from '@test/fixtures/providers/grok/runtime/background-work-unified.json';
 import subagentActivity from '@test/fixtures/providers/grok/runtime/subagent-activity-unified.json';
 import { collect } from '@test/helpers/async';
+import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { GrokNativeProcess } from '@test/helpers/providers/grok/GrokNativeProcess';
 import { legacyGrokCLIBuild } from '@test/helpers/providers/grok/GrokVersionRunner';
@@ -17,7 +19,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { SubagentInfo } from '@/core/types';
 import type { ACPSessionNotification } from '@/providers/acp';
 import { GrokExecutionBackend } from '@/providers/grok/execution/GrokExecutionBackend';
-import { resolveGrokReplayPromptIndex } from '@/providers/grok/history/GrokHistoryStore';
+import { readGrokHistoryRevision, resolveGrokReplayPromptIndex } from '@/providers/grok/history/GrokHistoryStore';
 
 vi.mock('cross-spawn', () => ({ default: vi.fn() }));
 
@@ -643,4 +645,30 @@ describe('subagent activity', () => {
     expect(runningBash.length).toBeGreaterThan(1);
     expect(runningBash.filter(tool => tool.result !== undefined && tool.result !== 'sub-tool-check\n')).toEqual([]);
   });
+});
+
+it('attributes only uninterrupted finishes of agents launched by this Grok process', async () => {
+  const vault = await DesktopVault.create();
+  try {
+    const native = new GrokNativeProcess();
+    const session = await createSession(native);
+    await launchBackgroundWork(native, session);
+    const finished = backgroundWork.afterTurn.find(frame => frame.params.update.sessionUpdate === 'subagent_finished')!;
+    const row = (update: object) => JSON.stringify({ method: '_x.ai/session/update', params: { sessionId: 'session-existing', update } }) + '\n';
+    const reply = row({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Reply' } });
+    await vault.write('updates.jsonl', reply);
+    const before = (await readGrokHistoryRevision(vault.root))!;
+    replay(native, [finished]);
+    const check = session.beginNativeHistoryCheck!();
+    await appendFile(vault.resolve('updates.jsonl'), row(finished.params.update));
+    const local = (await readGrokHistoryRevision(vault.root))!;
+    expect(check.classify(before, local)).toBe('local');
+    await appendFile(vault.resolve('updates.jsonl'), reply + row(finished.params.update));
+    expect(check.classify(local, (await readGrokHistoryRevision(vault.root))!)).toBe('external');
+    await vault.write('updates.jsonl', reply + row({ ...finished.params.update, subagent_id: 'someone-else' }));
+    expect(check.classify(before, (await readGrokHistoryRevision(vault.root))!)).toBe('external');
+    check.dispose();
+  } finally {
+    await vault.dispose();
+  }
 });

@@ -1,5 +1,6 @@
 // @test-ci {"native":true}
 import { spawn as spawnProcess } from 'node:child_process';
+import { appendFile } from 'node:fs/promises';
 import { normalize, win32 } from 'node:path';
 
 import { collect } from '@test/helpers/async';
@@ -14,6 +15,7 @@ import spawn from 'cross-spawn';
 import type { ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig } from '@/core/execution';
 import { isSteerableExecutionSession } from '@/core/execution';
 import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutionBackend';
+import { readCodexRolloutRevision } from '@/providers/codex/history/codexRolloutRevision';
 import { CodexAppServerProcess } from '@/providers/codex/runtime/CodexAppServerProcess';
 import { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerRuntime';
 import { CodexRPCTransport } from '@/providers/codex/runtime/CodexRPCTransport';
@@ -147,6 +149,39 @@ it('reports a thread the app-server has no rollout for as a missing session and 
 
   expect(events.at(-1)).toMatchObject({ type: 'execution_error', category: 'provider-session-missing' });
   expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'existing', providerState: { threadId: 'existing' } });
+});
+
+it('recognizes only a complete adjacent rollout turn with its own request identity', async () => {
+  const session = createSession();
+  const run = session.execute(request);
+  const output = collect(run.events);
+  const process = await mockNative.waitForRequest('turn/start');
+  const marker = process.requests.find(rpc => rpc.method === 'turn/start')!.params.clientUserMessageId;
+  complete();
+  const terminal = (await output).at(-1);
+  if (terminal?.type !== 'turn_completed') throw new Error('No turn completed');
+  expect(marker).toBe(run.turnId);
+  const file = sharedVault.resolve('test-rollout.jsonl');
+  const turn = (id: string, clientId: unknown) => [
+    { type: 'task_started', turn_id: id },
+    { type: 'item_completed', thread_id: 'thread-1', turn_id: id, item: { type: 'UserMessage', client_id: clientId } },
+    { type: 'task_complete', turn_id: id },
+  ].map(payload => JSON.stringify({ type: 'event_msg', payload }) + '\n').join('');
+  await sharedVault.write('test-rollout.jsonl', turn('prior', 'prior'));
+  const baseline = (await readCodexRolloutRevision(file))!;
+  const check = session.beginNativeHistoryCheck!();
+  const write = { kind: 'turn' as const, turnId: run.turnId, nativeCheckpointId: terminal.nativeCheckpointId };
+  const own = turn('turn-thread-1', marker);
+  await appendFile(file, own);
+  expect(check.classify(baseline, (await readCodexRolloutRevision(file))!, write)).toBe('local');
+  // The CLI may omit a client marker. A different acknowledged native turn still proves divergence.
+  await sharedVault.write('test-rollout.jsonl', turn('prior', 'prior') + turn('outside', undefined));
+  expect(check.classify(baseline, (await readCodexRolloutRevision(file))!, write)).toBe('external');
+  await sharedVault.write('test-rollout.jsonl', turn('prior', 'prior') + turn('turn-thread-1', 'foreign'));
+  expect(check.classify(baseline, (await readCodexRolloutRevision(file))!, write)).toBe('external');
+  await appendFile(file, own);
+  expect(check.classify(baseline, (await readCodexRolloutRevision(file))!, write)).toBe('external');
+  check.dispose();
 });
 
 it('binds a started thread only once Codex accepts its first turn', async () => {

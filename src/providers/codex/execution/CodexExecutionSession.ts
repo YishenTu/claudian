@@ -28,6 +28,7 @@ import {
   deriveCodexSessionsRootFromSessionPath,
   findCodexSessionFileAsync,
 } from '@/providers/codex/history/CodexHistoryStore';
+import { codexHistoryCheck } from '@/providers/codex/history/codexRolloutRevision';
 import type { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerRuntime';
 import type {
   ConfigReadParams,
@@ -148,6 +149,8 @@ export class CodexExecutionSession
 
   /** Releasing would unsubscribe the thread, and Codex then unloads it and kills its terminals. */
   blocksIdleRelease(): boolean { return this.backgroundTasks.hasLiveTerminal; }
+
+  beginNativeHistoryCheck() { return codexHistoryCheck(this.threadId); }
 
   getBackgroundTasks(): readonly ProviderBackgroundTask[] { return this.backgroundTasks.tasks; }
 
@@ -530,6 +533,7 @@ export class CodexExecutionSession
       if (!await this.#allowRequestedTurn(active, generation)) return;
       const result = await this.connection.scope!.startTurn<TurnStartResult>('turn/start', {
         threadId: thread.threadId,
+        clientUserMessageId: active.run.turnId,
         input: bundle.input,
         approvalPolicy: policy.approvalPolicy,
         approvalsReviewer: policy.approvalsReviewer,

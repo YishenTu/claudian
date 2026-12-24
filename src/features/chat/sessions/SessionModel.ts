@@ -473,7 +473,7 @@ export class SessionModel {
         this.historyRefresh = null;
         this.publish('work');
       }
-      this.session.notifyHydrated();
+      this.session.history.hydrated();
       this.#hydration = { phase: 'ready' };
     }).catch(error => {
       this.#hydration = { phase: 'failed' };

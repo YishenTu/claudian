@@ -355,9 +355,10 @@ export default class ClaudianPlugin extends Plugin {
     };
     this.featureHost = new ClaudianFeatureHost(featureDomains);
     this.sessionRuntimes = new SessionRuntimePool({
-      createRuntime: (identity, claim) => createChatSessionRuntime(this.chatHost, identity, claim),
+      createRuntime: (identity, claim) => createChatSessionRuntime(
+        this.chatHost, identity, claim, id => domains.conversationRepository.readNativeHistoryRevision(id),
+      ),
       releaseHistory: (id, canRelease) => domains.conversationRepository.releaseHistory(id, canRelease),
-      readNativeHistoryRevision: id => domains.conversationRepository.readNativeHistoryRevision(id),
       // Returning to a recent session skips reloading and parsing its transcript.
       retainedDetachedSessions: 3,
       onChanged: () => this.chatViews.notifyConversationListChanged(),

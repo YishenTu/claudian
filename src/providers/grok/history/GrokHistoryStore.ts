@@ -8,6 +8,7 @@ import type { ACPSessionNotification } from '@/providers/acp';
 import { extractACPDiffResultDetails } from '@/providers/acp/ACPToolResultNormalization';
 import { readFileRevision } from '@/utils/fileRevision';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
+import { findLastJSONLLine } from '@/utils/jsonlTail';
 import { asRecord, trimmedStringOrUndefined } from '@/utils/plainData';
 
 import { isWriteEditTool, TOOL_ASK_USER_QUESTION } from '../../../core/tools/toolNames';
@@ -552,9 +553,47 @@ export async function loadGrokPromptIndexAfterAssistant(
   }
 }
 
-/** Cheap change token for the updates file hydration reads; null when it cannot be observed. */
-export function readGrokHistoryRevision(sessionDirectory: string): Promise<string | null> {
-  return readFileRevision(getGrokUpdatesPath(sessionDirectory));
+interface GrokAgentFinish {
+  start: number;
+  sessionId: string;
+  agentId: string;
+  attemptId: string;
+}
+
+interface GrokRevision {
+  file: string;
+  size: number;
+  modified: number;
+  finishes: GrokAgentFinish[];
+}
+
+/** Keep only the contiguous suffix of agent finishes. An intervening reply breaks the proof. */
+export async function readGrokHistoryRevision(sessionDirectory: string): Promise<string | null> {
+  const path = getGrokUpdatesPath(sessionDirectory);
+  let revision: GrokRevision | undefined;
+  const result = await findLastJSONLLine(path, (line, _end, start, stat) => {
+    revision ??= { file: `${stat.dev}:${stat.ino}`, size: stat.size, modified: stat.mtimeMs, finishes: [] };
+    if (!line.trim()) return null;
+    const row = parseRecord(line);
+    if (!row || !HISTORY_METHODS.has(row.method) || typeof row.params.sessionId !== 'string') return true;
+    const update = asRecord(row.params.update);
+    const finish = readGrokSubagentFinish(update);
+    if (!finish || typeof update?.attempt_id !== 'string' || !update.attempt_id) return true;
+    revision.finishes.push({ start, sessionId: row.params.sessionId, agentId: finish.subagentId, attemptId: update.attempt_id });
+    return null;
+  });
+  if (!result) return null;
+  return revision ? JSON.stringify(revision) : readFileRevision(path);
+}
+
+export function grokAgentFinishes(previous: string, current: string): GrokAgentFinish[] | null {
+  // Agent-host builds have opaque root revisions and expose no append proof.
+  if (!previous.startsWith('{') || !current.startsWith('{')) return null;
+  const before = JSON.parse(previous) as GrokRevision;
+  const after = JSON.parse(current) as GrokRevision;
+  if (before.file !== after.file) return null;
+  const last = after.finishes.findIndex(item => item.start === before.size);
+  return last === -1 ? null : after.finishes.slice(0, last + 1);
 }
 
 function getGrokUpdatesPath(sessionDirectory: string): string {

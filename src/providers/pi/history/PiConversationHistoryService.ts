@@ -2,7 +2,6 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
 import { copyProviderHistoryState } from '@/core/providers/providerHistory';
-import { readFileRevision } from '@/utils/fileRevision';
 
 import { mergePersistedProviderState } from '../../../core/providers/providerState';
 import type {
@@ -22,6 +21,7 @@ import {
   type PiPreviousSession,
 } from '../types';
 import { PiHistoryContextResolver } from './PiHistoryContextResolver';
+import { readPiRevision } from './PiHistoryEvidence';
 import {
   isPiSessionPathReference,
   type PiHistoryPathContext,
@@ -287,7 +287,7 @@ export class PiConversationHistoryService implements ProviderConversationHistory
     try {
       if (pathContext) pathContext = await this.contextResolver.resolve(vaultPath, pathContext);
       const sessionFile = await resolvePiSessionFileHint(state.sessionFile, sessionId, vaultPath, pathContext);
-      return sessionFile ? await readFileRevision(sessionFile) : null;
+      return sessionFile ? await readPiRevision(sessionFile, sessionId ?? undefined) : null;
     } catch {
       return null;
     }

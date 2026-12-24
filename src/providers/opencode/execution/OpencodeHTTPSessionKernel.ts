@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
-import { PendingInteractionLedger, type ProviderApprovalChoice, type ProviderBackgroundTask, resolveApprovalChoice } from '@/core/execution';
+import { NO_NATIVE_HISTORY_EVIDENCE, PendingInteractionLedger, type ProviderApprovalChoice, type ProviderBackgroundTask, resolveApprovalChoice } from '@/core/execution';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import type { SessionToolInvocation } from '@/core/session-tools/invokeSessionTool';
 import { isSessionTool } from '@/core/tools/toolNames';
@@ -10,6 +10,7 @@ import { t } from '@/i18n/i18n';
 import { filterMarkdownTextTokens } from '@/utils/markdownTextTokens';
 import { isRecord } from '@/utils/plainData';
 
+import { OpencodeHistoryEvidence } from '../history/OpencodeHistoryEvidence';
 import { forkOpencodeHTTPSession } from '../history/OpencodeSessionFork';
 import { type OpencodeTurnSelector, readOpencodeTurnStats } from '../history/OpencodeTurnStats';
 import { OpencodeHTTPError, type OpencodeHTTPEvent, pollOpencodeUntil } from '../http/OpencodeHTTPClient';
@@ -100,6 +101,7 @@ type KernelConnection =
 export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   private connection: KernelConnection = { phase: 'new' };
   private readonly controller = new AbortController();
+  private readonly history = new OpencodeHistoryEvidence();
   /** OpenCode's automatic replies run outside any requested run; their approvals follow the latest run's mode. */
   private latestRunAutoApprove = false;
   private sessionId: string | null = null;
@@ -140,6 +142,14 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
   }
   private get launch(): NativeLaunch | null {
     return this.connection.phase === 'connected' ? this.connection.launch : null;
+  }
+
+  beginNativeHistoryCheck() {
+    const client = this.client;
+    const id = this.sessionId;
+    if (!client || !id) return NO_NATIVE_HISTORY_EVIDENCE;
+    return this.history.check(client, id,
+      () => !this.disposed && this.client === client && this.sessionId === id && client.isReusable());
   }
 
   get backgroundTasks(): readonly ProviderBackgroundTask[] { return this.backgroundJobs.tasks; }
@@ -318,6 +328,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
         ...(files.length ? { files } : {}),
         ...(skill ? { skills: skill } : {}),
       };
+      if (pending.kind === 'prompt') this.history.remember(pending.inputId, 'user');
       const admission = this.requireClient().request<{ data?: { id?: string } }>(
         `/api/session/${encodeURIComponent(sessionId)}/${pending.kind}`,
         { method: 'POST', ...(command ? { timeoutMs: 0 } : {}), body },
@@ -328,7 +339,10 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       const admitted = await admission;
       // Only a prompt accepts steers. A compaction ID identifies a control item, not a user message.
       if (pending.kind === 'prompt') pending.admission = { userMessageId: admitted?.data?.id };
-      if (pending.kind === 'command') pending.userMessageId = admitted?.data?.id;
+      if (pending.kind === 'command') {
+        pending.userMessageId = admitted?.data?.id;
+        if (pending.userMessageId) this.history.remember(pending.userMessageId, 'user');
+      }
       // A command can complete without starting an agent loop (for example a status command).
       if (command) {
         void this.requireClient().request(`/api/experimental/session/${encodeURIComponent(sessionId)}/wait`, { method: 'POST', timeoutMs: 0 })
@@ -369,6 +383,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       await previous;
       if (this.pending !== pending || this.pending.run === 'idle' || this.cancellation || this.disposed) return false;
       // Register before admission: delivery can be announced before the HTTP response.
+      this.history.remember(id, 'user');
       admission = inboxAdmission(this.requireClient().request(`/api/session/${encodeURIComponent(sessionId)}/prompt`, {
         method: 'POST', body: { id, text, ...(files.length ? { files } : {}), ...(skills.length ? { skills } : {}), delivery: 'steer' },
       }));
@@ -500,6 +515,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       : { toolCallId: String(data.id), toolScope: { kind: 'main' as const } };
     switch (event.type) {
       case 'session.execution.started':
+        this.history.started();
         if (this.pending) this.pending.run = 'running';
         this.options.onNativeTurn?.('started', undefined, !!this.pending);
         this.announcePrompt();
@@ -511,6 +527,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
         break;
       case 'session.inbox.enqueued': {
         const item = isRecord(data.item) ? data.item : undefined;
+        if (item?.type === 'synthetic') this.history.enqueued(String(data.inboxID), item.payload);
         // Subagent reports were settled above; shell reports open the reply they wake.
         const report = item?.type === 'synthetic' ? formatOpencodeShellReport(item.payload) : null;
         if (report) this.shellReports.set(String(data.inboxID), report);
@@ -518,6 +535,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       }
       case 'session.inbox.delivered': {
         const id = String(data.inboxID);
+        this.history.delivered(id);
         // A delivered shell report opens the automatic reply it wakes.
         const report = this.shellReports.get(id);
         if (report !== undefined) {
@@ -541,6 +559,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       case 'form.created': if (form) void this.interact(form, true, child?.interactionTurnId).catch(error => this.fail(error)); break;
       case 'session.step.started': {
         const id = String(data.assistantMessageID);
+        this.history.remember(id, 'assistant');
         this.emit({ type: 'assistant_message_started', nativeAssistantId: id });
         break;
       }
@@ -608,6 +627,10 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       case 'session.tool.success': case 'session.tool.failed': {
         const tool = this.tools.get(key);
         tool?.shell?.stop();
+        if (!child && event.type === 'session.tool.success' && isRecord(data.metadata)) {
+          const job = tool?.name === 'shell' ? data.metadata.shellID : tool?.name === 'subagent' ? data.metadata.sessionID : undefined;
+          if (typeof job === 'string') this.history.launched(job);
+        }
         const content = Array.isArray(data.content) ? data.content.filter(isRecord).flatMap(item => typeof item.text === 'string' ? [item.text] : []).join('\n') : '';
         if (tool?.name === 'subagent') this.launchSpawn(tool, event.type === 'session.tool.failed', content, data.metadata, key);
         const result = normalizeOpencodeToolResult(tool?.name, content || (data.error ? errorText(data.error) : ''), { metadata: data.metadata });

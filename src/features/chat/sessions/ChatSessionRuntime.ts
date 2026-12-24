@@ -4,6 +4,7 @@ import type { ConversationSelections } from '@/core/types';
 import type { ProfileSelection } from '@/core/types/Profile';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
+import { SessionHistorySync } from '@/features/chat/sessions/SessionHistorySync';
 import type { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 import type { SessionChange, SessionModel } from '@/features/chat/sessions/SessionModel';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -38,7 +39,7 @@ export type SessionSignal =
   | { readonly type: 'progress'; readonly progress: ResponseProgress }
   | { readonly type: 'interaction'; readonly interactionId: string; readonly pending: boolean };
 
-/** Automatic replies arrive outside the foreground turn coordinator. The pool owns their completion events. */
+/** The pool observes native completions that can arrive outside a foreground turn. */
 type RuntimeSignal = SessionSignal | { readonly type: 'automatic-reply' };
 
 let nextSessionKey = 0;
@@ -54,7 +55,7 @@ export class ChatSessionRuntime {
   private mailboxOwner: SessionMailbox | null = null;
   private childOwner: SideChatController | null = null;
   private readonly listeners = new Set<() => void>();
-  private readonly hydrationListeners = new Set<() => void>();
+  readonly history: SessionHistorySync;
   private readonly signalListeners = new Set<(signal: RuntimeSignal) => void>();
   private pendingBackgroundWork = 0;
   private readonly modelWork = new Set<Promise<unknown>>();
@@ -137,15 +138,6 @@ export class ChatSessionRuntime {
     return () => this.listeners.delete(listener);
   }
 
-  subscribeHydrated(listener: () => void): () => void {
-    this.hydrationListeners.add(listener);
-    return () => this.hydrationListeners.delete(listener);
-  }
-
-  notifyHydrated(): void {
-    for (const listener of this.hydrationListeners) listener();
-  }
-
   notifyChanged(): void {
     for (const listener of this.listeners) listener();
   }
@@ -178,7 +170,9 @@ export class ChatSessionRuntime {
     private readonly coordinator: ChatExecutionCoordinator,
     private readonly createModel: (session: ChatSessionRuntime) => SessionModel,
     claimConversation?: (id: string) => void,
+    readRevision?: (id: string) => Promise<string | null>,
   ) {
+    this.history = new SessionHistorySync(this, readRevision);
     const { providerId, conversationId, draftModel } = identity;
     this.binding = conversationId === null
       ? { phase: 'draft', selections: new DraftSelections(), draftModel, providerId, claimConversation }
@@ -411,7 +405,6 @@ export class ChatSessionRuntime {
     model?.dispose();
     this.currentModel = null;
     this.listeners.clear();
-    this.hydrationListeners.clear();
     this.signalListeners.clear();
     const failures = results.filter(result => result.status === 'rejected');
     if (failures.length) throw new AggregateError(failures.map(result => result.reason as unknown), 'Failed to drain session');

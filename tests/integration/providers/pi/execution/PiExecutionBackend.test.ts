@@ -86,6 +86,64 @@ async function createHarness(
   };
 }
 
+it('compares Pi disk entries with the loaded process, including sibling branches and entries appended during a check', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pi-writer-'));
+  const sessionFile = path.join(dir, 'session.jsonl');
+  const sessionId = 'pi-session-1';
+  const state = { sessionFile, sessionId };
+  const config = createConfig({ workingDirectory: dir, resumeSeed: { providerSessionId: sessionId, providerState: state } });
+  const history = new PiConversationHistoryService();
+  const sample = async () => (await history.readNativeHistoryRevision({ sessionId, providerState: state, messages: [] }, dir))!;
+  const append = (...rows: unknown[]) => fs.appendFile(sessionFile, rows.map(row => JSON.stringify(row) + '\n').join(''));
+  const entry = (id: string, parentId: string | null) => ({ type: 'custom', id, parentId, customType: 'peeps/run', data: { status: 'working' } });
+  const open = async () => {
+    const h = await createHarness(config);
+    h.responses.set('get_state', state);
+    h.responses.set('prompt', { disposition: 'handled' });
+    expect((await collect(h.session.execute(createRequest()).events)).at(-1)?.type).toBe('turn_completed');
+    return h;
+  };
+  try {
+    await append({ type: 'session', version: 3, id: sessionId, cwd: dir }, entry('anchor', null));
+    const before = await sample();
+    const h = await open();
+    const check = h.session.beginNativeHistoryCheck!();
+    const local = entry('local', 'anchor');
+    const peer = entry('peer', 'local');
+    const last = entry('last', 'local');
+    await append(local);
+    const first = await sample();
+    h.responses.set('get_entries', { entries: [local, last], leafId: 'last' });
+    expect(await check.classify(before, first)).toBe('local');
+    expect(h.processes[0].requests.at(-1)).toMatchObject({ type: 'get_entries', payload: { since: 'anchor' } });
+    await append(peer, last);
+    const mixed = await sample();
+    h.responses.set('get_entries', { entries: [last], leafId: 'last' });
+    expect(await check.classify(first, mixed, { kind: 'automatic' })).toBe('external');
+    h.responses.set('get_entries', { entries: [{ ...peer, parentId: 'anchor' }, last] });
+    expect(await check.classify(first, mixed)).toBe('external');
+    await h.session.dispose();
+    expect(check.isCurrent?.()).toBe(false);
+    check.dispose();
+    const reloaded = await open();
+    const fresh = reloaded.session.beginNativeHistoryCheck!();
+    reloaded.responses.set('get_entries', { entries: [peer, last] });
+    expect(await fresh.classify(first, mixed)).not.toBe('local');
+    const visible = { type: 'custom_message', id: 'visible', parentId: 'last', display: true, content: 'new message' };
+    await append(visible);
+    const next = await sample();
+    reloaded.responses.set('get_entries', { entries: [visible] });
+    expect(await fresh.classify(mixed, next)).toBe('unknown');
+    await fs.appendFile(sessionFile, '{"id":');
+    const torn = await sample();
+    await expect(fresh.classify(next, torn)).rejects.toThrow();
+    fresh.dispose();
+    await reloaded.session.dispose();
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('publishes persisted native turn statistics at live completion', async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pi-throughput-'));
   const sessionFile = path.join(tempDir, 'session.jsonl');

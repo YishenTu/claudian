@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { copyProviderHistoryState } from '@/core/providers/providerHistory';
 import { isRecord } from '@/utils/plainData';
 
@@ -23,6 +21,7 @@ import {
   type OpencodePreviousSession,
   type OpencodeProviderState,
 } from '../types';
+import { readOpencodeRevision } from './OpencodeHistoryEvidence';
 import {
   createOpencodeHydrationDiagnosticMessage,
   isOpencodeSessionHydrationDiagnosticMessage,
@@ -113,11 +112,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
     return conversation;
   }
 
-  /**
-   * Observed only through a server already running on the binding's database. Session `updated`
-   * and `idle` cover turn boundaries; native rows also change in place (streamed content without
-   * a completion time), so the newest row contributes its whole serialized form.
-   */
+  /** Observe the binding's existing server without starting one. */
   async readNativeHistoryRevision(
     conversation: ProviderHistoryInput,
     vaultPath: string | null,
@@ -136,12 +131,7 @@ export class OpencodeConversationHistoryService implements ProviderConversationH
       });
       if (!lease) return null;
       try {
-        const route = `/api/session/${encodeURIComponent(sessionId)}`;
-        const [session, page] = await Promise.all([lease.request(route), lease.request(`${route}/message?order=desc&limit=1`)]);
-        const time = isRecord(session) && isRecord(session.data) && isRecord(session.data.time) ? session.data.time : null;
-        if (!time || !isRecord(page) || !Array.isArray(page.data)) return null;
-        const newest = page.data[0] === undefined ? '' : createHash('sha256').update(JSON.stringify(page.data[0])).digest('base64url');
-        return JSON.stringify([time.updated ?? null, time.idle ?? null, newest]);
+        return await readOpencodeRevision(lease, sessionId);
       } finally { await lease.dispose(); }
     } catch { return null; }
   }

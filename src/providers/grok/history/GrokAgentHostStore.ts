@@ -15,17 +15,7 @@ export async function resolveGrokAgentHostSessionDirectory(
   sessionId: string,
   context: GrokHistoryEnvironment,
 ): Promise<string | null> {
-  if (!/^[\w.-]+$/u.test(sessionId) || sessionId === '.' || sessionId === '..') return null;
-  const home = resolveGrokSessionHome(context.environment, context.hostPlatform, context.target);
-  if (!home) return null;
-  let directory: string | null;
-  if (context.target?.method === 'wsl') {
-    directory = context.target.distroName
-      ? createExecutionPathMapper(context.target).toHostPath(path.posix.join(home, 'agent-host', 'sessions', sessionId))
-      : null;
-  } else {
-    directory = (context.hostPlatform === 'win32' ? path.win32 : path).join(home, 'agent-host', 'sessions', sessionId);
-  }
+  const directory = agentHostDirectory(sessionId, context);
   if (!directory) return null;
   try {
     return (await fsp.stat(path.join(directory, 'meta.json'))).isFile() ? directory : null;
@@ -34,13 +24,35 @@ export async function resolveGrokAgentHostSessionDirectory(
   }
 }
 
+function agentHostDirectory(sessionId: string, context: GrokHistoryEnvironment): string | null {
+  if (!/^[\w.-]+$/u.test(sessionId) || sessionId === '.' || sessionId === '..') return null;
+  const home = resolveGrokSessionHome(context.environment, context.hostPlatform, context.target);
+  if (!home) return null;
+  if (context.target?.method === 'wsl') {
+    return context.target.distroName
+      ? createExecutionPathMapper(context.target).toHostPath(path.posix.join(home, 'agent-host', 'sessions', sessionId))
+      : null;
+  }
+  return (context.hostPlatform === 'win32' ? path.win32 : path).join(home, 'agent-host', 'sessions', sessionId);
+}
+
+// The same session id can exist in different GROK_HOME directories.
+function revisionPrefix(directory: string): string {
+  return `agent-host:${JSON.stringify(directory)}:`;
+}
+
+export function isGrokAgentHostRevision(revision: string, sessionId: string, context: GrokHistoryEnvironment): boolean {
+  const directory = agentHostDirectory(sessionId, context);
+  return !!directory && revision.startsWith(revisionPrefix(directory));
+}
+
 /**
- * The session's latest history tree, which changes on every appended turn and not on a load. A rewind
- * changes it only at the next turn, when Grok applies the rewind.
+ * A load preserves the root. One turn can change it several times, including after the prompt response.
+ * A rewind changes it only at the next turn, when Grok applies the rewind.
  */
 export async function readGrokAgentHostRevision(sessionDirectory: string): Promise<string | null> {
   const revision = (await readMeta(sessionDirectory))?.latestRootBlobIdHex;
-  return typeof revision === 'string' && revision ? `agent-host:${revision}` : null;
+  return typeof revision === 'string' && revision ? revisionPrefix(sessionDirectory) + revision : null;
 }
 
 /** The folder the session works in, as Grok's target sees it. */

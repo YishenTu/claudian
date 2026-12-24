@@ -8,11 +8,15 @@ interface MailboxEntry {
   readonly message: MailboxMessage;
   /** Queue order: interrupts first, newest first, then ordinary entries in admission order. */
   readonly rank: number;
+  /** Repeated read failures back off for this entry only. */
+  readonly retryDelayMs?: number;
 }
 
 type Dispatch =
   | { phase: 'idle' | 'selecting' | 'sending' | 'cancelled' | 'reported' }
-  | { phase: 'preparing'; entry: MailboxEntry };
+  | { phase: 'preparing'; entry: MailboxEntry }
+  | { phase: 'retry-history'; entry: MailboxEntry & { retryDelayMs: number } }
+  | { phase: 'waiting-for-history'; timer: number };
 
 export interface SessionMessageDelivery {
   /** Null only for an interrupt that just stops the recipient. */
@@ -59,6 +63,10 @@ export class SessionMailbox {
     // model is ready, by which time the entry is already first.
     const interrupted = mode === 'interrupt' && this.stop();
     this.insert(entry);
+    if (this.pending[0] === entry && this.dispatch.phase === 'waiting-for-history') {
+      window.clearTimeout(this.dispatch.timer);
+      this.dispatch = { phase: 'idle' };
+    }
     const starts = this.pending[0] === entry && this.dispatch.phase === 'idle' && this.canDispatch;
     this.notify();
     return interrupted ? 'interrupted' : starts ? 'started' : 'queued';
@@ -67,7 +75,12 @@ export class SessionMailbox {
   clear(): void {
     // A cancelled delivery still owns the dispatch slot until its send unwinds.
     const discarded = this.pending.splice(0);
-    if (this.dispatch.phase === 'preparing') {
+    if (this.dispatch.phase === 'waiting-for-history') {
+      window.clearTimeout(this.dispatch.timer);
+      this.dispatch = { phase: 'idle' };
+    } else if (this.dispatch.phase === 'retry-history') {
+      this.dispatch = { phase: 'reported' };
+    } else if (this.dispatch.phase === 'preparing') {
       // Page teardown cannot wait for onUnsent. Only this side of handoff is definitely unsent.
       discarded.unshift(this.dispatch.entry);
       this.dispatch = { phase: 'reported' };
@@ -108,9 +121,13 @@ export class SessionMailbox {
           const { phase } = this.dispatch;
           if (phase !== 'preparing' && phase !== 'sending' && phase !== 'cancelled') return;
           this.dispatch = { phase: 'reported' };
-          if (disposition === 'deferred' && phase !== 'cancelled' && this.isAvailable) {
-            this.insert(head);
-          } else this.deps.onDiscard([head.message]);
+          if (disposition === 'discarded' || phase === 'cancelled' || !this.isAvailable) {
+            this.deps.onDiscard([head.message]);
+          } else if (disposition === 'retry-history') {
+            const entry = { ...head, retryDelayMs: Math.min(30_000, (head.retryDelayMs ?? 500) * 2) };
+            this.insert(entry);
+            this.dispatch = { phase: 'retry-history', entry };
+          } else this.insert(head);
         },
       });
     }).catch(() => {
@@ -120,7 +137,15 @@ export class SessionMailbox {
       const failed = current.phase === 'preparing' ? current.entry : this.pending.shift();
       if (failed) this.deps.onDiscard([failed.message]);
     }).finally(() => {
-      this.dispatch = { phase: 'idle' };
+      // A failed read has no competing work to hold the mailbox. Arm the delay before
+      // publishing, since publication itself wakes the next delivery.
+      if (this.dispatch.phase === 'retry-history' && this.pending[0] === this.dispatch.entry) {
+        const timer = window.setTimeout(() => {
+          this.dispatch = { phase: 'idle' };
+          this.wake();
+        }, this.dispatch.entry.retryDelayMs);
+        this.dispatch = { phase: 'waiting-for-history', timer };
+      } else this.dispatch = { phase: 'idle' };
       this.deps.runtime.publish('work');
       this.wake();
     });

@@ -26,6 +26,7 @@ export class FakeSideSession implements ProviderExecutionSession {
   liveNativeTask = false;
   /** The peer can take the prompt before it confirms admission. */
   confirmOnExecute = true;
+  beginNativeHistoryCheck?: ProviderExecutionSession['beginNativeHistoryCheck'];
   blocksSessionMessage?: ProviderExecutionSession['blocksSessionMessage'];
   hasBackgroundWork?: ProviderExecutionSession['hasBackgroundWork'];
   /** The live background tasks the session reports; announce changes with `background_tasks_changed`. */

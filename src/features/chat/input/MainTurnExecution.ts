@@ -19,6 +19,8 @@ import {
 import {
   type ChatExecutionCoordinator,
   ChatExecutionPreHandoffError,
+  ChatHistoryReplacementBlockedError,
+  ChatHistoryUnavailableError,
   type ChatTurnSubmission,
 } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
@@ -36,7 +38,7 @@ import { t } from '@/i18n/i18n';
 import { toError } from '@/utils/error';
 
 /** Only definitely unsent messages return to the mailbox for a decision. */
-export type UnsentMessageDisposition = 'deferred' | 'discarded';
+export type UnsentMessageDisposition = 'deferred' | 'retry-history' | 'discarded';
 
 /** The recipient's mailbox defers a session message while competing work runs. */
 export class SessionMessageDeferredError extends Error {}
@@ -341,8 +343,15 @@ export class MainTurnExecution {
     } catch (error) {
       if (error instanceof ChatExecutionPreHandoffError) {
         if (!turn.assertBeforeHandoff && (turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id))) return;
-        const deferred = error.cause instanceof SessionMessageDeferredError;
-        restoreUnsentInput(admittedTurnRequest, deferred ? 'deferred' : 'discarded');
+        let disposition: UnsentMessageDisposition = 'discarded';
+        if (turn.origin === 'session-message') {
+          if (error instanceof ChatHistoryUnavailableError) disposition = 'retry-history';
+          else if (error.cause instanceof SessionMessageDeferredError || error instanceof ChatHistoryReplacementBlockedError) {
+            disposition = 'deferred';
+          }
+        }
+        const deferred = disposition !== 'discarded';
+        restoreUnsentInput(admittedTurnRequest, disposition);
         rollbackFailedTurn(assistantMsg);
         end = { kind: 'unsent', invalidated: end.kind === 'invalidated' };
         if (deferred) scheduledContinuation = this.deps.queue.scheduleContinuation();

@@ -67,8 +67,12 @@ export {
   type ProviderToolPolicy,
 } from './ProviderExecutionRequest';
 export {
+  NO_NATIVE_HISTORY_EVIDENCE,
   type ProviderExecutionRun,
   type ProviderExecutionSession,
+  type ProviderNativeHistoryChange,
+  type ProviderNativeHistoryCheck,
+  type ProviderNativeHistoryWrite,
 } from './ProviderExecutionSession';
 export {
   type ProviderActionKind,

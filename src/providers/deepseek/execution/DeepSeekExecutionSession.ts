@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  NO_NATIVE_HISTORY_EVIDENCE,
   PendingInteractionLedger,
   type ProviderApprovalChoice,
   type ProviderBackgroundTask,
@@ -28,6 +29,7 @@ import { isRecord } from '@/utils/plainData';
 
 import { readDeepSeekCommands } from '../commands/DeepSeekCommandCatalog';
 import { decodeDeepSeekConfig } from '../config';
+import { DeepSeekHistoryEvidence } from '../history/DeepSeekHistoryEvidence';
 import { materializeDeepSeekToolImages } from '../history/DeepSeekImages';
 import { DEEPSEEK_EMPTY_LOG_CURSOR, readDeepSeekJournal, readDeepSeekProjection } from '../history/DeepSeekJournal';
 import { decodeDeepSeekModelId } from '../models';
@@ -110,6 +112,7 @@ const EPHEMERAL_ENDED = 'This temporary DeepSeek session ended when DeepSeek res
 /** One claimed native session in the shared Host, one requested channel, and independently scoped automatic work. */
 type DeepSeekHostLink = {
   readonly lease: DeepSeekHostLease;
+  readonly history: DeepSeekHistoryEvidence;
   readonly off: Array<() => void>;
 } & (
   | { readonly phase: 'attaching'; readonly observer?: undefined }
@@ -189,6 +192,17 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
   getSnapshot() { return this.snapshots.getSnapshot(); }
   onEvent(listener: (event: ProviderSessionEvent) => void): () => void { return this.snapshots.onEvent(listener); }
   hasBackgroundWork(): boolean { return !!this.stopTask || !!this.detaching || (this.observer?.hasWork() ?? false); }
+
+  beginNativeHistoryCheck() {
+    const link = this.#link;
+    const id = this.nativeId;
+    if (!id || link?.phase !== 'bound') return NO_NATIVE_HISTORY_EVIDENCE;
+    const client = link.lease.client;
+    const connection = client.clientId;
+    return link.history.check(client, link.lease.home, id,
+      () => this.#link === link && this.nativeId === id && !!connection && client.clientId === connection,
+      child => !!this.childRequest(this.children.get(child)));
+  }
 
   blocksSessionMessage(permissionMode = 'normal'): boolean {
     return this.admissionBlocker(permissionMode) !== undefined;
@@ -273,6 +287,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
       || requested.channel.isCancellationRequested || this.#requestedOwner !== requested || this.stopTask || this.detaching
       || !lease || !this.nativeId) return false;
     const steer = this.trackSteer(requested.channel, input.inputId);
+    this.#link?.history.submitted(steer.id);
     // The caller may give up at any point until native settles it, whatever the acknowledgement says.
     const abandon = (): void => { void this.withdrawSteer(steer); };
     input.signal.addEventListener('abort', abandon, { once: true });
@@ -374,6 +389,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     if (!isDeepSeekAuxiliaryPreset(this.binding!.preset)) await lease.writeCodeMode(decodeDeepSeekConfig(this.host.config).codeMode);
     this.assertRequest(requested);
     requested.delivery = 'sending';
+    this.#link?.history.submitted(requested.channel.executionId);
     const response = await lease.client.call('session/prompt', { request: {
       sessionId: this.nativeId, requestId: requested.channel.executionId, mode: 'queue', content: encodeInput(input),
     } }).catch(error => {
@@ -411,7 +427,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     try { lease = await this.deepseek.attach(signal); } catch (error) { throw new AdmissionError(error instanceof Error ? error.message : 'DeepSeek could not start.'); }
     const generation = ++this.generation;
     const off: Array<() => void> = [];
-    this.#link = { lease, off, phase: 'attaching' };
+    this.#link = { lease, off, phase: 'attaching', history: new DeepSeekHistoryEvidence() };
     try {
       this.assertRequest(requested);
       const saved = this.binding ?? decodeDeepSeekState(this.config.resumeSeed?.providerState);
@@ -492,7 +508,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
           if (id === this.nativeId) this.follow(materialized); else this.childFollow(id, materialized);
         }).catch(error => { if (generation === this.generation) return this.fail(error, 'transport'); });
       }, error => { if (generation === this.generation) void this.fail(error, 'transport'); });
-      this.#link = link.phase === 'retained' ? { ...link, observer } : { lease, off, observer, phase: 'bound' };
+      this.#link = link.phase === 'retained' ? { ...link, observer } : { ...link, observer, phase: 'bound' };
       off.push(observer.onChange(() => { this.publish(); this.publishTasks(); this.drainInteractions(); }));
       await observer.start(signal);
       await this.followQueue;
@@ -617,6 +633,7 @@ export class DeepSeekExecutionSession implements ProviderExecutionSession {
     const data = event.data;
     // Native policy events invalidate the verified proof; ordinary turns need no history scan.
     if (event.type === 'sandbox/mode' || event.type === 'approval/policy') this.permission = undefined;
+    if (event.type === 'job/registered' && this.#requestedOwner) this.#link?.history.registered(data);
     this.subagents.parent(event);
     this.claimChild(event, { request: this.turn?.delivery.claimed });
     if (event.type === 'agent/inbox/spliced') { this.trackInbox(data); return; }

@@ -22,6 +22,7 @@ import { registerProviderModules } from '@/core/providers/registerProviderModule
 import type { ImageAttachment } from '@/core/types';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { DeepSeekExecutionBackend } from '@/providers/deepseek/execution/DeepSeekExecutionBackend';
+import { DeepSeekConversationHistoryService } from '@/providers/deepseek/history/DeepSeekConversationHistoryService';
 import { deepseekProviderRegistration } from '@/providers/deepseek/registration';
 import { getDeepSeekHome } from '@/providers/deepseek/runtime/DeepSeekHome';
 import type { DeepSeekHost } from '@/providers/deepseek/runtime/DeepSeekHost';
@@ -202,6 +203,140 @@ it('joins steered input to the running requested turn once native claims it at a
   const order = events.map(e => e.type === 'text_delta' ? `text:${e.text}` : e.type).filter(type => type.startsWith('text:') || type === 'user_message_started');
   expect(order).toEqual(['user_message_started', 'text:working', 'user_message_started', 'text:covered']);
   expect(events.filter(e => ['turn_completed', 'cancelled', 'execution_error'].includes(e.type))).toMatchObject([{ type: 'turn_completed' }]);
+});
+
+function journalChecks() {
+  const history = new DeepSeekConversationHistoryService(async () => deepseek);
+  const input = { sessionId: 'root', providerState: savedState(), messages: [] };
+  const cut = async () => (await history.readNativeHistoryRevision(input, '/vault'))!;
+  const records: Array<{ type: string; event: { seq: number; type: string; time: number; data: unknown } }> = [];
+  const append = (type: string, data: unknown = {}) => records.push({ type: 'event', event: { seq: ++seq, type, time, data } });
+  const ordinary = peer.onCall;
+  peer.onCall = (method, args) => {
+    if (method !== 'session/page') return ordinary(method, args);
+    const through = nativeRequest(args).throughSeq!;
+    return { records: records.filter(row => row.event.seq <= through), hasMore: false };
+  };
+  const classify = async (from: string, to: string) => {
+    const check = session.beginNativeHistoryCheck!();
+    try { return await check.classify(from, to, { kind: 'automatic' }); } finally { check.dispose(); }
+  };
+  return { append, cut, classify };
+}
+
+it('tracks jobs and children of an automatic reply and settles foreground calls without waiting for a notice', async () => {
+  const { done } = await runningTurn();
+  const job = { jobId: 'shell', owner: 'root', toolCall: { callId: 'tool' } };
+  event('job/registered', job);
+  answer('started');
+  await done;
+
+  const { append, cut, classify } = journalChecks();
+  const before = await cut();
+  append('job/settled', job);
+  append('turn/start', { turn: 2 });
+  append('user/message', { source: { kind: 'tool-jobs' } });
+  const foreground = { jobId: 'foreground', toolCall: { callId: 'sync' } };
+  append('job/registered', foreground);
+  append('job/settled', foreground);
+  append('tool/result', { turn: 2, message: { toolCallId: 'sync' } });
+  const next = { jobId: 'next', toolCall: { callId: 'another' } };
+  append('job/registered', next);
+  append('tool/result', { turn: 2, message: { toolCallId: 'another' } });
+  append('subagent/catalog', { childId: 'child', mode: 'continuable' });
+  append('assistant/message', { turn: 2 });
+  append('turn/end', { turn: 2 });
+  const automatic = await cut();
+  expect(await classify(before, automatic)).toBe('local');
+  append('job/settled', next);
+  const finished = await cut();
+  expect(await classify(automatic, finished)).toBe('pending');
+  append('turn/start', { turn: 3 });
+  append('user/message', { source: { kind: 'tool-jobs' } });
+  append('user/message', { source: { kind: 'subagent-settled', senderSessionId: 'child' } });
+  append('turn/end', { turn: 3 });
+  expect(await classify(automatic, await cut())).toBe('local');
+});
+
+it('a foreground job settles with its own tool result', async () => {
+  const { run, done } = await runningTurn();
+  const job = { jobId: 'shell', owner: 'root', toolCall: { callId: 'tool' } };
+  event('job/registered', job);
+  event('job/settled', job);
+  answer('finished');
+  await done;
+  const { append, cut, classify } = journalChecks();
+  const foreground = await cut();
+  append('turn/start', { turn: 1 });
+  append('user/message', { source: { kind: 'user', rpcId: run.executionId } });
+  append('job/registered', job);
+  append('job/settled', job);
+  append('tool/result', { turn: 1, message: { toolCallId: 'tool' } });
+  append('turn/end', { turn: 1 });
+  expect(await classify(foreground, await cut())).toBe('local');
+});
+
+it('attributes fixed-cut history by submitted RPC and job identities including a late title and overlapping clients', async () => {
+  const { run, done } = await runningTurn();
+  const steering = steer('queued');
+  await until(() => steerCalls().length > 0);
+  const steerId = nativeRequest(steerCalls()[0].args).requestId;
+  const job = { jobId: 'shell', owner: 'root', toolCall: { callId: 'tool' } };
+  event('user/message', { id: 'steer', source: { kind: 'user', rpcId: steerId }, content: [] });
+  expect(await steering).toBe(true);
+  event('job/registered', job);
+  answer('started');
+  await done;
+
+  const { append, cut, classify } = journalChecks();
+  const previous = await cut();
+  append('turn/start', { turn: 1 });
+  append('user/message', { source: { kind: 'user', rpcId: run.executionId } });
+  append('user/message', { source: { kind: 'user', rpcId: steerId } });
+  append('job/registered', job);
+  append('tool/result', { turn: 1, message: { toolCallId: 'tool' } });
+  append('turn/end', { turn: 1 });
+  const launched = await cut();
+  append('session/title');
+  const titled = await cut();
+  append('job/settled', job);
+  const settled = await cut();
+  append('turn/start', { turn: 2 });
+  append('user/message', { source: { kind: 'tool-jobs' } });
+  append('assistant/message', { turn: 2 });
+  append('turn/end', { turn: 2 });
+  const automatic = await cut();
+  expect(await classify(titled, automatic)).toBe('local');
+  append('unknown/event');
+  append('turn/start', { turn: 3 });
+  append('user/message', { source: { kind: 'user', rpcId: 'peer' } });
+  const foreign = { jobId: 'foreign', toolCall: { callId: 'unrelated' } };
+  append('job/registered', foreign);
+  const midTurn = await cut();
+  append('assistant/message', { turn: 3 });
+  append('turn/end', { turn: 3 });
+  append('turn/start', { turn: 4 });
+  append('user/message', { source: { kind: 'user', rpcId: run.executionId } });
+  append('turn/end', { turn: 4 });
+  const mixed = await cut();
+  expect(await classify(previous, launched)).toBe('local');
+  expect(await classify(launched, titled)).toBe('local');
+  expect(await classify(titled, settled)).toBe('pending');
+  expect(await classify(previous, mixed)).toBe('external');
+  expect(await classify(midTurn, mixed)).toBe('external');
+  expect(await classify(mixed, launched)).toBe('external');
+  append('job/settled', foreign);
+  expect(await classify(mixed, await cut())).toBe('external');
+  const mismatch = await cut();
+  append('job/settled', { ...job, toolCall: { callId: 'other' } });
+  expect(await classify(mismatch, await cut())).toBe('external');
+  const gap = await cut();
+  seq++;
+  append('session/title');
+  expect(await classify(gap, await cut())).toBe('unknown');
+  expect(await classify(automatic, await cut())).toBe('external');
+  seq += 5000;
+  expect(await classify(automatic, await cut())).toBe('unknown');
 });
 
 it('steers only into a claimed, running requested turn', async () => {

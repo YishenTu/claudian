@@ -330,6 +330,8 @@ ClaudeExecutionStrategySink {
     return this.strategy.steerTurn(message, active.queryToken, delivery) ? acceptance : false;
   }
 
+  beginNativeHistoryCheck() { return this.taskNotifications.beginNativeHistoryCheck(); }
+
   blocksIdleRelease(): boolean { return this.taskNotifications.hasLiveBackgroundTask(); }
 
   getBackgroundTasks(): readonly ProviderBackgroundTask[] {
