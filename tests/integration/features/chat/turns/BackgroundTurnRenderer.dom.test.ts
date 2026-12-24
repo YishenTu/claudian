@@ -8,6 +8,7 @@ import { createTabSession } from '@test/helpers/ConversationPorts';
 import { useTranscriptGeometry } from '@test/helpers/dom/transcriptGeometry';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createTabMessageId } from '@test/helpers/features/chat/SessionEventsHarness';
+import { sessionMail } from '@test/helpers/features/chat/sessionMail';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { useClaudeSessionFiles } from '@test/helpers/providers/claudeHistory';
 import { testClock, testDate } from '@test/helpers/testClock';
@@ -429,13 +430,13 @@ it.each([
   } finally { await dispose(); }
 });
 
-async function createBackgroundChat(withInput = false) {
+async function createBackgroundChat(withInput = false, { steerable = false } = {}) {
   const messagesEl = document.body.createDiv();
   const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
   const renderer = new MessageRenderer(plugin,
     new Component(), messagesEl);
   const lifecycleRegistry = new ProviderExecutionLifecycleRegistry();
-  const backend = new FakeSideBackend();
+  const backend = new FakeSideBackend({ steerable });
   let input: Awaited<ReturnType<typeof createFixture>> | undefined;
   const interactionPort = { requestApproval: vi.fn(), askUserQuestion: vi.fn(), dismissInteraction: vi.fn() };
   const coordinator: ChatExecutionCoordinator = new ChatExecutionCoordinator({
@@ -473,6 +474,31 @@ async function createBackgroundChat(withInput = false) {
     stream.dispose(); subagents.clear(); renderer.dispose();
   } };
 }
+
+it('shows who sent a steered session message that reaches a background turn', async () => {
+  const { messagesEl, state, coordinator, session, backend, input, dispose } = await createBackgroundChat(true, { steerable: true });
+  try {
+    await coordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
+    await coordinator.prepare();
+    const native = backend.latestSteerable;
+    const { controller } = input!;
+    input!.input.value = 'initial message';
+    const first = controller.sendMessage();
+    await waitFor(() => expect(native.requests).toHaveLength(1));
+    const mail = sessionMail({ from: 'Research', sessionId: 'sender', text: 'Check the draft' });
+    expect(await controller.steerSessionMessage(mail, new AbortController().signal)).toBe('accepted');
+    native.complete();
+    await first;
+    native.emitBackgroundEvent({ type: 'background_turn_started' });
+    native.emitBackgroundEvent({ type: 'user_message_started', content: 'Check the draft', nativeUserMessageId: 'late-user',
+      inputId: native.steerRequests[0].inputId });
+    native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed' });
+    await session.awaitBackgroundWork();
+    expect(state.messages.find(message => message.userMessageId === 'late-user')?.sessionMessage)
+      .toEqual({ from: 'Research', sessionId: 'sender' });
+    expect(within(messagesEl).getByRole('button', { name: 'Research' })).toBeTruthy();
+  } finally { await dispose(); }
+});
 
 it('records requested and background segments around notifications with no presenter', async () => {
   const state = new ChatState();
