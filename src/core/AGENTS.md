@@ -6,6 +6,11 @@
 - `InlineEditService` owns the read-only conversation. Send editor context only on its first turn. Follow-ups can include newly mentioned files. Report lost continuity before starting over, and include editor context again on a fresh attempt.
 - New Linked content references use normalized path-only shape, excluding the Vault root. A directory reference changes neither CWD nor recursive ingestion.
 
+## Messaging
+
+- Messages between sessions, and from any other sender, are one way: the sender hands one over, Claudian routes it, and delivery is a prompt to the recipient. Never route a recipient's reply, result or failure back to the sender, including from a session to the one that started it. An agent that needs to answer sends its own message, so tell it where to reply only when the sender can receive messages. A sender that needs the outcome reads the recipient's session.
+- The one exception is about delivery, not the answer: report messages that were definitely dropped before delivery.
+
 ## Provider policy
 
 - Explicit model and reasoning choices are authoritative. Adapters may translate or validate them, never replace them with saved defaults. Null reasoning omits the native override. Only omitted reasoning permits auxiliary defaults. Default to High wherever supported. Provider policy owns constraints such as fixed effort or Off-only support.

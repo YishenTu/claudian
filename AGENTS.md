@@ -5,7 +5,7 @@
 - For test changes or changes to the code they cover, follow `tests/AGENTS.md`, even when no test edit is planned.
 - Tests follow the guides of the source they cover; they do not inherit `src/` instructions automatically.
 - For build, dependency, lockfile, locale/static-asset import, embedded widget script, and `esbuild.config.mjs` changes, follow `scripts/AGENTS.md`. Composition changes require the guides of the services being wired.
-- For changes to provider execution, session tools, prompt construction, model selection, provider settings, native history or conversation persistence, follow `src/core/AGENTS.md` even when editing implementations or consumers outside `src/core/`.
+- For changes to provider execution, session tools, messaging between sessions, prompt construction, model selection, provider settings, native history or conversation persistence, follow `src/core/AGENTS.md` even when editing implementations or consumers outside `src/core/`.
 - For settings UI changes, also follow `src/features/settings/AGENTS.md`, including controls rendered by providers and other feature panels.
 - Use the Node version in `.node-version` and the Bun version in `package.json` (`packageManager`). For code changes, the full verification command is:
 
