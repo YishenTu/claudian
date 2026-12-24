@@ -294,6 +294,20 @@ export class ChatSessionRuntime {
     if (this.hasMainBackgroundWork) this.coordinator.cancelBackgroundWork();
   }
 
+  /** Stops main work as the user's Stop would, keeping waiting mailbox messages; whether anything ran. */
+  stopMainWork(): boolean {
+    const running = this.hasStoppableMainWork;
+    if (this.currentModel) this.currentModel.inputController.interruptForSessionMessage();
+    else this.stopMainBackgroundWork();
+    return running;
+  }
+
+  /** The user's Stop from outside the session's composer: also discards waiting messages; whether anything ran. */
+  stopForUser(): boolean {
+    this.mailboxOwner?.clear();
+    return this.stopMainWork();
+  }
+
   /**
    * Shutdown's synchronous fence, ahead of the drain's `cancelTurn`: closes intent admission and
    * aborts the admitted turn, whose signal stops its provider execution. Interactions and detached

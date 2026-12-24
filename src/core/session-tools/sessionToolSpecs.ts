@@ -1,3 +1,4 @@
+import type { MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
 import {
   type SessionToolName,
   TOOL_CLAUDIAN_CREATE_SESSION,
@@ -6,11 +7,6 @@ import {
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
-
-export interface UndeliveredMessageCount {
-  readonly sessionId: string;
-  count: number;
-}
 
 export type SessionToolSessionStatus = 'idle' | 'running' | 'awaiting-user';
 
@@ -78,9 +74,6 @@ export interface SessionToolDestinations {
   readonly projects?: readonly SessionToolProjectDestination[];
 }
 
-/** How a message reaches a recipient; omitted means queue. */
-export type SessionToolSendMode = 'steer' | 'interrupt';
-
 export interface SessionToolProfile {
   readonly name: string;
   readonly description: string;
@@ -104,20 +97,10 @@ export interface SessionToolSendMessageArgs {
   readonly sessionId: string;
   /** Required except for an interrupt that only stops the recipient. */
   readonly text?: string;
-  readonly mode?: SessionToolSendMode;
+  readonly mode?: MessageSendMode;
   readonly model?: string;
   readonly reasoning?: string;
 }
-
-/** `started` and `queued` report mailbox admission, never provider acceptance or completion. */
-export type SessionToolDeliveryStatus = 'started' | 'queued';
-
-/**
- * A send's outcome: mailbox admission, or `steered` (accepted into the running turn), `uncertain`
- * (a steer that may have arrived; never resent), `interrupted` (running work stopped; any message is
- * next) or `idle` (an interrupt without a message found nothing running).
- */
-export type SessionToolSendStatus = SessionToolDeliveryStatus | 'steered' | 'uncertain' | 'interrupted' | 'idle';
 
 export interface SessionToolSendMessageResult {
   readonly sessionId: string;
@@ -125,7 +108,7 @@ export interface SessionToolSendMessageResult {
   readonly title: string;
   /** Recipient provider id. */
   readonly provider: string;
-  readonly status: SessionToolSendStatus;
+  readonly status: MessageSendStatus;
 }
 
 export interface SessionToolReadSessionArgs {

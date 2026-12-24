@@ -7,7 +7,7 @@
 import { parser } from '@lezer/markdown';
 
 import type { ProviderExecutionContext, ProviderSessionReference } from '@/core/execution/ProviderExecutionRequest';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 
 import { appendBrowserContext } from './browserContext';
 import { appendCanvasContext } from './canvasContext';

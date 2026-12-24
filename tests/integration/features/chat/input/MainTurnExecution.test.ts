@@ -4,6 +4,7 @@ import { FakeBranchSession } from '@test/helpers/ChatExecutionHarness';
 import { createFixture, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
+import { sessionMail } from '@test/helpers/features/chat/sessionMail';
 import { testDate } from '@test/helpers/testClock';
 import { Notice } from 'obsidian';
 
@@ -246,7 +247,7 @@ describe('MainTurnExecution', () => {
       const { fixture, projects, record } = await memberFixture();
 
       await fixture.controller.sendMessage({ content: 'user turn' });
-      await fixture.controller.sendSessionMessage(message, { assertBeforeHandoff: () => undefined, onUnsent: () => undefined });
+      await fixture.controller.sendSessionMessage(sessionMail(message), { assertBeforeHandoff: () => undefined, onUnsent: () => undefined });
       const edited = { ...record, instructions: 'Ship the stable release.' };
       projects.put(edited);
       await fixture.controller.sendMessage({ content: 'after edit' });
@@ -266,7 +267,7 @@ describe('MainTurnExecution', () => {
       if (change === 'removed') leave();
       else projects.remove(record.id);
       await fixture.controller.sendMessage({ content: 'normal turn' });
-      await fixture.controller.sendSessionMessage(message, { assertBeforeHandoff: () => undefined, onUnsent: () => undefined });
+      await fixture.controller.sendSessionMessage(sessionMail(message), { assertBeforeHandoff: () => undefined, onUnsent: () => undefined });
 
       expect(systemInstructions(fixture, 0)).toEqual(mainAgent(fixture, renderProjectMemberInstructions(record)));
       expect(systemInstructions(fixture, 1)).toEqual(mainAgent(fixture));
@@ -579,7 +580,7 @@ describe('MainTurnExecution', () => {
     });
 
     await fixture.controller.sendSessionMessage(
-      { from: 'Sender', sessionId: 'sender', text: 'Please inspect this' },
+      sessionMail({ from: 'Sender', sessionId: 'sender', text: 'Please inspect this' }),
       { assertBeforeHandoff: () => undefined, onUnsent },
     );
 

@@ -9,8 +9,8 @@ import {
   buildImageAttachmentFromBase64,
   parseImageDataUri,
 } from '@/core/execution/imageAttachment';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { NormalizedCodexToolCall } from '@/providers/codex/normalization/codexToolNormalization';
 import {
   extractCodexUserVisibleText,
@@ -1355,13 +1355,12 @@ function flushBubbleTurnMessages(
   const visibleUserText = extractCodexUserVisibleText(rawUserText);
   const userImages = turn.userImages.length > 0 ? turn.userImages : undefined;
   if (visibleUserText || userImages || isQuestionReply) {
-    const sessionMessage = decodeSessionMessage(rawUserText);
     const extractedDisplay = visibleUserText ? extractUserDisplayContent(visibleUserText) : undefined;
     const displayContent = extractedDisplay ?? (isQuestionReply ? visibleUserText ?? '' : undefined);
     messages.push({
       id: `codex-msg-${msgIndex}`,
       role: 'user',
-      ...(sessionMessage ? { sessionMessage: { from: sessionMessage.from, sessionId: sessionMessage.sessionId } } : {}),
+      ...sessionMessageSender(rawUserText),
       content: isQuestionReply ? rawUserText : visibleUserText ?? '',
       ...(displayContent !== undefined ? { displayContent } : {}),
       ...(userImages ? { images: userImages } : {}),

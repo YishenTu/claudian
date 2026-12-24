@@ -1,14 +1,14 @@
 import { deferred } from '@test/helpers/async';
 import { createSessionModelStub } from '@test/helpers/ConversationPorts';
 
-import type { SessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { InputController } from '@/features/chat/input/InputController';
 import { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
-const message = (text: string): SessionMessage => ({ from: 'Sender', sessionId: 'sender', text });
+const message = (text: string): MailboxMessage => ({ sender: { kind: 'session', session: { from: 'Sender', sessionId: 'sender' } }, text });
 const signal = new AbortController().signal;
 
 function setup() {
@@ -25,7 +25,7 @@ function setup() {
     model.hydrate = () => hydrate.promise;
     Object.assign(model.inputController, {
       interruptForSessionMessage: stops,
-      sendSessionMessage: (entry: SessionMessage, options: typeof callbacks[number]) => runtime.turns.run(async () => {
+      sendSessionMessage: (entry: MailboxMessage, options: typeof callbacks[number]) => runtime.turns.run(async () => {
         callbacks.push(options);
         options.assertBeforeHandoff();
         sent.push(entry.text);

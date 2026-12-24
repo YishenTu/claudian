@@ -2,11 +2,12 @@
 import { deferred } from '@test/helpers/async';
 import type { FakeRun } from '@test/helpers/ChatExecutionHarness';
 import { createFixture } from '@test/helpers/ChatInputHarness';
+import { sessionMail } from '@test/helpers/features/chat/sessionMail';
 import { Notice } from 'obsidian';
 
+import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ToolCallInfo } from '@/core/types';
 import { t } from '@/i18n/i18n';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
@@ -29,7 +30,7 @@ describe('mailbox input', () => {
     fixture.state.markReviewRequired();
     const attention = fixture.state.attention;
     const onUnsent = vi.fn();
-    await fixture.controller.sendSessionMessage(message, { onUnsent, assertBeforeHandoff: () => undefined });
+    await fixture.controller.sendSessionMessage(sessionMail(message), { onUnsent, assertBeforeHandoff: () => undefined });
     const submission = fixture.native.requests[0];
     expect(decodeSessionMessage(submission.input.filter(part => part.type === 'text').map(part => part.text).join(''))).toEqual(message);
     expect(submission.context).toEqual({});
@@ -44,7 +45,7 @@ describe('mailbox input', () => {
     const fixture = (await createFixture({ ensureExecutionInitialized: async () => false }));
     fixture.input.value = 'My draft';
     const onUnsent = vi.fn();
-    await fixture.controller.sendSessionMessage(message, { onUnsent, assertBeforeHandoff: () => undefined });
+    await fixture.controller.sendSessionMessage(sessionMail(message), { onUnsent, assertBeforeHandoff: () => undefined });
     expect(onUnsent).toHaveBeenCalledWith('discarded');
     expect(fixture.native.requests).toHaveLength(0);
     expect(fixture.input.value).toBe('My draft');
@@ -54,7 +55,7 @@ describe('mailbox input', () => {
     const ready = deferred<boolean>();
     const fixture = (await createFixture({ ensureExecutionInitialized: () => ready.promise }));
     const onUnsent = vi.fn();
-    const sending = fixture.controller.sendSessionMessage(message, { onUnsent, assertBeforeHandoff: () => undefined });
+    const sending = fixture.controller.sendSessionMessage(sessionMail(message), { onUnsent, assertBeforeHandoff: () => undefined });
     await Promise.resolve();
     fixture.controller.cancelStreaming();
     ready.resolve(true);
@@ -71,7 +72,7 @@ describe('mailbox input', () => {
       run.emit({ type: 'execution_error', category: 'provider', message: 'Provider failed', recoverable: false });
     });
     const onUnsent = vi.fn();
-    await fixture.controller.sendSessionMessage(message, { onUnsent, assertBeforeHandoff: () => undefined });
+    await fixture.controller.sendSessionMessage(sessionMail(message), { onUnsent, assertBeforeHandoff: () => undefined });
     expect(onUnsent).not.toHaveBeenCalled();
     expect(fixture.state.messages).toHaveLength(accepted ? 2 : 0);
     expect(fixture.native.requests).toHaveLength(1);
@@ -305,7 +306,7 @@ describe('Stop before anything comes back', () => {
   it.each([
     ['/compact', (fixture: Awaited<ReturnType<typeof createFixture>>) => fixture.controller.sendMessage({ content: '/compact' })],
     ['a session message', (fixture: Awaited<ReturnType<typeof createFixture>>) => fixture.controller.sendSessionMessage(
-      { from: 'Sender', sessionId: 'sender', text: 'Please inspect this' }, { onUnsent: vi.fn(), assertBeforeHandoff: () => undefined },
+      sessionMail({ from: 'Sender', sessionId: 'sender', text: 'Please inspect this' }), { onUnsent: vi.fn(), assertBeforeHandoff: () => undefined },
     )],
   ] as const)('keeps %s stopped before anything comes back', async (_case, send) => {
     const fixture = (await createFixture());

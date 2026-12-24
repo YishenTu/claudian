@@ -1,7 +1,7 @@
 import type { App } from 'obsidian';
 
-import type { MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
-import type { UndeliveredMessageCount } from '@/core/session-tools/sessionToolSpecs';
+import type { UndeliveredMessageCount } from '@/core/messaging/messageDelivery';
+import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { isRecord } from '@/utils/plainData';
 
 const storageKey = (senderId: string) => `claudian:undelivered:${senderId}`;
@@ -17,8 +17,10 @@ function readCounts(app: App, senderId: string): UndeliveredMessageCount[] {
 /** Page teardown is synchronous. Keep only recipient counts in this vault on this device. */
 export function recordUndeliveredMessages(app: App, sessionId: string, messages: readonly MailboxMessage[]): void {
   const senders = new Map<string, number>();
-  for (const { sessionId: sender } of messages) {
-    if (sender) senders.set(sender, (senders.get(sender) ?? 0) + 1);
+  for (const { sender } of messages) {
+    if (sender.kind !== 'session') continue;
+    const { sessionId: id } = sender.session;
+    senders.set(id, (senders.get(id) ?? 0) + 1);
   }
   for (const [sender, count] of senders) {
     try {

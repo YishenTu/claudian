@@ -2,8 +2,8 @@ import { NativePeer, type NativePeerLifecycle } from '@test/helpers/deepseek/Nat
 import { nativeRequest } from '@test/helpers/deepseek/NativeRequest';
 import { testDate } from '@test/helpers/testClock';
 
+import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
-import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { DeepSeekConversationHistoryService } from '@/providers/deepseek/history/DeepSeekConversationHistoryService';
 import { getDeepSeekHome } from '@/providers/deepseek/runtime/DeepSeekHome';
 import type { DeepSeekHost } from '@/providers/deepseek/runtime/DeepSeekHost';

@@ -13,6 +13,7 @@ import { triggerResize } from '@test/helpers/dom/ResizeObserver';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
+import { sessionMail } from '@test/helpers/features/chat/sessionMail';
 import { createSessionRuntimePool, type RuntimePoolFixtureOptions } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { testDate } from '@test/helpers/testClock';
@@ -840,14 +841,14 @@ async function queueDuringUnreadableHistory() {
 it('an interrupt gets its own history check without waiting for a lower priority message to retry', async () => {
   const s = await queueDuringUnreadableHistory();
   try {
-    await s.runtime.mailbox!.deliver({ message: { text: 'Priority' }, mode: 'interrupt', signal: new AbortController().signal });
+    await s.runtime.mailbox!.deliver({ message: { sender: { kind: 'user' }, text: 'Priority' }, mode: 'interrupt', signal: new AbortController().signal });
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(s.provider.requests[1]?.input).toEqual([{ type: 'text', text: 'Priority' }]);
     s.provider.complete();
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(s.provider.requests[2]?.input).toEqual([{ type: 'text', text: 'Second' }]);
   } finally {
-    s.runtime.mailbox!.stopForUser();
+    s.runtime.stopForUser();
     vi.useRealTimers();
     await destroyTab(s.first);
   }
@@ -862,7 +863,7 @@ it.each(['retry', 'stop'] as const)('retains queued messages during an unreadabl
     s.runtime.publish('work');
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(s.provider.requests).toHaveLength(1);
-    if (action === 'stop') s.runtime.mailbox!.stopForUser();
+    if (action === 'stop') s.runtime.stopForUser();
     await vi.advanceTimersByTimeAsync(1_000);
     await new Promise<void>(resolve => setImmediate(resolve));
     if (action === 'retry') {
@@ -2670,7 +2671,7 @@ it('holds mailbox delivery behind a branch preview and wakes when the full trans
   expect(tab.controllers.conversationController.hasBranchDraft).toBe(true);
   expect(tab.dom.messagesEl.textContent).not.toContain('Second answer');
   const runtime = tab.session.runtime;
-  expect(await runtime.mailbox!.deliver({ message: { from: 'Sender', sessionId: 'sender', text: 'New incoming task' }, signal: new AbortController().signal })).toBe('queued');
+  expect(await runtime.mailbox!.deliver({ message: sessionMail({ from: 'Sender', sessionId: 'sender', text: 'New incoming task' }), signal: new AbortController().signal })).toBe('queued');
   expect(h.backend.sessions.flatMap(session => session.requests)).toHaveLength(0);
   expect(tab.controllers.drafts.capture('main').content).toBe('Second prompt');
   tab.controllers.conversationController.cancelBranchDraft();

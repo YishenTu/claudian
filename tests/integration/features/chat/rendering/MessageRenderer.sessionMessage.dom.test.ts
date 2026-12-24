@@ -7,7 +7,7 @@ import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Component, MarkdownRenderer, Notice } from 'obsidian';
 
-import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import type { ChatMessage, Conversation } from '@/core/types';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 

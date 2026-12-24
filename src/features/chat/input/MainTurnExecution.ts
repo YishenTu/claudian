@@ -2,11 +2,12 @@ import { Notice } from 'obsidian';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
 import type { ProviderExecutionEvent, ProviderTurnEventScope } from '@/core/execution';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import { type ChatSettings, conversationSelections } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ChatMessage, ConversationSelections, ImageAttachment } from '@/core/types';
+import type { SessionMessageSender } from '@/core/types/chat';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
@@ -45,7 +46,9 @@ export class SessionMessageDeferredError extends Error {}
 
 /** A main turn admitted for execution, with everything captured when it was admitted. */
 export interface MainTurn {
-  origin: 'user' | 'session-message';
+  origin: 'user' | 'mailbox';
+  /** The session a mailbox message is from; absent for the user's own words. */
+  sender?: SessionMessageSender;
   onUnsent?: (disposition: UnsentMessageDisposition) => void;
   displayContent: string;
   request: ChatTurnRequest;
@@ -158,7 +161,7 @@ export class MainTurnExecution {
     const { displayContent, request: turnRequest, images: imagesForMessage } = turn;
     const isCompact = parseCompactCommand(turnRequest.text) !== null;
     const restoreUnsentInput = (request: ChatTurnRequest, disposition: UnsentMessageDisposition = 'discarded'): void => {
-      if (turn.origin === 'session-message') {
+      if (turn.origin === 'mailbox') {
         turn.onUnsent?.(signal.aborted ? 'discarded' : disposition);
         return;
       }
@@ -199,11 +202,10 @@ export class MainTurnExecution {
     const admission = this.deps.firstTurn.begin(messagesBeforeTurn, isCompact);
     const hadPendingConversationSave = state.hasPendingConversationSave;
 
-    const sender = turn.origin === 'session-message' ? decodeSessionMessage(turnRequest.text) : null;
     const userMsg: ChatMessage = {
       id: this.deps.generateId(),
       role: 'user',
-      ...(sender ? { sessionMessage: { from: sender.from, sessionId: sender.sessionId } } : {}),
+      ...(turn.sender ? { sessionMessage: turn.sender } : {}),
       content: displayContent,
       displayContent,                // Original user input (for UI display)
       timestamp: Date.now(),
@@ -303,7 +305,7 @@ export class MainTurnExecution {
       userMsg.linkedContentPath = admittedTurnRequest.linkedContentPath;
       const submission = await this.createSubmission(displayContent, admittedTurnRequest, userMsg, assistantMsg).catch(error => {
         // All mailbox preparation failures precede provider execution, including workspace resolution.
-        if (turn.origin !== 'session-message' || error instanceof ChatExecutionPreHandoffError) throw error;
+        if (turn.origin !== 'mailbox' || error instanceof ChatExecutionPreHandoffError) throw error;
         throw new ChatExecutionPreHandoffError(error);
       });
       if (turn.assertBeforeHandoff) submission.assertBeforeHandoff = turn.assertBeforeHandoff;
@@ -323,7 +325,7 @@ export class MainTurnExecution {
           finalAssistant.assistantMessageId = checkpoint;
         }
       }
-      if (!result.accepted && turn.origin === 'session-message') {
+      if (!result.accepted && turn.origin === 'mailbox') {
         // Stop or transport loss can beat the provider's acknowledgement. Only a definite
         // pre-handoff rejection below can tell the sender it is safe to retry.
         rollbackFailedTurn(assistantMsg);
@@ -344,7 +346,7 @@ export class MainTurnExecution {
       if (error instanceof ChatExecutionPreHandoffError) {
         if (!turn.assertBeforeHandoff && (turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id))) return;
         let disposition: UnsentMessageDisposition = 'discarded';
-        if (turn.origin === 'session-message') {
+        if (turn.origin === 'mailbox') {
           if (error instanceof ChatHistoryUnavailableError) disposition = 'retry-history';
           else if (error.cause instanceof SessionMessageDeferredError || error instanceof ChatHistoryReplacementBlockedError) {
             disposition = 'deferred';
@@ -577,11 +579,11 @@ export class MainTurnExecution {
     const images = expected?.images;
     if (displayContent || expected?.persistedContent || (images?.length ?? 0) > 0) {
       // A steered session message keeps its sender, as history replay decodes it.
-      const sender = decodeSessionMessage(persistedContent);
+      const sender = sessionMessageSender(persistedContent);
       const userMessage: ChatMessage = {
         id: this.deps.generateId(),
         role: 'user',
-        ...(sender ? { sessionMessage: { from: sender.from, sessionId: sender.sessionId } } : {}),
+        ...sender,
         content: persistedContent,
         displayContent,
         timestamp: Date.now(),
@@ -590,7 +592,7 @@ export class MainTurnExecution {
         ...(nativeUserMessageId ? { userMessageId: nativeUserMessageId } : {}),
       };
       this.deps.state.addMessage(userMessage);
-      if (expected && !sender) this.deps.renderer?.addPrompt(userMessage, 'steer');
+      if (expected && !sender.sessionMessage) this.deps.renderer?.addPrompt(userMessage, 'steer');
       else this.deps.renderer?.addMessage(userMessage);
     }
     echo.settle();

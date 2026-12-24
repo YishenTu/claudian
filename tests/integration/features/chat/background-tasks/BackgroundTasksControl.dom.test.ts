@@ -742,7 +742,7 @@ describe('linked sessions', () => {
     await child.ensureModel();
     const release = holdResponse(child.turns);
     const signal = new AbortController().signal;
-    await child.mailbox!.deliver({ message: { text: 'Next' }, signal });
+    await child.mailbox!.deliver({ message: { sender: { kind: 'user' }, text: 'Next' }, signal });
     listSessions([conversationRecord('child', childOf('conversation-1'))]);
     fireEvent.click(pill()!);
     fireEvent.click(within(panel()!).getByRole('button', { name: 'Stop child' }));

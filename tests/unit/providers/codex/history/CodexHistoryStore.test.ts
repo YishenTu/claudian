@@ -5,7 +5,7 @@ import type { Dirent } from 'fs';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 
-import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import {
   CodexHistoryDeadlineError,
   deriveCodexSessionsRootFromSessionPath,

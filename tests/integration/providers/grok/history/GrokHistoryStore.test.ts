@@ -12,8 +12,8 @@ import {
 } from '@test/helpers/providers/grokHistory';
 import { testDate } from '@test/helpers/testClock';
 
+import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { extractUserDisplayContent } from '@/core/prompt/promptContext';
-import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { ACPSessionNotification } from '@/providers/acp';
 import { parseGrokReplayHistory, resolveGrokReplayPromptIndex } from '@/providers/grok/history/GrokHistoryStore';
 import { parseGrokSessionNotification } from '@/providers/grok/runtime/GrokSessionNotifications';

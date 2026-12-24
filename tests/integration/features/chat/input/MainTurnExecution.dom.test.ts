@@ -6,6 +6,7 @@ import { createFixture } from '@test/helpers/ChatInputHarness';
 import { createTestSession } from '@test/helpers/ConversationPorts';
 import { useTranscriptGeometry } from '@test/helpers/dom/transcriptGeometry';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
+import { sessionMail } from '@test/helpers/features/chat/sessionMail';
 import { parseCodexSessionContent } from '@test/helpers/providers/codex/parseCodexSessionContent';
 import { testDate, testTime } from '@test/helpers/testClock';
 import { fireEvent, within } from '@testing-library/dom';
@@ -261,7 +262,7 @@ it.each(['prompt', 'off', 'always'] as const)('keeps a scrolled-up reader in pla
   fireEvent.scroll(messagesEl);
 
   const sessionHandoff = await reply(() => fixture.controller.sendSessionMessage(
-    { from: 'Sender', sessionId: 'sender', text: 'Please inspect this' },
+    sessionMail({ from: 'Sender', sessionId: 'sender', text: 'Please inspect this' }),
     { assertBeforeHandoff: () => undefined, onUnsent: () => undefined },
   ));
   expect(within(messagesEl).getByText('Please inspect this')).toBeTruthy();

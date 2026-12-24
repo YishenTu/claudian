@@ -1,6 +1,6 @@
 import { testDate, testTime } from '@test/helpers/testClock';
 
-import { encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import {
   correlatePiUserMessages,
   parsePiSessionContent,

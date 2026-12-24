@@ -140,6 +140,16 @@ it('keeps a committed switch but delivers nothing when the send is cancelled dur
   expect(h.backend.sessions).toHaveLength(0);
 });
 
+it('keeps a committed switch but delivers nothing when the send is cancelled as model controls refresh', async () => {
+  const h = await setup();
+  const cancellation = new AbortController();
+  h.refreshModelControls.mockImplementationOnce(() => cancellation.abort());
+  await expect(h.send({ model: haiku }, cancellation.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(h.repository.getSummary('recipient')?.selectedModel).toBe(haiku);
+  expect(h.runtime.mailbox!.hasPending).toBe(false);
+  expect(h.backend.sessions).toHaveLength(0);
+});
+
 it.each([{ model: opus }, { model: sonnet, reasoning: 'low' }])('honors an explicit $model after a pending user model choice', async choice => {
   const h = (await setup());
   const write = h.pauseWrite();

@@ -5,8 +5,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { buildImageAttachmentFromBase64 } from '@/core/execution/imageAttachment';
+import { decodeSessionMessage, sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import { extractUserQuery } from '@/core/prompt/promptContext';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isSessionTool } from '@/core/tools/toolNames';
 import { forEachJSONLLine } from '@/utils/jsonlFile';
@@ -895,8 +895,7 @@ function mapPiSessionEntry(
 
   if (role === 'user') {
     const content = extractTextContent(message.content ?? message.text ?? message.message);
-    const sessionMessage = decodeSessionMessage(content);
-    const displayContent = sessionMessage?.text ?? extractPiSkillDisplayContent(content);
+    const displayContent = decodeSessionMessage(content)?.text ?? extractPiSkillDisplayContent(content);
     const messageId = entry.id ?? createSyntheticPiMessageId(
       'user',
       messages.length,
@@ -908,7 +907,7 @@ function mapPiSessionEntry(
     );
     return {
       content,
-      ...(sessionMessage ? { sessionMessage: { from: sessionMessage.from, sessionId: sessionMessage.sessionId } } : {}),
+      ...sessionMessageSender(content),
       ...(displayContent ? { displayContent } : {}),
       id: messageId,
       ...(images.length > 0 ? { images } : {}),

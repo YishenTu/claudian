@@ -1,4 +1,4 @@
-import { decodeSessionMessage, encodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
+import { decodeSessionMessage, encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 
 describe('session message envelope', () => {
   it('encodes a sender-tagged envelope with an optional-reply hint', () => {

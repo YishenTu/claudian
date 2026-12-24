@@ -7,13 +7,13 @@ import {
   isSideChatCommandSupported,
 } from '@/core/commands/builtInCommands';
 import type { ProviderExecutionContext, ProviderExecutionEvent } from '@/core/execution';
+import { formatMessagePrompt, type MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import type { BrowserSelectionContext } from '@/core/prompt/browserContext';
 import type { CanvasSelectionContext } from '@/core/prompt/canvasContext';
 import type { EditorSelectionContext } from '@/core/prompt/editorContext';
 import type { ChatSettings } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderCapabilities, ProviderId, TitleGenerationService } from '@/core/providers/types';
-import { encodeSessionMessage, type MailboxMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import type { AskUserAnswers, ChatMessage, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDestination, ComposerDraft, ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
@@ -264,9 +264,10 @@ export class InputController {
       return;
     }
     await this.turns.run(signal => this.execution.run({
-      origin: 'session-message',
+      origin: 'mailbox',
+      ...(message.sender.kind === 'session' ? { sender: message.sender.session } : {}),
       displayContent: message.text,
-      request: { text: encodeSessionMessage(message), images: [], editorSelection: null, browserSelection: null, canvasSelection: null },
+      request: { text: formatMessagePrompt(message), images: [], editorSelection: null, browserSelection: null, canvasSelection: null },
       images: [],
       composerDraft: 'none',
       onUnsent: disposition => options.onUnsent(disposition),
@@ -282,7 +283,7 @@ export class InputController {
     // A turn waiting on the user's answer is not steered by another session; the message waits its turn.
     if (!this.steering.canSteer || this.deps.inlinePrompts.pendingCount > 0) return 'not-sent';
     const request: ChatTurnRequest = {
-      text: encodeSessionMessage(message), images: [], editorSelection: null, browserSelection: null, canvasSelection: null,
+      text: formatMessagePrompt(message), images: [], editorSelection: null, browserSelection: null, canvasSelection: null,
     };
     return this.steering.steerMessage(createQueuedMessage(message.text, request), 'drop', () => undefined, signal);
   }

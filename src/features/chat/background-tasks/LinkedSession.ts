@@ -39,7 +39,7 @@ export function collectLinkedSessions(host: LinkedSessionHost, conversationId: s
 
 /** The user's Stop for a linked session's main work; rejects when it has none left to stop. */
 export async function stopLinkedSession(host: LinkedSessionHost, sessionId: string): Promise<void> {
-  if (!host.sessionRuntimes.get(sessionId)?.mailbox?.stopForUser()) throw new Error('The session has no work to stop.');
+  if (!host.sessionRuntimes.get(sessionId)?.stopForUser()) throw new Error('The session has no work to stop.');
 }
 
 function creatorOf(conversation: Pick<ConversationMeta, 'origin'>): string | undefined {

@@ -2,9 +2,9 @@ import {
   buildImageAttachmentFromBase64,
   parseImageDataUri,
 } from '@/core/execution/imageAttachment';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { extractUserQuery } from '@/core/prompt/promptContext';
-import { decodeSessionMessage } from '@/core/session-tools/sessionMessageEnvelope';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { asRecord, isRecord, stringOrNull } from '@/utils/plainData';
 
@@ -46,12 +46,11 @@ function mapStoredMessage(message: StoredMessage, target?: ExecutionTarget): Cha
   if (role === 'user') {
     const rawPrompt = getJoinedTextParts(message.parts);
     const images = buildUserImages(message.parts, id);
-    const sessionMessage = decodeSessionMessage(rawPrompt);
     const promptText = extractUserQuery(rawPrompt);
     return {
       assistantMessageId: undefined,
       content: promptText,
-      ...(sessionMessage ? { sessionMessage: { from: sessionMessage.from, sessionId: sessionMessage.sessionId } } : {}),
+      ...sessionMessageSender(rawPrompt),
       id,
       ...(images.length > 0 ? { images } : {}),
       role: 'user',
