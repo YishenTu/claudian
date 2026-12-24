@@ -89,6 +89,15 @@ export const GROK_PROVIDER_ICON: ProviderIconSvg = {
   path: 'M3.25 3h4.18l4.8 6.64L17.88 3h3.17l-7.36 8.65L20.44 21h-4.18l-5.16-7.14L5.02 21H1.85l7.79-9.16L3.25 3Zm3.03 1.7 10.85 14.6h1.28L7.56 4.7H6.28Z',
 };
 
+/**
+ * Stylized bold "K" mark, pending Kiro's own brand asset.
+ * A single closed, filled path (the icon renderer fills with `currentColor`, not stroke).
+ */
+export const KIRO_PROVIDER_ICON: ProviderIconSvg = {
+  viewBox: '0 0 24 24',
+  path: 'M6 4H9V11.5L16 4H19.5L12 12L19.5 20H16L9 12.5V20H6V4Z',
+};
+
 /** Google's full-colour Antigravity mark; its ids are made unique per rendered copy. */
 export const ANTIGRAVITY_PROVIDER_ICON: ProviderIconSvg = {
   kind: 'composite',
