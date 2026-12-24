@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { normalizeImageMediaType } from '@/core/execution/imageAttachment';
+import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ExecutionPathMapper } from '@/core/process/execution-target/types';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { isWriteEditTool } from '@/core/tools/toolNames';
@@ -325,7 +326,7 @@ function parseAntigravityTranscript(
         const id = `${sessionId}:${stepId}:user`;
         const index = step.step_index;
         messages.push({
-          content, id, role: 'user', timestamp,
+          ...sessionMessageSender(content), content, id, role: 'user', timestamp,
           ...(typeof index === 'number' ? { userMessageId: encodeAntigravityPromptId(index > 0 ? antigravityStepId(index - 1) : null) } : {}),
         });
         startTurn(step, stepId, timestamp, false);
