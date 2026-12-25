@@ -97,6 +97,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+.claudian-scheduled-repeat {
+  display: inline-block;
+  margin-inline-start: 5px;
+  color: var(--text-faint);
+  vertical-align: -1.5px;
+}
+
+.claudian-scheduled-repeat svg {
+  display: block;
+  width: 11px;
+  height: 11px;
+}
+
+.claudian-scheduled-item--paused .claudian-scheduled-stamp {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.claudian-scheduled-item--paused .claudian-scheduled-title {
+  color: var(--text-muted);
+}
+
+.claudian-scheduled-item--paused .claudian-scheduled-time {
+  overflow: hidden;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+}
+
 /* The title makes room for the actions while the row is in use. */
 .claudian-scheduled-actions {
   position: absolute;
@@ -113,6 +141,10 @@
 
 .claudian-scheduled-item:is(:hover, :focus-within) .claudian-scheduled-title {
   margin-inline-end: calc(2 * var(--claudian-session-action-size));
+}
+
+.claudian-scheduled-item--repeating:is(:hover, :focus-within) :is(.claudian-scheduled-title, .claudian-scheduled-time) {
+  margin-inline-end: calc(3 * var(--claudian-session-action-size));
 }
 
 .claudian-scheduled-delete:is(:hover, :focus-visible) .claudian-session-header-icon {

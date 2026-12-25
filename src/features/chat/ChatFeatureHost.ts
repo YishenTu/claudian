@@ -12,7 +12,7 @@ import type { Profiles } from '@/core/types/Profile';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import type { ChatExecutionPersistence } from '@/features/chat/execution/ChatExecutionCoordinator';
-import type { ScheduledPrompts } from '@/features/chat/session-messaging/ScheduledMessages';
+import type { ScheduledPrompts } from '@/features/chat/session-messaging/ScheduledTasks';
 import type { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import type { ChatTab, TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';

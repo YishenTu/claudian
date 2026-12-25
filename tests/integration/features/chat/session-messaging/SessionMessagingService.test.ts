@@ -22,6 +22,7 @@ import { ProfileService } from '@/app/profiles/ProfileService';
 import { ProfileStore } from '@/app/profiles/ProfileStore';
 import type { ConversationPersistence } from '@/app/storage/ConversationPersistenceStore';
 import { type ProviderExecutionRequest } from '@/core/execution';
+import { WEEKDAYS } from '@/core/messaging/RepeatRule';
 import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { resolveHostPlatformFamily } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
@@ -34,7 +35,7 @@ import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@
 import type { Profile } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
-import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledMessages';
+import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
@@ -141,7 +142,8 @@ async function setup(options: {
       await repository.update(id, patch);
     },
     createConversation: vi.fn(async options => {
-      const created = { ...record('created'), ...(options?.projectId ? { projectId: options.projectId } : {}) };
+      const id = records.has('created') ? `created-${records.size}` : 'created';
+      const created = { ...record(id), ...(options?.projectId ? { projectId: options.projectId } : {}) };
       records.set(created.id, created);
       return created;
     }),
@@ -2063,5 +2065,172 @@ describe('messages sent at a set time', () => {
       expect(Notice).not.toHaveBeenCalled();
       expect(h.backend.sessions).toHaveLength(0);
     });
+  });
+});
+
+describe('repeating tasks', () => {
+  // A run is at a whole minute, and the days between runs follow the local calendar.
+  const start = testDate();
+  start.setHours(12, 0, 0, 0);
+  const onDay = (days: number, hours: number) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + days, hours).toISOString();
+  const everyDay = { days: WEEKDAYS, time: '13:00' };
+  const daily: ScheduledPromptDraft = { title: 'Daily review', recipientId: 'recipient', text: 'Review today', repeat: everyDay };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: start });
+    vi.mocked(Notice).mockClear();
+    setLocale('en');
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  type Harness = Awaited<ReturnType<typeof setup>>;
+  const until = (time: string) => vi.advanceTimersByTimeAsync(Date.parse(time) - Date.now());
+  const sendUntil = async (h: Harness, time: string, session = 'recipient') => {
+    const sent = h.backend.nextRequest(() => true);
+    await until(time);
+    await sent;
+    h.backend.latest.complete();
+    await h.pool.get(session)!.turns.drain();
+  };
+  const prompts = (h: Harness) => h.backend.sessions.flatMap(session => session.requests).map(requestText);
+  const runs = (h: Harness) => h.host.storage.mailbox.scheduled.map(({ at }) => at);
+  const listed = (h: Harness) => h.service.scheduledPrompts.list().map(({ title, at }) => [title, at]);
+
+  it('continues the same session each time, keeping exactly one next run', async () => {
+    const h = await setup();
+    await h.service.scheduledPrompts.save(daily);
+    expect(runs(h)).toEqual([onDay(0, 13)]);
+    await sendUntil(h, onDay(0, 13));
+    expect(runs(h)).toEqual([onDay(1, 13)]);
+    await sendUntil(h, onDay(1, 13));
+    expect(runs(h)).toEqual([onDay(2, 13)]);
+    expect(prompts(h)).toEqual(['Review today', 'Review today']);
+    expect(listed(h)).toEqual([['Daily review', onDay(2, 13)]]);
+    expect(Notice).not.toHaveBeenCalled();
+  });
+
+  it('starts a new session each time when an agent sets it up, first on a day it repeats on', async () => {
+    const h = await setup();
+    const tomorrow = WEEKDAYS[new Date(onDay(1, 13)).getDay()];
+    expect(await h.binding.port.create({ title: 'Digest', text: 'Sum up my notes', at: onDay(0, 13), repeatDays: [tomorrow] }, signal()))
+      .toEqual({ status: 'scheduled', at: onDay(1, 13) });
+    await sendUntil(h, onDay(1, 13), 'created');
+    const second = h.backend.nextRequest(() => true);
+    await until(onDay(8, 13));
+    await second;
+    h.backend.latest.complete();
+    const sessions = await Promise.all(vi.mocked(h.host.createConversation).mock.results.map(async ({ value }) => (await value).id));
+    expect(new Set(sessions).size).toBe(2);
+    await Promise.all(sessions.map(id => h.pool.get(id)!.turns.drain()));
+    expect(h.backend.sessions.map(session => session.requests.map(requestText))).toEqual([['Sum up my notes'], ['Sum up my notes']]);
+    expect(listed(h)).toEqual([['Digest', onDay(15, 13)]]);
+  });
+
+  it('keeps the first day an agent chose when the task is changed or paused before it', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    expect(await h.binding.port.create({ title: 'Report', text: 'Write the report', at: onDay(14, 13), repeatDays: WEEKDAYS }, signal()))
+      .toEqual({ status: 'scheduled', at: onDay(14, 13) });
+    const [{ id, repeat }] = scheduledPrompts.list();
+    scheduledPrompts.setPaused(id, true);
+    scheduledPrompts.setPaused(id, false);
+    expect(runs(h)).toEqual([onDay(14, 13)]);
+    await scheduledPrompts.save({ ...daily, title: 'Daily report', repeat: { ...repeat!, time: '08:00' } }, id);
+    expect(listed(h)).toEqual([['Daily report', onDay(14, 8)]]);
+  });
+
+  it('reports a run that cannot be sent and tries again the next time', async () => {
+    const h = await setup();
+    await h.service.scheduledPrompts.save(daily);
+    await h.repository.setArchived('recipient', true);
+    await until(onDay(0, 13));
+    expect(Notice).toHaveBeenCalledTimes(1);
+    expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Daily review” could not be sent.'));
+    expect(runs(h)).toEqual([onDay(1, 13)]);
+    await h.repository.setArchived('recipient', false);
+    await sendUntil(h, onDay(1, 13));
+    expect(prompts(h)).toEqual(['Review today']);
+  });
+
+  it('skips only the runs missed while Obsidian was closed, without a notice', async () => {
+    const h = await setup();
+    await h.service.scheduledPrompts.save(daily);
+    vi.setSystemTime(new Date(onDay(2, 15)));
+    await h.service.resumeDelivery();
+    expect(h.backend.sessions).toHaveLength(0);
+    expect(Notice).not.toHaveBeenCalled();
+    expect(runs(h)).toEqual([onDay(3, 13)]);
+  });
+
+  it('still sends a run that is a few minutes late when it follows one missed the day before', async () => {
+    const h = await setup();
+    await h.service.scheduledPrompts.save(daily);
+    vi.setSystemTime(new Date(Date.parse(onDay(1, 13)) + 5 * 60_000));
+    const sent = h.backend.nextRequest(() => true);
+    await h.service.resumeDelivery();
+    await sent;
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    expect(prompts(h)).toEqual(['Review today']);
+    expect(runs(h)).toEqual([onDay(2, 13)]);
+  });
+
+  it('plans the next run at launch when Obsidian closed before it could', async () => {
+    const h = await setup();
+    await h.service.scheduledPrompts.save(daily);
+    h.host.storage.mailbox.remove(h.host.storage.mailbox.scheduled.map(({ id }) => id));
+    await h.service.resumeDelivery();
+    expect(runs(h)).toEqual([onDay(0, 13)]);
+  });
+
+  it('sends nothing while paused, and continues with the next run after that', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    await scheduledPrompts.save(daily);
+    const [{ id }] = scheduledPrompts.list();
+    scheduledPrompts.setPaused(id, true);
+    // Neither an edit nor a launch resumes it.
+    await scheduledPrompts.save({ ...daily, text: 'Review the week' }, id);
+    await h.service.resumeDelivery();
+    expect(runs(h)).toEqual([]);
+    expect(listed(h)).toEqual([['Daily review', null]]);
+    await until(onDay(1, 15));
+    scheduledPrompts.setPaused(id, false);
+    expect(runs(h)).toEqual([onDay(2, 13)]);
+    await sendUntil(h, onDay(2, 13));
+    expect(prompts(h)).toEqual(['Review the week']);
+  });
+
+  it('runs once more on request and keeps its schedule', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    await scheduledPrompts.save(daily);
+    const sent = h.backend.nextRequest(() => true);
+    scheduledPrompts.sendNow(scheduledPrompts.list()[0].id);
+    await sent;
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    expect(prompts(h)).toEqual(['Review today']);
+    await sendUntil(h, onDay(0, 13));
+    expect(prompts(h)).toEqual(['Review today', 'Review today']);
+    expect(listed(h)).toEqual([['Daily review', onDay(1, 13)]]);
+  });
+
+  it('becomes repeating and back when edited, and ends when deleted', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    const once: ScheduledPromptDraft = { title: 'Review', recipientId: 'recipient', text: 'Review today', at: onDay(0, 18) };
+    await scheduledPrompts.save(once);
+    await scheduledPrompts.save({ ...daily, title: 'Review' }, scheduledPrompts.list()[0].id);
+    expect(listed(h)).toEqual([['Review', onDay(0, 13)]]);
+    expect(runs(h)).toEqual([onDay(0, 13)]);
+    await scheduledPrompts.save(once, scheduledPrompts.list()[0].id);
+    expect(scheduledPrompts.list()).toMatchObject([{ title: 'Review', at: onDay(0, 18) }]);
+    expect(h.host.storage.repeatingTasks.read()).toEqual([]);
+
+    await scheduledPrompts.save(daily, scheduledPrompts.list()[0].id);
+    scheduledPrompts.remove(scheduledPrompts.list()[0].id);
+    expect(listed(h)).toEqual([]);
+    await until(onDay(2, 15));
+    expect(runs(h)).toEqual([]);
+    expect(h.backend.sessions).toHaveLength(0);
   });
 });

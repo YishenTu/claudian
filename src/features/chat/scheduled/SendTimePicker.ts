@@ -1,22 +1,44 @@
-import { type Keymap, Scope } from 'obsidian';
+import { type Keymap, Scope, setIcon } from 'obsidian';
 
+import { dayOf, nextRun, type RepeatRule, timeOfDay, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
 import { drawPostageStamp } from '@/features/chat/scheduled/postageStamp';
-import { atMinutes, formatDate, formatSendTime, formatTime, localDay, minutesOf } from '@/features/chat/scheduled/scheduleDates';
+import {
+  atMinutes,
+  formatDate,
+  formatRepeat,
+  formatSendTime,
+  formatTime,
+  formatWeekday,
+  localDay,
+  minutesOf,
+  WEEK,
+} from '@/features/chat/scheduled/scheduleDates';
 import { t } from '@/i18n/i18n';
 
 const DAYS_SHOWN = 7;
 const SLIDER_STEP_MINUTES = 15;
 
-const pad = (value: number) => String(value).padStart(2, '0');
-const toDateInput = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-const toTimeInput = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** Once, or at the same time on some weekdays. */
+type SendTime =
+  | { readonly mode: 'once'; readonly at: Date }
+  | { readonly mode: 'repeat'; readonly rule: RepeatRule };
+
+/** The part of the popover that differs between the modes. */
+interface ModeControls {
+  readonly mode: SendTime['mode'];
+  readonly days: readonly { readonly button: HTMLButtonElement; isChosen(): boolean }[];
+  /** Shows the date to change it, or the next run. */
+  presentDate(): void;
+}
 
 interface OpenPopover {
   readonly el: HTMLElement;
-  readonly days: readonly { readonly date: Date; readonly button: HTMLButtonElement }[];
+  readonly modes: readonly { readonly mode: SendTime['mode']; readonly button: HTMLButtonElement }[];
+  readonly stripEl: HTMLElement;
   readonly slider: HTMLInputElement;
   readonly time: HTMLInputElement;
-  readonly date: HTMLInputElement;
+  readonly dateRowEl: HTMLElement;
+  controls: ModeControls | null;
   /** Regains focus when the popover closes from inside. */
   readonly trigger: HTMLElement;
   removeOutsideListener(): void;
@@ -25,6 +47,7 @@ interface OpenPopover {
 /** The send time as a letter shows it: written on its line and on its stamp. Either opens a small popover to change it. */
 export class SendTimePicker {
   private open: OpenPopover | null = null;
+  private sendTime: SendTime;
   private readonly scope = new Scope();
   private readonly textButton: HTMLButtonElement;
   private readonly stampButton: HTMLButtonElement;
@@ -36,12 +59,14 @@ export class SendTimePicker {
     readonly labelEl: HTMLElement;
     /** Holds the stamp, and the popover under it. */
     readonly stampHostEl: HTMLElement;
-    value: Date;
+    readonly at: Date;
+    readonly repeat?: RepeatRule;
     /** Days that already have prompts are marked. */
     readonly busyDays: ReadonlySet<number>;
     onChange(): void;
   }) {
-    const { rowEl, labelEl, stampHostEl } = options;
+    const { rowEl, labelEl, stampHostEl, at, repeat } = options;
+    this.sendTime = repeat ? { mode: 'repeat', rule: repeat } : { mode: 'once', at };
     this.textButton = rowEl.createEl('button', {
       cls: 'claudian-letter-field',
       attr: { type: 'button', id: `${labelEl.id}-value`, 'aria-labelledby': `${labelEl.id} ${labelEl.id}-value` },
@@ -61,8 +86,13 @@ export class SendTimePicker {
     this.present(false);
   }
 
-  get value(): Date {
-    return this.options.value;
+  /** The send time, or the next run of a repeating task. */
+  get at(): Date {
+    return this.sendTime.mode === 'once' ? this.sendTime.at : nextRun(this.sendTime.rule);
+  }
+
+  get repeat(): RepeatRule | undefined {
+    return this.sendTime.mode === 'repeat' ? this.sendTime.rule : undefined;
   }
 
   /** Marks the written time as the field an error is about. */
@@ -84,26 +114,20 @@ export class SendTimePicker {
   }
 
   private show(trigger: HTMLElement): void {
-    const { labelEl, stampHostEl, busyDays, keymap } = this.options;
+    const { labelEl, stampHostEl, keymap } = this.options;
     const nameId = `${labelEl.id}-popover`;
     const el = stampHostEl.createDiv({ cls: 'claudian-letter-popover', attr: { role: 'dialog', 'aria-labelledby': nameId } });
     // Hidden, since Obsidian would show an `aria-label` as a tooltip over the popover.
     el.createSpan({ cls: 'claudian-hidden', text: t('chat.scheduled.sendTime'), attr: { id: nameId } });
-    const strip = el.createDiv({ cls: 'claudian-letter-days' });
-    const today = new Date();
-    const days = Array.from({ length: DAYS_SHOWN }, (_, offset) => {
-      const date = localDay(today, offset);
-      const isBusy = busyDays.has(date.getTime());
-      const full = formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' });
-      const button = strip.createEl('button', {
-        cls: isBusy ? 'claudian-letter-day claudian-letter-day--busy' : 'claudian-letter-day',
-        attr: { type: 'button', 'aria-label': isBusy ? t('chat.scheduled.busyDay', { day: full }) : full },
-      });
-      button.createSpan({ text: formatDate(date, { weekday: 'short' }) });
-      button.createSpan({ cls: 'claudian-letter-day-number', text: String(date.getDate()) });
-      button.addEventListener('click', () => this.change(atMinutes(date, minutesOf(this.value))));
-      return { date, button };
+    const modesEl = el.createDiv({ cls: 'claudian-letter-modes' });
+    const modes = (['once', 'repeat'] as const).map((mode) => {
+      const button = modesEl.createEl('button', { cls: 'claudian-letter-mode', attr: { type: 'button' } });
+      if (mode === 'repeat') setIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), 'repeat');
+      button.createSpan({ text: t(`chat.scheduled.${mode}`) });
+      button.addEventListener('click', () => this.switchMode(mode));
+      return { mode, button };
     });
+    const stripEl = el.createDiv({ cls: 'claudian-letter-days' });
 
     const timeRow = el.createDiv({ cls: 'claudian-letter-popover-row' });
     const slider = timeRow.createEl('input', {
@@ -112,22 +136,15 @@ export class SendTimePicker {
         'aria-label': t('chat.scheduled.timeOfDay'),
       },
     });
-    slider.addEventListener('input', () => this.change(atMinutes(this.value, slider.valueAsNumber), 'dragging'));
-    slider.addEventListener('change', () => this.change(atMinutes(this.value, slider.valueAsNumber)));
+    slider.addEventListener('input', () => this.changeMinutes(slider.valueAsNumber, 'dragging'));
+    slider.addEventListener('change', () => this.changeMinutes(slider.valueAsNumber));
     const time = timeRow.createEl('input', { attr: { type: 'time', 'aria-label': t('chat.scheduled.time') } });
     time.addEventListener('change', () => {
       const [hours, minutes] = time.value.split(':').map(Number);
-      if (Number.isInteger(minutes)) this.change(atMinutes(this.value, hours * 60 + minutes));
+      if (Number.isInteger(minutes)) this.changeMinutes(hours * 60 + minutes);
     });
 
-    const dateRow = el.createDiv({ cls: 'claudian-letter-popover-row claudian-letter-popover-row--date' });
-    const dateLabel = dateRow.createEl('label', { text: t('chat.scheduled.date') });
-    const date = dateRow.createEl('input', { attr: { type: 'date', min: toDateInput(today), id: `${this.textButton.id}-date` } });
-    dateLabel.htmlFor = date.id;
-    date.addEventListener('change', () => {
-      const [year, month, day] = date.value.split('-').map(Number);
-      if (day) this.change(atMinutes(new Date(year, month - 1, day), minutesOf(this.value)));
-    });
+    const dateRowEl = el.createDiv({ cls: 'claudian-letter-popover-row claudian-letter-popover-row--date' });
 
     const doc = stampHostEl.ownerDocument;
     const isInside = (node: Node | null) =>
@@ -141,37 +158,115 @@ export class SendTimePicker {
       if (next && !isInside(next)) this.close(false);
     });
     this.open = {
-      el, days, slider, time, date, trigger,
+      el, modes, stripEl, slider, time, dateRowEl, trigger, controls: null,
       removeOutsideListener: () => doc.removeEventListener('pointerdown', onPointerDown, true),
     };
     keymap.pushScope(this.scope);
     trigger.setAttribute('aria-expanded', 'true');
     this.presentPopover();
-    (days.find(day => day.button.getAttribute('aria-pressed') === 'true')?.button ?? date).focus();
+    const chosen = this.open.controls?.days.find(day => day.isChosen())?.button;
+    (chosen ?? time).focus();
   }
 
-  private change(value: Date, phase: 'dragging' | 'settled' = 'settled'): void {
-    this.options.value = value;
+  /** Repeating starts on the day that was chosen; going back takes the next run's day. */
+  private switchMode(mode: SendTime['mode']): void {
+    const { at, sendTime } = this;
+    if (mode === sendTime.mode) return;
+    if (mode === 'once') return this.change({ mode, at });
+    const rule = { days: [WEEKDAYS[at.getDay()]], time: timeOfDay(at) };
+    // Within a week the weekday says it all, and a first day would hold back days added before it.
+    this.change({ mode, rule: dayOf(nextRun(rule)) < dayOf(at) ? { ...rule, from: dayOf(at) } : rule });
+  }
+
+  private changeMinutes(minutes: number, phase?: 'dragging'): void {
+    const at = atMinutes(this.at, minutes);
+    this.change(this.sendTime.mode === 'once' ? { mode: 'once', at }
+      : { mode: 'repeat', rule: { ...this.sendTime.rule, time: timeOfDay(at) } }, phase);
+  }
+
+  private toggleDay(day: Weekday): void {
+    if (this.sendTime.mode !== 'repeat') return;
+    const { rule } = this.sendTime;
+    const days = WEEK.filter(item => (item === day) !== rule.days.includes(item));
+    // The last day stays chosen, since a task without one would never run.
+    if (days.length) this.change({ mode: 'repeat', rule: { ...rule, days } });
+  }
+
+  private change(sendTime: SendTime, phase: 'dragging' | 'settled' = 'settled'): void {
+    this.sendTime = sendTime;
     this.present(phase === 'settled');
     this.options.onChange();
   }
 
   /** Only a settled choice stamps the letter; the slider redraws many times a second. */
   private present(stamped: boolean): void {
-    this.textButton.setText(formatSendTime(this.value));
-    drawPostageStamp(this.stampButton, this.value);
+    const { at, repeat } = this;
+    this.textButton.empty();
+    if (repeat) setIcon(this.textButton.createSpan({ cls: 'claudian-letter-repeat', attr: { 'aria-hidden': 'true' } }), 'repeat');
+    this.textButton.createSpan({ text: repeat ? formatRepeat(repeat) : formatSendTime(at) });
+    drawPostageStamp(this.stampButton, at, repeat !== undefined);
     this.stampButton.toggleClass('claudian-letter-stamp--stamped', stamped);
     this.presentPopover();
   }
 
   private presentPopover(): void {
-    const { open, value } = this;
+    const { open, at } = this;
     if (!open) return;
-    const day = localDay(value).getTime();
-    for (const { date, button } of open.days) button.setAttribute('aria-pressed', String(date.getTime() === day));
-    open.slider.value = String(minutesOf(value));
-    open.slider.setAttribute('aria-valuetext', formatTime(value));
-    open.time.value = toTimeInput(value);
-    open.date.value = toDateInput(value);
+    const { mode } = this.sendTime;
+    if (open.controls?.mode !== mode) {
+      open.stripEl.empty();
+      open.dateRowEl.empty();
+      open.controls = mode === 'once' ? this.buildDates(open) : this.buildWeekdays(open);
+    }
+    for (const item of open.modes) item.button.setAttribute('aria-pressed', String(item.mode === mode));
+    for (const day of open.controls.days) day.button.setAttribute('aria-pressed', String(day.isChosen()));
+    open.controls.presentDate();
+    open.slider.value = String(minutesOf(at));
+    open.slider.setAttribute('aria-valuetext', formatTime(at));
+    open.time.value = timeOfDay(at);
+  }
+
+  private buildDates({ stripEl, dateRowEl }: OpenPopover): ModeControls {
+    const { busyDays } = this.options;
+    const today = new Date();
+    const changeDay = (day: Date) => this.change({ mode: 'once', at: atMinutes(day, minutesOf(this.at)) });
+    const days = Array.from({ length: DAYS_SHOWN }, (_, offset) => {
+      const date = localDay(today, offset);
+      const isBusy = busyDays.has(date.getTime());
+      const full = formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' });
+      const button = stripEl.createEl('button', {
+        cls: isBusy ? 'claudian-letter-day claudian-letter-day--busy' : 'claudian-letter-day',
+        attr: { type: 'button', 'aria-label': isBusy ? t('chat.scheduled.busyDay', { day: full }) : full },
+      });
+      button.createSpan({ text: formatDate(date, { weekday: 'short' }) });
+      button.createSpan({ cls: 'claudian-letter-day-number', text: String(date.getDate()) });
+      button.addEventListener('click', () => changeDay(date));
+      return { button, isChosen: () => date.getTime() === localDay(this.at).getTime() };
+    });
+    const label = dateRowEl.createEl('label', { text: t('chat.scheduled.date') });
+    const input = dateRowEl.createEl('input', { attr: { type: 'date', min: dayOf(today), id: `${this.textButton.id}-date` } });
+    label.htmlFor = input.id;
+    input.addEventListener('change', () => {
+      const [year, month, day] = input.value.split('-').map(Number);
+      if (day) changeDay(new Date(year, month - 1, day));
+    });
+    return { mode: 'once', days, presentDate: () => { input.value = dayOf(this.at); } };
+  }
+
+  private buildWeekdays({ stripEl, dateRowEl }: OpenPopover): ModeControls {
+    const days = WEEK.map((day) => {
+      const button = stripEl.createEl('button', {
+        cls: 'claudian-letter-day claudian-letter-day--weekly', text: formatWeekday(day, 'short'),
+        attr: { type: 'button', 'aria-label': formatWeekday(day, 'long') },
+      });
+      button.addEventListener('click', () => this.toggleDay(day));
+      return { button, isChosen: () => !!this.repeat?.days.includes(day) };
+    });
+    dateRowEl.createSpan({ text: t('chat.scheduled.next') });
+    const nextEl = dateRowEl.createSpan({ cls: 'claudian-letter-next' });
+    return {
+      mode: 'repeat', days,
+      presentDate: () => nextEl.setText(formatDate(this.at, { weekday: 'long', month: 'short', day: 'numeric' })),
+    };
   }
 }

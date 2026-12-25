@@ -55,6 +55,17 @@ it('keeps a timed message out of its recipient\'s queue until it is saved again 
   expect(laptop.load('recipient')).toEqual([waiting('sooner', 2)]);
 });
 
+it('leaves out a repeating run without the title that lists it for the user', () => {
+  const { file, laptop } = setup();
+  const run = {
+    id: 'run', recipientId: 'recipient', at: testTime({ minutes: 30 }), title: 'Daily review', taskId: 'review',
+    message: { sender: { kind: 'user' as const }, text: 'Review today' },
+  };
+  laptop.save(run);
+  writeFileSync(file, JSON.stringify([run, { ...run, id: 'untitled', title: undefined }]));
+  expect(laptop.scheduled).toEqual([run]);
+});
+
 it('honors a message deleted from the file by hand', () => {
   const { file, laptop } = setup();
   laptop.save(waiting('kept', 1));

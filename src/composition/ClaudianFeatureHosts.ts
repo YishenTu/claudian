@@ -26,7 +26,7 @@ import type { ChatFeatureHost, ChatProjects, ChatSessionRuntimes } from '@/featu
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
-import type { ScheduledPrompts } from '@/features/chat/session-messaging/ScheduledMessages';
+import type { ScheduledPrompts } from '@/features/chat/session-messaging/ScheduledTasks';
 import type { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import type { ZenModeSource } from '@/features/chat/zen/types';

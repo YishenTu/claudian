@@ -73,7 +73,7 @@ function postmark(id: string, ink: 'letter' | 'paper'): string {
     + `<g class="claudian-stamp-ink" filter="url(#${id}-worn)"><circle cx="42" cy="46" r="31" stroke-width="1.8"/><circle cx="42" cy="46" r="22" stroke-width=".9"/>${waves}</g>`
     + `<path id="${arc}" d="M17.8 46a24.2 24.2 0 0 1 48.4 0" fill="none"/>`
     + `<text font-size="5.6" font-weight="700" letter-spacing="1.7"><textPath href="#${arc}" startOffset="50%">CLAUDIAN</textPath></text>`
-    + '<text x="42" y="74.2" font-size="5.5">★</text>'
+    + '<text x="42" y="74.2" font-size="5.5" data-part="mark"/>'
     + '<text x="42" y="38.4" font-size="6.6" font-weight="700" letter-spacing=".5" data-part="day"/>'
     + '<text x="42" y="50.4" font-size="12.6" font-weight="750" letter-spacing="-.3" data-part="time"/>'
     + '<text x="42" y="58.8" font-size="6.6" font-weight="700" letter-spacing=".4" data-part="date"/></g>';
@@ -113,10 +113,10 @@ export function drawTaskStamp(container: HTMLElement, date: Date): void {
 }
 
 /**
- * Draws a postage stamp for the time: its picture shows that time of day, and its postmark says when.
+ * Draws a postage stamp for the time: its picture shows that time of day, and its postmark says when and whether it repeats.
  * Decorative; the time is in text beside it.
  */
-export function drawPostageStamp(container: HTMLElement, date: Date): void {
+export function drawPostageStamp(container: HTMLElement, date: Date, repeats = false): void {
   const id = `claudian-stamp-${nextStampId++}`;
   const { defs, art } = drawPaper(id, date, PAPER);
   const stamp = mountStamp(container, '0 0 146 104', `<defs>${defs}`
@@ -131,6 +131,7 @@ export function drawPostageStamp(container: HTMLElement, date: Date): void {
     + `<text class="claudian-stamp-caption claudian-stamp-caption--end" x="${PICTURE.x + PICTURE.width - 1}" y="${PAPER.y + PAPER.height - 6.6}" font-size="7.5" font-weight="700">1</text></g>`
     + `<g mask="url(#${id}-off)">${postmark(id, 'letter')}</g><g clip-path="url(#${id}-on)">${postmark(id, 'paper')}</g>`);
   const text = {
+    mark: repeats ? '↻' : '★',
     day: formatDate(date, { weekday: 'short' }).toLocaleUpperCase(),
     time: formatTime(date),
     date: formatDate(date, { day: 'numeric', month: 'short' }).toLocaleUpperCase(),
