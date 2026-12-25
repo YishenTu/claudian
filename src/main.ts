@@ -386,6 +386,7 @@ export default class ClaudianPlugin extends Plugin {
       getHost: () => this.chatHost,
       getActiveConversationId: () => this.views.getInputFocusView(this.zenMode.getActiveLeaf())?.getActiveTab()?.conversationId ?? null,
       refreshModelControls: providerId => this.chatViews.refreshModelSelector(providerId),
+      onScheduledChanged: () => this.chatViews.notifyConversationListChanged(),
     });
     this.api = createClaudianAPI(
       this.sessionMessaging,

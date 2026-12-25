@@ -16,16 +16,19 @@ export interface SessionSurfaceNavigation {
   contentExists(contentPath: string): boolean;
 }
 
+/** What both presentations list: active sessions, archived ones, or prompts waiting for their time. */
+export type SessionListView = 'sessions' | 'archived' | 'scheduled';
+
 /**
  * What the history dropdown and the session sidebar share: one session browser
- * (selection, inline rename, metadata popover), the archive view, re-rendering
+ * (selection, inline rename, metadata popover), the list they show, re-rendering
  * after the user changes a list, and first-render profiling. `SessionManagerSurface` owns it.
  */
 export interface SessionSurfaceShared {
   readonly browser: SessionBrowser;
-  isArchiveView(): boolean;
-  /** Switches both presentations between active and archived sessions. */
-  setArchiveView(isArchiveView: boolean): void;
+  getView(): SessionListView;
+  /** Switches both presentations to another list. */
+  setView(view: SessionListView): void;
   /**
    * Marks both presentations stale and re-renders whichever is showing now, for a change the user just made in
    * the list (a group expanded, a rename finished). Changes from elsewhere go through the surface's coalesced

@@ -3,6 +3,12 @@
   position: static;
 }
 
+/* Its two buttons keep the spacing of the row they are in. */
+.claudian-history-container {
+  display: flex;
+  gap: 12px;
+}
+
 /*
  * One icon system for every sidebar row: leading glyphs sit in an icon-size slot at the
  * inline inset, so labels after them share one x; trailing controls are action-size
@@ -97,6 +103,7 @@
 
 .claudian-session-new-control,
 .claudian-session-search-control,
+.claudian-session-scheduled-control,
 .claudian-session-archive-control {
   display: flex;
   align-items: center;
@@ -116,6 +123,8 @@
 .claudian-session-new-control:focus-visible,
 .claudian-session-search-control:hover,
 .claudian-session-search-control:focus-visible,
+.claudian-session-scheduled-control:hover,
+.claudian-session-scheduled-control:focus-visible,
 .claudian-session-archive-control:hover,
 .claudian-session-archive-control:focus-visible {
   background: var(--background-modifier-hover);
@@ -978,6 +987,10 @@ body.theme-dark .claudian-session-metadata-popover {
   gap: var(--claudian-session-action-gap);
   padding-inline-end: 6px;
   border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.claudian-history-search-bar[hidden] {
+  display: none;
 }
 
 .claudian-history-search-bar .claudian-session-search-field {

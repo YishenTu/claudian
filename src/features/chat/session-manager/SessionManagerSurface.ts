@@ -3,7 +3,7 @@ import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { HistoryDropdown } from '@/features/chat/session-manager/HistoryDropdown';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionSidebar } from '@/features/chat/session-manager/SessionSidebar';
-import type { SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
+import type { SessionListView, SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import {
   cancelScheduledAnimationFrame,
@@ -28,7 +28,7 @@ export interface SessionManagerSurfaceDeps {
 /**
  * The view's session manager: the compact history dropdown and the wide
  * session sidebar over one shared session browser. It owns what both share —
- * the browser, the archive view, invalidation, and Escape — and routes the
+ * the browser, the list on show, invalidation, and Escape — and routes the
  * layout's lifecycle to the presentation that is showing. Changes from outside
  * the lists (sessions, tabs, settings) re-present at most once per frame.
  */
@@ -38,11 +38,11 @@ export class SessionManagerSurface {
   private readonly sidebar: SessionSidebar;
 
   /**
-   * One archive view serves both presentations: archive chosen in the sidebar
-   * is still showing when the dropdown next opens after leaving wide, and vice
-   * versa. Leaving it requires the presentation's own Sessions/New control.
+   * One list serves both presentations: archive chosen in the sidebar is still
+   * showing when the dropdown next opens after leaving wide, and vice versa.
+   * Leaving it requires the presentation's own Sessions/New control.
    */
-  private isArchiveView = false;
+  private view: SessionListView = 'sessions';
   private hasRenderedList = false;
   /**
    * The element whose window paces refreshes, so a popped-out view refreshes on its own frames (a menu lent to
@@ -59,8 +59,8 @@ export class SessionManagerSurface {
     });
     const shared = {
       browser: this.browser,
-      isArchiveView: () => this.isArchiveView,
-      setArchiveView: (isArchiveView: boolean) => this.setArchiveView(isArchiveView),
+      getView: () => this.view,
+      setView: (view: SessionListView) => this.setView(view),
       rerender: () => this.rerender(),
       profileListRender: (render: () => void) => this.profileListRender(render),
     };
@@ -173,12 +173,16 @@ export class SessionManagerSurface {
     this.dropdown.dispose();
   }
 
-  /** Switches between active and archived sessions; the switch always ends search. */
-  private setArchiveView(isArchiveView: boolean): void {
-    if (this.isArchiveView === isArchiveView) return;
+  /** Switches to another list; the switch always ends search. */
+  private setView(view: SessionListView): void {
+    if (this.view === view) return;
+    if (view === 'scheduled') {
+      this.browser.cancelInlineRename();
+      this.browser.clearSelection();
+    }
     this.sidebar.discardSearch();
     this.dropdown.discardSearch();
-    this.isArchiveView = isArchiveView;
+    this.view = view;
     this.dropdown.markDirty();
     this.sidebar.markDirty();
     if (this.deps.isWide()) this.sidebar.render();

@@ -9,6 +9,7 @@
 @import url("./components/tabs.css");
 @import url("./components/history.css");
 @import url("./components/session-projects.css");
+@import url("./components/scheduled-list.css");
 @import url("./components/live-sort.css");
 @import url("./components/messages.css");
 @import url("./components/nav-sidebar.css");
@@ -49,6 +50,8 @@
 /* Modals */
 @import url("./modals/fork-target.css");
 @import url("./modals/projects.css");
+@import url("./modals/scheduled-letter.css");
+@import url("./modals/letter-drawer.css");
 
 /* Settings */
 @import url("./settings/base.css");

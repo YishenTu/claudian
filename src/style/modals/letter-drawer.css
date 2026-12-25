@@ -1,0 +1,474 @@
+/*
+ * The letter's recipient: New session or Existing session. The second opens a drawer of envelopes, where the session
+ * panel's sections and projects are tabbed dividers. Each piece overlaps the one before it, so its top edge shows.
+ */
+
+/* Laid out on the letter itself, under To and clear of the stamp, so it never hangs over the letter's edge. */
+.claudian-letter-row > .claudian-letter-picker > .claudian-letter-recipient {
+  position: static;
+}
+
+.claudian-letter .claudian-letter-picker .claudian-letter-recipient > .claudian-toolbar-popover {
+  /* Envelopes are cream paper in both themes, so what is on them is always dark ink. */
+  --claudian-envelope: #f4eddc;
+  --claudian-envelope-edge: #d8ceb8;
+  --claudian-envelope-ink: #352c52;
+  --claudian-brand-codex: #4f8f86;
+  --claudian-brand-opencode: #6f6a80;
+  --claudian-brand-pi: #3f5f8a;
+  --claudian-brand-grok: #4a4a5c;
+
+  top: 88px;
+  inset-inline-start: 12px;
+  width: min(378px, calc(100% - 24px));
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100% - 100px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.claudian-recipient-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 5px;
+}
+
+.claudian-recipient-tabs button.claudian-recipient-tab,
+.claudian-recipient-tabs button.claudian-recipient-tab:is(:hover, :focus, :focus-visible, :active) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: auto;
+  padding: 10px 8px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.claudian-recipient-tabs.claudian-recipient-tabs--compact button.claudian-recipient-tab {
+  flex-direction: row;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.claudian-recipient-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-recipient-art {
+  width: 120px;
+  height: 66px;
+  opacity: 0.75;
+}
+
+.claudian-recipient-tabs--compact .claudian-recipient-art {
+  flex: 0 0 auto;
+  width: 29px;
+  height: 16px;
+  /* The picture's own side margins would push its label away. */
+  margin-inline: -5px;
+}
+
+.claudian-recipient-tab:is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"]) .claudian-recipient-art {
+  opacity: 1;
+}
+
+.claudian-recipient-tabs:not(.claudian-recipient-tabs--compact) .claudian-recipient-tab:hover .claudian-recipient-art {
+  transform: translateY(-2px);
+}
+
+.claudian-recipient-tabs button.claudian-recipient-tab:hover {
+  color: var(--text-normal);
+}
+
+.claudian-recipient-tabs button.claudian-recipient-tab:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.claudian-recipient-tabs button.claudian-recipient-tab:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-session-drawer {
+  display: flex;
+  flex: 0 1 100vh;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.claudian-session-drawer[hidden],
+.claudian-session-drawer [hidden] {
+  display: none;
+}
+
+.claudian-session-drawer .claudian-history-search-bar {
+  display: flex;
+  flex: 0 0 34px;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 8px 0 13px;
+  border: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  background: none;
+}
+
+.claudian-session-drawer .claudian-session-search-field {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+
+.claudian-session-drawer input.claudian-session-search-input[type="search"],
+.claudian-session-drawer input.claudian-session-search-input[type="search"]:is(:hover, :focus, :active) {
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-session-drawer .claudian-session-search-input::placeholder {
+  color: var(--text-faint);
+}
+
+.claudian-session-drawer .claudian-history-search-clear,
+.claudian-session-drawer .claudian-history-search-clear:is(:hover, :focus, :active) {
+  display: flex;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.claudian-session-drawer .claudian-history-search-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-session-drawer .claudian-history-menu-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.claudian-session-drawer .claudian-history-list {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 0;
+  max-height: none;
+  padding: 8px 12px 14px;
+  overflow: hidden auto;
+}
+
+.claudian-session-drawer .claudian-history-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* An envelope, with a stamp in the color of its session's provider. */
+.claudian-session-drawer .claudian-history-item {
+  --text-normal: var(--claudian-envelope-ink);
+  --text-muted: var(--claudian-envelope-ink);
+  --text-faint: color-mix(in srgb, var(--claudian-envelope-ink) 70%, var(--claudian-envelope));
+
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 38px;
+  margin: 0 4px -8px;
+  padding: 0 9px 0 11px;
+  border: 1px solid var(--claudian-envelope-edge);
+  border-radius: 4px 4px 0 0;
+  background: var(--claudian-envelope);
+  color: var(--claudian-envelope-ink);
+  cursor: pointer;
+}
+
+.claudian-session-drawer .claudian-history-item::after {
+  flex: 0 0 auto;
+  order: 1;
+  width: 10px;
+  height: 13px;
+  margin-top: 7px;
+  border-radius: 1px;
+  background: var(--claudian-provider-logo);
+  content: "";
+}
+
+.claudian-session-drawer :is(.claudian-session-group-body, .claudian-session-children) {
+  margin-inline-start: 14px;
+}
+
+.claudian-session-drawer .claudian-history-item-icon {
+  display: none;
+}
+
+.claudian-session-drawer .claudian-history-item-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  outline: none;
+}
+
+.claudian-session-drawer .claudian-history-item-title {
+  color: var(--claudian-envelope-ink);
+  font-size: var(--font-ui-small);
+  font-weight: 500;
+  line-height: 28px;
+}
+
+.claudian-session-drawer :is(.claudian-session-running-indicator, .claudian-session-status-indicator) {
+  height: 28px;
+}
+
+.claudian-session-drawer .claudian-history-item:hover {
+  background: color-mix(in srgb, var(--claudian-envelope) 50%, #fff);
+}
+
+/* The envelope in hand. */
+.claudian-session-drawer .claudian-history-item--keyboard-active,
+.claudian-session-drawer .claudian-history-item:focus-within {
+  border-color: var(--interactive-accent);
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+  transform: translateY(-3px);
+}
+
+/*
+ * A divider: a card with its name on a tab. The name is a section's label, a project's toggle, or another group's
+ * label.
+ */
+.claudian-session-drawer :is(.claudian-session-section-header, .claudian-session-group-header) {
+  --claudian-divider: color-mix(in srgb, var(--text-normal) 16%, var(--claudian-letter-raised));
+  --claudian-divider-ink: var(--text-normal);
+
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 0;
+  margin: 0 0 -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.claudian-session-drawer :is(.claudian-session-section-header, .claudian-session-group-header)::before {
+  position: absolute;
+  inset: 20px 0 0;
+  /* Square under the tab, so the two read as one card. */
+  border-start-end-radius: 4px;
+  background: var(--claudian-divider);
+  content: "";
+}
+
+.claudian-session-drawer .claudian-session-group-header {
+  --claudian-divider: #c6b796;
+  --claudian-divider-ink: var(--claudian-envelope-ink);
+
+  margin-inline-start: 10px;
+}
+
+.claudian-session-drawer .claudian-session-group-header.claudian-project-tinted {
+  --claudian-divider: color-mix(in srgb, var(--claudian-project-color) 55%, #f3ecdc);
+}
+
+.claudian-session-drawer .claudian-history-section-toggle,
+.claudian-session-drawer .claudian-history-section-toggle:is(:hover, :focus, :focus-visible, :active) {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.claudian-session-drawer :is(
+  .claudian-history-section-label,
+  .claudian-session-group-toggle,
+  .claudian-session-group-header > .claudian-session-group-label
+),
+.claudian-session-drawer .claudian-session-group-toggle:is(:hover, :focus, :focus-visible, :active) {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  width: auto;
+  max-width: 240px;
+  height: 22px;
+  margin: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: var(--claudian-divider);
+  box-shadow: none;
+  color: var(--claudian-divider-ink);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.claudian-session-drawer :is(.claudian-history-section-toggle:focus-visible .claudian-history-section-label, .claudian-session-group-toggle:focus-visible) {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-session-drawer .claudian-session-group-toggle .claudian-session-group-label {
+  color: inherit;
+  line-height: 18px;
+}
+
+.claudian-session-drawer .claudian-session-group-icon,
+.claudian-session-drawer .claudian-session-group-icon svg {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  color: inherit;
+}
+
+.claudian-session-drawer .claudian-session-group-header > .claudian-session-group-icon {
+  display: none;
+}
+
+.claudian-session-drawer .claudian-session-group-header > :is(.claudian-session-group-running-indicator, .claudian-session-group-status-indicator, .claudian-session-group-status) {
+  position: relative;
+  height: 20px;
+  margin-inline-start: 6px;
+  color: var(--text-faint);
+}
+
+/* A period is a slip between envelopes; the first one shares its section's line. */
+.claudian-session-drawer .claudian-history-section--sessions > .claudian-session-section-header {
+  background: var(--claudian-letter-raised);
+}
+
+.claudian-session-drawer .claudian-session-recency-divider {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  height: 26px;
+  margin: 0;
+  padding: 0 6px 4px;
+  background: var(--claudian-letter-raised);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  line-height: 16px;
+}
+
+.claudian-session-drawer .claudian-session-list-items > .claudian-session-recency-divider:first-child {
+  justify-content: flex-end;
+  height: 20px;
+  margin-top: -30px;
+  background: none;
+  pointer-events: none;
+}
+
+.claudian-session-drawer .claudian-session-list-items > .claudian-session-recency-divider:first-child + .claudian-history-item {
+  margin-top: 10px;
+}
+
+/* Sessions another session started, folded behind a slip of paper. */
+.claudian-session-drawer .claudian-session-children-toggle,
+.claudian-session-drawer .claudian-session-children-toggle:is(:hover, :focus, :focus-visible, :active) {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 5px;
+  box-sizing: border-box;
+  width: calc(100% - 22px);
+  height: 32px;
+  margin: 0 4px -8px 18px;
+  padding: 0 10px;
+  border: 1px solid var(--claudian-envelope-edge);
+  border-radius: 4px 4px 0 0;
+  background: var(--claudian-envelope-edge);
+  box-shadow: none;
+  color: var(--claudian-envelope-ink);
+  font-size: var(--font-ui-smaller);
+  font-weight: 400;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.claudian-session-drawer .claudian-session-children-toggle:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-session-drawer .claudian-session-children-sign {
+  align-items: center;
+  height: 22px;
+}
+
+.claudian-session-drawer .claudian-session-children::before {
+  content: none;
+}
+
+.claudian-session-drawer :is(.claudian-history-empty, .claudian-session-project-empty) {
+  position: relative;
+  margin: 0;
+  padding: 14px 12px 10px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  text-align: center;
+}
+
+.claudian-session-drawer .claudian-history-load-more {
+  position: relative;
+  margin-top: 16px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-session-drawer .claudian-history-item,
+  .claudian-recipient-art {
+    transition: transform 0.15s ease;
+  }
+}

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { getDeviceMailboxPath } from '@/core/bootstrap/storagePaths';
 import type { InstallationKey } from '@/core/device/InstallationKey';
 import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
+import type { ProfileSetup } from '@/core/types/Profile';
 import { isRecord } from '@/utils/plainData';
 
 interface SavedMessage {
@@ -17,14 +18,23 @@ interface ToSession {
   readonly recipientId: string;
 }
 
-/** The session a timed message starts. Options left out use the defaults at that time. */
-export interface NewSessionRecipient {
-  readonly profileId?: string;
-  readonly provider?: string;
-  readonly model?: string;
-  readonly reasoning?: string;
-  readonly projectId?: string;
+/** What a later session starts with, chosen when scheduling, so later changes to defaults do not affect it. */
+export type NewSessionSetup =
+  | { readonly profileId: string }
+  | {
+    readonly provider: string;
+    readonly model: string;
+    readonly reasoning?: string;
+    /** Absent when the provider has no permission modes. */
+    readonly permissionMode?: string;
+  };
+
+export function newSessionSetup({ providerId, model, reasoning, permissionMode }: ProfileSetup): NewSessionSetup {
+  return { provider: providerId, model, ...(reasoning ? { reasoning } : {}), ...(permissionMode ? { permissionMode } : {}) };
 }
+
+/** The session a timed message starts. */
+export type NewSessionRecipient = NewSessionSetup & { readonly projectId?: string };
 
 /** An accepted message in its recipient's queue that has not been handed to the provider. */
 export interface WaitingMessage extends SavedMessage, ToSession {
@@ -36,7 +46,14 @@ export interface WaitingMessage extends SavedMessage, ToSession {
 export type TimedMessage = SavedMessage & (ToSession | { readonly newSession: NewSessionRecipient }) & {
   /** ISO 8601 date and time. */
   readonly at: string;
+  /** Describes a task to the user and is never sent. Only tasks have one, not a session's own message for later. */
+  readonly title?: string;
 };
+
+/** A timed message that belongs to the user, who sees it as a task. */
+export type ScheduledTask = TimedMessage & { readonly title: string };
+
+export function isScheduledTask(message: TimedMessage): message is ScheduledTask { return message.title !== undefined; }
 
 type StoredMessage = WaitingMessage | TimedMessage;
 
@@ -68,12 +85,16 @@ export class MailboxFile {
     return messages.filter(isWaiting).filter(message => message.recipientId === recipientId).sort((a, b) => a.rank - b.rank);
   }
 
-  /** Adds a message, or replaces the one saved under its id. */
+  /** Adds a message, or replaces the one saved under its id in its place, so messages for the same time keep their order. */
   save(saved: StoredMessage): void {
     const { id, message } = saved;
     const entry: StoredMessage = isWaiting(saved)
       ? { id, recipientId: saved.recipientId, rank: saved.rank, message } : saved;
-    this.#write([...this.#read().filter(stored => stored.id !== id), entry]);
+    const messages = this.#read();
+    const index = messages.findIndex(stored => stored.id === id);
+    if (index < 0) messages.push(entry);
+    else messages[index] = entry;
+    this.#write(messages);
   }
 
   remove(ids: readonly string[]): void {
@@ -127,9 +148,15 @@ function isStoredMessage(value: unknown): value is StoredMessage {
   return isRecord(value) && typeof value.id === 'string'
     && ('rank' in value ? typeof value.rank === 'number' && typeof value.recipientId === 'string'
       : typeof value.at === 'string' && !Number.isNaN(Date.parse(value.at))
-        && (typeof value.recipientId === 'string' || isRecord(value.newSession)))
+        && (value.title === undefined || typeof value.title === 'string')
+        && (typeof value.recipientId === 'string' || isNewSession(value.newSession)))
     && isRecord(value.message) && typeof value.message.text === 'string'
     && isSender(value.message.sender);
+}
+
+function isNewSession(value: unknown): boolean {
+  return isRecord(value) && (typeof value.profileId === 'string'
+    || (typeof value.provider === 'string' && typeof value.model === 'string'));
 }
 
 function isSender(value: unknown): boolean {

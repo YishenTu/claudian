@@ -79,6 +79,11 @@ function lookupTranslation(dictionary: TranslationDictionary | undefined, key: T
   return typeof value === 'string' ? value : null;
 }
 
+/** The current locale, for dates and times that appear with translated text. */
+export function getLocale(): Locale {
+  return currentLocale;
+}
+
 /**
  * Set the current locale
  * @returns true if locale was set successfully, false if locale is invalid

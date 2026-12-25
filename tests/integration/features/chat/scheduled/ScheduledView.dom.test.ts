@@ -1,0 +1,659 @@
+/** @vitest-environment jsdom */
+import '@/providers';
+
+import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
+import { claudeCatalogFixture } from '@test/helpers/claudeModels';
+import { nextAnimationFrame } from '@test/helpers/dom/animationFrames';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
+import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
+import { createObsidianWorkspace } from '@test/helpers/ObsidianWorkspace';
+import { testDate } from '@test/helpers/testClock';
+import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
+import { App, Notice } from 'obsidian';
+
+import type { TimedMessage } from '@/core/messaging/MailboxFile';
+import type { ConversationMeta } from '@/core/types';
+import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
+import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
+import { setLocale } from '@/i18n/i18n';
+
+const noon = testDate();
+noon.setHours(12, 0, 0, 0);
+const onDay = (days: number, hours: number, minutes = 0) =>
+  new Date(noon.getFullYear(), noon.getMonth(), noon.getDate() + days, hours, minutes).toISOString();
+const fromUser = (text: string): TimedMessage['message'] => ({ sender: { kind: 'user' }, text });
+
+const session = (id: string, title: string, overrides: Partial<ConversationMeta> = {}): ConversationMeta => ({
+  id, title, providerId: 'claude', createdAt: noon.getTime(), lastActivityAt: noon.getTime(), ...overrides,
+});
+
+async function createView({ isWide = true, projects = [projectRecord({ id: 'research', name: 'Research' })] } = {}) {
+  const app = new App();
+  Object.assign(app.workspace, createObsidianWorkspace(document.body));
+  const conversations = [
+    session('release', 'Release prep'), session('migration', 'Storage migration'), session('old', 'Old work', { isArchived: true }),
+  ];
+  const messaging = new SessionMessagingService({
+    getHost: () => plugin, getActiveConversationId: () => null, refreshModelControls: () => undefined,
+    onScheduledChanged: () => surface.invalidate(),
+  });
+  const { plugin } = await createSessionBrowserHost({ conversations, host: {
+    app,
+    settings: {
+      enableAutoTitleGeneration: false,
+      lastSelectedChatModel: { providerId: 'claude', model: 'claude-sonnet-4-5' },
+      providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5', 'claude-opus-4-5'], ['low', 'high']) },
+    },
+    projects: createProjectsFake(projects),
+    getConversationSummary: id => conversations.find(({ id: candidate }) => candidate === id) ?? null,
+    ensureConversationMetadataLoaded: async () => undefined,
+    scheduledPrompts: messaging.scheduledPrompts,
+  } });
+  const requestNew = vi.fn();
+  const surface = new SessionManagerSurface({
+    plugin,
+    navigation: {
+      contentExists: () => true,
+      getConversationStatus: () => ({ openState: 'closed', isRunning: false }),
+      openConversation: vi.fn(), openSessionConversation: vi.fn(),
+      startLinkedContentConversation: vi.fn(), startProjectConversation: vi.fn(),
+    },
+    getActiveTab: () => null,
+    isWide: () => isWide,
+    canCreateTab: () => true,
+    requestNew,
+    notifyOtherViews: vi.fn(),
+  });
+  onTestFinished(async () => {
+    surface.dispose();
+    await messaging.dispose();
+  });
+  const root = document.body.createDiv();
+  if (isWide) {
+    surface.mountSidebar(root);
+    surface.renderSidebar();
+  } else surface.mountHistoryControl(root);
+  const { mailbox } = plugin.storage;
+  /** Saves directly, as a message from before this launch. */
+  const seed = (...messages: TimedMessage[]) => {
+    for (const message of messages) mailbox.save(message);
+    surface.invalidate();
+    return nextAnimationFrame();
+  };
+  return { root, ui: within(root), plugin, mailbox, messaging, surface, seed, conversations, requestNew };
+}
+
+const sonnet = { provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'auto' };
+const checkBuild: TimedMessage = {
+  id: 'build', title: 'Check the build', recipientId: 'release', at: onDay(0, 15, 30), message: fromUser('Is it green?\nReport what broke'),
+};
+const summarize: TimedMessage = { id: 'summary', title: 'Summarize my notes', newSession: sonnet, at: onDay(1, 9), message: fromUser('Summarize my notes') };
+const migrate: TimedMessage = { id: 'migrate', title: 'Continue the migration', recipientId: 'migration', at: onDay(1, 14), message: fromUser('Continue the migration') };
+
+const openScheduled = async (view: Awaited<ReturnType<typeof createView>>) => {
+  fireEvent.click(view.ui.getByRole('button', { name: /^Scheduled/ }));
+  await nextAnimationFrame();
+};
+const rowNames = (list: HTMLElement) => within(list).getAllByRole('listitem').map(row => within(row).getAllByRole('button')[0].textContent);
+const letter = () => within(screen.getByRole('dialog', { name: 'Scheduled prompt' }));
+const saved = (view: Awaited<ReturnType<typeof createView>>) => view.mailbox.scheduled;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: noon });
+  setLocale('en');
+  vi.mocked(Notice).mockClear();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+describe('scheduled list', () => {
+  it('lists prompts by day with their title and time, without counting them in the navigation', async () => {
+    const view = await createView();
+    expect(view.ui.getByRole('button', { name: 'Scheduled' })).toBeDefined();
+    await view.seed(migrate, summarize, checkBuild);
+    fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+
+    const region = view.ui.getByRole('region', { name: 'Scheduled' });
+    expect(rowNames(within(region).getByRole('list', { name: 'Today' }))).toEqual(['Check the build15:30']);
+    expect(rowNames(within(region).getByRole('list', { name: 'Tomorrow' })))
+      .toEqual(['Summarize my notes09:00', 'Continue the migration14:00']);
+    expect(await axe(view.root)).toHaveNoViolations();
+
+    fireEvent.click(view.ui.getByRole('button', { name: 'Sessions' }));
+    expect(view.ui.queryByRole('region', { name: 'Scheduled' })).toBeNull();
+    expect(view.ui.getByRole('button', { name: /^Storage migration/ })).toBeDefined();
+  });
+
+  it('shows a task an agent schedules while the list is open, but not its own follow-ups', async () => {
+    const view = await createView();
+    await openScheduled(view);
+    expect(view.ui.getByText('Nothing scheduled')).toBeDefined();
+    const { port } = view.messaging.bindSessionTools('release');
+    const { signal } = new AbortController();
+    await port.send({ sessionId: 'migration', text: 'My own follow-up', at: onDay(0, 17) }, signal);
+    await port.create({ title: 'Evening summary', text: 'Go through my day', at: onDay(0, 18) }, signal);
+    await nextAnimationFrame();
+    expect(rowNames(view.ui.getByRole('list', { name: 'Today' }))).toEqual(['Evening summary18:00']);
+  });
+
+  it('moves a prompt from Tomorrow to Today when midnight passes with the list open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: new Date(onDay(0, 23, 59)) });
+    const view = await createView();
+    view.mailbox.save(summarize);
+    await view.messaging.resumeDelivery();
+    await openScheduled(view);
+    expect(rowNames(view.ui.getByRole('list', { name: 'Tomorrow' }))).toEqual(['Summarize my notes09:00']);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await nextAnimationFrame();
+    expect(rowNames(view.ui.getByRole('list', { name: 'Today' }))).toEqual(['Summarize my notes09:00']);
+    expect(view.ui.queryByRole('list', { name: 'Tomorrow' })).toBeNull();
+  });
+
+  it('deletes a prompt at once and keeps keyboard focus in the list', async () => {
+    const view = await createView();
+    await openScheduled(view);
+    await view.seed(summarize, migrate);
+    const remove = () => view.ui.getAllByRole('button', { name: 'Delete' })[0];
+    remove().focus();
+    fireEvent.click(remove());
+    await nextAnimationFrame();
+    expect(saved(view)).toEqual([migrate]);
+    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: /^Continue the migration/ }));
+
+    remove().focus();
+    fireEvent.click(remove());
+    await nextAnimationFrame();
+    expect(saved(view)).toEqual([]);
+    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Schedule a prompt' }));
+  });
+
+  it('keeps its scroll position when it changes', async () => {
+    const view = await createView();
+    await openScheduled(view);
+    await view.seed(summarize);
+    const scroller = () => view.ui.getByRole('list', { name: 'Tomorrow' }).parentElement!;
+    const before = scroller();
+    before.scrollTop = 40;
+    await view.seed(migrate);
+    expect(scroller()).not.toBe(before);
+    expect(scroller().scrollTop).toBe(40);
+  });
+
+  it('leaves focus outside the list alone when the list changes', async () => {
+    const view = await createView();
+    await openScheduled(view);
+    const composer = document.body.createEl('textarea');
+    composer.focus();
+    await view.seed(summarize);
+    expect(view.ui.getByRole('button', { name: /^Summarize my notes/ })).toBeDefined();
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it('says a prompt is gone instead of deleting it from its session\'s queue', async () => {
+    const view = await createView();
+    await openScheduled(view);
+    await view.seed(migrate);
+    const stale = view.ui.getByRole('button', { name: 'Delete' });
+    view.mailbox.save({ id: migrate.id, recipientId: 'migration', rank: 1, message: migrate.message });
+    fireEvent.click(stale);
+    expect(Notice).toHaveBeenCalledWith('This prompt was already sent or deleted.');
+    expect(view.mailbox.load('migration')).toHaveLength(1);
+  });
+
+  it('sends now through the normal path, telling the user when the session is gone', async () => {
+    const view = await createView();
+    await openScheduled(view);
+    await view.seed(migrate);
+    view.conversations.splice(1, 1);
+    fireEvent.click(view.ui.getByRole('button', { name: 'Send now' }));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Continue the migration” could not be sent.')));
+    await nextAnimationFrame();
+    expect(view.ui.getByText('Nothing scheduled')).toBeDefined();
+  });
+
+  it('explains an unreadable mailbox file', async () => {
+    const view = await createView();
+    vi.spyOn(view.mailbox, 'scheduled', 'get').mockImplementation(() => { throw new Error('not JSON'); });
+    await openScheduled(view);
+    expect(view.ui.getByText(/cannot be read or changed/)).toBeDefined();
+    expect(view.ui.queryByText('Nothing scheduled')).toBeNull();
+  });
+
+  it('returns to the sessions for New and Search', async () => {
+    const view = await createView();
+    await openScheduled(view);
+    fireEvent.click(view.ui.getByRole('button', { name: 'Search' }));
+    expect(document.activeElement).toBe(view.ui.getByRole('searchbox', { name: 'Search sessions' }));
+    expect(view.ui.queryByRole('region', { name: 'Scheduled' })).toBeNull();
+    await openScheduled(view);
+    fireEvent.click(view.ui.getByRole('button', { name: 'New' }));
+    expect(view.requestNew).toHaveBeenCalledTimes(1);
+    expect(view.ui.queryByRole('region', { name: 'Scheduled' })).toBeNull();
+  });
+
+  it('has its own button in the compact layout, sharing one menu with the history button', async () => {
+    const view = await createView({ isWide: false });
+    await view.seed(summarize);
+    const history = view.ui.getByRole('button', { name: 'Chat history' });
+    const scheduled = view.ui.getByRole('button', { name: 'Scheduled' });
+    const expanded = () => [history, scheduled].map(button => button.getAttribute('aria-expanded'));
+    fireEvent.click(scheduled);
+    expect(view.ui.getByRole('button', { name: /^Summarize my notes/ })).toBeDefined();
+    expect(view.ui.queryByRole('combobox')).toBeNull();
+    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Schedule a prompt' }));
+    expect(expanded()).toEqual(['false', 'true']);
+    expect(await axe(view.root)).toHaveNoViolations();
+
+    fireEvent.click(history);
+    expect(document.activeElement).toBe(view.ui.getByRole('combobox', { name: 'Search sessions' }));
+    expect(expanded()).toEqual(['true', 'false']);
+    fireEvent.click(scheduled);
+    expect(expanded()).toEqual(['false', 'true']);
+    fireEvent.click(scheduled);
+    expect(expanded()).toEqual(['false', 'false']);
+    fireEvent.click(scheduled);
+    expect(view.surface.handleEscape()).toBe(true);
+    expect(document.activeElement).toBe(scheduled);
+  });
+});
+
+describe('scheduled prompt letter', () => {
+  const write = (text: string) => fireEvent.input(letter().getByRole('textbox', { name: 'Scheduled prompt' }), { target: { value: text } });
+  const name = (title: string) => fireEvent.input(letter().getByRole('textbox', { name: 'Title' }), { target: { value: title } });
+  const project = () => letter().getByRole('button', { name: /^Project/ });
+  const chooseProject = (choice: string) => {
+    fireEvent.click(project());
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Project' })).getByRole('menuitemradio', { name: choice }));
+  };
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'Scheduled prompt' })).toBeNull());
+  const compose = async (view: Awaited<ReturnType<typeof createView>>) => {
+    await openScheduled(view);
+    fireEvent.click(view.ui.getByRole('button', { name: 'Schedule a prompt' }));
+  };
+  const edit = async (view: Awaited<ReturnType<typeof createView>>, message: TimedMessage) => {
+    await openScheduled(view);
+    await view.seed(message);
+    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+  };
+
+  it('schedules a prompt for tomorrow morning in a new session by default', async () => {
+    const view = await createView();
+    await compose(view);
+    const schedule = letter().getByRole<HTMLButtonElement>('button', { name: 'Schedule' });
+    expect(schedule.disabled).toBe(true);
+    expect(letter().getByRole('button', { name: 'To New session' })).toBeDefined();
+    expect(letter().getByRole('button', { name: /^Send Tomorrow, .* at 09:00$/ })).toBeDefined();
+    expect(await axe(screen.getByRole('dialog'))).toHaveNoViolations();
+
+    expect(document.activeElement).toBe(letter().getByRole('textbox', { name: 'Title' }));
+    write('  Look at my calendar ');
+    expect(schedule.disabled).toBe(true);
+    name(' Plan the day ');
+    expect(project().textContent).toBe('None');
+    chooseProject('Research');
+    expect(document.activeElement).toBe(letter().getByRole('button', { name: 'Project Research' }));
+    fireEvent.click(schedule);
+    // A second press while the first is being checked must not schedule it twice.
+    fireEvent.click(schedule);
+    await closed();
+    expect(saved(view)).toEqual([
+      {
+        id: expect.any(String), title: 'Plan the day', at: onDay(1, 9),
+        newSession: { ...sonnet, projectId: 'research' }, message: fromUser('Look at my calendar'),
+      },
+    ]);
+    await nextAnimationFrame();
+    expect(rowNames(view.ui.getByRole('list', { name: 'Tomorrow' }))).toEqual(['Plan the day09:00']);
+  });
+
+  it('names its panels without a label, which Obsidian would show as a tooltip over them', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    for (const name of ['Scheduled prompt', 'Send time']) {
+      expect(screen.getByRole('dialog', { name }).hasAttribute('aria-label')).toBe(false);
+    }
+    expect(letter().getByRole('textbox', { name: 'Scheduled prompt' }).hasAttribute('aria-label')).toBe(false);
+  });
+
+  const recipient = () => letter().getByRole('button', { name: /^To / });
+  const openRecipients = () => {
+    fireEvent.click(recipient());
+    return within(screen.getByRole('dialog', { name: 'To' }));
+  };
+  const showExisting = (recipients: ReturnType<typeof openRecipients>) =>
+    fireEvent.click(recipients.getByRole('button', { name: 'Existing session' }));
+
+  it('addresses an active session found by title', async () => {
+    const view = await createView();
+    await compose(view);
+    name('Follow up');
+    write('Continue');
+    const recipients = openRecipients();
+    expect(document.activeElement).toBe(recipients.getByRole('button', { name: 'New session', pressed: true }));
+    expect(recipients.queryByRole('combobox')).toBeNull();
+    expect(recipients.queryByText('Release prep')).toBeNull();
+    showExisting(recipients);
+    expect(recipients.getByRole('button', { name: 'New session', pressed: false })).toBeDefined();
+    const search = recipients.getByRole('combobox', { name: 'Search sessions' });
+    expect(document.activeElement).toBe(search);
+    expect(recipients.getByText('Release prep')).toBeDefined();
+    expect(recipients.queryByText('Old work')).toBeNull();
+    fireEvent.input(search, { target: { value: 'storage' } });
+    expect(recipients.queryByText('Release prep')).toBeNull();
+    expect(recipients.queryByRole('region', { name: 'Projects' })).toBeNull();
+    fireEvent.click(recipients.getByRole('button', { name: /^Storage migration/ }));
+    expect(document.activeElement).toBe(letter().getByRole('button', { name: 'To Storage migration' }));
+    expect(letter().getByRole('button', { name: 'Project None', hidden: true }).closest('.claudian-hidden')).not.toBeNull();
+    fireEvent.click(letter().getByRole('button', { name: 'Schedule' }));
+    await closed();
+    expect(saved(view)).toMatchObject([{ title: 'Follow up', recipientId: 'migration', message: fromUser('Continue') }]);
+  });
+
+  it('lists recipients in the session panel\'s sections, only to choose from', async () => {
+    const view = await createView();
+    view.conversations.push(
+      session('grant', 'Grant application', { projectId: 'research' }), session('daily', 'Daily notes', { isPinned: true }),
+    );
+    await edit(view, migrate);
+    const recipients = openRecipients();
+    const section = (label: string) => within(recipients.getByRole('region', { name: label }));
+    expect(section('Pinned').getByRole('button', { name: /^Daily notes/ })).toBeDefined();
+    expect(section('Sessions').getByRole('button', { name: /^Release prep/ })).toBeDefined();
+    expect(recipients.queryByText('Grant application')).toBeNull();
+    fireEvent.click(section('Projects').getByRole('button', { name: /^Research/ }));
+    expect(section('Projects').getByRole('button', { name: /^Grant application/ })).toBeDefined();
+    for (const action of [/rename/i, /delete/i, /archive/i, /^pin/i, /new session in/i]) {
+      expect(recipients.queryByRole('button', { name: action })).toBeNull();
+    }
+    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    fireEvent.click(recipients.getByRole('button', { name: 'New session' }));
+    expect(letter().getByRole('button', { name: 'To New session' })).toBeDefined();
+    expect(project().closest('.claudian-hidden')).toBeNull();
+  });
+
+  it('chooses a recipient with the keyboard, and Escape clears the search before it closes the menu', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    const recipients = openRecipients();
+    showExisting(recipients);
+    const search = recipients.getByRole<HTMLInputElement>('combobox', { name: 'Search sessions' });
+    fireEvent.input(search, { target: { value: 'release' } });
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search.value).toBe('');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'To' })).toBeNull();
+    expect(document.activeElement).toBe(recipient());
+
+    const active = () => document.getElementById(search.getAttribute('aria-activedescendant') ?? '')?.textContent;
+    showExisting(openRecipients());
+    expect(active()).toBeUndefined();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(active()).toMatch(/^Release prep/);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(letter().getByRole('button', { name: 'To Release prep' })).toBeDefined();
+    expect(screen.queryByRole('dialog', { name: 'To' })).toBeNull();
+    // A letter to a session opens on it.
+    openRecipients();
+    expect(document.activeElement).toBe(search);
+    expect(active()).toMatch(/^Release prep/);
+  });
+
+  /** The model chip, whose menu holds the profiles, models and effort. */
+  const chip = () => letter().getByRole('button', { name: /^Model/ });
+  const openPicker = () => {
+    fireEvent.click(chip());
+    return within(screen.getByRole('dialog', { name: 'Model options' }));
+  };
+  const save = async (view: Awaited<ReturnType<typeof createView>>) => {
+    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
+    await closed();
+    return saved(view)[0];
+  };
+  const saveProfile = (view: Awaited<ReturnType<typeof createView>>, reasoning: string, permissionMode: string | null = null) => view.plugin.profiles.save({
+    name: 'Reviewer', description: '', prompt: 'Be strict', providerId: 'claude', model: sonnet.model, reasoning, permissionMode,
+  });
+
+  it('starts with either a profile or a model, leaving the chat defaults alone', async () => {
+    const view = await createView();
+    const reviewer = await saveProfile(view, 'low');
+    const defaults = structuredClone(view.plugin.settings);
+    await edit(view, summarize);
+    let picker = openPicker();
+    fireEvent.click(picker.getByRole('button', { name: /^Profile/ }));
+    fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
+    // As in the composer, the button shows the profile's model and effort, and only the menu names the profile.
+    await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/^Model: .*low$/i));
+    expect(chip().textContent).not.toContain('Reviewer');
+    expect(picker.getByRole('button', { name: /^Profile.*Reviewer/ })).toBeDefined();
+    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    expect((await save(view) as { newSession: unknown }).newSession).toEqual({ profileId: reviewer.id });
+    await nextAnimationFrame();
+
+    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    picker = openPicker();
+    const effort = picker.getByRole('slider');
+    fireEvent.input(effort, { target: { value: '1' } });
+    fireEvent.change(effort, { target: { value: '1' } });
+    await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/high$/i));
+    expect((await save(view) as { newSession: unknown }).newSession).toEqual(sonnet);
+    expect(view.plugin.settings).toEqual(defaults);
+  });
+
+  it('starts with another model picked for it', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    const picker = openPicker();
+    fireEvent.click(picker.getByRole('button', { name: /^Change model/ }));
+    fireEvent.click(await picker.findByRole('option', { name: /opus/ }));
+    await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/opus/));
+    expect(await save(view)).toMatchObject({ newSession: { provider: 'claude', model: expect.stringContaining('opus') } });
+  });
+
+  it('starts in the permission mode picked for it, which a profile replaces', async () => {
+    const view = await createView();
+    const reviewer = await saveProfile(view, 'low', 'manual');
+    const defaults = structuredClone(view.plugin.settings);
+    await edit(view, summarize);
+    const permission = () => letter().getByRole('button', { name: /^Permission mode/ });
+    expect(permission().textContent).toBe('Auto');
+    fireEvent.click(permission());
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Permission mode' })).getByRole('menuitemradio', { name: /^YOLO/ }));
+    await waitFor(() => expect(permission().textContent).toBe('YOLO'));
+    // Another effort of the same provider keeps it.
+    const effort = openPicker().getByRole('slider');
+    fireEvent.input(effort, { target: { value: '0' } });
+    fireEvent.change(effort, { target: { value: '0' } });
+    await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/low$/i));
+    expect((await save(view) as { newSession: unknown }).newSession).toEqual({ ...sonnet, reasoning: 'low', permissionMode: 'yolo' });
+    await nextAnimationFrame();
+
+    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    const picker = openPicker();
+    fireEvent.click(picker.getByRole('button', { name: /^Profile/ }));
+    fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
+    await waitFor(() => expect(permission().textContent).toBe('Manual'));
+    expect((await save(view) as { newSession: unknown }).newSession).toEqual({ profileId: reviewer.id });
+    expect(view.plugin.settings).toEqual(defaults);
+  });
+
+  it('leaves the model menu for the letter on Escape, and the letter on the next', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    openPicker();
+    const pressEscape = () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    for (let presses = 0; presses < 3 && screen.queryByRole('dialog', { name: 'Model options' }); presses++) pressEscape();
+    expect(screen.queryByRole('dialog', { name: 'Model options' })).toBeNull();
+    expect(document.activeElement).toBe(chip());
+    pressEscape();
+    expect(screen.queryByRole('dialog', { name: 'Scheduled prompt' })).toBeNull();
+  });
+
+  it('changes the time in a popover that Escape closes without closing the letter', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    const when = letter().getByRole('button', { name: /^Send Tomorrow/ });
+    fireEvent.click(when);
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    const days = popover.getAllByRole('button');
+    expect(document.activeElement).toBe(days[1]);
+    expect(days[1].getAttribute('aria-label')).toMatch(/has scheduled prompts$/);
+    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    fireEvent.click(days[3]);
+    fireEvent.input(popover.getByRole('slider', { name: 'Time of day' }), { target: { value: '1080' } });
+    fireEvent.change(popover.getByLabelText('Time'), { target: { value: '18:20' } });
+    expect(days.map(day => day.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false', 'false']);
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Send time' })).toBeNull();
+    expect(document.activeElement).toBe(when);
+    expect(when.textContent).toMatch(/ at 18:20$/);
+    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
+    await closed();
+    expect(saved(view)).toEqual([{ ...summarize, at: onDay(3, 18, 20) }]);
+  });
+
+  it('refuses a time that has passed', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    fireEvent.click(popover.getAllByRole('button')[0]);
+    expect(letter().getByRole('alert').textContent).toBe('This time has already passed.');
+    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    fireEvent.change(popover.getByLabelText('Time'), { target: { value: '12:30' } });
+    expect(letter().getByRole('alert').textContent).toBe('');
+    expect(letter().getByText('Sends in 30 minutes, if Obsidian is open.')).toBeDefined();
+    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
+  });
+
+  it.each([
+    ['there are none', []],
+    ['all are archived', [projectRecord({ id: 'research', name: 'Research', isArchived: true })]],
+  ])('leaves out the project when %s', async (_case, projects) => {
+    const view = await createView({ projects });
+    await edit(view, summarize);
+    expect(letter().queryByRole('button', { name: /^Project/ })).toBeNull();
+    expect(letter().queryByText('Project')).toBeNull();
+    expect(await save(view)).toEqual(summarize);
+  });
+
+  it('keeps the letter open with its text when the project is gone', async () => {
+    const view = await createView({ projects: [] });
+    const newSession = { ...sonnet, projectId: 'gone' };
+    await edit(view, { ...summarize, newSession });
+    expect(project().textContent).toBe('No longer available');
+    name('Notes');
+    write('Do it anyway');
+    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('could not be scheduled')));
+    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Scheduled prompt' }).value).toBe('Do it anyway');
+    expect(saved(view)).toEqual([{ ...summarize, newSession }]);
+    chooseProject('None');
+    expect(await save(view)).toEqual({ ...summarize, title: 'Notes', message: fromUser('Do it anyway') });
+  });
+
+  it('shows that its profile is gone, and refuses it until another choice is made', async () => {
+    const view = await createView();
+    const reviewer = await saveProfile(view, 'low');
+    await view.plugin.profiles.remove(reviewer.id);
+    await edit(view, { ...summarize, newSession: { profileId: reviewer.id } });
+    expect(chip().textContent).toContain('Model unavailable');
+    expect(openPicker().getByRole('button', { name: /^Profile.*No longer available/ })).toBeDefined();
+    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('could not be scheduled')));
+    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
+  });
+
+  it('saves the permission mode it shows after a deleted profile is replaced', async () => {
+    const view = await createView();
+    const reviewer = await saveProfile(view, 'low');
+    await view.plugin.profiles.remove(reviewer.id);
+    await edit(view, { ...summarize, newSession: { profileId: reviewer.id } });
+    const picker = openPicker();
+    fireEvent.click(picker.getByRole('button', { name: /^Change model/ }));
+    fireEvent.click(await picker.findByRole('option', { name: /sonnet/ }));
+    await waitFor(() => expect(letter().getByRole('button', { name: /^Permission mode/ }).textContent).toBe('Auto'));
+    expect(await save(view)).toMatchObject({ newSession: { model: sonnet.model, permissionMode: 'auto' } });
+  });
+
+  it('saves the effort it shows when the saved one is no longer offered', async () => {
+    const view = await createView();
+    await edit(view, { ...summarize, newSession: { ...sonnet, reasoning: 'medium' } });
+    expect(chip().getAttribute('aria-label')).toMatch(/high$/i);
+    expect(await save(view)).toEqual(summarize);
+  });
+
+  it('cannot be dismissed while it saves, so a failed save keeps its text', async () => {
+    const view = await createView();
+    await edit(view, migrate);
+    const loading = deferred<void>();
+    view.plugin.ensureConversationMetadataLoaded = () => loading.promise;
+    write('Changed');
+    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
+    fireEvent.click(letter().getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(letter()).toBeDefined();
+    loading.reject(new Error('unreadable'));
+    await waitFor(() => expect(Notice).toHaveBeenCalled());
+    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Scheduled prompt' }).value).toBe('Changed');
+    fireEvent.click(letter().getByRole('button', { name: 'Cancel' }));
+    await closed();
+    expect(saved(view)).toEqual([migrate]);
+  });
+
+  it('says so when its time passes while the user is writing', async () => {
+    const view = await createView();
+    await edit(view, checkBuild);
+    vi.setSystemTime(new Date(onDay(0, 15, 31)));
+    write('Too slow');
+    expect(letter().getByRole('alert').textContent).toBe('This time has already passed.');
+    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+  });
+
+  it('keeps keyboard focus on a project when it opens in the recipient list', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    fireEvent.click(letter().getByRole('button', { name: 'To New session' }));
+    const recipients = within(screen.getByRole('dialog', { name: 'To' }));
+    fireEvent.click(recipients.getByRole('button', { name: 'Existing session' }));
+    const toggle = () => recipients.getByRole('button', { name: 'Research' });
+    toggle().focus();
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it('does not overwrite a prompt that was sent while its letter was open', async () => {
+    const view = await createView();
+    await edit(view, migrate);
+    const loading = deferred<void>();
+    const reached = deferred<void>();
+    view.plugin.ensureConversationMetadataLoaded = () => { reached.resolve(); return loading.promise; };
+    write('Changed too late');
+    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
+    // It is sent while the edit's recipient is being checked.
+    await reached.promise;
+    view.mailbox.save({ id: migrate.id, recipientId: 'migration', rank: 1, message: migrate.message });
+    loading.resolve();
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith('This prompt was already sent or deleted.'));
+    expect(view.mailbox.load('migration')).toMatchObject([{ message: { text: 'Continue the migration' } }]);
+    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Scheduled prompt' }).value).toBe('Changed too late');
+  });
+
+  it('writes dates in the plugin\'s language', async () => {
+    setLocale('de');
+    const view = await createView();
+    await view.seed(summarize);
+    fireEvent.click(view.ui.getByRole('button', { name: 'Geplant' }));
+    fireEvent.click(view.ui.getByRole('button', { name: /^Summarize my notes/ }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Geplanter Prompt' }));
+    // A clock change overnight makes it an hour more or less than 21.
+    const hours = Math.round((Date.parse(summarize.at) - noon.getTime()) / 3_600_000);
+    expect(dialog.getByText(`Wird in ${hours} Stunden gesendet, wenn Obsidian geöffnet ist.`)).toBeDefined();
+    expect(dialog.getByRole('button', { name: /^Senden Morgen, .* um 09:00$/ })).toBeDefined();
+  });
+});

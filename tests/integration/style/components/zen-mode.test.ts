@@ -99,6 +99,7 @@ describe('Zen mode styles', () => {
           <div class="claudian-zen-composer-frame">
           <div class="claudian-zen-sessions-slot">
             <div class="claudian-history-container claudian-nav-dropup-container">
+              <button type="button" class="claudian-input-nav-btn claudian-scheduled-btn" aria-label="Scheduled"></button>
               <button type="button" class="claudian-input-nav-btn claudian-history-btn" aria-label="Chat history"></button>
               <div class="claudian-history-menu claudian-nav-dropup-menu"></div>
             </div>
@@ -143,6 +144,7 @@ describe('Zen mode styles', () => {
       return { color: style.color, background: style.backgroundColor };
     };
     expect(look()).toEqual({ color: 'var(--text-muted)', background: 'rgba(0, 0, 0, 0)' });
+    expect(window.getComputedStyle(panel.querySelector('.claudian-scheduled-btn')!).display).toBe('none');
 
     button.setAttribute('aria-expanded', 'true');
     expect(look()).toEqual({ color: 'var(--text-normal)', background: 'rgba(0, 0, 0, 0)' });

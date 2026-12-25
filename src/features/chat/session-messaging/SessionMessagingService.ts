@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import { Notice } from 'obsidian';
 
-import type { NewSessionRecipient, TimedMessage } from '@/core/messaging/MailboxFile';
+import { isScheduledTask, newSessionSetup, type TimedMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
-import type { MailboxMessage, MessageSender } from '@/core/messaging/sessionMessageEnvelope';
+import type { MessageSender } from '@/core/messaging/sessionMessageEnvelope';
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
+import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
 import type { ProviderId } from '@/core/providers/types';
 import {
   decodeSessionListOptions,
@@ -29,6 +31,12 @@ import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
+import {
+  isMissed,
+  ScheduledMessages,
+  type ScheduledPromptDraft,
+  type ScheduledPrompts,
+} from '@/features/chat/session-messaging/ScheduledMessages';
 import {
   assertSessionProject,
   listProjectDestinations,
@@ -70,6 +78,8 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
 interface StartRequest {
   readonly sender: MessageSender;
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
+  /** Outside `options`, since session tools and the plugin API cannot choose one except through a profile. */
+  readonly permissionMode?: string;
   /** The session this one is recorded as started by. */
   readonly originId?: string;
   /** The starting session's project, used when none is chosen. */
@@ -81,9 +91,6 @@ interface StartRequest {
   /** The session exists from here on, even if its first message fails. */
   onCreated?(id: string): void;
 }
-
-/** Rechecks the clock this often, since timers stop while the computer sleeps. */
-const MAX_TIMER_MS = 60_000;
 
 const USER: MessageSender = { kind: 'user' };
 const fromSession = ({ id, title }: ConversationSummary): MessageSender =>
@@ -114,14 +121,26 @@ export class SessionMessagingService {
   private readonly pending = new Set<Promise<unknown>>();
   /** A new id can appear in listings during the first metadata write, before it has a mailbox. */
   private readonly firstDeliveries = new Map<string, Promise<unknown>>();
-  /** Timed messages: nothing scheduled, waiting for the next time, or sending the ones that are due. */
-  private schedule: { phase: 'idle' | 'sending' } | { phase: 'waiting'; timer: number } = { phase: 'idle' };
+  private readonly scheduled = new ScheduledMessages({
+    shutdown: this.shutdown.signal,
+    getMailbox: () => this.deps.getHost().storage.mailbox,
+    send: message => this.track(this.shutdown.signal, signal => this.sendTimed(message, signal)),
+    onChanged: () => this.deps.onScheduledChanged?.(),
+  });
+  readonly scheduledPrompts: ScheduledPrompts = {
+    list: () => this.scheduled.list().filter(isScheduledTask),
+    save: (draft, id) => this.saveScheduledPrompt(draft, id),
+    sendNow: id => this.scheduled.sendNow(id),
+    remove: id => this.scheduled.remove(id),
+  };
 
   constructor(private readonly deps: {
     getHost(): ChatFeatureHost;
     getActiveConversationId(): string | null;
     /** Re-renders open model controls after a session's selection is switched. */
     refreshModelControls(providerId: ProviderId): void;
+    /** Lists of scheduled prompts must render again. */
+    onScheduledChanged?(): void;
   }) {}
 
   bindSessionTools(conversationId: string): SessionToolBinding {
@@ -192,7 +211,7 @@ export class SessionMessagingService {
 
   /** Continues delivering messages saved when Claudian last closed, and starts the timer for later ones. */
   async resumeDelivery(): Promise<void> {
-    await Promise.all([this.resumeWaiting(), this.sendDue()]);
+    await Promise.all([this.resumeWaiting(), this.scheduled.sendDue()]);
   }
 
   private resumeWaiting(): Promise<void> {
@@ -210,62 +229,42 @@ export class SessionMessagingService {
     });
   }
 
-  private waitForNextMessage(): void {
-    if (this.schedule.phase === 'sending' || this.shutdown.signal.aborted) return;
-    this.stopWaiting();
-    let delay = 0;
-    try {
-      const [next] = this.deps.getHost().storage.mailbox.scheduled;
-      if (!next) return;
-      delay = Date.parse(next.at) - Date.now();
-    } catch { /* The file cannot be read now; look again later. */ }
-    const timer = window.setTimeout(() => { void this.sendDue(); }, delay > 0 ? Math.min(delay, MAX_TIMER_MS) : MAX_TIMER_MS);
-    this.schedule = { phase: 'waiting', timer };
-  }
-
-  private stopWaiting(): void {
-    if (this.schedule.phase === 'waiting') window.clearTimeout(this.schedule.timer);
-    this.schedule = { phase: 'idle' };
-  }
-
-  /** One at a time, so messages that became due together keep their order. */
-  private async sendDue(): Promise<void> {
-    this.stopWaiting();
-    this.schedule = { phase: 'sending' };
-    try {
-      await this.track(this.shutdown.signal, async signal => {
-        for (const message of this.deps.getHost().storage.mailbox.scheduled) {
-          if (signal.aborted || Date.parse(message.at) > Date.now()) return;
-          await this.sendTimed(message, signal);
-        }
-      });
-    } catch { /* The file cannot be read or written now; the messages are still in it. */ }
-    this.schedule = { phase: 'idle' };
-    this.waitForNextMessage();
+  private saveScheduledPrompt({ text, at, title, ...to }: ScheduledPromptDraft, id?: string): Promise<void> {
+    return this.track(this.shutdown.signal, async signal => {
+      if ('recipientId' in to) await this.resolveRecipient(to.recipientId, signal);
+      else resolveNewSessionOptions(this.deps.getHost(), to.newSession);
+      if (id === undefined) this.scheduled.add({ id: randomUUID(), at, title, message: { sender: USER, text }, ...to });
+      else this.scheduled.update(id, () => ({ id, at, title, message: { sender: USER, text }, ...to }));
+    });
   }
 
   private async sendTimed(timed: TimedMessage, signal: AbortSignal): Promise<void> {
     const { id: savedId, message } = timed;
+    if (isMissed(timed)) {
+      this.dropTimed(timed, 'chat.scheduled.skipped');
+      return;
+    }
     try {
       if ('recipientId' in timed) await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
-      else await this.startTimedSession(timed.newSession, message, savedId, signal);
+      else {
+        await this.startSession({
+          sender: message.sender, options: { ...timed.newSession, text: message.text }, requireProject: true, savedId,
+          permissionMode: 'permissionMode' in timed.newSession ? timed.newSession.permissionMode : undefined,
+        }, signal);
+      }
     } catch {
       // Shutdown leaves it for the next launch.
       if (signal.aborted) return;
-      const { app, storage } = this.deps.getHost();
-      storage.mailbox.remove([savedId]);
-      if ('recipientId' in timed) reportUndeliveredMessages(app, timed.recipientId, [message]);
-      else if (message.sender.kind === 'session') {
-        new Notice(t('chat.sessionMessage.scheduledSessionFailed', { sender: message.sender.session.from }));
-      }
+      this.dropTimed(timed, 'chat.scheduled.sendFailed');
     }
   }
 
-  private startTimedSession(newSession: NewSessionRecipient, { sender, text }: MailboxMessage, savedId: string, signal: AbortSignal) {
-    return this.startSession({
-      sender, options: { ...newSession, text }, requireProject: true, savedId,
-      ...(sender.kind === 'session' ? { originId: sender.session.sessionId } : {}),
-    }, signal);
+  /** Tells the user which task was dropped, or the sending session about its own message. */
+  private dropTimed(timed: TimedMessage, taskNotice: 'chat.scheduled.skipped' | 'chat.scheduled.sendFailed'): void {
+    const { app, storage } = this.deps.getHost();
+    storage.mailbox.remove([timed.id]);
+    if (isScheduledTask(timed)) new Notice(t(taskNotice, { title: timed.title }));
+    else if ('recipientId' in timed) reportUndeliveredMessages(app, timed.recipientId, [timed.message]);
   }
 
   /** Sorted by name, as the plugin API documents, whatever order the user keeps. */
@@ -322,7 +321,7 @@ export class SessionMessagingService {
 
   beginShutdown(): void {
     this.shutdown.abort(new Error('Session messaging is shutting down'));
-    if (this.schedule.phase === 'waiting') this.stopWaiting();
+    this.scheduled.stop();
   }
 
   async dispose(): Promise<void> {
@@ -470,7 +469,7 @@ export class SessionMessagingService {
   }
 
   private async createAndDeliver(request: StartRequest, signal: AbortSignal, onIdAllocated: (id: string) => void) {
-    const { sender, options, originId, inheritedProjectId, savedId } = request;
+    const { sender, options, permissionMode, originId, inheritedProjectId, savedId } = request;
     const { text, projectId } = options;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
@@ -480,6 +479,7 @@ export class SessionMessagingService {
     const created = await host.createConversation({
       onIdAllocated,
       ...choice,
+      ...(permissionMode ? { selectedPermissionMode: permissionMode } : {}),
       ...(destination ? { projectId: destination } : {}),
       ...(originId ? { origin: { kind: 'session-tool', conversationId: originId } } : {}),
     });
@@ -539,26 +539,30 @@ export class SessionMessagingService {
   }
 
   private async create(
-    callerId: string, { at, ...options }: SessionToolCreateSessionArgs, signal: AbortSignal,
+    callerId: string, { at, title, ...options }: SessionToolCreateSessionArgs, signal: AbortSignal,
   ): Promise<SessionToolSendMessageResult | SessionToolScheduledSessionResult> {
     const caller = await this.resolve(callerId, signal);
-    const sender = fromSession(caller);
     if (at !== undefined) {
-      const { text, profile: _name, ...choice } = options;
       const host = this.deps.getHost();
       const resolved = resolveNewSessionOptions(host, options);
       // Saved now, so what the caller does later does not change it. As with an immediate start, an archived project is not inherited.
       const inherited = host.projects.get(caller.projectId);
       const projectId = options.projectId ?? (inherited?.isArchived ? undefined : inherited?.id);
-      host.storage.mailbox.save({
-        id: randomUUID(), at, message: { sender, text },
-        newSession: { ...choice, ...('profileId' in resolved ? { profileId: resolved.profileId } : {}), ...(projectId ? { projectId } : {}) },
+      // The caller only helped set up a task, which is the user's from here on and carries nothing about the caller.
+      this.scheduled.add({
+        id: randomUUID(), at, title, message: { sender: USER, text: options.text },
+        newSession: {
+          ...('profileId' in resolved ? { profileId: resolved.profileId } : newSessionSetup(profileSetupFromChat(
+            resolved.providerId,
+            getChatSettingsSnapshot(host.settings, resolved.providerId, resolved.selectedModel, { selectedReasoning: resolved.selectedReasoning }),
+          ))),
+          ...(projectId ? { projectId } : {}),
+        },
       });
-      this.waitForNextMessage();
       return { status: 'scheduled', at };
     }
     const { target, status } = await this.startSession({
-      sender, options, originId: caller.id, inheritedProjectId: caller.projectId,
+      sender: fromSession(caller), options, originId: caller.id, inheritedProjectId: caller.projectId,
     }, signal);
     return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }
@@ -569,10 +573,9 @@ export class SessionMessagingService {
     const caller = await this.resolve(callerId, signal);
     if (at !== undefined && args.text !== undefined) {
       const { id, title, providerId } = await this.resolveRecipient(args.sessionId, signal);
-      this.deps.getHost().storage.mailbox.save({
+      this.scheduled.add({
         id: randomUUID(), recipientId: id, at, message: { sender: fromSession(caller), text: args.text },
       });
-      this.waitForNextMessage();
       return { sessionId: id, title, provider: providerId, status: 'scheduled', at };
     }
     if (args.sessionId === callerId) throw new Error('A session cannot send a message to itself');

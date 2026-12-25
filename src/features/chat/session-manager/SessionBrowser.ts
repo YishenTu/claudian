@@ -1,7 +1,7 @@
 import { type Menu, Notice, setIcon } from 'obsidian';
 
 import type { TitleGenerationService } from '@/core/providers/types';
-import type { ConversationMeta, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
+import type { ConversationMeta, ProjectRecord, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
 import { createProject } from '@/features/chat/projects/projectActions';
@@ -69,6 +69,12 @@ function labelSectionBy(section: HTMLElement, labelEl: HTMLElement): void {
   section.setAttribute('aria-labelledby', id);
 }
 
+/** The group whose toggle holds focus; using one renders its list again, which would drop it. */
+function findHeldToggle(container: HTMLElement): string | null {
+  const { activeElement } = container.ownerDocument;
+  return activeElement && container.contains(activeElement) ? activeElement.getAttribute('data-toggle-key') : null;
+}
+
 type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & SessionMetadataOptions & {
   getConversationOpenState?: (id: string) => HistoryConversationOpenState;
   getConversationStatus?: (id: string) => HistoryConversationStatus;
@@ -103,6 +109,8 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
   /** Fills the Sessions section header's actions while the list is built, before its scroll is restored. */
   renderSessionsHeaderActions?: (header: HTMLElement) => void;
   allowConversationSelection?: boolean;
+  /** The list only chooses a session, so its rows, groups and headers offer no actions. */
+  isPicker?: boolean;
   searchQuery?: string;
   onRequestInlineRename?: (request: {
     beginRename: (item: HTMLElement) => void;
@@ -297,6 +305,7 @@ export class SessionBrowser {
 
     const restoreRename = options.preserveListState ? this.inlineRename.preserveWithin(container) : undefined;
     if (!restoreRename) this.inlineRename.releaseWithin(container);
+    const heldToggle = findHeldToggle(container);
     container.empty();
 
     const conversations = plugin.getConversationList();
@@ -371,7 +380,8 @@ export class SessionBrowser {
           this.drag.attachPinnedPlaceholder(pinnedSection);
         }
       }
-      if (model.projectSections) {
+      // An empty Projects section only offers to create one, which a picker does not.
+      if (model.projectSections && (model.projectSections.length > 0 || !options.isPicker)) {
         projectsList = this.#renderProjectsSection(list, model.projectSections, listOptions, model.conversationsByProject);
       }
 
@@ -426,6 +436,10 @@ export class SessionBrowser {
         pinnedList,
         sectionScrolling ? projectsList : null,
       );
+      if (heldToggle !== null) {
+        Array.from(container.querySelectorAll<HTMLElement>('[data-toggle-key]'))
+          .find(toggle => toggle.dataset.toggleKey === heldToggle)?.focus({ preventScroll: true });
+      }
     };
 
     if (model.isEmpty) {
@@ -612,6 +626,7 @@ export class SessionBrowser {
       ].filter(Boolean).join(' '),
     });
     groupBody.setAttribute('data-group-key', section.key);
+    groupHeader.setAttribute('data-toggle-key', section.key);
 
     const toggleGroup = (): void => {
       const collapsed = groupHeader.getAttribute('aria-expanded') === 'true';
@@ -788,7 +803,7 @@ export class SessionBrowser {
     });
     const items = section.createDiv({ cls: 'claudian-history-section-items claudian-session-project-items' });
     this.#renderSectionToggle(section, header, label, items, sessionManagerSectionKey('projects'), options);
-    if (options.sessionScope !== 'archived') {
+    if (options.sessionScope !== 'archived' && !options.isPicker) {
       const actions = header.createDiv({ cls: 'claudian-session-header-actions' });
       createSessionHeaderAction(actions, 'plus', t('chat.projects.newProjectAction'), () => createProject(this.deps.plugin));
     }
@@ -835,6 +850,7 @@ export class SessionBrowser {
       attr: {
         type: 'button',
         'aria-expanded': isCollapsed ? 'false' : 'true',
+        'data-toggle-key': section.key,
       },
     });
     // A chosen icon does not open with the group, so it dims while collapsed instead.
@@ -846,44 +862,7 @@ export class SessionBrowser {
     toggle.createSpan({ cls: 'claudian-session-group-label', text: label });
 
     groupStatus.place();
-
-    const buildMenu = (): Menu => this.actions.projectMenu(
-      project,
-      conversationsByProject.get(project.id) ?? [],
-      conversation => this.#statusOf(conversation, options).isRunning,
-    );
-    const actionsButton = groupHeader.createEl('button', {
-      cls: 'claudian-session-group-menu-action',
-      attr: {
-        type: 'button',
-        'aria-label': t('chat.projects.actionsFor', { name: label }),
-        'aria-haspopup': 'menu',
-      },
-    });
-    setIcon(actionsButton, 'more-horizontal');
-    actionsButton.addEventListener('click', event => event.stopPropagation());
-    bindMenuToggle(actionsButton, () => {
-      const menu = buildMenu();
-      showMenuAt(menu, actionsButton);
-      return menu;
-    });
-    this.#openMenuOnContextMenu(groupHeader, buildMenu);
-
-    const startProjectConversation = options.onStartProjectConversation;
-    if (startProjectConversation && !project.isArchived) {
-      const newButton = groupHeader.createEl('button', {
-        cls: 'claudian-session-group-new-action',
-        attr: { type: 'button', 'aria-label': t('chat.projects.newSessionIn', { name: label }) },
-      });
-      setIcon(newButton, 'square-pen');
-      newButton.addEventListener('click', (event) => {
-        event.stopPropagation();
-        runSessionAction(
-          () => startProjectConversation(project.id),
-          t('chat.projects.errors.start'),
-        );
-      });
-    }
+    if (!options.isPicker) this.#renderProjectActions(groupHeader, project, options, conversationsByProject);
 
     toggle.addEventListener('click', () => {
       options.onGroupCollapseChange?.(section.key, !isCollapsed);
@@ -908,6 +887,52 @@ export class SessionBrowser {
     }
     for (const conversation of section.conversations) {
       this.#renderHistoryConversationItem(groupBody, conversation, options);
+    }
+  }
+
+  /** A project row's actions: its menu, which a right-click also opens, and New session. */
+  #renderProjectActions(
+    groupHeader: HTMLElement,
+    project: ProjectRecord,
+    options: ListRenderOptions,
+    conversationsByProject: ReadonlyMap<string, readonly ConversationMeta[]>,
+  ): void {
+    const buildMenu = (): Menu => this.actions.projectMenu(
+      project,
+      conversationsByProject.get(project.id) ?? [],
+      conversation => this.#statusOf(conversation, options).isRunning,
+    );
+    const actionsButton = groupHeader.createEl('button', {
+      cls: 'claudian-session-group-menu-action',
+      attr: {
+        type: 'button',
+        'aria-label': t('chat.projects.actionsFor', { name: project.name }),
+        'aria-haspopup': 'menu',
+      },
+    });
+    setIcon(actionsButton, 'more-horizontal');
+    actionsButton.addEventListener('click', event => event.stopPropagation());
+    bindMenuToggle(actionsButton, () => {
+      const menu = buildMenu();
+      showMenuAt(menu, actionsButton);
+      return menu;
+    });
+    this.#openMenuOnContextMenu(groupHeader, buildMenu);
+
+    const startProjectConversation = options.onStartProjectConversation;
+    if (startProjectConversation && !project.isArchived) {
+      const newButton = groupHeader.createEl('button', {
+        cls: 'claudian-session-group-new-action',
+        attr: { type: 'button', 'aria-label': t('chat.projects.newSessionIn', { name: project.name }) },
+      });
+      setIcon(newButton, 'square-pen');
+      newButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        runSessionAction(
+          () => startProjectConversation(project.id),
+          t('chat.projects.errors.start'),
+        );
+      });
     }
   }
 
@@ -949,6 +974,10 @@ export class SessionBrowser {
     });
     item.setAttribute('data-open-state', openState);
     item.setAttribute('data-conversation-id', conversation.id);
+    if (options.isPicker) {
+      item.addClass('claudian-provider-stamp');
+      item.dataset.provider = conversation.providerId;
+    }
     item.setAttribute('data-running', isRunning ? 'true' : 'false');
     item.setAttribute('data-tab-location', conversationStatus.location ?? 'current-view');
     if (typeof conversationStatus.tabIndex === 'number') {
@@ -997,6 +1026,22 @@ export class SessionBrowser {
       this.drag.attachSource(item, () => this.#draggedConversationIds(conversation.id));
     }
 
+    if (!options.isPicker) this.#attachRowActions(item, conversation, conversationStatus, options);
+
+    if (sessionStatusKind) {
+      this.#createSessionStatusIndicator(item, sessionStatusKind);
+    }
+    options.rendered.rows.push({ item, conversation, statusKey: statusKey(conversationStatus) });
+    return item;
+  }
+
+  /** A row's context menu and inline buttons. */
+  #attachRowActions(
+    item: HTMLElement,
+    conversation: ConversationMeta,
+    conversationStatus: HistoryConversationStatus,
+    options: ListRenderOptions,
+  ): void {
     const row = (status: HistoryConversationStatus): SessionRow => ({
       conversation,
       status,
@@ -1026,19 +1071,13 @@ export class SessionBrowser {
       }
       this.selection.clear();
       // The menu reflects the session's status when it opens, not when the row rendered.
-      const menuStatus = this.#lookUpStatus(conversation.id, isCurrent ? 'current' : 'closed', options);
+      const menuStatus = this.#lookUpStatus(conversation.id, conversationStatus.openState === 'current' ? 'current' : 'closed', options);
       this.actions.rowMenu(row(menuStatus), options, item).showAtMouseEvent(event);
     });
 
     const actionsEl = item.createDiv({ cls: 'claudian-history-item-actions' });
     this.#renderTitleGenerationAction(actionsEl, conversation);
     this.actions.renderRowButtons(actionsEl, row(conversationStatus), options);
-
-    if (sessionStatusKind) {
-      this.#createSessionStatusIndicator(item, sessionStatusKind);
-    }
-    options.rendered.rows.push({ item, conversation, statusKey: statusKey(conversationStatus) });
-    return item;
   }
 
   /**

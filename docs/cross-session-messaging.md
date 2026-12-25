@@ -53,10 +53,10 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 With `at`, the message is saved and sent at that time, for example to check on a build in an hour. `at` is a future date and time such as `2030-01-31T09:00`, in local time unless it has an offset. The result has `status: "scheduled"` and the time in UTC. A session can schedule a message to itself.
 
 - When its time comes, the message joins the recipient's queue like any other. Until then, stopping the recipient leaves it in place.
-- It is sent only while Obsidian is open, from the device that scheduled it. If the time passes while Obsidian is closed, it is sent once at the next launch.
+- It is sent only while Obsidian is open, from the device that scheduled it. If the time passes while Obsidian is closed or the computer sleeps, it is skipped and reported like other undelivered messages. It may still go out up to 10 minutes late, for example after a restart.
 - If the recipient is archived or deleted by then, the message is dropped and reported like other undelivered messages.
 - `at` cannot be combined with `steer`, `interrupt`, `model` or `reasoning`.
-- To cancel one, close Obsidian and remove its entry from `.claudian/mailbox/<device>.json`.
+- It is part of the sending agent's own work, so it is not in your [Scheduled](#scheduled-tasks) list. To cancel one, close Obsidian and remove its entry from `.claudian/mailbox/<device>.json`.
 
 #### Starting a new session
 
@@ -78,10 +78,17 @@ The link is stored as `origin` (`{ "kind": "session-tool" | "fork", "conversatio
 
 #### Starting a session at a set time
 
-With `at`, the session is created at that time instead of now, and its task is sent then. The time works as for [messages](#sending-at-a-set-time). The result has `status: "scheduled"` and the time, but no session id yet.
+With `at`, the session is created at that time instead of now, and its task is sent then. The time works as for [messages](#sending-at-a-set-time). It needs a `title`, a short description of the task for your list, which the new session does not see. The result has `status: "scheduled"` and the time, but no session id yet.
 
-- The profile, model options and project are checked when scheduling. The project the session would join now is saved with it. A profile applies with the settings it has when the session starts, even if you rename it. Other omitted options follow your new-tab defaults at that time.
+- The profile, model options and project are checked when scheduling. The project the session would join now is saved with it. A profile applies with the settings it has when the session starts, even if you rename it. Without one, the model, effort and your default permission mode are saved too, so later changes to your defaults do not affect the task.
+- The agent only sets the task up. From then on it is yours, in your [Scheduled](#scheduled-tasks) list, as if you had created it: the new session gets it as a plain prompt, without a sender or a link to the session that scheduled it.
 - If the profile, model or project is no longer available by then, no session is created and Claudian shows you a notice. The session that scheduled it is not told.
+
+#### Scheduled tasks
+
+**Scheduled**, in the session sidebar or behind the calendar button above the composer, lists the tasks waiting for their time on this device: prompts you scheduled, and new sessions an agent scheduled. Point at one to send it now or delete it, or click it to change its title, text, recipient, model or profile, permission mode, project or time. Every task has a title, which is only for you and is never sent. A task whose time passed while Obsidian was closed is removed without being sent, and Claudian shows you a notice with its title.
+
+Use **+** to schedule a prompt of your own, for a new session or an existing one. It arrives as if you had typed it then. If its session, profile or project is no longer available by then, it is not sent and Claudian shows you a notice. A new session in a permission mode that asks can wait for your approval, so choose one that suits a task that runs while you are away.
 
 #### Switching an existing session's model
 

@@ -302,10 +302,10 @@ export class ToolbarMenu {
     (item ?? this.menuEl).focus();
   }
 
-  /** Native sliders handle their own arrow keys, Home and End. */
+  /** Native inputs, such as sliders and search fields, handle their own arrow keys, Home and End. */
   #moveFocus(event: KeyboardEvent): boolean {
     const target = event.target as HTMLElement;
-    if (target.matches('input[type="range"]')) return false;
+    if (target.matches('input')) return false;
     const items = this.#items();
     const current = items.indexOf(target);
     if (current < 0) return false;
