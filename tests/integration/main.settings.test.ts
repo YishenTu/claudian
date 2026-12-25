@@ -9,7 +9,6 @@ import {
 } from '@test/helpers/ClaudianPluginFixture';
 import { grokEnvironmentHash, writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { RUNTIME_INPUT_FINGERPRINT_PATTERN } from '@test/helpers/runtimeInputFingerprint';
-import { statSync } from 'fs';
 import type { Mock } from 'vitest';
 
 import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
@@ -28,7 +27,6 @@ import { GrokModelCatalogCoordinator } from '@/providers/grok/runtime/GrokModelC
 import { GrokModelDiscoveryService } from '@/providers/grok/runtime/GrokModelDiscoveryService';
 import { getGrokProviderSettings, updateGrokProviderSettings } from '@/providers/grok/settings';
 
-vi.mock('fs');
 
 describe('ClaudianPlugin', () => {
   let fixture: ClaudianPluginFixture;
@@ -223,11 +221,7 @@ describe('ClaudianPlugin', () => {
       vi.spyOn(grokProviderRegistration.workspace, 'initialize').mockResolvedValue({ cliResolver });
       onTestFinished(() => coordinator.dispose());
 
-      // The CLI resolver verifies the configured executable even when the command runner is a fake.
-      const fs = await vi.importActual<typeof import('fs')>('fs');
-      await vi.mocked(statSync).withImplementation(fs.statSync, async () => {
-        await expect(coordinator.refresh()).resolves.toMatchObject({ kind: 'completed' });
-      });
+      await expect(coordinator.refresh()).resolves.toMatchObject({ kind: 'completed' });
       expect(runner.run).toHaveBeenCalledWith(expect.objectContaining({ command: process.execPath, args: ['models'] }));
     });
 

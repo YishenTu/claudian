@@ -170,6 +170,22 @@ export class SessionMessagingService {
     });
   }
 
+  /** Continues delivering messages that were waiting when Claudian last closed. */
+  resumeDelivery(): Promise<void> {
+    return this.track(this.shutdown.signal, async signal => {
+      const host = this.deps.getHost();
+      const { recipientIds } = host.storage.mailbox;
+      if (!recipientIds.length) return;
+      await host.ensureConversationMetadataLoaded(recipientIds);
+      throwIfAborted(signal, 'Session messaging is shutting down');
+      await Promise.allSettled(recipientIds.map(async id => {
+        const target = host.getConversationSummary(id);
+        // Metadata that cannot be read now may be readable at the next launch.
+        if (target) (await this.ensureRecipient(target, signal)).wake();
+      }));
+    });
+  }
+
   /** Sorted by name, as the plugin API documents, whatever order the user keeps. */
   listProfiles(): Promise<readonly SessionToolProfile[]> {
     return this.track(this.shutdown.signal, async () => listSessionProfiles(this.deps.getHost())

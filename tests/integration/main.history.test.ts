@@ -20,7 +20,6 @@ import { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool'
 import ClaudianPlugin from '@/main';
 import * as sdkSession from '@/providers/claude/history/ClaudeHistoryStore';
 
-vi.mock('fs');
 
 describe('ClaudianPlugin', () => {
   let fixture: ClaudianPluginFixture;

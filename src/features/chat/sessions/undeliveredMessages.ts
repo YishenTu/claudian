@@ -14,7 +14,7 @@ function readCounts(app: App, senderId: string): UndeliveredMessageCount[] {
     ? [{ sessionId: item.sessionId, count: item.count }] : []);
 }
 
-/** Page teardown is synchronous. Keep only recipient counts in this vault on this device. */
+/** Counts dropped messages by recipient, in this vault on this device. */
 export function recordUndeliveredMessages(app: App, sessionId: string, messages: readonly MailboxMessage[]): void {
   const senders = new Map<string, number>();
   for (const { sender } of messages) {

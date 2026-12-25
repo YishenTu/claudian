@@ -584,11 +584,16 @@ it.each(['archived', 'deleted'])('discards a queued message when the recipient i
   await runtime.turns.run(async () => {
     const receipt = await h.binding.port.send({ sessionId: 'recipient', text: 'Wait' }, signal());
     expect(receipt.status).toBe('queued');
+    expect(h.host.storage.mailbox.recipientIds).toEqual(['recipient']);
     if (change === 'archived') await h.repository.setArchived('recipient', true);
     else await h.repository.delete('recipient');
   });
   expect(runtime.mailbox!.hasPending).toBe(false);
+  expect(h.host.storage.mailbox.recipientIds).toEqual([]);
   expect(h.backend.sessions).toHaveLength(0);
+  // The sender hears about it once.
+  expect(await h.binding.port.listProfiles(signal())).toMatchObject({ undeliveredMessages: [{ sessionId: 'recipient', count: 1 }] });
+  expect(await h.binding.port.listProfiles(signal())).not.toHaveProperty('undeliveredMessages');
 });
 
 it.each(['sender', 'archived', 'missing'])('rejects unavailable recipient %s without creating a runtime', async sessionId => {

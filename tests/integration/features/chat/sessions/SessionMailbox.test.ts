@@ -1,19 +1,31 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { deferred } from '@test/helpers/async';
 import { createSessionModelStub } from '@test/helpers/ConversationPorts';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
+import { MailboxFile } from '@/core/messaging/MailboxFile';
 import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { InputController } from '@/features/chat/input/InputController';
 import { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 
+const createVault = () => {
+  const vaultPath = mkdtempSync(join(tmpdir(), 'claudian-mailbox-'));
+  onTestFinished(() => rmSync(vaultPath, { recursive: true, force: true }));
+  return vaultPath;
+};
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 const message = (text: string): MailboxMessage => ({ sender: { kind: 'session', session: { from: 'Sender', sessionId: 'sender' } }, text });
 const signal = new AbortController().signal;
 
-function setup() {
+function setup(vaultPath = createVault()) {
   let available = true;
   let userQueued = false;
+  let holdHandoff = false;
   const hydrate = deferred<void>();
   const sent: string[] = [];
   const completions: Array<ReturnType<typeof deferred<void>>> = [];
@@ -27,10 +39,12 @@ function setup() {
       interruptForSessionMessage: stops,
       sendSessionMessage: (entry: MailboxMessage, options: typeof callbacks[number]) => runtime.turns.run(async () => {
         callbacks.push(options);
-        options.assertBeforeHandoff();
-        sent.push(entry.text);
         const done = deferred<void>();
         completions.push(done);
+        if (!holdHandoff) {
+          options.assertBeforeHandoff();
+          sent.push(entry.text);
+        }
         await done.promise;
       }),
     });
@@ -38,10 +52,11 @@ function setup() {
     return model;
   });
   const discarded = vi.fn();
-  const mailbox = new SessionMailbox({ runtime, isTargetAvailable: () => available, onDiscard: discarded });
+  const mailbox = new SessionMailbox({ runtime, storage: new MailboxFile(vaultPath, getInstallationKey()), isTargetAvailable: () => available, onDiscard: discarded });
   runtime.installMailbox(mailbox);
   const send = (text: string, mode?: 'interrupt') => mailbox.deliver({ message: message(text), mode, signal });
-  return { runtime, mailbox, send, stops, hydrate, sent, completions, callbacks, discarded,
+  return { vaultPath, runtime, mailbox, send, stops, hydrate, sent, completions, callbacks, discarded,
+    setHoldHandoff: (value: boolean) => { holdHandoff = value; },
     setAvailable: (value: boolean) => { available = value; },
     setUserQueued: (value: boolean) => { userQueued = value; runtime.notifyChanged(); },
   };
@@ -70,11 +85,10 @@ describe('session mailbox lifetime and dispatch', () => {
     await h.runtime.dispose();
   });
 
-  it.each(['stop', 'shutdown', 'archived'] as const)('fences pending hydration after %s', async action => {
+  it.each(['stop', 'archived'] as const)('fences pending hydration after %s', async action => {
     const h = setup();
     void h.send('pending');
     if (action === 'stop') h.runtime.cancelTurn('user');
-    else if (action === 'shutdown') h.runtime.beginShutdown();
     else { h.setAvailable(false); h.runtime.notifyChanged(); }
     h.hydrate.resolve();
     await flush();
@@ -82,6 +96,46 @@ describe('session mailbox lifetime and dispatch', () => {
     expect(h.mailbox.hasPending).toBe(false);
     expect(h.discarded).toHaveBeenCalledWith([message('pending')]);
     await h.runtime.dispose();
+  });
+
+  it.each([
+    ['stops hydrating', 'hydrating', ['urgent', 'first', 'second']],
+    ['has prepared the first message', 'preparing', ['urgent', 'first', 'second']],
+    ['has handed the first message over', 'sending', ['urgent', 'second']],
+    ['hears the handed over message was never sent', 'returned', ['urgent', 'first', 'second']],
+  ] as const)('keeps waiting messages in order for the next launch when shutdown %s', async (_case, phase, expected) => {
+    const h = setup();
+    h.setHoldHandoff(phase === 'preparing');
+    void h.send('first');
+    if (phase !== 'hydrating') {
+      h.hydrate.resolve();
+      await flush();
+    }
+    void h.send('second');
+    // Interrupts go ahead of everything not already being sent.
+    await h.send('urgent', 'interrupt');
+    h.runtime.beginShutdown();
+    if (phase === 'hydrating') h.hydrate.resolve();
+    else {
+      if (phase !== 'sending') h.callbacks[0].onUnsent('discarded');
+      h.completions[0].resolve();
+    }
+    await flush();
+    await h.runtime.dispose();
+    expect(h.sent).toEqual(phase === 'hydrating' || phase === 'preparing' ? [] : ['first']);
+    expect(h.discarded).not.toHaveBeenCalled();
+
+    const next = setup(h.vaultPath);
+    next.hydrate.resolve();
+    next.mailbox.wake();
+    for (const index of expected.keys()) {
+      await flush();
+      next.completions[index].resolve();
+    }
+    await flush();
+    expect(next.sent).toEqual(expected);
+    await next.runtime.dispose();
+    expect(setup(h.vaultPath).mailbox.hasPending).toBe(false);
   });
 
   it('discards terminal hydration failure instead of retrying it', async () => {

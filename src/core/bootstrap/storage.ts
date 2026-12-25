@@ -1,4 +1,5 @@
 import type { InstallationKey } from '../device/InstallationKey';
+import type { MailboxFile } from '../messaging/MailboxFile';
 import type { VaultFileAdapter } from '../storage/VaultFileAdapter';
 
 /**
@@ -13,4 +14,5 @@ export interface ProviderHostStorage {
 /** Storage capabilities available to user-facing features. */
 export interface SharedAppStorage extends ProviderHostStorage {
   getAdapter(): VaultFileAdapter;
+  readonly mailbox: MailboxFile;
 }

@@ -131,7 +131,7 @@ export default class ClaudianPlugin extends Plugin {
   private appProcessQuitRef: EventRef | null = null;
 
   private readonly onAppExit = () => {
-    // Record unsent messages synchronously. Obsidian skips plugin unload on reload and quit.
+    // Stop handing messages over synchronously; waiting ones stay saved. Obsidian skips plugin unload on reload and quit.
     try {
       this.sessionMessaging?.beginShutdown();
       this.sessionRuntimes?.beginShutdown();
@@ -225,6 +225,9 @@ export default class ClaudianPlugin extends Plugin {
       });
       this.app.workspace.onLayoutReady(() => {
         if (!this.isUnloading && this.settings.enableWidgets) this.ensureWidgetGuide();
+      });
+      this.app.workspace.onLayoutReady(() => {
+        if (!this.isUnloading) void this.sessionMessaging.resumeDelivery().catch(() => undefined);
       });
       // Started early so the first provider launch rarely waits for the shell.
       this.app.workspace.onLayoutReady(() => { void resolveLoginShellPath(); });

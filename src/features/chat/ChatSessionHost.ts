@@ -19,7 +19,7 @@ export interface SessionToolBinding {
 }
 
 /** A session can run detached. Attachment, workspace navigation and pool lifetime belong to its host. */
-export interface ChatSessionHost extends Pick<FeatureHost, 'app' | 'providerHost' | 'settings' | 'mutateSettings'> {
+export interface ChatSessionHost extends Pick<FeatureHost, 'app' | 'providerHost' | 'settings' | 'storage' | 'mutateSettings'> {
   readonly profiles: Pick<Profiles, 'get'>;
   readonly projects: Pick<ProjectReader, 'get'>;
   bindSessionTools(conversationId: string): SessionToolBinding;

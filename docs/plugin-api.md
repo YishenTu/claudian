@@ -196,7 +196,7 @@ The text arrives as an ordinary user prompt and bypasses composer processing, as
 - `text` is required, except that `{ mode: 'interrupt' }` without text only stops the session (`interrupted`, or `idle` when nothing was running).
 - `uncertain` means a steer may or may not have reached the provider. Do not resend it.
 - `send` resolves as soon as the text is accepted; it does not wait for the reply. Use the turn-ended event below.
-- Accepted text can still be dropped before delivery, for example when the user stops the session. Claudian then shows the user a notice; the API does not report it.
+- Accepted text that is still waiting survives a reload and is sent the next time the vault opens. It can still be dropped before delivery, for example when the user stops the session. Claudian then shows the user a notice; the API does not report it.
 - It rejects when the session does not exist or is archived, or when `text` is missing or empty.
 - If the agent asks for permission or a question during the turn, the turn waits until the user answers on screen.
 

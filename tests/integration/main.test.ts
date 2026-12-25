@@ -34,6 +34,7 @@ import { SessionStorage } from '@/app/storage/SessionStorage';
 import { SharedStorageService } from '@/app/storage/SharedStorageService';
 import { getDeviceSessionsPath } from '@/core/bootstrap/storagePaths';
 import { getInstallationKey as getHostnameKey } from '@/core/device/InstallationKey';
+import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { endWithApp } from '@/core/process/appLifetimeProcesses';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
@@ -52,7 +53,6 @@ import { claudeWorkspaceRegistration, createClaudeWorkspaceServices } from '@/pr
 import * as sdkSession from '@/providers/claude/history/ClaudeHistoryStore';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 
-vi.mock('fs');
 
 describe('ClaudianPlugin', () => {
   let fixture: ClaudianPluginFixture;
@@ -1640,7 +1640,8 @@ describe('ClaudianPlugin', () => {
       return backend;
     }
 
-    it.each(['preparing', 'running'])('reports only undelivered messages after a reload while %s without plugin unload', async phase => {
+    it.each(['preparing', 'running'])('delivers waiting messages once after a reload while %s without plugin unload', async phase => {
+      fixture.installVaultFiles({});
       const backend = await setupClientBackend();
       const { host } = fixture;
       const sender = await host.createConversation();
@@ -1656,31 +1657,45 @@ describe('ClaudianPlugin', () => {
           return release.promise;
         });
       }
-      try {
-        const first = phase === 'preparing' ? preparing.promise : backend.nextRequest(() => true);
-        expect((await send('First')).status).toBe('started');
-        await first;
-        expect((await send('Waiting one')).status).toBe('queued');
-        expect((await send('Waiting two')).status).toBe('queued');
-        binding.dispose();
-        window.dispatchEvent(new Event('pagehide'));
+      const first = phase === 'preparing' ? preparing.promise : backend.nextRequest(() => true);
+      expect((await send('First')).status).toBe('started');
+      await first;
+      expect((await send('Waiting one')).status).toBe('queued');
+      expect((await send('Waiting two')).status).toBe('queued');
+      binding.dispose();
+      window.dispatchEvent(new Event('pagehide'));
+      // The old window's preparation can still unwind; it must neither send nor drop what the next one owns.
+      release.resolve();
+      const sentBefore = backend.sessions.flatMap(session => session.requests).length;
 
-        // A reload destroys the old window without calling onunload or waiting for promises.
+      // A reload destroys the old window without calling onunload or waiting for promises.
+      const restart = async () => {
+        // Module state goes with the window.
+        await ProviderWorkspaceRegistry.disposeInitialized();
+        fixture.app.workspace.onLayoutReady.mockClear();
         const restarted = fixture.createPlugin();
         await restarted.onload();
-        const other = restarted['chatHost'].bindSessionTools(recipient.id);
-        const resumed = restarted['chatHost'].bindSessionTools(sender.id);
-        expect(await other.port.listProfiles(signal)).not.toHaveProperty('undeliveredMessages');
-        expect(await resumed.port.listProfiles(signal)).toMatchObject({
-          undeliveredMessages: [{ sessionId: recipient.id, count: phase === 'preparing' ? 3 : 2 }],
-        });
-        expect(await resumed.port.listProfiles(signal)).not.toHaveProperty('undeliveredMessages');
-        other.dispose();
-        resumed.dispose();
-      } finally {
-        // The old window must report drops before any asynchronous preparation can unwind.
-        release.resolve();
+        onTestFinished(() => restarted.onunload());
+        for (const [ready] of fixture.app.workspace.onLayoutReady.mock.calls) ready();
+        return restarted['chatHost'];
+      };
+      const resumed = await restart();
+      const expected = phase === 'preparing' ? ['First', 'Waiting one', 'Waiting two'] : ['Waiting one', 'Waiting two'];
+      const requests = () => backend.sessions.flatMap(session => session.requests).slice(sentBefore)
+        .map(request => decodeSessionMessage(request.input.map(block => block.type === 'text' ? block.text : '').join('')));
+      for (const [index] of expected.entries()) {
+        await waitForCondition(() => requests().length === index + 1);
+        backend.latest.complete();
+        await resumed.sessionRuntimes.get(recipient.id)!.turns.drain();
       }
+      expect(requests()).toEqual(expected.map(text => ({ from: sender.title, sessionId: sender.id, text })));
+      expect(await resumed.bindSessionTools(sender.id).port.listProfiles(signal)).not.toHaveProperty('undeliveredMessages');
+
+      window.dispatchEvent(new Event('pagehide'));
+      const again = await restart();
+      await again.loadConversationList();
+      expect(again.sessionRuntimes.get(recipient.id)).toBeNull();
+      expect(requests()).toHaveLength(expected.length);
     });
 
     async function setupDraftView(width: number) {

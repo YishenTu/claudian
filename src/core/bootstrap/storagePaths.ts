@@ -11,6 +11,8 @@ export const DEVICE_SESSIONS_PATH = `${SESSIONS_PATH}/devices`;
 export const PROJECTS_PATH = `${CLAUDIAN_STORAGE_PATH}/projects`;
 
 export const PROFILES_PATH = `${CLAUDIAN_STORAGE_PATH}/profiles`;
+/** Folder of waiting messages, one file per device. */
+export const MAILBOX_PATH = `${CLAUDIAN_STORAGE_PATH}/mailbox`;
 
 const SAFE_METADATA_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -37,4 +39,8 @@ export function getDeviceSessionsPath(deviceKey: string): string {
     throw new Error('A filesystem-safe device settings key is required for session metadata storage');
   }
   return `${DEVICE_SESSIONS_PATH}/${deviceKey}`;
+}
+
+export function getDeviceMailboxPath(deviceKey: InstallationKey): string {
+  return `${MAILBOX_PATH}/${deviceKey}.json`;
 }
