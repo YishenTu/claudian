@@ -29,7 +29,7 @@ describe('systemPrompt', () => {
       expect(prompt).not.toContain('## Selection Context');
       expect(prompt).not.toContain('## Current Date');
       expect(prompt).not.toContain('Knowledge Status');
-      expect(prompt).toContain('When you need the current date and time');
+      expect(prompt).toContain('If a task requires the current date or time');
       expect(prompt).toContain('## Vault Media');
       expect(prompt).toContain('## Custom Instructions');
       expect(prompt).toContain('Use curl if the user explicitly asks for it.');
@@ -72,7 +72,7 @@ describe('systemPrompt', () => {
 
     it('should include base system prompt elements', () => {
       const prompt = buildSystemPrompt(unix);
-      expect(prompt).toContain('When you need the current date and time, run `date`. Never guess or assume.');
+      expect(prompt).toContain('If a task requires the current date or time, run `date`. Never guess the date or time.');
       expect(prompt).not.toContain('## Current Date');
       expect(prompt).toContain('Claudian');
       expect(prompt).toContain('## Path Conventions');

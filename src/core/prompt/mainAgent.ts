@@ -24,7 +24,7 @@ function getRuntimeContext({ vaultPath, userName, platformFamily }: SystemPrompt
     lines.push(`Vault absolute path: ${vaultPath}`);
   }
   const dateCommand = platformFamily === 'windows' ? '`Get-Date -Format o` in PowerShell' : '`date`';
-  lines.push(`When you need the current date and time, run ${dateCommand}. Never guess or assume.`);
+  lines.push(`If a task requires the current date or time, run ${dateCommand}. Never guess the date or time.`);
 
   return `## Runtime Context
 

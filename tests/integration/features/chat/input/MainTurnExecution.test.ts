@@ -194,7 +194,7 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'What time is it?' });
       const prompt = fixture.native.requests[0].configuration.systemInstructions.instructions;
       expect(prompt).toContain(`Vault absolute path: ${vaultPath}`);
-      expect(prompt).toContain(command);
+      expect(prompt).toContain(`If a task requires the current date or time, run ${command}. Never guess the date or time.`);
       expect(prompt).not.toContain(otherCommand);
       expect(prompt).not.toContain('bash: date');
     } finally {
