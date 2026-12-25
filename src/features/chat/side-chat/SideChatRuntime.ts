@@ -110,7 +110,7 @@ export class SideChatRuntime {
     let systemInstructions: ProviderSystemInstructions | undefined;
     this.#getSystemInstructions = async () => systemInstructions ??= resolveChatSystemInstructions(
       promptSettings,
-      await ProviderRegistry.resolveExecutionWorkingDirectory(deps.plugin.providerHost, deps.source.providerId, deps.workingDirectory),
+      await ProviderRegistry.resolveExecutionWorkspace(deps.plugin.providerHost, deps.source.providerId, deps.workingDirectory),
       sessionInstructions,
     );
     this.state = new ChatState({

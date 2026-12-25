@@ -144,7 +144,9 @@ it('treats a drive-mounted Linux store case-sensitively for history, the skill c
     return { archivedSessionIds: [] };
   });
   // Prompts and side chats name the Linux working directory the Host runs in.
-  expect(await ProviderRegistry.resolveExecutionWorkingDirectory(fixture.providerHost, 'deepseek', 'C:\\Vault')).toBe('/mnt/c/Vault');
+  expect(await ProviderRegistry.resolveExecutionWorkspace(fixture.providerHost, 'deepseek', 'C:\\Vault')).toEqual({
+    workingDirectory: '/mnt/c/Vault', platformFamily: 'unix',
+  });
   const variant = { sessionId: 'variant', providerState: state('C:\\deepseek'), messages: [] };
   const same = { sessionId: 'same', providerState: state('C:\\DeepSeek'), messages: [] };
   repository.replaceAll([{ id: 'variant', providerId: 'deepseek', ...variant, title: 'Variant', createdAt: time, lastActivityAt: time }]);

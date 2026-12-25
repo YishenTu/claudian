@@ -12,7 +12,7 @@ import { getAntigravityMigratedVisibleModelIds } from './config';
 import { antigravitySettingsReconciler } from './env/AntigravitySettingsReconciler';
 import { AntigravityExecutionBackend } from './execution/AntigravityExecutionBackend';
 import { AntigravityConversationHistoryService } from './history/AntigravityConversationHistoryService';
-import { resolveAntigravityExecutionWorkingDirectory } from './runtime/AntigravityExecutionContext';
+import { resolveAntigravityExecutionWorkspace } from './runtime/AntigravityExecutionContext';
 import {
   ANTIGRAVITY_PROVIDER_ID,
   getAntigravityProviderSettings,
@@ -35,7 +35,7 @@ export const antigravityProviderRegistration: ProviderModule = {
   historyService: new AntigravityConversationHistoryService(),
   isEnabled: settings => getAntigravityProviderSettings(settings).enabled,
   modelPolicy: antigravityModelPolicy,
-  resolveExecutionWorkingDirectory: (plugin, workingDirectory) => resolveAntigravityExecutionWorkingDirectory(
+  resolveExecutionWorkspace: (plugin, workingDirectory) => resolveAntigravityExecutionWorkspace(
     plugin.getRuntimeHost(ANTIGRAVITY_PROVIDER_ID),
     workingDirectory,
   ),

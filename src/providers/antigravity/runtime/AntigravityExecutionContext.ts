@@ -1,7 +1,7 @@
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildTargetLaunchSpec, type BuildTargetLaunchSpecOptions } from '@/core/process/execution-target/TargetLaunchSpec';
 import type { ExecutionTarget, TargetLaunchSpec } from '@/core/process/execution-target/types';
-import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
+import { projectExecutionWorkspace } from '@/core/process/execution-target/WSLPathMapper';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ProviderCLIResolutionContext } from '@/core/providers/types';
 
@@ -16,13 +16,9 @@ function resolveAntigravityExecutionTarget(host: ProviderRuntimeHost, hostCwd: s
   return resolveExecutionTargetAsync({ settings: decodeAntigravityConfig(host.config, host.selection), hostVaultPath: hostCwd });
 }
 
-/** The working directory agy sees, which prompts must name instead of the host vault path. */
-export async function resolveAntigravityExecutionWorkingDirectory(host: ProviderRuntimeHost, hostCwd: string): Promise<string> {
+export async function resolveAntigravityExecutionWorkspace(host: ProviderRuntimeHost, hostCwd: string) {
   const target = await resolveAntigravityExecutionTarget(host, hostCwd);
-  if (target.method !== 'wsl') return hostCwd;
-  const targetPath = createExecutionPathMapper(target).toTargetPath(hostCwd);
-  if (!targetPath) throw new Error('The Vault path cannot be represented in the selected WSL distro.');
-  return targetPath;
+  return projectExecutionWorkspace(target, hostCwd);
 }
 
 export async function resolveAntigravityExecutionContext(

@@ -1,6 +1,6 @@
 import * as path from 'path';
 
-import type { ExecutionPathMapper,ExecutionTarget } from '@/core/process/execution-target/types';
+import type { ExecutionPathMapper, ExecutionTarget, ExecutionWorkspace } from '@/core/process/execution-target/types';
 
 function normalizeWindowsPath(value: string): string {
   if (!value) {
@@ -136,4 +136,14 @@ export function createExecutionPathMapper(target: ExecutionTarget): ExecutionPat
   return target.method === 'wsl'
     ? createWSLPathMapper(target)
     : createIdentityMapper(target);
+}
+
+export function projectExecutionWorkspace(
+  target: ExecutionTarget,
+  hostCwd: string,
+  mappingError = 'The Vault path cannot be represented in the selected WSL distro.',
+): ExecutionWorkspace {
+  const workingDirectory = target.method === 'wsl' ? createExecutionPathMapper(target).toTargetPath(hostCwd) : hostCwd;
+  if (workingDirectory === null) throw new Error(mappingError);
+  return { workingDirectory, platformFamily: target.platformFamily };
 }

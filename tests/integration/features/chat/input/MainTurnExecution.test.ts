@@ -8,7 +8,9 @@ import { sessionMail } from '@test/helpers/features/chat/sessionMail';
 import { testDate } from '@test/helpers/testClock';
 import { Notice } from 'obsidian';
 
+import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ConversationBranchResult, ProviderExecutionErrorEvent, ProviderExecutionEvent } from '@/core/execution';
+import { resolveHostPlatformFamily } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
@@ -168,10 +170,36 @@ describe('MainTurnExecution', () => {
       input: [{ type: 'text', text: 'list my projects' }],
       configuration: { systemInstructions: {
         kind: 'main-agent',
-        instructions: buildSystemPrompt({ customPrompt: 'Prefer short answers.', mediaFolder: 'media', userName: 'Ada', vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined, widgets: true }),
+        instructions: buildSystemPrompt({
+          platformFamily: resolveHostPlatformFamily(), vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined,
+          customPrompt: 'Prefer short answers.', mediaFolder: 'media', userName: 'Ada', widgets: true,
+        }),
       } },
     });
     expect(fixture.state.messages[0]?.content).toBe('list my projects');
+  });
+
+  it.each([
+    ['native-windows', 'C:\\Vault', '`Get-Date -Format o` in PowerShell', '`date`'],
+    ['wsl', '/mnt/c/Vault', '`date`', 'Get-Date'],
+  ])('uses the Codex %s date command and Vault path on Windows', async (method, vaultPath, command, otherCommand) => {
+    const fixture = await createFixture({ getTabProviderId: () => 'codex', workingDirectory: 'C:\\Vault' });
+    const key = getInstallationKey();
+    fixture.plugin.settings.providerConfigs.codex = {
+      installationMethodsByHost: { [key]: method }, wslDistroOverridesByHost: { [key]: 'Ubuntu' },
+    };
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    try {
+      await fixture.controller.sendMessage({ content: 'What time is it?' });
+      const prompt = fixture.native.requests[0].configuration.systemInstructions.instructions;
+      expect(prompt).toContain(`Vault absolute path: ${vaultPath}`);
+      expect(prompt).toContain(command);
+      expect(prompt).not.toContain(otherCommand);
+      expect(prompt).not.toContain('bash: date');
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
   });
 
   it('leaves widget instructions out of the prompt when widgets are off', async () => {
@@ -181,7 +209,10 @@ describe('MainTurnExecution', () => {
     await fixture.controller.sendMessage({ content: 'chart this' });
 
     expect(fixture.native.requests[0].configuration.systemInstructions).toEqual({
-      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined }),
+      kind: 'main-agent',
+      instructions: buildSystemPrompt({
+        platformFamily: resolveHostPlatformFamily(), vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined,
+      }),
     });
   });
 
@@ -194,7 +225,7 @@ describe('MainTurnExecution', () => {
 
     const submission = fixture.native.requests[0];
     expect(submission.configuration.systemInstructions).toEqual({
-      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: '/session-vault', widgets: true }),
+      kind: 'main-agent', instructions: buildSystemPrompt({ platformFamily: resolveHostPlatformFamily(), vaultPath: '/session-vault', widgets: true }),
     });
   });
 
@@ -204,7 +235,11 @@ describe('MainTurnExecution', () => {
       fixture.native.requests[call].configuration.systemInstructions
     );
     const mainAgent = (fixture: Awaited<ReturnType<typeof createFixture>>, sessionInstructions?: string) => ({
-      kind: 'main-agent', instructions: buildSystemPrompt({ vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined, sessionInstructions, widgets: true }),
+      kind: 'main-agent',
+      instructions: buildSystemPrompt({
+        platformFamily: resolveHostPlatformFamily(), vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined,
+        sessionInstructions, widgets: true,
+      }),
     });
 
     async function memberFixture() {

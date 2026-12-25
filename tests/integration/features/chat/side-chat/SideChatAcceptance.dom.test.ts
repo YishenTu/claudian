@@ -11,6 +11,7 @@ import {
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, screen, waitFor } from '@testing-library/dom';
 
+import { resolveHostPlatformFamily } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import { t } from '@/i18n/i18n';
@@ -68,6 +69,7 @@ it.each([true, false])('freezes the side-chat Main Agent prompt and project text
   const expected = {
     kind: 'main-agent',
     instructions: buildSystemPrompt({
+      platformFamily: resolveHostPlatformFamily(),
       vaultPath: harness.plugin.providerHost.workingDirectory!, sessionInstructions: live ? renderProjectMemberInstructions(record) : undefined,
       profilePrompt: 'Write clearly.', widgets: true,
     }),

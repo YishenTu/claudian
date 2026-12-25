@@ -23,6 +23,7 @@ import { ProfileStore } from '@/app/profiles/ProfileStore';
 import type { ConversationPersistence } from '@/app/storage/ConversationPersistenceStore';
 import { type ProviderExecutionRequest } from '@/core/execution';
 import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
+import { resolveHostPlatformFamily } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -278,7 +279,10 @@ it('delivers to a cold headless recipient with its current project and caller pr
   expect(decodeSessionMessage(requestText(h.backend.latest.requests[0]))).toEqual({ from: 'Research', sessionId: 'sender', text: 'Review this' });
   expect(h.backend.latest.requests[0].configuration.systemInstructions).toEqual({
     kind: 'main-agent',
-    instructions: buildSystemPrompt({ vaultPath: '/vault', sessionInstructions: renderProjectMemberInstructions(record), widgets: true }),
+    instructions: buildSystemPrompt({
+      platformFamily: resolveHostPlatformFamily(), vaultPath: '/vault',
+      sessionInstructions: renderProjectMemberInstructions(record), widgets: true,
+    }),
   });
   expect(h.backend.latest.config.sessionTools).toBeDefined();
   expect(h.repository.getSummary('recipient')).toMatchObject({
@@ -359,7 +363,7 @@ it('reports a definite drop when working directory resolution fails before hando
   const runtime = h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null });
   await runtime.withModel(async model => {
     await model.ensureExecutionInitialized();
-    vi.spyOn(ProviderRegistry, 'resolveExecutionWorkingDirectory').mockRejectedValueOnce(new Error('Unmappable workspace'));
+    vi.spyOn(ProviderRegistry, 'resolveExecutionWorkspace').mockRejectedValueOnce(new Error('Unmappable workspace'));
     const receipt = await h.binding.port.send({ sessionId: 'recipient', text: 'Never submitted' }, signal());
     expect(receipt.status).toBe('started');
     await waitFor(() => expect(h.settled).toEqual(['recipient']));

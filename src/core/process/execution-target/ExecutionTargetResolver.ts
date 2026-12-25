@@ -34,7 +34,7 @@ function resolveHostPlatformOs(hostPlatform: NodeJS.Platform): ExecutionPlatform
   return 'linux';
 }
 
-function resolveHostPlatformFamily(hostPlatform: NodeJS.Platform): ExecutionPlatformFamily {
+export function resolveHostPlatformFamily(hostPlatform: NodeJS.Platform = process.platform): ExecutionPlatformFamily {
   return hostPlatform === 'win32' ? 'windows' : 'unix';
 }
 

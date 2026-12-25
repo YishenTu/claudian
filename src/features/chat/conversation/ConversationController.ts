@@ -114,8 +114,8 @@ export class ConversationController {
         if (!conversation) throw new Error('Conversation is missing.');
         const promptSettings = { ...plugin.settings };
         const sessionInstructions = resolveSessionInstructions(plugin, conversation);
-        const executionWorkingDirectory = await ProviderRegistry.resolveExecutionWorkingDirectory(plugin.providerHost, conversation.providerId, workingDirectory);
-        return resolveChatSystemInstructions(promptSettings, executionWorkingDirectory, sessionInstructions);
+        const executionWorkspace = await ProviderRegistry.resolveExecutionWorkspace(plugin.providerHost, conversation.providerId, workingDirectory);
+        return resolveChatSystemInstructions(promptSettings, executionWorkspace, sessionInstructions);
       },
       isClosing,
       save: () => this.save(),

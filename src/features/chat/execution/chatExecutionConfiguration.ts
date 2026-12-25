@@ -1,4 +1,5 @@
 import type { ProviderExecutionConfiguration, ProviderSystemInstructions } from '@/core/execution';
+import type { ExecutionWorkspace } from '@/core/process/execution-target/types';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import type { ClaudianSettings } from '@/core/types';
 import type { SessionInstructions } from '@/features/chat/execution/SessionInstructions';
@@ -11,11 +12,11 @@ export function getChatWorkingDirectory(host: Pick<FeatureHost, 'providerHost'>)
 
 /**
  * The Main Agent prompt a chat destination sends, resolved by the shared core builder from current settings,
- * the execution-visible Vault working directory, and the session's own instructions (for example, a project paragraph).
+ * the execution platform and Vault path, and the session's own instructions (for example, a project paragraph).
  */
 export function resolveChatSystemInstructions(
   settings: Pick<ClaudianSettings, 'mediaFolder' | 'systemPrompt' | 'userName' | 'enableWidgets'>,
-  workingDirectory: string,
+  workspace: ExecutionWorkspace,
   sections?: SessionInstructions,
 ): ProviderSystemInstructions {
   return {
@@ -24,7 +25,8 @@ export function resolveChatSystemInstructions(
       customPrompt: settings.systemPrompt,
       mediaFolder: settings.mediaFolder,
       userName: settings.userName,
-      vaultPath: workingDirectory,
+      vaultPath: workspace.workingDirectory,
+      platformFamily: workspace.platformFamily,
       ...sections,
       widgets: settings.enableWidgets !== false,
     }),

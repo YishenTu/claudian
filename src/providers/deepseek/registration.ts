@@ -11,7 +11,7 @@ import { deepseekSettingsReconciler } from './env/DeepSeekSettingsReconciler';
 import { DeepSeekExecutionBackend } from './execution/DeepSeekExecutionBackend';
 import { DeepSeekConversationHistoryService } from './history/DeepSeekConversationHistoryService';
 import { deepseekSubagentAdapter } from './normalization/DeepSeekSubagents';
-import { resolveDeepSeekExecutionWorkingDirectory } from './runtime/DeepSeekExecutionContext';
+import { resolveDeepSeekExecutionWorkspace } from './runtime/DeepSeekExecutionContext';
 import { getDeepSeekProviderSettings, projectDeepSeekModelSettings, updateDeepSeekProviderSettings } from './settings';
 import { deepseekChatUIConfig } from './ui/DeepSeekChatUIConfig';
 
@@ -22,7 +22,7 @@ export const deepseekProviderRegistration: ProviderModule = {
   modelPolicy: deepseekModelPolicy,
   chatUIConfig: deepseekChatUIConfig,
   capabilities: DEEPSEEK_PROVIDER_CAPABILITIES,
-  resolveExecutionWorkingDirectory: (host, cwd) => resolveDeepSeekExecutionWorkingDirectory(host.getRuntimeHost('deepseek'), cwd),
+  resolveExecutionWorkspace: (host, cwd) => resolveDeepSeekExecutionWorkspace(host.getRuntimeHost('deepseek'), cwd),
   environmentKeyPatterns: [/^DSH_/i, /^DEEPSEEK_/i],
   createExecutionBackend: host => new DeepSeekExecutionBackend(host.getRuntimeHost('deepseek'), () => getDeepSeekWorkspaceServices().deepseek),
   historyService: new DeepSeekConversationHistoryService(async context => {

@@ -6,6 +6,8 @@ import type {
   ProviderExecutionBackend,
   ProviderInteractionPort,
 } from '../execution';
+import { resolveHostPlatformFamily } from '../process/execution-target/ExecutionTargetResolver';
+import type { ExecutionWorkspace } from '../process/execution-target/types';
 import { resolveTitleGenerationLocale } from '../prompt/titleGeneration';
 import type { AskUserAnswers, ToolCallInfo } from '../types';
 import { findAvailableModelOption } from './models/modelOptions';
@@ -55,13 +57,15 @@ export class ProviderRegistry {
     return registration;
   }
 
-  static async resolveExecutionWorkingDirectory(
+  static async resolveExecutionWorkspace(
     plugin: ProviderHost,
     providerId: ProviderId,
     hostWorkingDirectory: string,
-  ): Promise<string> {
-    const resolve = this.getProviderRegistration(providerId).resolveExecutionWorkingDirectory;
-    return resolve ? resolve(plugin, hostWorkingDirectory) : hostWorkingDirectory;
+  ): Promise<ExecutionWorkspace> {
+    const resolve = this.getProviderRegistration(providerId).resolveExecutionWorkspace;
+    return resolve
+      ? resolve(plugin, hostWorkingDirectory)
+      : { workingDirectory: hostWorkingDirectory, platformFamily: resolveHostPlatformFamily() };
   }
 
   static createExecutionBackend(
@@ -132,7 +136,8 @@ export class ProviderRegistry {
       interactionPort: PASSIVE_AUXILIARY_INTERACTION_PORT,
       lifecycleRegistry: plugin.executionLifecycleRegistry,
       workingDirectory: plugin.workingDirectory ?? '.',
-      resolveExecutionWorkingDirectory: workingDirectory => this.resolveExecutionWorkingDirectory(plugin, providerId, workingDirectory),
+      resolveExecutionWorkingDirectory: async workingDirectory =>
+        (await this.resolveExecutionWorkspace(plugin, providerId, workingDirectory)).workingDirectory,
     };
   }
 

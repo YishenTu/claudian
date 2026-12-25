@@ -48,9 +48,9 @@ it.each([
   ['\\\\wsl$\\Ubuntu\\home\\alice\\vault', '/home/alice/vault'],
 ])('projects the prompt working directory %s to the same cwd used by launch', async (hostCwd, expected) => {
   const host = await wslHost();
-  const promptCwd = await ProviderRegistry.resolveExecutionWorkingDirectory(host, 'grok', hostCwd);
+  const workspace = await ProviderRegistry.resolveExecutionWorkspace(host, 'grok', hostCwd);
   const launch = buildTargetLaunchSpec({ ...await resolveGrokExecutionContext(host.getRuntimeHost('grok'), hostCwd), args: [] });
-  expect(promptCwd).toBe(expected);
+  expect(workspace).toEqual({ workingDirectory: expected, platformFamily: 'unix' });
   expect(launch.targetCwd).toBe(expected);
 });
 
@@ -89,7 +89,7 @@ it('keeps Windows-shaped homes and Linux paths that merely contain a drive patte
 
 it('rejects a vault the selected distro cannot address', async () => {
   const host = await wslHost();
-  await expect(ProviderRegistry.resolveExecutionWorkingDirectory(host, 'grok', '\\\\wsl$\\Debian\\vault'))
+  await expect(ProviderRegistry.resolveExecutionWorkspace(host, 'grok', '\\\\wsl$\\Debian\\vault'))
     .rejects.toThrow('cannot be represented in the selected WSL distro');
 });
 
@@ -97,7 +97,7 @@ it('keeps native working directories and the resolved native CLI', async () => {
   // Pin a non-Windows host: on real win32 the native target is `native-windows`, not `host-native`.
   Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
   const { host } = await createProviderHostFixture({ settings: { providerConfigs: { grok: { enabled: true } } } });
-  expect(await ProviderRegistry.resolveExecutionWorkingDirectory(host, 'grok', '/vault')).toBe('/vault');
+  expect(await ProviderRegistry.resolveExecutionWorkspace(host, 'grok', '/vault')).toEqual({ workingDirectory: '/vault', platformFamily: 'unix' });
   const context = await resolveGrokExecutionContext(host.getRuntimeHost('grok'), '/vault');
   expect([context.target.method, context.command]).toEqual(['host-native', 'grok']);
 });

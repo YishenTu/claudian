@@ -4,6 +4,11 @@ export type ExecutionMethod = 'host-native' | InstallationMethod;
 export type ExecutionPlatformOs = 'windows' | 'linux' | 'macos';
 export type ExecutionPlatformFamily = 'windows' | 'unix';
 
+export interface ExecutionWorkspace {
+  workingDirectory: string;
+  platformFamily: ExecutionPlatformFamily;
+}
+
 export interface ExecutionTarget {
   method: ExecutionMethod;
   platformFamily: ExecutionPlatformFamily;

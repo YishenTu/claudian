@@ -19,7 +19,10 @@ import { opencodeChatUIConfig } from './ui/OpencodeChatUIConfig';
 
 export const opencodeProviderRegistration: ProviderModule = {
   id: 'opencode',
-  resolveExecutionWorkingDirectory: async (host, cwd) => opencodeTargetPath(cwd, await resolveOpencodeTarget(host.getRuntimeHost('opencode').config, cwd)),
+  resolveExecutionWorkspace: async (host, cwd) => {
+    const target = await resolveOpencodeTarget(host.getRuntimeHost('opencode').config, cwd);
+    return { workingDirectory: opencodeTargetPath(cwd, target), platformFamily: target.platformFamily };
+  },
   blankTabOrder: 10,
   capabilities: OPENCODE_PROVIDER_CAPABILITIES,
   modelPolicy: opencodeModelPolicy,

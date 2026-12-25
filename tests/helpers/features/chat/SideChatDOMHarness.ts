@@ -33,7 +33,7 @@ export async function releaseSideChatHarnesses(): Promise<void> {
 
 export async function createHarness(options: {
   formatQuestionReply?: ProviderRegistration['formatQuestionReply'];
-  resolveExecutionWorkingDirectory?: ProviderRegistration['resolveExecutionWorkingDirectory'];
+  resolveExecutionWorkspace?: ProviderRegistration['resolveExecutionWorkspace'];
   onDestinationChanged?: () => void;
   subagentAdapter?: ProviderRegistration['subagentAdapter'];
   taskResultInterpreter?: ProviderRegistration['taskResultInterpreter'];
@@ -49,7 +49,7 @@ export async function createHarness(options: {
   ProviderRegistry.register('claude', {
     ...claudeProviderRegistration,
     formatQuestionReply: options.formatQuestionReply,
-    resolveExecutionWorkingDirectory: options.resolveExecutionWorkingDirectory,
+    resolveExecutionWorkspace: options.resolveExecutionWorkspace,
     capabilities: { ...claudeProviderRegistration.capabilities, providerId: 'claude', supportsFork: options.supportsFork ?? true, supportsEphemeralSessions: true, supportsEphemeralFork: options.supportsEphemeralFork },
     modelPolicy: ProviderRegistry.getModelPolicy('claude'),
     chatUIConfig: ProviderRegistry.getChatUIConfig('claude'),

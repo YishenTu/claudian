@@ -31,9 +31,10 @@ export function getDeepSeekWSLForwardedEnvironment(env: Record<string, string>, 
   });
 }
 
-export async function resolveDeepSeekExecutionWorkingDirectory(host: ProviderRuntimeHost, hostCwd: string): Promise<string> {
+export async function resolveDeepSeekExecutionWorkspace(host: ProviderRuntimeHost, hostCwd: string) {
   const target = await resolveExecutionTargetAsync({ settings: decodeDeepSeekConfig(host.config), hostVaultPath: hostCwd });
-  return buildTargetLaunchSpec({ target, hostCwd, command: 'dsh', args: [], env: {} }).targetCwd;
+  const { targetCwd } = buildTargetLaunchSpec({ target, hostCwd, command: 'dsh', args: [], env: {} });
+  return { workingDirectory: targetCwd, platformFamily: target.platformFamily };
 }
 
 export async function resolveDeepSeekExecutionContext(

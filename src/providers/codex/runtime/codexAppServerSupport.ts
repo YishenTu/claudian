@@ -2,7 +2,7 @@ import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import type { TargetLaunchSpec } from '@/core/process/execution-target/types';
-import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
+import { projectExecutionWorkspace } from '@/core/process/execution-target/WSLPathMapper';
 
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import type { ProviderTransitionOwnerContext } from '../../../core/providers/types';
@@ -41,12 +41,9 @@ function resolveCodexExecutionTarget(host: ProviderRuntimeHost, hostVaultPath: s
   return resolveExecutionTargetAsync({ settings: decodeCodexConfig(host.config), hostVaultPath });
 }
 
-export async function resolveCodexExecutionWorkingDirectory(host: ProviderRuntimeHost, hostWorkingDirectory: string): Promise<string> {
+export async function resolveCodexExecutionWorkspace(host: ProviderRuntimeHost, hostWorkingDirectory: string) {
   const target = await resolveCodexExecutionTarget(host, hostWorkingDirectory);
-  if (target.method !== 'wsl') return hostWorkingDirectory;
-  const targetPath = createExecutionPathMapper(target).toTargetPath(hostWorkingDirectory);
-  if (!targetPath) throw new Error('The Vault path cannot be represented in the selected WSL distro.');
-  return targetPath;
+  return projectExecutionWorkspace(target, hostWorkingDirectory);
 }
 
 export async function resolveCodexAppServerLaunchSpec(
