@@ -93,7 +93,7 @@ describe('Claude session tools', () => {
       expect(sdk.getLastOptions()).not.toHaveProperty('strictMcpConfig');
       const client = await connect();
       const tools = (await client.listTools()).tools;
-      expect(tools.map(t => t.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session']);
+      expect(tools.map(t => t.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session', 'claudian_list_tasks', 'claudian_manage_task']);
       expect(tools.every(t => t._meta?.['anthropic/alwaysLoad'] === true)).toBe(true);
       expect(await client.callTool({ name: 'claudian_list_destinations', arguments: {} })).toMatchObject({ isError: true });
       await client.close();

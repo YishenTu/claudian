@@ -5,6 +5,8 @@ import {
   TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
+  TOOL_CLAUDIAN_LIST_TASKS,
+  TOOL_CLAUDIAN_MANAGE_TASK,
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
@@ -85,21 +87,14 @@ export interface SessionToolProfile {
   readonly unavailable?: string;
 }
 
-export type SessionToolCreateSessionArgs = {
+export interface SessionToolCreateSessionArgs {
   readonly text: string;
   readonly profile?: string;
   readonly projectId?: string;
   readonly provider?: string;
   readonly model?: string;
   readonly reasoning?: string;
-} & ({
-  /** Start later, as a task of the user's: a UTC ISO 8601 time. */
-  readonly at: string;
-  /** Describes the task in the user's list. */
-  readonly title: string;
-  /** Runs again on these days, at the local time of `at`. */
-  readonly repeatDays?: readonly Weekday[];
-} | { readonly at?: undefined; readonly title?: undefined; readonly repeatDays?: undefined });
+}
 
 export interface SessionToolSendMessageArgs {
   readonly sessionId: string;
@@ -112,14 +107,60 @@ export interface SessionToolSendMessageArgs {
   readonly reasoning?: string;
 }
 
-/** A session that will start at a set time; it has no id until then. */
-export interface SessionToolScheduledSessionResult {
+/** A message saved to be sent at a set time. */
+export interface SessionToolScheduledMessageResult extends Omit<SessionToolSendMessageResult, 'status'> {
   readonly status: 'scheduled';
   readonly at: string;
 }
 
-/** A message saved to be sent at a set time. */
-export type SessionToolScheduledMessageResult = SessionToolScheduledSessionResult & Omit<SessionToolSendMessageResult, 'status'>;
+/** Creates a task without `taskId`; otherwise replaces only the given fields of one. */
+export interface SessionToolManageTaskArgs {
+  readonly taskId?: string;
+  /** Describes the task to the user. */
+  readonly title?: string;
+  readonly text?: string;
+  /** When it runs: a UTC ISO 8601 time. A repeating task keeps its local time of day, and does not run before its day. */
+  readonly at?: string;
+  /** Empty when it runs once. */
+  readonly repeatDays?: readonly Weekday[];
+  /** The session it continues. Otherwise it starts a new one, which the remaining options describe. */
+  readonly sessionId?: string;
+  readonly profile?: string;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: string;
+  readonly permissionMode?: string;
+  /** Null for no project. */
+  readonly projectId?: string | null;
+  readonly state?: 'active' | 'paused' | 'deleted';
+}
+
+/** A task of the user's, in the fields that change it. */
+export type SessionToolTask = {
+  readonly taskId: string;
+  readonly title: string;
+  readonly text: string;
+  readonly state: 'active' | 'paused';
+  /** Its next run, or for a paused one when that would be. */
+  readonly at: string;
+  readonly repeatDays?: string;
+} & ({ readonly sessionId: string } | {
+  readonly projectId?: string;
+  /** Null when it was deleted. */
+  readonly profile: string | null;
+} | {
+  readonly projectId?: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly reasoning?: string;
+  readonly permissionMode?: string;
+});
+
+export interface SessionToolDeletedTask {
+  readonly taskId: string;
+  readonly title: string;
+  readonly state: 'deleted';
+}
 
 export interface SessionToolSendMessageResult {
   readonly sessionId: string;
@@ -153,6 +194,8 @@ export interface SessionToolReadSessionResult {
 export type SessionToolCall =
   | { readonly tool: typeof TOOL_CLAUDIAN_LIST_PROFILES }
   | { readonly tool: typeof TOOL_CLAUDIAN_CREATE_SESSION; readonly args: SessionToolCreateSessionArgs }
+  | { readonly tool: typeof TOOL_CLAUDIAN_LIST_TASKS }
+  | { readonly tool: typeof TOOL_CLAUDIAN_MANAGE_TASK; readonly args: SessionToolManageTaskArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_LIST_DESTINATIONS; readonly args: SessionToolListDestinationsArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_SEND_MESSAGE; readonly args: SessionToolSendMessageArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_READ_SESSION; readonly args: SessionToolReadSessionArgs };
@@ -221,7 +264,7 @@ const LIST_DESTINATIONS_PROPERTIES = {
   },
 } as const satisfies Record<string, SessionToolProperty>;
 
-const SEND_TIME_HINT = 'an ISO 8601 date and time such as "2030-01-31T09:00", local unless it has an offset. Check the current time first. It is sent only while Obsidian is open; if the time passes while it is closed, it is skipped.';
+const SEND_TIME_HINT = 'an ISO 8601 date and time such as "2030-01-31T09:00", local unless it has an offset. Check the current time first. It is sent only while Obsidian is open; if it is closed then and for the next 10 minutes, it is skipped.';
 
 const SEND_MESSAGE_PROPERTIES = {
   sessionId: {
@@ -250,14 +293,27 @@ const SEND_MESSAGE_PROPERTIES = {
 
 const CREATE_SESSION_PROPERTIES = {
   text: { type: 'string', description: 'Self-contained task for the new session. It cannot see this conversation.' },
-  at: { type: 'string', description: `Start the session later, at this future time: ${SEND_TIME_HINT} Requires title.` },
-  title: { type: 'string', description: 'Short description of the task for the user\'s Scheduled list. Only with at. The new session does not see it.' },
-  repeatDays: { type: 'string', description: `Repeat the task on these weekdays at the local time of "at", starting a new session each time. Comma-separated, such as "mon,wed,fri", or "${WEEKDAYS.join(',')}" for every day. Only with at.` },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
   model: { type: 'string', description: `Model id for the specified or new-tab provider. ${LIST_OPTIONS_HINT}` },
   reasoning: { type: 'string', description: `Reasoning level for the chosen model. ${LIST_OPTIONS_HINT}` },
   projectId: { type: 'string', description: `Project whose instructions and memory the session uses. Defaults to the caller's project, if any. ${LIST_PROJECTS_HINT}` },
+} as const satisfies Record<string, SessionToolProperty>;
+
+const MANAGE_TASK_PROPERTIES = {
+  taskId: { type: 'string', description: `Task to change, from ${TOOL_CLAUDIAN_LIST_TASKS}. Omit to create one, which needs title, text and at.` },
+  title: { type: 'string', description: 'Short description for the user\'s Scheduled list. It is never sent.' },
+  text: { type: 'string', description: 'Self-contained prompt to send. It arrives as the user\'s own, and its recipient cannot see this conversation.' },
+  at: { type: 'string', description: `When to run, or for a repeating task its time of day, to the minute, and the first day it may run: ${SEND_TIME_HINT}` },
+  repeatDays: { type: 'string', description: `Weekdays to repeat on, comma-separated, such as "mon,wed,fri", or "${WEEKDAYS.join(',')}" for every day. "none" makes a repeating task run once.` },
+  sessionId: { type: 'string', description: `Existing session to continue, from ${TOOL_CLAUDIAN_LIST_DESTINATIONS}; self marks this one. A new task without it starts a new session for every run, which the options below describe. Cannot be combined with them.` },
+  profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model, reasoning or permissionMode.` },
+  provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
+  model: { type: 'string', description: `Model id for the specified, current or default provider. ${LIST_OPTIONS_HINT}` },
+  reasoning: { type: 'string', description: `Reasoning level for the model. ${LIST_OPTIONS_HINT}` },
+  permissionMode: { type: 'string', description: 'Permission mode id of the provider. Defaults to the user\'s own. In a mode that asks, a run can wait for the user\'s approval. An unknown id is rejected with the available ones.' },
+  projectId: { type: 'string', description: `Project a new session joins, or "none". A new task defaults to the caller's project, if any. ${LIST_PROJECTS_HINT}` },
+  state: { type: 'string', description: 'Needs taskId. "paused" stops a repeating task until it is "active" again. "deleted" ends the task for good.' },
 } as const satisfies Record<string, SessionToolProperty>;
 
 const READ_SESSION_PROPERTIES = {
@@ -295,7 +351,8 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       '"interrupted" when running work was stopped (the message, if any, is next), or "idle" when an interrupt without text found nothing running.',
       'If messages are discarded before delivery, your next successful session tool result includes undeliveredMessages: [{sessionId, count}] by recipient.',
       'With at, it returns {sessionId, title, provider, status: "scheduled", at} and the message is sent then.',
-      'A session can message itself only with at, for example to continue or check on something later.',
+      'A session can message itself only with at.',
+      `Use at only when you decide yourself to wait, for example until new notes have finished syncing. If the user asked for a time or a repetition, use ${TOOL_CLAUDIAN_MANAGE_TASK}, even when it is for this session or for telling another one something, so that they can see, change and cancel it. If unsure, create a task.`,
       'Messages from other sessions arrive wrapped in <session_message from="…" session_id="…">.',
       `Replying is optional: call ${TOOL_CLAUDIAN_SEND_MESSAGE} with that session_id only if a response is needed.`,
     ].join(' '),
@@ -335,12 +392,31 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_CREATE_SESSION,
     description: [
-      'Start a Claudian session with a task, now, at a set time or repeatedly. Choose a profile by name or specify model options. Omitted options use new-tab defaults.',
+      'Start a Claudian session with a task now. Choose a profile by name or specify model options. Omitted options use new-tab defaults.',
       'Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
-      'With at, it returns {status: "scheduled", at}, the time of the first run, and the session is created then, as a task in the user\'s Scheduled list. That session is not told who scheduled it.',
       `The result stays in the new session, so request a reply in the task or read it later with ${TOOL_CLAUDIAN_READ_SESSION}.`,
     ].join(' '),
     inputSchema: { type: 'object', properties: CREATE_SESSION_PROPERTIES, required: ['text'], additionalProperties: false },
+  },
+  {
+    name: TOOL_CLAUDIAN_LIST_TASKS,
+    description: [
+      'List the tasks in the user\'s Scheduled list on this device, whoever set them up. Messages sessions send at a set time are not tasks.',
+      `Returns {tasks: [{taskId, title, text, state, at, repeatDays?, …}]} in the fields of ${TOOL_CLAUDIAN_MANAGE_TASK}.`,
+      'at is the next run in UTC; for a paused task, when it would run next. A task has sessionId when it continues a session, and otherwise profile (null when it was deleted) or provider and model options.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: TOOL_CLAUDIAN_MANAGE_TASK,
+    description: [
+      'Create, change, pause, resume or delete a task in the user\'s Scheduled list: a prompt sent for the user at a set time, once or on chosen weekdays.',
+      `Use it whenever the user asks for something at a set time or repeatedly, such as "summarize yesterday's notes every morning" or "in an hour, sort my inbox note". For a wait you decided on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
+      'With taskId, only the given fields change, with three exceptions: options for a new session make a task that continues a session start new ones instead; another provider brings the user\'s own reasoning and permission mode for it, unless given; and provider, model, reasoning or permissionMode take a task off its profile, whose prompt no longer applies.',
+      'The result is the task as it is now, or {taskId, title, state: "deleted"}.',
+      'The task belongs to the user: the session that runs it is not told who set it up and does not report back.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: MANAGE_TASK_PROPERTIES, additionalProperties: false },
   },
 ];
 
@@ -406,7 +482,8 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
     return { ok: false, error: `Unexpected argument "${unexpected}".` };
   }
   // Null is accepted as omitted: some native harnesses send null for absent optionals.
-  if (name === TOOL_CLAUDIAN_LIST_PROFILES) return { ok: true, call: { tool: name } };
+  if (name === TOOL_CLAUDIAN_LIST_PROFILES || name === TOOL_CLAUDIAN_LIST_TASKS) return { ok: true, call: { tool: name } };
+  if (name === TOOL_CLAUDIAN_MANAGE_TASK) return decodeManageTask(record);
   if (name === TOOL_CLAUDIAN_LIST_DESTINATIONS) {
     const includeProviders = record.includeProviders ?? false;
     if (typeof includeProviders !== 'boolean') {
@@ -445,7 +522,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   if (mode !== 'queue' && mode !== 'steer' && mode !== 'interrupt') {
     return { ok: false, error: '"mode" must be "queue", "steer" or "interrupt".' };
   }
-  const keys = ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile', 'title', 'repeatDays'] as const;
+  const keys = ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile'] as const;
   const fields: Partial<Record<typeof keys[number], string>> = {};
   for (const key of keys) {
     const value = record[key];
@@ -473,30 +550,62 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   }
   const conflict = sessionChoiceError(fields);
   if (conflict) return { ok: false, error: conflict };
-  const { title, repeatDays: repeatDaysText, ...rest } = fields;
   if (record.at !== undefined && record.at !== null) {
-    const { sessionId } = fields;
-    if (name === TOOL_CLAUDIAN_SEND_MESSAGE) {
-      if (sessionId === undefined) return { ok: false, error: '"at" needs "sessionId".' };
-      if (mode !== 'queue' || switches) return { ok: false, error: '"at" cannot be combined with "steer", "interrupt", "model" or "reasoning".' };
-    }
+    const { sessionId, text } = fields;
+    if (sessionId === undefined) return { ok: false, error: '"at" needs "sessionId".' };
+    if (mode !== 'queue' || switches) return { ok: false, error: '"at" cannot be combined with "steer", "interrupt", "model" or "reasoning".' };
     const time = decodeSendTime(record.at);
     if ('error' in time) return { ok: false, error: time.error };
-    const args = { ...rest, text: fields.text!, at: time.at };
-    const repeatDays = repeatDaysText?.split(',').map(day => day.trim().toLowerCase());
-    if (repeatDays && !repeatDays.every(isWeekday)) {
-      return { ok: false, error: `"repeatDays" must be a comma-separated list of ${WEEKDAYS.join(', ')}.` };
-    }
-    if (sessionId !== undefined) return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: { ...args, sessionId } } };
-    if (title === undefined) return { ok: false, error: '"at" needs "title".' };
-    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...args, title, ...(repeatDays ? { repeatDays: [...new Set(repeatDays)] } : {}) } } };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: { sessionId, text, at: time.at } } };
   }
-  if (title !== undefined || repeatDaysText !== undefined) return { ok: false, error: '"title" and "repeatDays" need "at".' };
   // Older Codex threads start a session by sending without a recipient.
   if (fields.sessionId === undefined) {
-    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...rest, text: fields.text! } } };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...fields, text: fields.text! } } };
   }
   return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: {
-    ...rest, sessionId: fields.sessionId, ...(mode !== 'queue' ? { mode } : {}),
+    ...fields, sessionId: fields.sessionId, ...(mode !== 'queue' ? { mode } : {}),
   } } };
+}
+
+const TASK_STATES = ['active', 'paused', 'deleted'] as const;
+
+function decodeManageTask(record: Record<string, unknown>): SessionToolCallDecodeResult {
+  const fields: { -readonly [K in Exclude<keyof SessionToolManageTaskArgs, 'at' | 'repeatDays' | 'state'>]?: string } = {};
+  const given = Object.keys(record).filter(key => record[key] !== undefined && record[key] !== null);
+  for (const key of ['taskId', 'title', 'text', 'sessionId', 'profile', 'provider', 'model', 'reasoning', 'permissionMode', 'projectId'] as const) {
+    if (!given.includes(key)) continue;
+    const value = record[key];
+    if (typeof value !== 'string' || value.trim() === '') return { ok: false, error: `"${key}" must be a non-empty string.` };
+    fields[key] = value;
+  }
+  const { taskId, sessionId, profile, permissionMode } = fields;
+  const missing = ['title', 'text', 'at'].filter(key => !given.includes(key));
+  if (taskId === undefined && missing.length) return { ok: false, error: `A new task needs "${missing.join('", "')}". To change a task, pass "taskId".` };
+  const state = TASK_STATES.find(item => item === record.state);
+  if (given.includes('state')) {
+    if (!state) return { ok: false, error: `"state" must be "${TASK_STATES.join('", "')}".` };
+    if (taskId === undefined) return { ok: false, error: '"state" needs "taskId".' };
+    if (state === 'deleted' && given.length > 2) return { ok: false, error: '"deleted" cannot be combined with other changes.' };
+  }
+  if (given.length === 1 && taskId !== undefined) return { ok: false, error: '"taskId" needs something to change.' };
+  if (sessionId !== undefined && ['profile', 'provider', 'model', 'reasoning', 'permissionMode', 'projectId'].some(key => given.includes(key))) {
+    return { ok: false, error: '"sessionId" cannot be combined with options for a new session.' };
+  }
+  const conflict = sessionChoiceError(fields)
+    ?? (profile !== undefined && permissionMode !== undefined ? '"profile" cannot be combined with "permissionMode".' : undefined);
+  if (conflict) return { ok: false, error: conflict };
+  const time = given.includes('at') ? decodeSendTime(record.at) : undefined;
+  if (time && 'error' in time) return { ok: false, error: time.error };
+  const days = given.includes('repeatDays') ? decodeRepeatDays(record.repeatDays) : undefined;
+  if (days && 'error' in days) return { ok: false, error: days.error };
+  return { ok: true, call: { tool: TOOL_CLAUDIAN_MANAGE_TASK, args: {
+    ...fields, ...(fields.projectId === 'none' ? { projectId: null } : {}), ...time, ...days, ...(state ? { state } : {}),
+  } } };
+}
+
+function decodeRepeatDays(value: unknown): { repeatDays: Weekday[] } | { error: string } {
+  const days = typeof value === 'string' ? value.split(',').map(day => day.trim().toLowerCase()) : [];
+  if (days.length === 1 && days[0] === 'none') return { repeatDays: [] };
+  if (days.length && days.every(isWeekday)) return { repeatDays: [...new Set(days)] };
+  return { error: `"repeatDays" must be a comma-separated list of ${WEEKDAYS.join(', ')}, or "none".` };
 }

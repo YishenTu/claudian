@@ -1,7 +1,9 @@
+import { isWeekday } from '@/core/messaging/RepeatRule';
 import type { ToolCallInfo } from '@/core/types';
 import { createSessionLink } from '@/features/chat/rendering/sessionLinks';
 import { getInputText, renderLinesExpanded } from '@/features/chat/rendering/tools/toolContentPrimitives';
-import { t } from '@/i18n/i18n';
+import { formatRepeatDays } from '@/features/chat/utils/repeatDays';
+import { getLocale, t } from '@/i18n/i18n';
 import { asRecord } from '@/utils/plainData';
 
 /**
@@ -26,8 +28,7 @@ interface Destinations {
 }
 
 interface SendResult {
-  /** Missing for a new session that is only scheduled. */
-  sessionId?: string;
+  sessionId: string;
   title?: string;
   provider?: string;
   /** When a scheduled message will be sent. */
@@ -73,8 +74,17 @@ function parseSendResult(tool: ToolSnapshot): SendResult | null {
   const result = parseResult(tool);
   const sessionId = optionalString(result?.sessionId);
   const at = optionalString(result?.at);
-  if (!result || !(sessionId ?? at)) return null;
+  if (!result || !sessionId) return null;
   return { sessionId, title: optionalString(result.title), provider: optionalString(result.provider), at };
+}
+
+/** Starts a list of labeled values; the returned function adds one and returns the element for its value. */
+function createFields(root: HTMLElement): (label: string) => HTMLElement {
+  const fields = root.createEl('dl', { cls: 'claudian-session-tool-fields' });
+  return (label) => {
+    fields.createEl('dt', { text: label });
+    return fields.createEl('dd');
+  };
 }
 
 function renderRawResult(container: HTMLElement, tool: ToolSnapshot): void {
@@ -157,25 +167,17 @@ export function renderSendMessageContent(container: HTMLElement, tool: ToolSnaps
   if (!result) {
     renderRawResult(root, tool);
   } else {
-    const fields = root.createEl('dl', { cls: 'claudian-session-tool-fields' });
-    const addField = (label: string): HTMLElement => {
-      fields.createEl('dt', { text: label });
-      return fields.createEl('dd');
-    };
+    const addField = createFields(root);
     // A send that created its recipient names it as a new session; its first title is a placeholder.
     const createdSession = !getInputText(tool.input, 'sessionId');
     const recipient = addField(t('chat.sessionTools.recipient'));
-    if (result.sessionId) {
-      createSessionLink(recipient, {
-        sessionId: result.sessionId,
-        text: createdSession ? t('chat.sessionTools.newSession') : result.title,
-        provider: result.provider,
-        cls: 'claudian-session-tool-title',
-      });
-    } else recipient.setText(t('chat.sessionTools.newSession'));
-    if (result.at) {
-      addField(t('chat.sessionTools.sendAt')).setText(new Date(result.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
-    }
+    createSessionLink(recipient, {
+      sessionId: result.sessionId,
+      text: createdSession ? t('chat.sessionTools.newSession') : result.title,
+      provider: result.provider,
+      cls: 'claudian-session-tool-title',
+    });
+    if (result.at) addField(t('chat.sessionTools.sendAt')).setText(formatRunTime(result.at));
     // A plain send needs no delivery line; steering and interrupting are worth calling out.
     const mode = getInputText(tool.input, 'mode');
     if (mode === 'steer') addField(t('chat.sessionTools.mode')).setText(t('chat.sessionTools.modeSteer'));
@@ -195,6 +197,64 @@ export function renderSendMessageContent(container: HTMLElement, tool: ToolSnaps
 }
 
 // ============================================
+// claudian_list_tasks and claudian_manage_task
+// ============================================
+
+function formatRunTime(at: string): string {
+  return new Date(at).toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function renderListTasksContent(container: HTMLElement, tool: ToolSnapshot): void {
+  const tasks = parseResult(tool)?.tasks;
+  if (!Array.isArray(tasks)) return renderRawResult(container, tool);
+  const root = container.createDiv({ cls: 'claudian-session-tool' });
+  if (!tasks.length) {
+    root.createDiv({ cls: 'claudian-tool-empty', text: t('chat.scheduled.empty') });
+    return;
+  }
+  const list = root.createEl('ul', { cls: 'claudian-session-tool-list' });
+  for (const value of tasks) {
+    const task = asRecord(value);
+    const title = optionalString(task?.title);
+    if (!task || !title) continue;
+    const row = list.createEl('li', { cls: 'claudian-session-tool-row' });
+    row.createSpan({ cls: 'claudian-session-tool-title', text: title });
+    const at = optionalString(task.at);
+    if (task.state === 'paused') addBadge(row, t('chat.scheduled.paused'), 'paused');
+    else if (at) row.createSpan({ cls: 'claudian-session-tool-note', text: formatRunTime(at) });
+  }
+}
+
+export function renderManageTaskContent(container: HTMLElement, tool: ToolSnapshot): void {
+  const task = parseResult(tool);
+  const title = optionalString(task?.title);
+  const root = container.createDiv({ cls: 'claudian-session-tool' });
+  if (!task || !title) return renderRawResult(root, tool);
+  const addField = createFields(root);
+  addField(t('chat.scheduled.taskTitle')).setText(title);
+  if (task.state === 'deleted') return;
+  const recipient = addField(t('chat.sessionTools.recipient'));
+  const sessionId = optionalString(task.sessionId);
+  if (sessionId) createSessionLink(recipient, { sessionId, cls: 'claudian-session-tool-title' });
+  else recipient.setText(t('chat.sessionTools.newSession'));
+  const at = optionalString(task.at);
+  if (task.state === 'paused') addField(t('chat.sessionTools.sendAt')).setText(t('chat.scheduled.paused'));
+  else if (at) addField(t('chat.sessionTools.sendAt')).setText(formatRunTime(at));
+  const days = optionalString(task.repeatDays)?.split(',').filter(isWeekday);
+  if (days?.length) addField(t('chat.scheduled.repeat')).setText(formatRepeatDays(days));
+  for (const key of ['profile', 'model', 'reasoning'] as const) {
+    const value = optionalString(task[key]);
+    if (value) addField(t(`chat.sessionTools.${key}`)).setText(value);
+  }
+  const permissionMode = optionalString(task.permissionMode);
+  if (permissionMode) addField(t('chat.permissionMode.label')).setText(permissionMode);
+  const text = optionalString(task.text);
+  if (!text) return;
+  root.createDiv({ cls: 'claudian-session-tool-heading', text: t('chat.sessionTools.message') });
+  root.createDiv({ cls: 'claudian-session-tool-message', text });
+}
+
+// ============================================
 // claudian_read_session
 // ============================================
 
@@ -211,11 +271,7 @@ export function renderReadSessionContent(container: HTMLElement, tool: ToolSnaps
     return;
   }
   if (!sessionId) return;
-  const fields = root.createEl('dl', { cls: 'claudian-session-tool-fields' });
-  const addField = (label: string): HTMLElement => {
-    fields.createEl('dt', { text: label });
-    return fields.createEl('dd');
-  };
+  const addField = createFields(root);
   // Without a result yet, the link resolves the session's current title.
   createSessionLink(addField(t('chat.sessionTools.session')), {
     sessionId,

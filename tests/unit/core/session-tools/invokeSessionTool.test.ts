@@ -15,6 +15,8 @@ import type {
 function createPort() {
   const port = {
     create: vi.fn<ProviderSessionToolPort['create']>(),
+    listTasks: vi.fn<ProviderSessionToolPort['listTasks']>(),
+    manageTask: vi.fn<ProviderSessionToolPort['manageTask']>(),
     listProfiles: vi.fn<ProviderSessionToolPort['listProfiles']>(),
     list: vi.fn<(...args: [SessionToolListDestinationsArgs, AbortSignal]) => Promise<SessionToolDestinations>>(async () => ({
       sessions: [{ sessionId: 'conv-2', title: 'Review', provider: 'codex', status: 'idle', active: true, lastActivityAt: testTime() }],
@@ -73,6 +75,8 @@ describe('invokeSessionTool', () => {
 
     const results = await Promise.all([
       invokeSessionTool('claudian_list_profiles', {}, { port: bound ? port : undefined, toolPolicy, signal }),
+      invokeSessionTool('claudian_list_tasks', {}, { port: bound ? port : undefined, toolPolicy, signal }),
+      invokeSessionTool('claudian_manage_task', { taskId: 'task', state: 'deleted' }, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_create_session', { text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_list_destinations', {}, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_send_message', { sessionId: 'conv-2', text: 'Hi' }, { port: bound ? port : undefined, toolPolicy, signal }),
@@ -80,6 +84,8 @@ describe('invokeSessionTool', () => {
     ]);
 
     expect(port.create).not.toHaveBeenCalled();
+    expect(port.listTasks).not.toHaveBeenCalled();
+    expect(port.manageTask).not.toHaveBeenCalled();
     expect(port.listProfiles).not.toHaveBeenCalled();
     for (const result of results) {
       expect(result.isError).toBe(true);

@@ -268,14 +268,14 @@ describe('Codex shared runtime', () => {
     const process = await waitForRequest('turn/start');
     const specs = process.requests.find(call => call.method === 'thread/start')!.params.dynamicTools ?? [];
     expect(specs.filter((spec) => spec.namespace === 'claudian_sessions').map((spec) => spec.name))
-      .toEqual(ported ? ['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session'] : []);
+      .toEqual(ported ? ['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session', 'claudian_list_tasks', 'claudian_manage_task'] : []);
     expect(specs.every((spec) => !('type' in spec))).toBe(true);
     expect(await sessionToolCall(process, 'thread-1')).toMatchObject({ result: { success: ported } });
     expect(port.list.mock.calls).toHaveLength(ported ? 1 : 0);
     complete(process, 'thread-1');
     await output;
     // The version is published with the thread once Codex accepts its first turn.
-    expect(session.getSnapshot().providerState?.sessionToolVersion).toBe(ported ? 6 : undefined);
+    expect(session.getSnapshot().providerState?.sessionToolVersion).toBe(ported ? 7 : undefined);
     await session.dispose();
   });
 

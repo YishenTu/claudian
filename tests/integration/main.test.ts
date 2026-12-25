@@ -1881,7 +1881,9 @@ describe('ClaudianPlugin', () => {
       const { host } = fixture;
       const sender = await host.createConversation();
       const signal = new AbortController().signal;
-      await host.bindSessionTools(sender.id).port.create({ title: 'Plan', text: 'Plan the day', at: testTime({ hours: 1 }) }, signal);
+      await host.bindSessionTools(sender.id).port.manageTask({
+        title: 'Plan', text: 'Plan the day', at: testTime({ hours: 1 }), permissionMode: 'yolo',
+      }, signal);
       expect(await host.loadConversationList()).toHaveLength(1);
       window.dispatchEvent(new Event('pagehide'));
 
@@ -1893,6 +1895,7 @@ describe('ClaudianPlugin', () => {
       const started = (await resumed.loadConversationList()).filter(conversation => conversation.id !== sender.id);
       expect(started).toHaveLength(1);
       expect(started[0].origin).toBeUndefined();
+      expect(backend.latest.requests[0].configuration.permissionMode).toBe('yolo');
       backend.latest.complete();
       await resumed.sessionRuntimes.get(started[0].id)!.turns.drain();
       window.dispatchEvent(new Event('pagehide'));

@@ -8,11 +8,10 @@ import {
   formatRepeat,
   formatSendTime,
   formatTime,
-  formatWeekday,
   localDay,
   minutesOf,
-  WEEK,
 } from '@/features/chat/scheduled/scheduleDates';
+import { formatWeekday, WEEK } from '@/features/chat/utils/repeatDays';
 import { t } from '@/i18n/i18n';
 
 const DAYS_SHOWN = 7;

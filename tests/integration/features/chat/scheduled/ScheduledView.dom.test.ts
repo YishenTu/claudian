@@ -146,7 +146,7 @@ describe('scheduled list', () => {
     const { port } = view.messaging.bindSessionTools('release');
     const { signal } = new AbortController();
     await port.send({ sessionId: 'migration', text: 'My own follow-up', at: onDay(0, 17) }, signal);
-    await port.create({ title: 'Evening summary', text: 'Go through my day', at: onDay(0, 18) }, signal);
+    await port.manageTask({ title: 'Evening summary', text: 'Go through my day', at: onDay(0, 18) }, signal);
     await nextAnimationFrame();
     expect(rowNames(view.ui.getByRole('list', { name: 'Today' }))).toEqual(['Evening summary18:00']);
   });
@@ -609,7 +609,7 @@ describe('scheduled prompt letter', () => {
     fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
     fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Send time' })).getByRole('button', { name: 'Once' }));
-    expect(await save(view)).toEqual({ ...summarize, id: expect.any(String), at: onDay(7, 8, 15) });
+    expect(await save(view)).toEqual({ ...summarize, at: onDay(7, 8, 15) });
     expect(view.plugin.storage.repeatingTasks.read()).toEqual([]);
   });
 

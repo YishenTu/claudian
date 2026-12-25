@@ -1,15 +1,17 @@
 import type { UndeliveredMessageCount } from '../messaging/messageDelivery';
 import type {
   SessionToolCreateSessionArgs,
+  SessionToolDeletedTask,
   SessionToolDestinations,
   SessionToolListDestinationsArgs,
+  SessionToolManageTaskArgs,
   SessionToolProfile,
   SessionToolReadSessionArgs,
   SessionToolReadSessionResult,
   SessionToolScheduledMessageResult,
-  SessionToolScheduledSessionResult,
   SessionToolSendMessageArgs,
   SessionToolSendMessageResult,
+  SessionToolTask,
 } from '../session-tools/sessionToolSpecs';
 import type { ProviderToolPolicy } from './ProviderExecutionRequest';
 
@@ -25,9 +27,11 @@ type SessionToolResponse<T> = Promise<T & { readonly undeliveredMessages?: reado
  */
 export interface ProviderSessionToolPort {
   listProfiles(signal: AbortSignal): SessionToolResponse<{ profiles: SessionToolProfile[] }>;
-  create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult | SessionToolScheduledSessionResult>;
+  create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;
   list(args: SessionToolListDestinationsArgs, signal: AbortSignal): SessionToolResponse<SessionToolDestinations>;
   send(args: SessionToolSendMessageArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult | SessionToolScheduledMessageResult>;
+  listTasks(signal: AbortSignal): SessionToolResponse<{ tasks: SessionToolTask[] }>;
+  manageTask(args: SessionToolManageTaskArgs, signal: AbortSignal): SessionToolResponse<SessionToolTask | SessionToolDeletedTask>;
   read(args: SessionToolReadSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolReadSessionResult>;
 }
 

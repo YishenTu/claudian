@@ -55,24 +55,26 @@ export class ScheduledTasks {
     return [...once, ...repeating].sort((a, b) => (order(a) === order(b) ? 0 : order(a) - order(b)));
   }
 
-  /** Adds a task, or changes one, and returns when it runs next. */
-  save(draft: ScheduledPromptDraft, id?: string): string | null {
+  /** Adds a task, or changes one, and returns its id. */
+  save(draft: ScheduledPromptDraft, id?: string): string {
     const { title, text } = draft;
     const to = 'recipientId' in draft ? { recipientId: draft.recipientId } : { newSession: draft.newSession };
     const plan = id === undefined ? undefined : this.findPlan(id);
+    const taskId = id ?? randomUUID();
     const content = { title, message: { sender: { kind: 'user' as const }, text }, ...to };
     const wasOnce = id !== undefined && !plan;
     // Refuses one that was sent or removed meanwhile.
-    if (wasOnce) this.runs.get(id);
+    if (wasOnce) this.runs.get(taskId);
     if (!draft.repeat) {
-      if (plan) this.remove(plan.id);
-      this.runs.add({ id: wasOnce ? id : randomUUID(), at: draft.at, ...content });
-      return draft.at;
+      if (plan) this.remove(taskId);
+      this.runs.add({ id: taskId, at: draft.at, ...content });
+      return taskId;
     }
-    const task: RepeatingTask = { id: plan?.id ?? randomUUID(), ...content, repeat: draft.repeat, ...(plan?.paused ? { paused: true } : {}) };
+    const task: RepeatingTask = { id: taskId, ...content, repeat: draft.repeat, ...(plan?.paused ? { paused: true } : {}) };
     this.getPlans().save(task);
-    if (wasOnce) this.runs.remove(id);
-    return this.planRun(task);
+    if (wasOnce) this.runs.remove(taskId);
+    this.planRun(task);
+    return taskId;
   }
 
   sendNow(id: string): void {
@@ -110,14 +112,10 @@ export class ScheduledTasks {
   }
 
   /** Replaces the task's next run. One being sent is no longer among `runs` and stays as it is. */
-  private planRun({ id, repeat, paused, ...content }: RepeatingTask, after?: Date): string | null {
-    if (paused) {
-      this.dropRun(id);
-      return null;
-    }
+  private planRun({ id, repeat, paused, ...content }: RepeatingTask, after?: Date): void {
+    if (paused) return this.dropRun(id);
     const at = nextRun(repeat, after).toISOString();
     this.runs.add({ ...content, id: this.findRun(id)?.id ?? randomUUID(), taskId: id, at });
-    return at;
   }
 
   private dropRun(taskId: string): void {

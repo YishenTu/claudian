@@ -190,6 +190,8 @@ describe('Pi session tools through the generated extension', () => {
       { name: 'claudian_read_session', parameters: { required: ['sessionId'] } },
       { name: 'claudian_list_profiles', parameters: { properties: {} } },
       { name: 'claudian_create_session', parameters: { required: ['text'] } },
+      { name: 'claudian_list_tasks', parameters: { properties: {} } },
+      { name: 'claudian_manage_task', parameters: { properties: { taskId: { type: 'string' } } } },
     ] });
     const { drained } = await openRun();
     expect(await kernel.request('fixture_tool', { name: 'claudian_list_destinations', toolCallId: 'list', args: {} }))

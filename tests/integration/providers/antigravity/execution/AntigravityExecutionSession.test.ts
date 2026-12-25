@@ -236,7 +236,7 @@ describe('AntigravityExecutionSession', () => {
     expect(peer.resumeRequests[0].mcpServers).toEqual(peer.newRequests[0].mcpServers);
     // Without the eager flag agy hides the tools behind `call_mcp_tool` and schema-file reads.
     const tools = await peer.listMCPTools('session-new');
-    expect(tools.map(tool => tool.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session']);
+    expect(tools.map(tool => tool.name)).toEqual(['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session', 'claudian_list_tasks', 'claudian_manage_task']);
     expect(tools.every(tool => tool._meta?.['antigravity/alwaysLoad'] === true)).toBe(true);
     await peer.callMCP('session-new', 'claudian_list_destinations', {});
     expect(list).toHaveBeenCalledTimes(1);
