@@ -715,6 +715,7 @@
       "turns": "Turnos",
       "turnRange": "{from}–{to} de {total}",
       "noTurns": "Ninguno aún",
+      "sendAt": "Enviar el",
       "mode": "Entrega",
       "modeSteer": "Reorientar el turno en curso",
       "modeInterrupt": "Interrumpir el trabajo actual"

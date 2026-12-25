@@ -155,6 +155,21 @@ it.each([
   } finally { stream.cancelAll(); h.renderer.dispose(); }
 });
 
+it('shows when a scheduled message will be sent', () => {
+  const h = setup();
+  const at = testDate({ days: 1 });
+  try {
+    h.renderer.renderMessages([assistant([{
+      id: 'later', name: 'claudian_send_message', status: 'completed', input: { sessionId: RECIPIENT, text: MESSAGE, at: 'as the agent wrote it' },
+      result: JSON.stringify({ sessionId: RECIPIENT, title: 'hi', provider: 'deepseek', status: 'scheduled', at: at.toISOString() }),
+    }])], () => '');
+    const card = expand(h.messagesEl, /Message session/);
+    expect(within(card).getByRole('button', { name: 'hi' })).toBeTruthy();
+    expect(within(card).getByText('Send at').nextElementSibling?.textContent)
+      .toBe(at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+  } finally { h.renderer.dispose(); }
+});
+
 it('names the recipient by its current title when an older send result lacks one, and by id when unknown', () => {
   const h = setup();
   h.records.set(RECIPIENT, { id: RECIPIENT, providerId: 'deepseek', title: 'hi' } as Conversation);

@@ -2,8 +2,10 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { testTime } from '@test/helpers/testClock';
+
 import type { InstallationKey } from '@/core/device/InstallationKey';
-import { MailboxFile, type WaitingMessage } from '@/core/messaging/MailboxFile';
+import { MailboxFile, type TimedMessage, type WaitingMessage } from '@/core/messaging/MailboxFile';
 
 vi.mock('node:fs', async () => {
   const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
@@ -33,6 +35,24 @@ it('keeps each device\'s messages in its own file, in delivery order, and leaves
   expect(laptop.recipientIds).toEqual(['other']);
   laptop.remove(['elsewhere']);
   expect(existsSync(file)).toBe(false);
+});
+
+it('keeps a timed message out of its recipient\'s queue until it is saved again as waiting', () => {
+  const { laptop } = setup();
+  const timed = (id: string, minutes: number): TimedMessage =>
+    ({ id, recipientId: 'recipient', at: testTime({ minutes }), message: { sender: { kind: 'user' }, text: `Message ${id}` } });
+  laptop.save(timed('later', 60));
+  laptop.save(timed('sooner', 30));
+  laptop.save(waiting('now', 1));
+
+  expect(laptop.scheduled).toEqual([timed('sooner', 30), timed('later', 60)]);
+  expect(laptop.load('recipient')).toEqual([waiting('now', 1)]);
+  laptop.remove(['now']);
+  expect(laptop.recipientIds).toEqual([]);
+
+  laptop.save(waiting('sooner', 2));
+  expect(laptop.scheduled).toEqual([timed('later', 60)]);
+  expect(laptop.load('recipient')).toEqual([waiting('sooner', 2)]);
 });
 
 it('honors a message deleted from the file by hand', () => {

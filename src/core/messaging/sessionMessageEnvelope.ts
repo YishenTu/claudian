@@ -33,16 +33,22 @@ const XML_ATTRIBUTE_ENTITIES: Record<string, string> = {
   amp: '&', quot: '"', lt: '<', gt: '>', '#9': '\t', '#10': '\n', '#13': '\r',
 };
 
-/** The native prompt for a message: the user's own words as they are, another session's in an envelope. */
-export function formatMessagePrompt({ sender, text }: MailboxMessage): string {
-  return sender.kind === 'user' ? text : encodeSessionMessage({ ...sender.session, text });
+/** The native prompt for a message: the user's own words as they are, a session's in an envelope. */
+export function formatMessagePrompt({ sender, text }: MailboxMessage, recipientId: string | null): string {
+  if (sender.kind === 'user') return text;
+  const message = { ...sender.session, text };
+  // A session's own message, sent for later, needs no answer.
+  return message.sessionId === recipientId ? encodeEnvelope(message) : encodeSessionMessage(message);
 }
 
-export function encodeSessionMessage(envelope: SessionMessage): string {
-  const from = escapePromptXMLAttribute(envelope.from);
-  const sessionId = escapePromptXMLAttribute(envelope.sessionId);
-  return `<session_message from="${from}" session_id="${sessionId}">\n`
-    + `${formatPromptXMLCdata(envelope.text)}\n</session_message>\n${REPLY_HINT}`;
+export function encodeSessionMessage(message: SessionMessage): string {
+  return `${encodeEnvelope(message)}\n${REPLY_HINT}`;
+}
+
+function encodeEnvelope(message: SessionMessage): string {
+  const from = escapePromptXMLAttribute(message.from);
+  const sessionId = escapePromptXMLAttribute(message.sessionId);
+  return `<session_message from="${from}" session_id="${sessionId}">\n${formatPromptXMLCdata(message.text)}\n</session_message>`;
 }
 
 /** Decodes a prompt that starts with a session message envelope, ignoring appended prompt context. */

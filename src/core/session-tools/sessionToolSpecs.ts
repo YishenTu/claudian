@@ -97,9 +97,17 @@ export interface SessionToolSendMessageArgs {
   readonly sessionId: string;
   /** Required except for an interrupt that only stops the recipient. */
   readonly text?: string;
+  /** Send later: a UTC ISO 8601 time. Never combined with a mode or a switch. */
+  readonly at?: string;
   readonly mode?: MessageSendMode;
   readonly model?: string;
   readonly reasoning?: string;
+}
+
+/** A message saved to be sent at a set time. */
+export interface SessionToolScheduledMessageResult extends Omit<SessionToolSendMessageResult, 'status'> {
+  readonly status: 'scheduled';
+  readonly at: string;
 }
 
 export interface SessionToolSendMessageResult {
@@ -211,6 +219,10 @@ const SEND_MESSAGE_PROPERTIES = {
     type: 'string',
     description: 'Message for the recipient. Include everything it needs; it cannot see this conversation. Required, except that mode "interrupt" without text only stops the recipient.',
   },
+  at: {
+    type: 'string',
+    description: 'Send the message later, at this future time: an ISO 8601 date and time such as "2030-01-31T09:00", local unless it has an offset. Check the current time first. It is sent only while Obsidian is open; if the time passes while it is closed, it is sent at the next launch. Cannot be combined with steer, interrupt, model or reasoning.',
+  },
   mode: {
     type: 'string',
     description: [
@@ -250,7 +262,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       'List Claudian sessions for reading or messaging and, on request, options for a new session.',
       'Returns {sessions, truncated?, providers?, projects?}.',
       'sessions is a list of {sessionId, title, provider, status, active, lastActivityAt (ISO 8601), archived?, self?}, most recently active first and capped by limit; truncated is true when more exist.',
-      'status is "idle", "running", or "awaiting-user"; active marks the session the user is viewing; self: true marks the calling session, which cannot be messaged.',
+      'status is "idle", "running", or "awaiting-user"; active marks the session the user is viewing; self: true marks the calling session, which can be messaged only at a set time.',
       'With includeProviders: true, providers lists the enabled providers as {provider, default?, models: [{id, default?, reasoning?: {options, default}}]};',
       'default marks what a new session uses when provider, model, or reasoning is omitted, and reasoning appears only for models with reasoning levels.',
       'With includeProjects: true, projects lists the non-archived projects as {projectId, name, current?}; current marks the calling session\'s project.',
@@ -260,13 +272,14 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_SEND_MESSAGE,
     description: [
-      'Send a message to another existing, non-archived Claudian chat session.',
+      'Send a message to an existing, non-archived Claudian chat session, now or at a set time.',
       'The message starts a turn or waits for the current turn, queued user input and pending interactions. Background tasks can continue.',
       'Returns {sessionId, title, provider, status} immediately, naming the recipient; it does not wait for the turn or a reply.',
       'status is "started" or "queued" for mailbox admission (delivery is not confirmed), "steered" when it joined the running turn, "uncertain" when a steer may or may not have arrived (do not resend),',
       '"interrupted" when running work was stopped (the message, if any, is next), or "idle" when an interrupt without text found nothing running.',
       'If messages are discarded before delivery, your next successful session tool result includes undeliveredMessages: [{sessionId, count}] by recipient.',
-      'A session cannot message itself.',
+      'With at, it returns {sessionId, title, provider, status: "scheduled", at} and the message is sent then.',
+      'A session can message itself only with at, for example to continue or check on something later.',
       'Messages from other sessions arrive wrapped in <session_message from="…" session_id="…">.',
       `Replying is optional: call ${TOOL_CLAUDIAN_SEND_MESSAGE} with that session_id only if a response is needed.`,
     ].join(' '),
@@ -336,6 +349,24 @@ export function sessionChoiceError({ profile, provider, model, reasoning }: Part
     return '"profile" cannot be combined with "provider", "model" or "reasoning".';
   }
   if (provider !== undefined && model === undefined) return '"provider" requires "model".';
+}
+
+const SEND_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
+
+function isCalendarDay(day: string): boolean {
+  const time = Date.parse(`${day}T00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(day);
+}
+
+/** A future send time in UTC, or a validation error. */
+function decodeSendTime(value: unknown): { at: string } | { error: string } {
+  // A date alone would be read as midnight UTC rather than local time, and February 30 as March 2.
+  const time = typeof value === 'string' && SEND_TIME_PATTERN.test(value) && isCalendarDay(value.slice(0, 10))
+    ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(time)) return { error: '"at" must be an ISO 8601 date and time, such as "2030-01-31T09:00".' };
+  const now = new Date();
+  if (time <= now.getTime()) return { error: `"at" is in the past. It is now ${now.toString()}.` };
+  return { at: new Date(time).toISOString() };
 }
 
 export function decodeSessionToolCall(rawName: string, args: unknown): SessionToolCallDecodeResult {
@@ -425,6 +456,14 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   }
   const conflict = sessionChoiceError(fields);
   if (conflict) return { ok: false, error: conflict };
+  if (record.at !== undefined && record.at !== null) {
+    const { sessionId, text } = fields;
+    if (sessionId === undefined) return { ok: false, error: '"at" needs "sessionId".' };
+    if (mode !== 'queue' || switches) return { ok: false, error: '"at" cannot be combined with "steer", "interrupt", "model" or "reasoning".' };
+    const time = decodeSendTime(record.at);
+    if ('error' in time) return { ok: false, error: time.error };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: { sessionId, text, at: time.at } } };
+  }
   // Older Codex threads start a session by sending without a recipient.
   if (fields.sessionId === undefined) {
     return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...fields, text: fields.text! } } };

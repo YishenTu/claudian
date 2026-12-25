@@ -6,6 +6,7 @@ import type {
   SessionToolProfile,
   SessionToolReadSessionArgs,
   SessionToolReadSessionResult,
+  SessionToolScheduledMessageResult,
   SessionToolSendMessageArgs,
   SessionToolSendMessageResult,
 } from '../session-tools/sessionToolSpecs';
@@ -25,7 +26,7 @@ export interface ProviderSessionToolPort {
   listProfiles(signal: AbortSignal): SessionToolResponse<{ profiles: SessionToolProfile[] }>;
   create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;
   list(args: SessionToolListDestinationsArgs, signal: AbortSignal): SessionToolResponse<SessionToolDestinations>;
-  send(args: SessionToolSendMessageArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;
+  send(args: SessionToolSendMessageArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult | SessionToolScheduledMessageResult>;
   read(args: SessionToolReadSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolReadSessionResult>;
 }
 

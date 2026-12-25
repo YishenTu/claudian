@@ -1,7 +1,8 @@
-import type { App } from 'obsidian';
+import { type App, Notice } from 'obsidian';
 
 import type { UndeliveredMessageCount } from '@/core/messaging/messageDelivery';
 import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
+import { t } from '@/i18n/i18n';
 import { isRecord } from '@/utils/plainData';
 
 const storageKey = (senderId: string) => `claudian:undelivered:${senderId}`;
@@ -14,8 +15,16 @@ function readCounts(app: App, senderId: string): UndeliveredMessageCount[] {
     ? [{ sessionId: item.sessionId, count: item.count }] : []);
 }
 
+/** Tells the user, and each sending session on its next tool call, that these messages were dropped. */
+export function reportUndeliveredMessages(app: App, sessionId: string | null, messages: readonly MailboxMessage[]): void {
+  if (sessionId) recordUndeliveredMessages(app, sessionId, messages);
+  const senders = [...new Set(messages.flatMap(({ sender }) => sender.kind === 'session' ? sender.session.from : []))].join(', ');
+  if (senders) new Notice(t('chat.sessionMessage.undelivered', { senders }));
+  if (messages.some(({ sender }) => sender.kind === 'user')) new Notice(t('chat.sessionMessage.undeliveredPlugin'));
+}
+
 /** Counts dropped messages by recipient, in this vault on this device. */
-export function recordUndeliveredMessages(app: App, sessionId: string, messages: readonly MailboxMessage[]): void {
+function recordUndeliveredMessages(app: App, sessionId: string, messages: readonly MailboxMessage[]): void {
   const senders = new Map<string, number>();
   for (const { sender } of messages) {
     if (sender.kind !== 'session') continue;

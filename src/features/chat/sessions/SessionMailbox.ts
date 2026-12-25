@@ -22,6 +22,8 @@ export interface SessionMessageDelivery {
   readonly message: MailboxMessage;
   /** Omitted for a queued message. */
   readonly mode?: MessageSendMode;
+  /** The saved timed message that this delivery replaces. */
+  readonly id?: string;
   readonly signal: AbortSignal;
 }
 
@@ -48,9 +50,9 @@ export class SessionMailbox {
 
   get hasPending(): boolean { return this.pending.length > 0; }
 
-  deliver(delivery: { message: MailboxMessage; mode?: undefined; signal: AbortSignal }): Promise<MessageDeliveryStatus>;
+  deliver(delivery: { message: MailboxMessage; mode?: undefined; id?: string; signal: AbortSignal }): Promise<MessageDeliveryStatus>;
   deliver(delivery: SessionMessageDelivery): Promise<MessageSendStatus>;
-  async deliver({ message, mode, signal }: SessionMessageDelivery): Promise<MessageSendStatus> {
+  async deliver({ message, mode, id = randomUUID(), signal }: SessionMessageDelivery): Promise<MessageSendStatus> {
     if (mode === 'steer') {
       const model = this.deps.runtime.peekModel;
       const steered = model ? await model.inputController.steerSessionMessage(message, signal) : 'not-sent';
@@ -64,7 +66,7 @@ export class SessionMailbox {
 
     const admission = ++this.admissions;
     const entry: MailboxEntry = {
-      id: randomUUID(), recipientId, message, rank: mode === 'interrupt' ? -admission : admission,
+      id, recipientId, message, rank: mode === 'interrupt' ? -admission : admission,
     };
     // A message that cannot be saved is refused before anything is stopped for it.
     this.deps.storage.save(entry);

@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+import type { TimedMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
 import type { MessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ProviderId } from '@/core/providers/types';
@@ -12,6 +15,7 @@ import {
   type SessionToolProviderDestination,
   type SessionToolReadSessionArgs,
   type SessionToolReadSessionResult,
+  type SessionToolScheduledMessageResult,
   type SessionToolSendMessageArgs,
   type SessionToolSendMessageResult,
   type SessionToolSessionStatus,
@@ -34,7 +38,7 @@ import {
   type SessionChoice,
   type SessionOptions,
 } from '@/features/chat/session-messaging/sessionOptionResolution';
-import { takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
+import { reportUndeliveredMessages, takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
 import { throwIfAborted } from '@/utils/abort';
 
 export interface ClientSessionOptions {
@@ -53,6 +57,8 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
   /** Omitted only by an interrupt that just stops the session. */
   readonly text?: string;
   readonly mode?: MessageSendMode;
+  /** The saved timed message being sent. */
+  readonly savedId?: string;
 }
 
 /** A new session and its first message. */
@@ -66,6 +72,9 @@ interface StartRequest {
   /** The session exists from here on, even if its first message fails. */
   onCreated?(id: string): void;
 }
+
+/** Rechecks the clock this often, since timers stop while the computer sleeps. */
+const MAX_TIMER_MS = 60_000;
 
 const USER: MessageSender = { kind: 'user' };
 const fromSession = ({ id, title }: ConversationSummary): MessageSender =>
@@ -96,6 +105,8 @@ export class SessionMessagingService {
   private readonly pending = new Set<Promise<unknown>>();
   /** A new id can appear in listings during the first metadata write, before it has a mailbox. */
   private readonly firstDeliveries = new Map<string, Promise<unknown>>();
+  /** Timed messages: nothing scheduled, waiting for the next time, or sending the ones that are due. */
+  private schedule: { phase: 'idle' | 'sending' } | { phase: 'waiting'; timer: number } = { phase: 'idle' };
 
   constructor(private readonly deps: {
     getHost(): ChatFeatureHost;
@@ -170,8 +181,12 @@ export class SessionMessagingService {
     });
   }
 
-  /** Continues delivering messages that were waiting when Claudian last closed. */
-  resumeDelivery(): Promise<void> {
+  /** Continues delivering messages saved when Claudian last closed, and starts the timer for later ones. */
+  async resumeDelivery(): Promise<void> {
+    await Promise.all([this.resumeWaiting(), this.sendDue()]);
+  }
+
+  private resumeWaiting(): Promise<void> {
     return this.track(this.shutdown.signal, async signal => {
       const host = this.deps.getHost();
       const { recipientIds } = host.storage.mailbox;
@@ -184,6 +199,52 @@ export class SessionMessagingService {
         if (target) (await this.ensureRecipient(target, signal)).wake();
       }));
     });
+  }
+
+  private waitForNextMessage(): void {
+    if (this.schedule.phase === 'sending' || this.shutdown.signal.aborted) return;
+    this.stopWaiting();
+    let delay = 0;
+    try {
+      const [next] = this.deps.getHost().storage.mailbox.scheduled;
+      if (!next) return;
+      delay = Date.parse(next.at) - Date.now();
+    } catch { /* The file cannot be read now; look again later. */ }
+    const timer = window.setTimeout(() => { void this.sendDue(); }, delay > 0 ? Math.min(delay, MAX_TIMER_MS) : MAX_TIMER_MS);
+    this.schedule = { phase: 'waiting', timer };
+  }
+
+  private stopWaiting(): void {
+    if (this.schedule.phase === 'waiting') window.clearTimeout(this.schedule.timer);
+    this.schedule = { phase: 'idle' };
+  }
+
+  /** One at a time, so messages that became due together keep their order. */
+  private async sendDue(): Promise<void> {
+    this.stopWaiting();
+    this.schedule = { phase: 'sending' };
+    try {
+      await this.track(this.shutdown.signal, async signal => {
+        for (const message of this.deps.getHost().storage.mailbox.scheduled) {
+          if (signal.aborted || Date.parse(message.at) > Date.now()) return;
+          await this.sendTimed(message, signal);
+        }
+      });
+    } catch { /* The file cannot be read or written now; the messages are still in it. */ }
+    this.schedule = { phase: 'idle' };
+    this.waitForNextMessage();
+  }
+
+  private async sendTimed({ id, recipientId, message }: TimedMessage, signal: AbortSignal): Promise<void> {
+    try {
+      await this.sendMessage({ ...message, sessionId: recipientId, savedId: id }, signal);
+    } catch {
+      // Shutdown leaves it for the next launch.
+      if (signal.aborted) return;
+      const { app, storage } = this.deps.getHost();
+      storage.mailbox.remove([id]);
+      reportUndeliveredMessages(app, recipientId, [message]);
+    }
   }
 
   /** Sorted by name, as the plugin API documents, whatever order the user keeps. */
@@ -238,7 +299,10 @@ export class SessionMessagingService {
     return pending;
   }
 
-  beginShutdown(): void { this.shutdown.abort(new Error('Session messaging is shutting down')); }
+  beginShutdown(): void {
+    this.shutdown.abort(new Error('Session messaging is shutting down'));
+    if (this.schedule.phase === 'waiting') this.stopWaiting();
+  }
 
   async dispose(): Promise<void> {
     this.beginShutdown();
@@ -415,7 +479,7 @@ export class SessionMessagingService {
   private async sendMessage(request: SendRequest, signal: AbortSignal): Promise<{ target: ConversationSummary; status: MessageSendStatus }> {
     const target = await this.resolveRecipient(request.sessionId, signal);
     const host = this.deps.getHost();
-    const { sender, text, mode, model, reasoning } = request;
+    const { sender, text, mode, savedId, model, reasoning } = request;
     if (text === undefined) {
       throwIfAborted(signal, 'Session tool call was cancelled');
       // Nothing to deliver: stopping is a session operation, and an unloaded session has nothing to stop.
@@ -429,7 +493,7 @@ export class SessionMessagingService {
         // As with a user choice, a later switch wins and a cancelled or failed delivery keeps a committed switch.
         throwIfAborted(signal, 'Session tool call was cancelled');
       }
-      return { target: recipient, status: await mailbox.deliver({ message: { sender, text }, mode, signal }) };
+      return { target: recipient, status: await mailbox.deliver({ message: { sender, text }, mode, id: savedId, signal }) };
     };
     if (model === undefined && reasoning === undefined) return deliver(target);
     // History can supersede a usage hint or default. Validate effort against the recovered model
@@ -459,8 +523,18 @@ export class SessionMessagingService {
     return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }
 
-  private async send(callerId: string, args: SessionToolSendMessageArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
+  private async send(
+    callerId: string, { at, ...args }: SessionToolSendMessageArgs, signal: AbortSignal,
+  ): Promise<SessionToolSendMessageResult | SessionToolScheduledMessageResult> {
     const caller = await this.resolve(callerId, signal);
+    if (at !== undefined && args.text !== undefined) {
+      const { id, title, providerId } = await this.resolveRecipient(args.sessionId, signal);
+      this.deps.getHost().storage.mailbox.save({
+        id: randomUUID(), recipientId: id, at, message: { sender: fromSession(caller), text: args.text },
+      });
+      this.waitForNextMessage();
+      return { sessionId: id, title, provider: providerId, status: 'scheduled', at };
+    }
     if (args.sessionId === callerId) throw new Error('A session cannot send a message to itself');
     const { target, status } = await this.sendMessage({ sender: fromSession(caller), ...args }, signal);
     return { sessionId: target.id, title: target.title, provider: target.providerId, status };

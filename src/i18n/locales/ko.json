@@ -715,6 +715,7 @@
       "turns": "턴",
       "turnRange": "{from}–{to} / {total}",
       "noTurns": "아직 없음",
+      "sendAt": "보낼 시간",
       "mode": "전달",
       "modeSteer": "실행 중인 턴에 추가",
       "modeInterrupt": "현재 작업 중단"
