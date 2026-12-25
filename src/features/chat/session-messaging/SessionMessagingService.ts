@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import type { TimedMessage } from '@/core/messaging/MailboxFile';
+import { Notice } from 'obsidian';
+
+import type { NewSessionRecipient, TimedMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
-import type { MessageSender } from '@/core/messaging/sessionMessageEnvelope';
+import type { MailboxMessage, MessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ProviderId } from '@/core/providers/types';
 import {
   decodeSessionListOptions,
@@ -16,6 +18,7 @@ import {
   type SessionToolReadSessionArgs,
   type SessionToolReadSessionResult,
   type SessionToolScheduledMessageResult,
+  type SessionToolScheduledSessionResult,
   type SessionToolSendMessageArgs,
   type SessionToolSendMessageResult,
   type SessionToolSessionStatus,
@@ -31,6 +34,7 @@ import {
   listProjectDestinations,
   listProviderDestinations,
   listSessionProfiles,
+  type NewSessionOptions,
   type OpenDraftOptions,
   resolveDraftOptions,
   resolveNewSessionOptions,
@@ -39,6 +43,7 @@ import {
   type SessionOptions,
 } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { reportUndeliveredMessages, takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
+import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
 
 export interface ClientSessionOptions {
@@ -64,11 +69,15 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
 /** A new session and its first message. */
 interface StartRequest {
   readonly sender: MessageSender;
-  readonly options: ClientCreateSessionOptions;
-  /** The session this one is recorded as started by; it lends its project when none is chosen. */
-  readonly parent?: ConversationSummary;
+  readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
+  /** The session this one is recorded as started by. */
+  readonly originId?: string;
+  /** The starting session's project, used when none is chosen. */
+  readonly inheritedProjectId?: string;
   /** Refuse the first message when creation could not keep the chosen project. */
   readonly requireProject?: true;
+  /** The saved timed message being sent. */
+  readonly savedId?: string;
   /** The session exists from here on, even if its first message fails. */
   onCreated?(id: string): void;
 }
@@ -235,16 +244,28 @@ export class SessionMessagingService {
     this.waitForNextMessage();
   }
 
-  private async sendTimed({ id, recipientId, message }: TimedMessage, signal: AbortSignal): Promise<void> {
+  private async sendTimed(timed: TimedMessage, signal: AbortSignal): Promise<void> {
+    const { id: savedId, message } = timed;
     try {
-      await this.sendMessage({ ...message, sessionId: recipientId, savedId: id }, signal);
+      if ('recipientId' in timed) await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
+      else await this.startTimedSession(timed.newSession, message, savedId, signal);
     } catch {
       // Shutdown leaves it for the next launch.
       if (signal.aborted) return;
       const { app, storage } = this.deps.getHost();
-      storage.mailbox.remove([id]);
-      reportUndeliveredMessages(app, recipientId, [message]);
+      storage.mailbox.remove([savedId]);
+      if ('recipientId' in timed) reportUndeliveredMessages(app, timed.recipientId, [message]);
+      else if (message.sender.kind === 'session') {
+        new Notice(t('chat.sessionMessage.scheduledSessionFailed', { sender: message.sender.session.from }));
+      }
     }
+  }
+
+  private startTimedSession(newSession: NewSessionRecipient, { sender, text }: MailboxMessage, savedId: string, signal: AbortSignal) {
+    return this.startSession({
+      sender, options: { ...newSession, text }, requireProject: true, savedId,
+      ...(sender.kind === 'session' ? { originId: sender.session.sessionId } : {}),
+    }, signal);
   }
 
   /** Sorted by name, as the plugin API documents, whatever order the user keeps. */
@@ -449,18 +470,18 @@ export class SessionMessagingService {
   }
 
   private async createAndDeliver(request: StartRequest, signal: AbortSignal, onIdAllocated: (id: string) => void) {
-    const { sender, options, parent } = request;
+    const { sender, options, originId, inheritedProjectId, savedId } = request;
     const { text, projectId } = options;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
     const choice = resolveNewSessionOptions(host, options);
-    const destination = projectId ?? parent?.projectId;
+    const destination = projectId ?? inheritedProjectId;
     throwIfAborted(signal, 'Session tool call was cancelled');
     const created = await host.createConversation({
       onIdAllocated,
       ...choice,
       ...(destination ? { projectId: destination } : {}),
-      ...(parent ? { origin: { kind: 'session-tool', conversationId: parent.id } } : {}),
+      ...(originId ? { origin: { kind: 'session-tool', conversationId: originId } } : {}),
     });
     // The session is now published. A failed first delivery must leave it addressable.
     request.onCreated?.(created.id);
@@ -472,7 +493,7 @@ export class SessionMessagingService {
       throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
     const mailbox = await this.ensureRecipient(target, signal);
-    return { target, status: await mailbox.deliver({ message: { sender, text }, signal }) };
+    return { target, status: await mailbox.deliver({ message: { sender, text }, id: savedId, signal }) };
   }
 
   /** Every message to an existing session goes through here. */
@@ -517,9 +538,28 @@ export class SessionMessagingService {
     try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
   }
 
-  private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
+  private async create(
+    callerId: string, { at, ...options }: SessionToolCreateSessionArgs, signal: AbortSignal,
+  ): Promise<SessionToolSendMessageResult | SessionToolScheduledSessionResult> {
     const caller = await this.resolve(callerId, signal);
-    const { target, status } = await this.startSession({ sender: fromSession(caller), options, parent: caller }, signal);
+    const sender = fromSession(caller);
+    if (at !== undefined) {
+      const { text, profile: _name, ...choice } = options;
+      const host = this.deps.getHost();
+      const resolved = resolveNewSessionOptions(host, options);
+      // Saved now, so what the caller does later does not change it. As with an immediate start, an archived project is not inherited.
+      const inherited = host.projects.get(caller.projectId);
+      const projectId = options.projectId ?? (inherited?.isArchived ? undefined : inherited?.id);
+      host.storage.mailbox.save({
+        id: randomUUID(), at, message: { sender, text },
+        newSession: { ...choice, ...('profileId' in resolved ? { profileId: resolved.profileId } : {}), ...(projectId ? { projectId } : {}) },
+      });
+      this.waitForNextMessage();
+      return { status: 'scheduled', at };
+    }
+    const { target, status } = await this.startSession({
+      sender, options, originId: caller.id, inheritedProjectId: caller.projectId,
+    }, signal);
     return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }
 

@@ -12,7 +12,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 |---|---|
 | `claudian_list_destinations` | Finds sessions and optionally lists projects, enabled providers, available models and reasoning levels. |
 | `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, provider ids, models, effort and permission modes, with a reason for unavailable profiles. `permissionMode` is `null` for providers without permission modes. Profile prompts stay private. |
-| `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
+| `claudian_create_session` | Starts a session with a task, now or at a set time, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
 
@@ -76,6 +76,13 @@ The new session records the session that started it, and the session list shows 
 
 The link is stored as `origin` (`{ "kind": "session-tool" | "fork", "conversationId": "…" }`) in the session's `.meta.json`. It is written once, when the session is created. Sessions created before this version have no link and keep their own rows.
 
+#### Starting a session at a set time
+
+With `at`, the session is created at that time instead of now, and its task is sent then. The time works as for [messages](#sending-at-a-set-time). The result has `status: "scheduled"` and the time, but no session id yet.
+
+- The profile, model options and project are checked when scheduling. The project the session would join now is saved with it. A profile applies with the settings it has when the session starts, even if you rename it. Other omitted options follow your new-tab defaults at that time.
+- If the profile, model or project is no longer available by then, no session is created and Claudian shows you a notice. The session that scheduled it is not told.
+
 #### Switching an existing session's model
 
 With an existing session, the message runs on that session's own provider, model and
@@ -125,7 +132,7 @@ The agent sees the message wrapped in `<session_message from="…" session_id="�
 |---|---|
 | List destinations | The returned sessions, linking to each, with the calling session marked **This session**. |
 | List profiles | Profile names, descriptions and any reasons they are unavailable. |
-| Create session | A link to the new session, the requested profile or model options and the task. |
+| Create session | A link to the new session, or its send time when it is scheduled, the requested profile or model options and the task. |
 | Message session | The recipient, any send time, requested model and reasoning, the delivery mode and the full message. A stop without a message is titled **Stop session**. |
 | Read session | The session and the returned turn range. The transcript itself stays with the agent. |
 

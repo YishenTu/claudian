@@ -675,6 +675,7 @@
     "sessionMessage": {
       "undelivered": "Nachrichten von {senders} konnten nicht zugestellt werden.",
       "undeliveredPlugin": "Eine Nachricht von einem anderen Plugin konnte nicht zugestellt werden.",
+      "scheduledSessionFailed": "Eine von {sender} geplante Sitzung konnte nicht gestartet werden. Profil, Modell oder Projekt sind möglicherweise nicht mehr verfügbar.",
       "fromLabel": "Von Sitzung:"
     },
     "lifecycleFeedback": {

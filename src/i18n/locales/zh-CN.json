@@ -675,6 +675,7 @@
     "sessionMessage": {
       "undelivered": "无法投递来自 {senders} 的消息。",
       "undeliveredPlugin": "无法投递来自其他插件的消息。",
+      "scheduledSessionFailed": "无法启动由 {sender} 安排的会话。其配置档、模型或项目可能已不可用。",
       "fromLabel": "来自会话："
     },
     "lifecycleFeedback": {

@@ -139,7 +139,11 @@ async function setup(options: {
       if (patch.messages) nativeHistory.set(id, structuredClone(patch.messages));
       await repository.update(id, patch);
     },
-    createConversation: vi.fn(async () => { const created = record('created'); records.set(created.id, created); return created; }),
+    createConversation: vi.fn(async options => {
+      const created = { ...record('created'), ...(options?.projectId ? { projectId: options.projectId } : {}) };
+      records.set(created.id, created);
+      return created;
+    }),
     executionPersistence: {
       registerExecutionBinding() {}, releaseExecutionBinding() {},
       assertConversationExecutionAuthority: async () => undefined,
@@ -675,8 +679,8 @@ it('marks every synced duplicate unavailable and excludes them from usable names
   expect(h.host.createConversation).not.toHaveBeenCalled();
 });
 
-async function setupReviewer() {
-  const h = await setup();
+async function setupReviewer(options: Parameters<typeof setup>[0] = {}) {
+  const h = await setup(options);
   await h.host.mutateSettings(settings => { settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' }; });
   setLocale('zh-CN');
   onTestFinished(() => { setLocale('en'); });
@@ -1824,5 +1828,99 @@ describe('messages sent at a set time', () => {
     expect(h.host.storage.mailbox.scheduled).toMatchObject([{ at, recipientId: 'recipient', message: { text: 'Keep me' } }]);
     expect(Notice).not.toHaveBeenCalled();
     expect(h.backend.sessions).toHaveLength(0);
+  });
+
+  describe('to a new session', () => {
+    const created = (h: Awaited<ReturnType<typeof setup>>) => vi.mocked(h.host.createConversation).mock.calls.map(([options]) => options);
+    const untilSent = async (h: Awaited<ReturnType<typeof setup>>, remainingMs = 90 * 60_000) => {
+      const sent = h.backend.nextRequest(() => true);
+      await vi.advanceTimersByTimeAsync(remainingMs);
+      await sent;
+      h.backend.latest.complete();
+      await h.pool.get('created')!.turns.drain();
+    };
+    const project = (id: string, isArchived = false) => projectRecord({ id, isArchived });
+
+    it('creates the session only when it is due, as one the sender started', async () => {
+      const h = await setup();
+      expect(await h.binding.port.create({ text: 'Summarize the day', at }, signal())).toEqual({ status: 'scheduled', at });
+      await vi.advanceTimersByTimeAsync(90 * 60_000 - 1);
+      expect(created(h)).toEqual([]);
+      await untilSent(h, 1);
+      expect(created(h)).toMatchObject([{ origin: { kind: 'session-tool', conversationId: 'sender' } }]);
+      expect(texts(h)).toEqual(['Summarize the day']);
+      expect(h.host.storage.mailbox.scheduled).toEqual([]);
+      expect(h.host.storage.mailbox.recipientIds).toEqual([]);
+    });
+
+    it.each([
+      ['the sender\'s project', 'project-1', 'project-1'],
+      ['no project if the sender had none', undefined, undefined],
+    ])('uses %s from when it was scheduled', async (_case, before, expected) => {
+      const h = await setup({
+        projects: createProjectsFake([project('project-1'), project('project-2')]),
+        members: before ? { sender: before } : {},
+      });
+      await h.binding.port.create({ text: 'Later', at }, signal());
+      h.records.set('sender', { ...h.records.get('sender')!, projectId: 'project-2' });
+      h.repository.replaceAll([...h.records.values()]);
+      expect(h.repository.getSummary('sender')?.projectId).toBe('project-2');
+      await untilSent(h);
+      expect(created(h)[0]?.projectId).toBe(expected);
+    });
+
+    it('refuses unknown options when scheduling', async () => {
+      const h = await setup();
+      await expect(h.binding.port.create({ text: 'Later', at, model: 'gone' }, signal())).rejects.toThrow('Unknown model "gone"');
+      await expect(h.binding.port.create({ text: 'Later', at, projectId: 'gone' }, signal())).rejects.toThrow('No project is available');
+      expect(h.host.storage.mailbox.scheduled).toEqual([]);
+    });
+
+    it('follows the chosen profile through a rename and uses its settings at the time', async () => {
+      const { h, profile, setupOptions } = await setupReviewer();
+      await h.binding.port.create({ text: 'Review', at, profile: 'Reviewer' }, signal());
+      await h.host.profiles.save({ ...profile, name: 'Critic', reasoning: 'high' });
+      await h.host.profiles.save({ ...profile, id: undefined, name: 'Reviewer', permissionMode: 'normal' });
+      await untilSent(h);
+      expect(created(h)).toMatchObject([{
+        profileId: profile.id, selectedModel: setupOptions.model, selectedReasoning: 'high', selectedPermissionMode: 'yolo',
+      }]);
+    });
+
+    it.each(['profile', 'project'])('drops the message with a notice when its %s is gone by then', async kind => {
+      const projects = createProjectsFake([project('project-1'), project('project-2')]);
+      const { h, profile } = await setupReviewer({ projects });
+      setLocale('en');
+      await h.binding.port.create({ text: 'Later', at, ...(kind === 'profile' ? { profile: 'Reviewer' } : { projectId: 'project-1' }) }, signal());
+      if (kind === 'profile') await h.host.profiles.remove(profile.id);
+      else projects.put(project('project-1', true));
+      vi.mocked(Notice).mockClear();
+      await vi.advanceTimersByTimeAsync(90 * 60_000);
+      expect(created(h)).toEqual([]);
+      expect(h.host.storage.mailbox.scheduled).toEqual([]);
+      expect(Notice).toHaveBeenCalledTimes(1);
+      expect(Notice).toHaveBeenCalledWith(expect.stringMatching(/scheduled by Research could not be started/));
+    });
+
+    it('keeps the message for the next launch when shutdown comes before the new session has it', async () => {
+      const h = await setup();
+      await h.binding.port.create({ text: 'Keep me', at }, signal());
+      const create = vi.mocked(h.host.createConversation).getMockImplementation()!;
+      const publishing = deferred<void>();
+      const reached = deferred<void>();
+      vi.mocked(h.host.createConversation).mockImplementationOnce(async options => {
+        reached.resolve();
+        await publishing.promise;
+        return create(options);
+      });
+      await vi.advanceTimersByTimeAsync(90 * 60_000);
+      await reached.promise;
+      h.service.beginShutdown();
+      publishing.resolve();
+      await h.service.dispose();
+      expect(h.host.storage.mailbox.scheduled).toMatchObject([{ at, message: { text: 'Keep me' } }]);
+      expect(Notice).not.toHaveBeenCalled();
+      expect(h.backend.sessions).toHaveLength(0);
+    });
   });
 });

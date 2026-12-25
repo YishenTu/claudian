@@ -7,6 +7,7 @@ import type {
   SessionToolReadSessionArgs,
   SessionToolReadSessionResult,
   SessionToolScheduledMessageResult,
+  SessionToolScheduledSessionResult,
   SessionToolSendMessageArgs,
   SessionToolSendMessageResult,
 } from '../session-tools/sessionToolSpecs';
@@ -24,7 +25,7 @@ type SessionToolResponse<T> = Promise<T & { readonly undeliveredMessages?: reado
  */
 export interface ProviderSessionToolPort {
   listProfiles(signal: AbortSignal): SessionToolResponse<{ profiles: SessionToolProfile[] }>;
-  create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;
+  create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult | SessionToolScheduledSessionResult>;
   list(args: SessionToolListDestinationsArgs, signal: AbortSignal): SessionToolResponse<SessionToolDestinations>;
   send(args: SessionToolSendMessageArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult | SessionToolScheduledMessageResult>;
   read(args: SessionToolReadSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolReadSessionResult>;
