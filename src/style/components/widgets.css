@@ -1,10 +1,10 @@
-/* Sandboxed widgets in assistant replies. The frame is transparent so the chat background shows through. */
-.claudian-container .claudian-widget {
+/* Sandboxed widgets in assistant replies and notes. */
+:is(.claudian-container, .claudian-note-widget) .claudian-widget {
   position: relative;
   margin: 0.75em 0;
 }
 
-.claudian-container .claudian-widget-generating {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-generating {
   display: block;
   margin-top: 8px;
   overflow: hidden;
@@ -12,7 +12,7 @@
   white-space: nowrap;
 }
 
-.claudian-container .claudian-widget-frame {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-frame {
   display: block;
   width: 100%;
   /* Only completed widgets reserve the browser's default height before the first measurement. */
@@ -22,27 +22,27 @@
 }
 
 /* A dormant widget holds its space without mounting a browser frame. */
-.claudian-container .claudian-widget-frame:not([srcdoc]) {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-frame:not([srcdoc]) {
   visibility: hidden;
 }
 
 /* Matches the scheme the frame's documents declare; a mismatch makes Chromium paint an opaque backdrop. */
-.claudian-container .claudian-widget-frame--light {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-frame--light {
   color-scheme: light;
 }
 
-.claudian-container .claudian-widget-frame--dark {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-frame--dark {
   color-scheme: dark;
 }
 
-.claudian-container .claudian-widget-frame[hidden],
-.claudian-container .claudian-widget-source[hidden],
-.claudian-container .claudian-widget-error[hidden] {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-frame[hidden],
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-source[hidden],
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-error[hidden] {
   display: none;
 }
 
 /* Floats above the widget while it is in use, over the end of the text before it, so it needs an opaque base. */
-.claudian-container .claudian-widget-toolbar {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar {
   position: absolute;
   z-index: 1;
   bottom: 100%;
@@ -59,7 +59,7 @@
   transition: opacity 120ms ease 150ms;
 }
 
-.claudian-container .claudian-widget:is(:hover, :focus-within, :popover-open, .claudian-widget--hovered) .claudian-widget-toolbar {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget:is(:hover, :focus-within, :popover-open, .claudian-widget--hovered) .claudian-widget-toolbar {
   opacity: 1;
   pointer-events: auto;
   transition-delay: 0s;
@@ -75,13 +75,24 @@
   bottom: auto;
 }
 
+/* Reserve space for the toolbar beside Obsidian's Live Preview edit button. */
+.claudian-note-widget .claudian-widget:not(:popover-open) {
+  padding-top: 32px;
+}
+
+.claudian-note-widget .claudian-widget:not(:popover-open) .claudian-widget-toolbar {
+  top: 0;
+  right: 36px;
+  bottom: auto;
+}
+
 /* Without hover the controls stay visible in a row of their own. */
 @media (hover: none) {
-  .claudian-container .claudian-widget {
+  :is(.claudian-container, .claudian-note-widget) .claudian-widget {
     padding-top: 32px;
   }
 
-  .claudian-container .claudian-widget-toolbar {
+  :is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar {
     top: 0;
     bottom: auto;
     opacity: 1;
@@ -90,17 +101,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .claudian-container .claudian-widget-toolbar {
+  :is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar {
     transition: none;
   }
 }
 
-.claudian-container .claudian-widget-toolbar[hidden] {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar[hidden] {
   display: none;
 }
 
-.claudian-container .claudian-widget-toolbar button,
-.claudian-container .claudian-widget-toolbar button:is(:hover, :active, :disabled, :focus-visible) {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar button,
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar button:is(:hover, :active, :disabled, :focus-visible) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -114,21 +125,21 @@
   color: var(--text-muted);
 }
 
-.claudian-container .claudian-widget-toolbar button:enabled:is(:hover, :active, :focus-visible, [aria-pressed=true]) {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar button:enabled:is(:hover, :active, :focus-visible, [aria-pressed=true]) {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.claudian-container .claudian-widget-toolbar button:focus-visible {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar button:focus-visible {
   outline: 2px solid var(--interactive-accent);
 }
 
-.claudian-container .claudian-widget-toolbar svg {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar svg {
   width: 16px;
   height: 16px;
 }
 
-.claudian-container .claudian-widget:popover-open {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget:popover-open {
   position: fixed;
   inset: 0;
   width: min(92vw, 960px);
@@ -143,18 +154,18 @@
   color: var(--text-normal);
 }
 
-.claudian-container .claudian-widget:popover-open::backdrop {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget:popover-open::backdrop {
   background: var(--background-modifier-cover);
 }
 
-.claudian-container .claudian-widget:popover-open .claudian-widget-toolbar {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget:popover-open .claudian-widget-toolbar {
   right: 10px;
   top: 8px;
   bottom: auto;
   background: none;
 }
 
-.claudian-container .claudian-widget-error {
+:is(.claudian-container, .claudian-note-widget) .claudian-widget-error {
   display: flex;
   align-items: center;
   gap: 8px;

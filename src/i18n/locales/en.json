@@ -132,6 +132,7 @@
     "widget": {
       "generating": "Generating visual…",
       "frameTitle": "Interactive widget",
+      "copyForNote": "Copy for note",
       "showSource": "Show widget source",
       "reset": "Reset widget",
       "expand": "Expand widget",
@@ -1119,7 +1120,7 @@
     },
     "enableWidgets": {
       "name": "Interactive widgets",
-      "desc": "Let replies show charts, diagrams, and interactive explainers. Widgets run in a sandbox without access to your vault or the web, though they cannot fully block WebRTC or DNS lookups. Turn off to show widget code as code."
+      "desc": "Let replies and notes show charts, diagrams, and interactive explainers. Widgets run in a sandbox without access to your vault or the web, though they cannot fully block WebRTC or DNS lookups. Turn off to show widget code as code."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Fence languages rendered by plugins",

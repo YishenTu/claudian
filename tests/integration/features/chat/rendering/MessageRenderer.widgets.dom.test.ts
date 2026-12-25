@@ -192,7 +192,7 @@ it('toggles between the widget and its accessible source', async () => {
   postFromFrame(frame, { claudianWidget: 1, type: 'rendered' });
   const controls = within(host).getAllByRole('button').map(button => button.getAttribute('aria-label'));
   expect(controls).toEqual([
-    'Reset widget', 'Show widget source', ...(typeof host.showPopover === 'function' ? ['Expand widget'] : []),
+    'Reset widget', 'Show widget source', 'Copy for note', ...(typeof host.showPopover === 'function' ? ['Expand widget'] : []),
   ]);
   const toggle = within(host).getByRole('button', { name: 'Show widget source' });
   expect(toggle.getAttribute('type')).toBe('button');
@@ -242,6 +242,8 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   await renderer.renderStreamingContent(host, `Intro\n\n${chartOpener}\n<div id="ch`, STREAMING);
   const [frame] = widgetFrames();
   expect(frame.title).toBe('Chart');
+  const copy = within(host).getByRole<HTMLButtonElement>('button', { name: 'Copy for note' });
+  expect(copy.disabled).toBe(true);
   const cue = within(host).getByText('Generating visual…');
   expect(cue.closest('[aria-busy="true"]')).toBe(frame.parentElement);
   expect(within(host).getByRole('button', { name: 'Show widget source' })).toBeDefined();
@@ -261,6 +263,7 @@ it('grows a streaming widget in place and runs its scripts once, when its fence 
   expect(post).toHaveBeenLastCalledWith(contentMessage(`${body}\n\`\`\``, false), '*');
   await renderer.renderStreamingContent(host, `Intro\n\n${fence}\n`, STREAMING);
   expect(within(host).queryByText('Generating visual…')).toBeNull();
+  expect(copy.disabled).toBe(false);
   expect(frame.closest('[aria-busy="true"]')).toBeNull();
   expect(post).toHaveBeenCalledTimes(3);
   expect(post).toHaveBeenLastCalledWith(contentMessage(body, true, [expect.stringMatching(/Chart\.js v4/)]), '*');
