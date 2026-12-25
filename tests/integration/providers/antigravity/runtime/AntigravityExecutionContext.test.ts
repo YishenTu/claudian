@@ -55,15 +55,15 @@ it.each([
   ['\\\\wsl$\\Ubuntu\\home\\alice\\vault', '/home/alice/vault'],
 ])('projects the prompt working directory %s to the same cwd used by launch', async (hostCwd, expected) => {
   const host = await wslHost();
-  const promptCwd = await ProviderRegistry.resolveExecutionWorkingDirectory(host, 'antigravity', hostCwd);
+  const workspace = await ProviderRegistry.resolveExecutionWorkspace(host, 'antigravity', hostCwd);
   const launch = await resolveAntigravityLaunchSpec(host.getRuntimeHost('antigravity'), [], hostCwd);
-  expect(promptCwd).toBe(expected);
+  expect(workspace).toEqual({ workingDirectory: expected, platformFamily: 'unix' });
   expect(launch.targetCwd).toBe(expected);
 });
 
 it('rejects a vault the selected distro cannot address', async () => {
   const host = await wslHost();
-  await expect(ProviderRegistry.resolveExecutionWorkingDirectory(host, 'antigravity', '\\\\wsl$\\Debian\\vault'))
+  await expect(ProviderRegistry.resolveExecutionWorkspace(host, 'antigravity', '\\\\wsl$\\Debian\\vault'))
     .rejects.toThrow('cannot be represented in the selected WSL distro');
 });
 
@@ -71,7 +71,7 @@ it('keeps native working directories and the resolved native CLI', async () => {
   // Pin a non-Windows host: on real win32 the native target is `native-windows`, not `host-native`.
   Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
   const { host } = await createProviderHostFixture({ settings: { providerConfigs: { antigravity: { enabled: true } } } });
-  expect(await ProviderRegistry.resolveExecutionWorkingDirectory(host, 'antigravity', '/vault')).toBe('/vault');
+  expect(await ProviderRegistry.resolveExecutionWorkspace(host, 'antigravity', '/vault')).toEqual({ workingDirectory: '/vault', platformFamily: 'unix' });
   const spec = await resolveAntigravityLaunchSpec(host.getRuntimeHost('antigravity'), ['acp'], '/vault');
   expect([spec.target.method, spec.command, spec.targetCwd]).toEqual(['host-native', 'agy', '/vault']);
 });

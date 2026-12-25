@@ -7,7 +7,7 @@ import type {
 import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
 import { resolveExecutionTarget, resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
-import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
+import { createExecutionPathMapper, projectExecutionWorkspace } from '@/core/process/execution-target/WSLPathMapper';
 
 import type { ProviderRuntimeHost } from '../../../core/providers/ProviderRuntimeHost';
 import { throwIfAborted, toAbortError } from '../../../utils/abort';
@@ -31,16 +31,12 @@ export interface ClaudeLaunchOptionOverrides {
   readonly envDefaults?: Record<string, string>;
 }
 
-/** The path generated instructions must expose to Claude's filesystem tools. */
-export async function resolveClaudeExecutionWorkingDirectory(
+export async function resolveClaudeExecutionWorkspace(
   host: Pick<ProviderRuntimeHost, 'config'>,
   hostWorkingDirectory: string,
-): Promise<string> {
+) {
   const target = await resolveExecutionTargetAsync({ settings: decodeClaudeConfig(host.config), hostVaultPath: hostWorkingDirectory });
-  if (target.method !== 'wsl') return hostWorkingDirectory;
-  const targetPath = createExecutionPathMapper(target).toTargetPath(hostWorkingDirectory);
-  if (!targetPath) throw new Error('Claude Code cannot map the workspace to its execution target');
-  return targetPath;
+  return projectExecutionWorkspace(target, hostWorkingDirectory, 'Claude Code cannot map the workspace to its execution target');
 }
 
 /** Launch inputs every Claude Code process shares: working folder, executable, environment and settings sources. */

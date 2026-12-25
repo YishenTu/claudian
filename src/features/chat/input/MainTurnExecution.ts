@@ -451,12 +451,12 @@ export class MainTurnExecution {
     }
 
     const submission = this.#captureSubmission(displayContent, request, user, assistant);
-    const executionWorkingDirectory = await ProviderRegistry.resolveExecutionWorkingDirectory(plugin.providerHost, providerId, workingDirectory);
+    const executionWorkspace = await ProviderRegistry.resolveExecutionWorkspace(plugin.providerHost, providerId, workingDirectory);
     return {
       ...submission,
       configuration: {
         ...buildChatExecutionConfiguration(settings, resolveChatSystemInstructions(
-          { systemPrompt, mediaFolder, userName, enableWidgets }, executionWorkingDirectory, sessionInstructions,
+          { systemPrompt, mediaFolder, userName, enableWidgets }, executionWorkspace, sessionInstructions,
         )),
         promptSuggestions: true,
       },

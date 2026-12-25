@@ -192,18 +192,19 @@ it('routes ordinary composer input to the selected destination', async () => {
 });
 
 it('does not launch a side turn stopped while resolving the execution directory', async () => {
-  const projection = deferred<string>();
+  const projection = deferred<void>();
   const resolving = deferred<void>();
-  const harness = await createHarness({ resolveExecutionWorkingDirectory: () => {
+  const harness = await createHarness({ resolveExecutionWorkspace: async () => {
     resolving.resolve();
-    return projection.promise;
+    await projection.promise;
+    return { workingDirectory: '/target/vault', platformFamily: 'unix' };
   } });
-  onTestFinished(() => projection.resolve('/target/vault'));
+  onTestFinished(() => projection.resolve());
   let settled = false;
   const started = harness.controller.handleCommandSubmission('Cancelled input', []).then(() => { settled = true; });
   await resolving.promise;
   harness.controller.cancelSide();
-  projection.resolve('/target/vault');
+  projection.resolve();
   await waitFor(() => expect(settled || harness.backend.sessions.some(session => session.requests.length > 0)).toBe(true));
   const requests = harness.backend.sessions.flatMap(session => session.requests);
   for (const session of harness.backend.sessions) session.complete();

@@ -1,6 +1,6 @@
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { BuildTargetLaunchSpecOptions } from '@/core/process/execution-target/TargetLaunchSpec';
-import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
+import { projectExecutionWorkspace } from '@/core/process/execution-target/WSLPathMapper';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 
 import { decodeGrokConfig } from '../config';
@@ -15,12 +15,9 @@ async function resolveGrokExecutionTarget(host: ProviderRuntimeHost, hostCwd: st
   return resolveExecutionTargetAsync({ settings, hostVaultPath: hostCwd });
 }
 
-export async function resolveGrokExecutionWorkingDirectory(host: ProviderRuntimeHost, hostCwd: string): Promise<string> {
+export async function resolveGrokExecutionWorkspace(host: ProviderRuntimeHost, hostCwd: string) {
   const target = await resolveGrokExecutionTarget(host, hostCwd);
-  if (target.method !== 'wsl') return hostCwd;
-  const targetPath = createExecutionPathMapper(target).toTargetPath(hostCwd);
-  if (!targetPath) throw new Error('The Vault path cannot be represented in the selected WSL distro.');
-  return targetPath;
+  return projectExecutionWorkspace(target, hostCwd);
 }
 
 export async function resolveGrokExecutionContext(

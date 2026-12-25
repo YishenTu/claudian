@@ -4,6 +4,7 @@ import { conversationRecord } from '@test/helpers/features/chat/ConversationFixt
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { testDate } from '@test/helpers/testClock';
 
+import { resolveHostPlatformFamily } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import type { ImageAttachment } from '@/core/types';
@@ -155,11 +156,12 @@ it('carries the live project paragraph on branch navigation and recovery, and dr
   projects.remove(record.id);
   await controller.commitBranchDraft();
 
+  const settings = { platformFamily: resolveHostPlatformFamily(), userName: '', vaultPath: '/vault', widgets: true };
   const member = { model: 'model-a', systemInstructions: {
-    kind: 'main-agent', instructions: buildSystemPrompt({ userName: '', vaultPath: '/vault', sessionInstructions: renderProjectMemberInstructions(record), widgets: true }),
+    kind: 'main-agent', instructions: buildSystemPrompt({ ...settings, sessionInstructions: renderProjectMemberInstructions(record) }),
   } };
   expect(coordinator.navigateConversationBranch).toHaveBeenCalledWith(expect.objectContaining({ configuration: member }));
   // Each recovery attempt resolves the project again: the first follows navigation, the later two the deletion.
-  const normal = { model: 'model-a', systemInstructions: { kind: 'main-agent', instructions: buildSystemPrompt({ userName: '', vaultPath: '/vault', widgets: true }) } };
+  const normal = { model: 'model-a', systemInstructions: { kind: 'main-agent', instructions: buildSystemPrompt(settings) } };
   expect(coordinator.reconcileConversationBranch.mock.calls.map(([request]) => request.configuration)).toEqual([member, normal, normal]);
 });

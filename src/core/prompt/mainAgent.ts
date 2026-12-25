@@ -1,3 +1,4 @@
+import type { ExecutionPlatformFamily } from '@/core/process/execution-target/types';
 import { getWidgetInstructions } from '@/core/prompt/widgetGuide';
 
 export interface SystemPromptSettings {
@@ -5,6 +6,7 @@ export interface SystemPromptSettings {
   customPrompt?: string;
   profilePrompt?: string;
   vaultPath?: string;
+  platformFamily: ExecutionPlatformFamily;
   userName?: string;
   /** Per-session section appended verbatim after the profile (for example, a project paragraph). */
   sessionInstructions?: string;
@@ -12,10 +14,7 @@ export interface SystemPromptSettings {
   widgets?: boolean;
 }
 
-function getRuntimeContext(
-  vaultPath: string | undefined,
-  userName: string | undefined,
-): string {
+function getRuntimeContext({ vaultPath, userName, platformFamily }: SystemPromptSettings): string {
   const trimmedUserName = userName?.trim();
   const vaultOwner = trimmedUserName ? `**${trimmedUserName}**'s` : "the user's";
   const lines = [
@@ -24,7 +23,8 @@ function getRuntimeContext(
   if (vaultPath) {
     lines.push(`Vault absolute path: ${vaultPath}`);
   }
-  lines.push('Use `bash: date` to get the current date and time. Never guess or assume.');
+  const dateCommand = platformFamily === 'windows' ? '`Get-Date -Format o` in PowerShell' : '`date`';
+  lines.push(`If a task requires the current date or time, run ${dateCommand}. Never guess the date or time.`);
 
   return `## Runtime Context
 
@@ -103,9 +103,9 @@ function getCustomInstructions(customPrompt: string | undefined): string {
   return instructions ? `## Custom Instructions\n\n${instructions}` : '';
 }
 
-export function buildSystemPrompt(settings: SystemPromptSettings = {}): string {
+export function buildSystemPrompt(settings: SystemPromptSettings): string {
   return [
-    getRuntimeContext(settings.vaultPath, settings.userName),
+    getRuntimeContext(settings),
     getUserMessageContext(),
     getPathConventions(),
     getFileOperations(),

@@ -3,6 +3,7 @@ import type {
   ProviderExecutionBackend,
   ProviderExecutionTransitionScope,
 } from '../execution';
+import type { ExecutionWorkspace } from '../process/execution-target/types';
 import type {
   AskUserAnswers,
   Conversation,
@@ -75,10 +76,10 @@ export interface ProviderRegistration {
   modelPolicy: ProviderModelPolicy;
   chatUIConfig: ProviderChatUIConfig;
   settingsReconciler: ProviderSettingsReconciler;
-  /** Project the host Vault root for generated runtime context; omitted means identity.
+  /** Project the Vault root and platform for generated runtime context. Defaults to the host.
    * Resolve with the same target/settings as launch. Do not start a session or rewrite prompts.
    */
-  resolveExecutionWorkingDirectory?: (plugin: ProviderHost, hostWorkingDirectory: string) => string | Promise<string>;
+  resolveExecutionWorkspace?: (plugin: ProviderHost, hostWorkingDirectory: string) => ExecutionWorkspace | Promise<ExecutionWorkspace>;
   createExecutionBackend: (plugin: ProviderHost) => ProviderExecutionBackend;
   createSubagentHistoryService?: (plugin: ProviderHost) => ProviderSubagentHistoryService;
   historyService: ProviderConversationHistoryService;

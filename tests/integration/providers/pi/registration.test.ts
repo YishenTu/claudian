@@ -20,6 +20,8 @@ it.each([
     const { host } = await createProviderHostFixture({ settings: { providerConfigs: { pi: {
       installationMethodsByHost: { [key]: method }, wslDistroOverridesByHost: { [key]: 'Ubuntu' },
     } } } });
-    expect(await ProviderRegistry.resolveExecutionWorkingDirectory(host, 'pi', hostCwd)).toBe(expected);
+    expect(await ProviderRegistry.resolveExecutionWorkspace(host, 'pi', hostCwd)).toEqual({
+      workingDirectory: expected, platformFamily: method === 'wsl' ? 'unix' : 'windows',
+    });
   } finally { Object.defineProperty(process, 'platform', platform); }
 });

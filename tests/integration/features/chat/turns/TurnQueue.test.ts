@@ -39,14 +39,15 @@ describe('TurnQueue', () => {
 
   it('keeps queued input while execution-directory preparation has no active request to steer', async () => {
     const fixture = await createFixture();
-    const projection = deferred<string>();
+    const projection = deferred<void>();
     const resolving = deferred<void>();
-    ProviderRegistry.register('claude', { ...claudeProviderRegistration, resolveExecutionWorkingDirectory: () => {
+    ProviderRegistry.register('claude', { ...claudeProviderRegistration, resolveExecutionWorkspace: async () => {
       resolving.resolve();
-      return projection.promise;
+      await projection.promise;
+      return { workingDirectory: '/vault', platformFamily: 'unix' };
     } });
     onTestFinished(() => {
-      projection.resolve('/vault');
+      projection.resolve();
       ProviderRegistry.register('claude', claudeProviderRegistration);
     });
     const started = fixture.controller.sendMessage({ content: 'First' });
@@ -55,7 +56,7 @@ describe('TurnQueue', () => {
     let failure: unknown;
     try { await fixture.controller.queue.steerNow(); } catch (error) { failure = error; }
     const retained = fixture.controller.queue.message?.content;
-    projection.resolve('/vault');
+    projection.resolve();
     await started;
     expect({ failure, retained }).toEqual({ failure: undefined, retained: 'Keep queued' });
     expect(fixture.native.steerRequests).toHaveLength(0);

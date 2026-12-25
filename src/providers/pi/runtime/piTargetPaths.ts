@@ -38,7 +38,7 @@ export function samePiTargetPath(left: string, right: string, target?: Execution
   return process.platform === 'win32' ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase() : resolvedLeft === resolvedRight;
 }
 
-export async function resolvePiExecutionWorkingDirectory(host: ProviderRuntimeHost, hostWorkingDirectory: string): Promise<string> {
+export async function resolvePiExecutionWorkspace(host: ProviderRuntimeHost, hostWorkingDirectory: string) {
   const target = await resolveExecutionTargetAsync({ settings: decodePiConfig(host.config, host.selection), hostVaultPath: hostWorkingDirectory });
-  return piTargetPath(hostWorkingDirectory, target);
+  return { workingDirectory: piTargetPath(hostWorkingDirectory, target), platformFamily: target.platformFamily };
 }

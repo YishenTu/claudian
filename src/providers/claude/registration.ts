@@ -19,7 +19,7 @@ import {
 } from './modelOptions';
 import { projectClaudeModelConfig } from './modelPersistence';
 import { ClaudeTaskResultInterpreter } from './runtime/ClaudeTaskResultInterpreter';
-import { resolveClaudeExecutionWorkingDirectory } from './runtime/probeClaudeRuntime';
+import { resolveClaudeExecutionWorkspace } from './runtime/probeClaudeRuntime';
 import { getClaudeModelSource, getClaudeProviderSettings, updateClaudeProviderSettings } from './settings';
 import { claudeSubagentAdapter } from './subagentAdapter';
 import { claudeChatUIConfig } from './ui/ClaudeChatUIConfig';
@@ -70,7 +70,7 @@ export const claudeProviderRegistration: ProviderModule = {
         || hasStoredConfigNormalization(storedConfig, targetConfig);
     },
   },
-  resolveExecutionWorkingDirectory: (plugin, workingDirectory) => resolveClaudeExecutionWorkingDirectory(plugin.getRuntimeHost('claude'), workingDirectory),
+  resolveExecutionWorkspace: (plugin, workingDirectory) => resolveClaudeExecutionWorkspace(plugin.getRuntimeHost('claude'), workingDirectory),
   createExecutionBackend: plugin => new ClaudeExecutionBackend(plugin.getRuntimeHost('claude'), {
     publishSessionCatalog: catalog => getClaudeWorkspaceServices()?.publishSessionCatalog(catalog),
     liveSessions,
