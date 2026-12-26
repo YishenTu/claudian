@@ -11,7 +11,9 @@
     "confirm": "Confirmer",
     "refresh": "Actualiser",
     "retry": "Réessayer",
-    "none": "Aucun"
+    "none": "Aucun",
+    "on": "Activé",
+    "off": "Désactivé"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "Tags exclus",
-      "desc": "Les notes avec ces tags ne seront pas chargées automatiquement comme contexte (un par ligne, sans #)"
+      "desc": "Les notes avec ces tags ne seront pas chargées automatiquement comme contexte. Appuyez sur Entrée après chaque tag."
     },
     "mediaFolder": {
       "name": "Dossier des médias",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "Exiger Command/Ctrl+Entrée pour envoyer",
-      "descByDefault": "Entrée envoie, Maj+Entrée insère une nouvelle ligne et Cmd/Ctrl+Entrée réoriente un tour en cours.",
-      "descWhenRequired": "Entrée insère une nouvelle ligne, Cmd/Ctrl+Entrée envoie et Cmd/Ctrl+Maj+Entrée réoriente un tour en cours."
+      "send": "Envoyer",
+      "newline": "Nouvelle ligne",
+      "steer": "Réorienter un tour en cours",
+      "enterKey": "Entrée",
+      "shiftKey": "Maj",
+      "controlKey": "Ctrl"
     },
     "safety": "Sécurité",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "Impossible d’enregistrer les paramètres de lancement. Réessayez.",
       "refreshFailed": "Les paramètres de lancement ont été enregistrés, mais l’installation n’a pas pu être actualisée.",
       "wslWindowsPath": "Le mode WSL attend une commande Linux ou un chemin absolu Linux, pas un chemin d’exécutable Windows."
+    },
+    "displayPreview": {
+      "chatTitle": "Montre ma semaine"
     }
   }
 }

@@ -168,7 +168,6 @@
   cursor: default;
 }
 
-.claudian-settings button.claudian-settings-tab,
 .claudian-settings button.claudian-settings-provider-tab {
   border-radius: 0;
   font-size: var(--font-ui-small);
@@ -176,17 +175,10 @@
 }
 
 /* Mouse focus stays on a clicked tab, so the underline must hold in every interaction state. */
-.claudian-settings button.claudian-settings-tab--active,
 .claudian-settings button.claudian-settings-provider-tab--active,
-.claudian-settings button.claudian-settings-tab--active:is(:hover, :focus, :active),
 .claudian-settings button.claudian-settings-provider-tab--active:is(:hover, :focus, :active) {
   color: var(--text-normal);
   box-shadow: inset 0 -2px var(--interactive-accent);
-}
-
-.claudian-settings .claudian-settings-tabs {
-  flex-wrap: wrap;
-  margin-inline-end: 0;
 }
 
 .claudian-settings .claudian-settings-group-body > :last-child {
@@ -237,15 +229,6 @@
   overflow: auto;
   font-size: var(--font-ui-smaller);
   user-select: text;
-}
-
-/* Pages without a heading still retain their existing visual boundaries. */
-.claudian-settings .claudian-settings-general > .setting-item {
-  padding: var(--size-4-4);
-  margin-bottom: var(--size-4-5);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-l);
-  background: transparent;
 }
 
 /* Installation cards stand on their own above the named provider groups. */

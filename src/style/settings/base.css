@@ -6,40 +6,49 @@
   --no-tooltip: true;
 }
 
-/* ── Settings tab navigation ── */
+/* ── Settings tab navigation: dividers standing behind the open page ── */
 
-.claudian-settings-tabs {
+.claudian-settings .claudian-settings-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  margin-bottom: 16px;
+  align-items: flex-end;
+  gap: 4px;
+  padding-inline: 14px;
 }
 
-.claudian-settings-tab {
-  padding: 8px 16px;
-  border: none;
-  background: transparent;
+.setting-item.claudian-settings button.claudian-settings-tab,
+.setting-item.claudian-settings button.claudian-settings-tab:is(:hover, :focus, :focus-visible, :active) {
+  height: 32px;
+  padding: 0 18px 2px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--text-normal) 7%, var(--claudian-paper));
+  box-shadow: none;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   font-weight: var(--font-medium);
   cursor: pointer;
-  border-bottom: 2px solid transparent;
-  transition: color 0.15s ease, border-color 0.15s ease;
-  margin-bottom: -1px;
 }
 
-.claudian-settings-tab:hover {
+.setting-item.claudian-settings button.claudian-settings-tab:hover {
   color: var(--text-normal);
 }
 
-.claudian-settings-tab--active {
+.setting-item.claudian-settings button.claudian-settings-tab--active,
+.setting-item.claudian-settings button.claudian-settings-tab--active:is(:hover, :focus, :focus-visible, :active) {
+  height: 38px;
+  background: var(--claudian-paper);
   color: var(--text-normal);
-  border-bottom-color: var(--interactive-accent);
+  font-weight: var(--font-semibold);
 }
 
 .claudian-settings-tab-content {
   display: none;
+  box-sizing: border-box;
+  padding: 20px 24px 24px;
+  border-radius: 12px;
+  /* Opaque, so it stays readable over translucent themes. */
+  background: var(--claudian-paper);
 }
 
 .claudian-settings-tab-content--active {
@@ -107,7 +116,7 @@
   background: transparent;
 }
 
-.setting-item.claudian-settings {
+.setting-group .setting-item.claudian-settings:not(.setting-item-heading) {
   display: block;
   width: 100%;
   padding: 0;

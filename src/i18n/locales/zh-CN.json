@@ -11,7 +11,9 @@
     "confirm": "确认",
     "refresh": "刷新",
     "retry": "重试",
-    "none": "无"
+    "none": "无",
+    "on": "开启",
+    "off": "关闭"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "排除的标签",
-      "desc": "包含这些标签的笔记不会自动加载为上下文（每行一个，不带 #）"
+      "desc": "包含这些标签的笔记不会自动加载为上下文。每输入一个标签后按 Enter。"
     },
     "mediaFolder": {
       "name": "媒体文件夹",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "仅用 Command/Ctrl+Enter 发送",
-      "descByDefault": "Enter 发送，Shift+Enter 换行，Cmd/Ctrl+Enter 引导正在运行的回合。",
-      "descWhenRequired": "Enter 换行，Cmd/Ctrl+Enter 发送，Cmd/Ctrl+Shift+Enter 引导正在运行的回合。"
+      "send": "发送",
+      "newline": "换行",
+      "steer": "引导正在运行的回合",
+      "enterKey": "Enter",
+      "shiftKey": "Shift",
+      "controlKey": "Ctrl"
     },
     "safety": "安全",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "无法保存启动设置，请重试。",
       "refreshFailed": "启动设置已保存，但无法刷新安装信息。",
       "wslWindowsPath": "WSL 模式需要 Linux 命令或 Linux 绝对路径，而不是 Windows 可执行文件路径。"
+    },
+    "displayPreview": {
+      "chatTitle": "画出我的一周"
     }
   }
 }
