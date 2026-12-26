@@ -4,6 +4,7 @@ import { Notice } from 'obsidian';
 
 import { isScheduledTask, newSessionSetup, type TimedMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
+import { dayOf, timeOfDay } from '@/core/messaging/RepeatRule';
 import type { MessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
@@ -31,12 +32,8 @@ import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
-import {
-  isMissed,
-  ScheduledMessages,
-  type ScheduledPromptDraft,
-  type ScheduledPrompts,
-} from '@/features/chat/session-messaging/ScheduledMessages';
+import { isMissed, missedBefore, ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
+import { type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
 import {
   assertSessionProject,
   listProjectDestinations,
@@ -127,11 +124,15 @@ export class SessionMessagingService {
     send: message => this.track(this.shutdown.signal, signal => this.sendTimed(message, signal)),
     onChanged: () => this.deps.onScheduledChanged?.(),
   });
+  private readonly tasks = new ScheduledTasks(
+    () => this.deps.getHost().storage.repeatingTasks, this.scheduled, () => this.deps.onScheduledChanged?.(),
+  );
   readonly scheduledPrompts: ScheduledPrompts = {
-    list: () => this.scheduled.list().filter(isScheduledTask),
+    list: () => this.tasks.list(),
     save: (draft, id) => this.saveScheduledPrompt(draft, id),
-    sendNow: id => this.scheduled.sendNow(id),
-    remove: id => this.scheduled.remove(id),
+    sendNow: id => this.tasks.sendNow(id),
+    setPaused: (id, paused) => this.tasks.setPaused(id, paused),
+    remove: id => this.tasks.remove(id),
   };
 
   constructor(private readonly deps: {
@@ -211,6 +212,9 @@ export class SessionMessagingService {
 
   /** Continues delivering messages saved when Claudian last closed, and starts the timer for later ones. */
   async resumeDelivery(): Promise<void> {
+    try {
+      this.tasks.planMissingRuns();
+    } catch { /* A file cannot be read now. The list says so, and what the mailbox has is still sent. */ }
     await Promise.all([this.resumeWaiting(), this.scheduled.sendDue()]);
   }
 
@@ -229,21 +233,31 @@ export class SessionMessagingService {
     });
   }
 
-  private saveScheduledPrompt({ text, at, title, ...to }: ScheduledPromptDraft, id?: string): Promise<void> {
+  private saveScheduledPrompt(draft: ScheduledPromptDraft, id?: string): Promise<void> {
     return this.track(this.shutdown.signal, async signal => {
-      if ('recipientId' in to) await this.resolveRecipient(to.recipientId, signal);
-      else resolveNewSessionOptions(this.deps.getHost(), to.newSession);
-      if (id === undefined) this.scheduled.add({ id: randomUUID(), at, title, message: { sender: USER, text }, ...to });
-      else this.scheduled.update(id, () => ({ id, at, title, message: { sender: USER, text }, ...to }));
+      if ('recipientId' in draft) await this.resolveRecipient(draft.recipientId, signal);
+      else resolveNewSessionOptions(this.deps.getHost(), draft.newSession);
+      this.tasks.save(draft, id);
     });
   }
 
+  /** Sends a due message or skips a missed one, then plans the run that follows it. */
   private async sendTimed(timed: TimedMessage, signal: AbortSignal): Promise<void> {
-    const { id: savedId, message } = timed;
+    const isRun = timed.taskId !== undefined;
+    let after: Date | undefined;
     if (isMissed(timed)) {
-      this.dropTimed(timed, 'chat.scheduled.skipped');
-      return;
-    }
+      // The run after a missed one may itself be due and not yet too late.
+      after = missedBefore();
+      // A repeating task only skips this run, so it needs no notice.
+      if (isRun) this.deps.getHost().storage.mailbox.remove([timed.id]);
+      else this.dropTimed(timed, 'chat.scheduled.skipped');
+    } else await this.deliverTimed(timed, signal);
+    // After shutdown the message may still be saved, so the next launch plans what follows it.
+    if (isRun && !signal.aborted) this.tasks.planMissingRuns(after);
+  }
+
+  private async deliverTimed(timed: TimedMessage, signal: AbortSignal): Promise<void> {
+    const { id: savedId, message } = timed;
     try {
       if ('recipientId' in timed) await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
       else {
@@ -539,7 +553,7 @@ export class SessionMessagingService {
   }
 
   private async create(
-    callerId: string, { at, title, ...options }: SessionToolCreateSessionArgs, signal: AbortSignal,
+    callerId: string, { at, title, repeatDays, ...options }: SessionToolCreateSessionArgs, signal: AbortSignal,
   ): Promise<SessionToolSendMessageResult | SessionToolScheduledSessionResult> {
     const caller = await this.resolve(callerId, signal);
     if (at !== undefined) {
@@ -549,8 +563,9 @@ export class SessionMessagingService {
       const inherited = host.projects.get(caller.projectId);
       const projectId = options.projectId ?? (inherited?.isArchived ? undefined : inherited?.id);
       // The caller only helped set up a task, which is the user's from here on and carries nothing about the caller.
-      this.scheduled.add({
-        id: randomUUID(), at, title, message: { sender: USER, text: options.text },
+      const start = new Date(at);
+      const firstRun = this.tasks.save({
+        title, text: options.text, ...(repeatDays ? { repeat: { days: repeatDays, time: timeOfDay(start), from: dayOf(start) } } : { at }),
         newSession: {
           ...('profileId' in resolved ? { profileId: resolved.profileId } : newSessionSetup(profileSetupFromChat(
             resolved.providerId,
@@ -559,7 +574,7 @@ export class SessionMessagingService {
           ...(projectId ? { projectId } : {}),
         },
       });
-      return { status: 'scheduled', at };
+      return { status: 'scheduled', at: firstRun ?? at };
     }
     const { target, status } = await this.startSession({
       sender: fromSession(caller), options, originId: caller.id, inheritedProjectId: caller.projectId,

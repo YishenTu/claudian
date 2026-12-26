@@ -103,7 +103,7 @@
 }
 
 /* The title shows its focus with the caret, as the paper does. */
-.claudian-letter :is(.claudian-letter-field:not(.claudian-letter-title), .claudian-letter-stamp, .claudian-letter-day):focus-visible {
+.claudian-letter :is(.claudian-letter-field:not(.claudian-letter-title), .claudian-letter-stamp, .claudian-letter-day, .claudian-letter-mode):focus-visible {
   outline: 2px solid var(--interactive-accent);
 }
 
@@ -335,6 +335,52 @@
   border: 1px solid var(--background-modifier-border-hover);
 }
 
+.claudian-letter-modes {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.claudian-letter .claudian-letter-mode,
+.claudian-letter .claudian-letter-mode:is(:hover, :focus, :active) {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.claudian-letter .claudian-letter-mode:is(:hover, [aria-pressed="true"]) {
+  color: var(--text-normal);
+}
+
+.claudian-letter .claudian-letter-mode[aria-pressed="true"] {
+  background: var(--background-modifier-hover);
+}
+
+.claudian-letter :is(.claudian-letter-mode, .claudian-letter-repeat) svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-letter-repeat {
+  display: inline-block;
+  margin-inline-end: 6px;
+  color: var(--text-muted);
+  vertical-align: -1px;
+}
+
 .claudian-letter-days {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -375,6 +421,23 @@
 .claudian-letter .claudian-letter-day[aria-pressed="true"] .claudian-letter-day-number {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
+}
+
+.claudian-letter .claudian-letter-day.claudian-letter-day--weekly {
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.claudian-letter .claudian-letter-day.claudian-letter-day--weekly[aria-pressed="true"] {
+  color: var(--text-on-accent);
+}
+
+.claudian-letter-next {
+  color: var(--text-normal);
+  font-weight: 500;
+  line-height: 26px;
 }
 
 .claudian-letter-day--busy::after {

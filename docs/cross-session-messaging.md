@@ -80,6 +80,8 @@ The link is stored as `origin` (`{ "kind": "session-tool" | "fork", "conversatio
 
 With `at`, the session is created at that time instead of now, and its task is sent then. The time works as for [messages](#sending-at-a-set-time). It needs a `title`, a short description of the task for your list, which the new session does not see. The result has `status: "scheduled"` and the time, but no session id yet.
 
+With `repeatDays` too, such as `mon,wed,fri`, the task repeats on those days at the local time of `at`, in a new session each time. The result has the time of the first run.
+
 - The profile, model options and project are checked when scheduling. The project the session would join now is saved with it. A profile applies with the settings it has when the session starts, even if you rename it. Without one, the model, effort and your default permission mode are saved too, so later changes to your defaults do not affect the task.
 - The agent only sets the task up. From then on it is yours, in your [Scheduled](#scheduled-tasks) list, as if you had created it: the new session gets it as a plain prompt, without a sender or a link to the session that scheduled it.
 - If the profile, model or project is no longer available by then, no session is created and Claudian shows you a notice. The session that scheduled it is not told.
@@ -87,6 +89,8 @@ With `at`, the session is created at that time instead of now, and its task is s
 #### Scheduled tasks
 
 **Scheduled**, in the session sidebar or behind the calendar button above the composer, lists the tasks waiting for their time on this device: prompts you scheduled, and new sessions an agent scheduled. Point at one to send it now or delete it, or click it to change its title, text, recipient, model or profile, permission mode, project or time. Every task has a title, which is only for you and is never sent. A task whose time passed while Obsidian was closed is removed without being sent, and Claudian shows you a notice with its title.
+
+A task can also repeat at one time on the weekdays you choose: open its send time and pick **Repeat**. The list shows it on the day of its next run, with a repeat symbol. To an existing session, it continues that conversation each time; otherwise it starts a new session for every run. A run that cannot be sent is reported with a notice, and one missed while Obsidian was closed is skipped silently. Either way the task runs again the next time. **Send now** runs it once more without changing its schedule, **Pause** stops it until you resume it, and **Delete** ends it. Repeating tasks are saved in `.claudian/schedules/<device>.json`, and only the next run of each is in the mailbox.
 
 Use **+** to schedule a prompt of your own, for a new session or an existing one. It arrives as if you had typed it then. If its session, profile or project is no longer available by then, it is not sent and Claudian shows you a notice. A new session in a permission mode that asks can wait for your approval, so choose one that suits a task that runs while you are away.
 

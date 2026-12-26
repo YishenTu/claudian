@@ -13,6 +13,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 import { App, Notice } from 'obsidian';
 
 import type { TimedMessage } from '@/core/messaging/MailboxFile';
+import type { RepeatingTask } from '@/core/messaging/RepeatingTask';
+import { WEEKDAYS } from '@/core/messaging/RepeatRule';
 import type { ConversationMeta } from '@/core/types';
 import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -81,7 +83,12 @@ async function createView({ isWide = true, projects = [projectRecord({ id: 'rese
     surface.invalidate();
     return nextAnimationFrame();
   };
-  return { root, ui: within(root), plugin, mailbox, messaging, surface, seed, conversations, requestNew };
+  const seedRepeating = (...tasks: RepeatingTask[]) => {
+    for (const task of tasks) plugin.storage.repeatingTasks.save(task);
+    surface.invalidate();
+    return nextAnimationFrame();
+  };
+  return { root, ui: within(root), seedRepeating, plugin, mailbox, messaging, surface, seed, conversations, requestNew };
 }
 
 const sonnet = { provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'auto' };
@@ -90,6 +97,11 @@ const checkBuild: TimedMessage = {
 };
 const summarize: TimedMessage = { id: 'summary', title: 'Summarize my notes', newSession: sonnet, at: onDay(1, 9), message: fromUser('Summarize my notes') };
 const migrate: TimedMessage = { id: 'migrate', title: 'Continue the migration', recipientId: 'migration', at: onDay(1, 14), message: fromUser('Continue the migration') };
+
+const dayAfter = (days: number) => WEEKDAYS[new Date(onDay(days, 12)).getDay()];
+const backup: RepeatingTask = {
+  id: 'backup', title: 'Check the backup', recipientId: 'release', repeat: { days: [dayAfter(1)], time: '10:00' }, message: fromUser('Did it run?'),
+};
 
 const openScheduled = async (view: Awaited<ReturnType<typeof createView>>) => {
   fireEvent.click(view.ui.getByRole('button', { name: /^Scheduled/ }));
@@ -168,6 +180,41 @@ describe('scheduled list', () => {
     await nextAnimationFrame();
     expect(saved(view)).toEqual([]);
     expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Schedule a prompt' }));
+  });
+
+  it('shows a repeating task on the day of its next run, and keeps a paused one apart until it is resumed', async () => {
+    const view = await createView();
+    await view.seedRepeating(backup);
+    await view.seed(summarize);
+    fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+    await nextAnimationFrame();
+    const list = (name: string) => view.ui.getByRole('list', { name });
+    const schedule = `Every ${new Date(onDay(1, 12)).toLocaleDateString('en', { weekday: 'long' })} at 10:00`;
+    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notes09:00', 'Check the backup10:00']);
+    expect(within(list('Tomorrow')).getAllByRole('img').map(icon => icon.getAttribute('aria-label'))).toEqual([schedule]);
+    expect(await axe(view.root)).toHaveNoViolations();
+
+    // Only what repeats can be paused.
+    const pause = view.ui.getByRole('button', { name: 'Pause' });
+    pause.focus();
+    fireEvent.click(pause);
+    await nextAnimationFrame();
+    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notes09:00']);
+    expect(rowNames(list('Paused'))).toEqual([`Check the backup${schedule}`]);
+    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Resume' }));
+    expect(await axe(view.root)).toHaveNoViolations();
+
+    // It stays paused when the list is opened again.
+    fireEvent.click(view.ui.getByRole('button', { name: 'Sessions' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Resume' }));
+    await nextAnimationFrame();
+    expect(view.ui.queryByRole('list', { name: 'Paused' })).toBeNull();
+    expect(saved(view)).toMatchObject([{ id: 'summary' }, { taskId: 'backup', at: onDay(1, 10) }]);
+    fireEvent.click(within(list('Tomorrow')).getAllByRole('button', { name: 'Delete' })[1]);
+    await nextAnimationFrame();
+    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notes09:00']);
+    expect(saved(view)).toEqual([summarize]);
   });
 
   it('keeps its scroll position when it changes', async () => {
@@ -498,7 +545,7 @@ describe('scheduled prompt letter', () => {
     const when = letter().getByRole('button', { name: /^Send Tomorrow/ });
     fireEvent.click(when);
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
-    const days = popover.getAllByRole('button');
+    const days = popover.getAllByRole('button', { name: /, / });
     expect(document.activeElement).toBe(days[1]);
     expect(days[1].getAttribute('aria-label')).toMatch(/has scheduled prompts$/);
     expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
@@ -516,12 +563,110 @@ describe('scheduled prompt letter', () => {
     expect(saved(view)).toEqual([{ ...summarize, at: onDay(3, 18, 20) }]);
   });
 
+  it('repeats on the weekdays chosen, and once again when switched back', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    const weekday = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long' });
+    const day = (name: string) => popover.getByRole('button', { name });
+    const when = () => letter().getByRole('button', { name: /^Send / }).textContent;
+    fireEvent.click(day('Repeat'));
+    expect(day('Repeat').getAttribute('aria-pressed')).toBe('true');
+    expect(popover.queryByLabelText('Date')).toBeNull();
+    expect(when()).toBe(`Every ${weekday(1)} at 09:00`);
+    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    // Its only day stays chosen.
+    fireEvent.click(day(weekday(1)));
+    expect(day(weekday(1)).getAttribute('aria-pressed')).toBe('true');
+
+    const all = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const choose = (names: string[]) => {
+      for (const name of all) if (day(name).getAttribute('aria-pressed') === 'false') fireEvent.click(day(name));
+      for (const name of all) if (!names.includes(name)) fireEvent.click(day(name));
+    };
+    choose(all);
+    expect(when()).toBe('Every day at 09:00');
+    choose(['Monday', 'Wednesday', 'Saturday']);
+    expect(when()).toBe('Mon, Wed, and Sat at 09:00');
+    choose(all.slice(0, 5));
+    expect(when()).toBe('Weekdays at 09:00');
+    choose(all.slice(5));
+    expect(when()).toBe('Weekends at 09:00');
+    // Earlier than now, so today's run is left for next week.
+    choose([weekday(0)]);
+    fireEvent.change(popover.getByLabelText('Time'), { target: { value: '08:15' } });
+    expect(when()).toBe(`Every ${weekday(0)} at 08:15`);
+    expect(popover.getByText(new Date(onDay(7, 12)).toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' }))).toBeDefined();
+    expect(letter().getByRole('alert').textContent).toBe('');
+    await save(view);
+    expect(view.plugin.storage.repeatingTasks.read()).toMatchObject([
+      { title: 'Summarize my notes', newSession: sonnet, repeat: { days: [dayAfter(0)], time: '08:15' } },
+    ]);
+    expect(saved(view)).toMatchObject([{ at: onDay(7, 8, 15) }]);
+
+    await nextAnimationFrame();
+    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Send time' })).getByRole('button', { name: 'Once' }));
+    expect(await save(view)).toEqual({ ...summarize, id: expect.any(String), at: onDay(7, 8, 15) });
+    expect(view.plugin.storage.repeatingTasks.read()).toEqual([]);
+  });
+
+  it('starts repeating on the date that was chosen, even one more than a week away', async () => {
+    const view = await createView();
+    await edit(view, { ...summarize, at: onDay(20, 9) });
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    fireEvent.click(popover.getByRole('button', { name: 'Repeat' }));
+    const weekday = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long' });
+    fireEvent.click(popover.getByRole('button', { name: weekday(19) }));
+    expect(await save(view)).toMatchObject({ at: onDay(20, 9) });
+  });
+
+  it('adds an earlier day of this week to a task that starts within it', async () => {
+    const view = await createView();
+    // An agent may give seconds, which a repeating task does not keep.
+    await edit(view, { ...summarize, at: new Date(Date.parse(onDay(3, 9)) + 30_000).toISOString() });
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    fireEvent.click(popover.getByRole('button', { name: 'Repeat' }));
+    const weekday = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long' });
+    fireEvent.click(popover.getByRole('button', { name: weekday(1) }));
+    expect(await save(view)).toMatchObject({ at: onDay(1, 9) });
+  });
+
+  it('keeps the first day of a task that has not started when its text changes', async () => {
+    const view = await createView();
+    const start = new Date(onDay(20, 12));
+    const from = [start.getFullYear(), start.getMonth() + 1, start.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+    await view.seedRepeating({ ...backup, repeat: { days: WEEKDAYS, time: '10:00', from } });
+    await openScheduled(view);
+    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    expect(screen.getByText(start.toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' }))).toBeDefined();
+    write('Did it finish?');
+    expect(await save(view)).toMatchObject({ taskId: 'backup', at: onDay(20, 10), message: fromUser('Did it finish?') });
+  });
+
+  it('opens a paused task as paused and keeps it so', async () => {
+    const view = await createView();
+    await view.seedRepeating({ ...backup, paused: true });
+    await openScheduled(view);
+    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    expect(letter().getByText('Paused')).toBeDefined();
+    write('Did it finish?');
+    await save(view);
+    expect(view.plugin.storage.repeatingTasks.read()).toEqual([{ ...backup, message: fromUser('Did it finish?'), paused: true }]);
+    expect(saved(view)).toEqual([]);
+  });
+
   it('refuses a time that has passed', async () => {
     const view = await createView();
     await edit(view, summarize);
     fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
-    fireEvent.click(popover.getAllByRole('button')[0]);
+    fireEvent.click(popover.getAllByRole('button', { name: /, / })[0]);
     expect(letter().getByRole('alert').textContent).toBe('This time has already passed.');
     expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
     fireEvent.change(popover.getByLabelText('Time'), { target: { value: '12:30' } });

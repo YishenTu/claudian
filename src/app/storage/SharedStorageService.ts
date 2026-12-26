@@ -2,7 +2,9 @@ import { Notice, type Plugin } from 'obsidian';
 
 import type { SharedAppStorage } from '@/core/bootstrap/storage';
 import { getInstallationKey, type InstallationKey } from '@/core/device/InstallationKey';
+import type { DeviceListFile } from '@/core/messaging/DeviceListFile';
 import { MailboxFile } from '@/core/messaging/MailboxFile';
+import { openRepeatingTasks, type RepeatingTask } from '@/core/messaging/RepeatingTask';
 import { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type { ClaudianSettings } from '@/core/types';
 import { getVaultPath } from '@/utils/path';
@@ -24,6 +26,7 @@ export class SharedStorageService implements SharedAppStorage {
   readonly projects: ProjectStore;
   readonly widgetGuide: WidgetGuideStore;
   readonly mailbox: MailboxFile;
+  readonly repeatingTasks: DeviceListFile<RepeatingTask>;
 
   private adapter: VaultFileAdapter;
   private obsoleteSessionInputs: string[] = [];
@@ -38,6 +41,7 @@ export class SharedStorageService implements SharedAppStorage {
     this.projects = new ProjectStore(this.adapter);
     this.widgetGuide = new WidgetGuideStore(this.adapter);
     this.mailbox = new MailboxFile(getVaultPath(plugin.app), deviceKey);
+    this.repeatingTasks = openRepeatingTasks(getVaultPath(plugin.app), deviceKey);
   }
 
   async initialize(): Promise<{ claudian: Record<string, unknown> }> {

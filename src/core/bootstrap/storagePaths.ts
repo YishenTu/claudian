@@ -13,6 +13,8 @@ export const PROJECTS_PATH = `${CLAUDIAN_STORAGE_PATH}/projects`;
 export const PROFILES_PATH = `${CLAUDIAN_STORAGE_PATH}/profiles`;
 /** Folder of waiting messages, one file per device. */
 export const MAILBOX_PATH = `${CLAUDIAN_STORAGE_PATH}/mailbox`;
+/** Folder of repeating tasks, one file per device. */
+export const SCHEDULES_PATH = `${CLAUDIAN_STORAGE_PATH}/schedules`;
 
 const SAFE_METADATA_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -43,4 +45,8 @@ export function getDeviceSessionsPath(deviceKey: string): string {
 
 export function getDeviceMailboxPath(deviceKey: InstallationKey): string {
   return `${MAILBOX_PATH}/${deviceKey}.json`;
+}
+
+export function getDeviceSchedulesPath(deviceKey: InstallationKey): string {
+  return `${SCHEDULES_PATH}/${deviceKey}.json`;
 }

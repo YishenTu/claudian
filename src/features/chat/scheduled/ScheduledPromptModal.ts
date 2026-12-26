@@ -1,6 +1,6 @@
 import { Notice, Scope, setIcon } from 'obsidian';
 
-import type { NewSessionRecipient, ScheduledTask } from '@/core/messaging/MailboxFile';
+import type { NewSessionRecipient } from '@/core/messaging/MailboxFile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { NewSessionPicker } from '@/features/chat/scheduled/NewSessionPicker';
 import { ProjectPicker } from '@/features/chat/scheduled/ProjectPicker';
@@ -8,6 +8,7 @@ import { atMinutes, formatTimeUntil, localDay } from '@/features/chat/scheduled/
 import type { CreateRecipientPicker, RecipientPicker } from '@/features/chat/scheduled/ScheduledRecipient';
 import { SendTimePicker } from '@/features/chat/scheduled/SendTimePicker';
 import { ScheduledMessageGoneError } from '@/features/chat/session-messaging/ScheduledMessages';
+import type { ListedTask } from '@/features/chat/session-messaging/ScheduledTasks';
 import { t } from '@/i18n/i18n';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
 import { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
@@ -43,7 +44,7 @@ export class ScheduledPromptModal extends AccessibleModal {
   constructor(
     private readonly host: ChatFeatureHost,
     private readonly createRecipientPicker: CreateRecipientPicker,
-    private readonly scheduled?: ScheduledTask,
+    private readonly scheduled?: ListedTask,
   ) {
     super(host.app);
     this.scope.register(['Mod'], 'Enter', () => {
@@ -71,7 +72,8 @@ export class ScheduledPromptModal extends AccessibleModal {
       rowEl: time.rowEl,
       labelEl: time.labelEl,
       stampHostEl: this.headEl.createDiv({ cls: 'claudian-letter-stamp-host' }),
-      value: this.scheduled ? new Date(this.scheduled.at) : atMinutes(localDay(new Date(), 1), DEFAULT_MINUTES),
+      at: this.scheduled?.at ? new Date(this.scheduled.at) : atMinutes(localDay(new Date(), 1), DEFAULT_MINUTES),
+      repeat: this.scheduled?.repeat,
       busyDays: this.findBusyDays(),
       onChange: () => this.syncTime(),
     });
@@ -157,13 +159,15 @@ export class ScheduledPromptModal extends AccessibleModal {
   }
 
   private get hasPassed(): boolean {
-    return this.timePicker.value.getTime() <= Date.now();
+    return this.timePicker.at.getTime() <= Date.now();
   }
 
   /** Runs as the user writes too, since the time can pass meanwhile. */
   private syncTime(): void {
     const { hasPassed } = this;
-    this.noteEl.setText(hasPassed ? '' : t('chat.scheduled.sendsIn', { when: formatTimeUntil(this.timePicker.value) }));
+    const staysPaused = this.scheduled?.at === null && this.timePicker.repeat !== undefined;
+    this.noteEl.setText(hasPassed ? '' : staysPaused ? t('chat.scheduled.paused')
+      : t('chat.scheduled.sendsIn', { when: formatTimeUntil(this.timePicker.at) }));
     const error = hasPassed ? t('chat.scheduled.passed') : '';
     // Set only when it changes, since setting it announces it again.
     if (this.errorEl.textContent !== error) this.errorEl.setText(error);
@@ -177,7 +181,7 @@ export class ScheduledPromptModal extends AccessibleModal {
 
   private findBusyDays(): ReadonlySet<number> {
     try {
-      return new Set(this.host.scheduledPrompts.list().map(({ at }) => localDay(new Date(at)).getTime()));
+      return new Set(this.host.scheduledPrompts.list().flatMap(({ at }) => (at === null ? [] : [localDay(new Date(at)).getTime()])));
     } catch {
       return new Set();
     }
@@ -193,11 +197,12 @@ export class ScheduledPromptModal extends AccessibleModal {
     if (this.saveButton.disabled) return;
     this.setSaving(true);
     const recipientId = this.recipientPicker.value;
+    const { repeat } = this.timePicker;
     try {
       await this.host.scheduledPrompts.save({
         title: this.titleInput.value.trim(),
         text: this.textArea.value.trim(),
-        at: this.timePicker.value.toISOString(),
+        ...(repeat ? { repeat } : { at: this.timePicker.at.toISOString() }),
         ...(recipientId === null ? { newSession: this.readNewSession() } : { recipientId }),
       }, this.scheduled?.id);
       this.saving = false;

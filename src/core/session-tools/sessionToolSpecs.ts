@@ -1,4 +1,5 @@
 import type { MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
+import { isWeekday, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
 import {
   type SessionToolName,
   TOOL_CLAUDIAN_CREATE_SESSION,
@@ -96,7 +97,9 @@ export type SessionToolCreateSessionArgs = {
   readonly at: string;
   /** Describes the task in the user's list. */
   readonly title: string;
-} | { readonly at?: undefined; readonly title?: undefined });
+  /** Runs again on these days, at the local time of `at`. */
+  readonly repeatDays?: readonly Weekday[];
+} | { readonly at?: undefined; readonly title?: undefined; readonly repeatDays?: undefined });
 
 export interface SessionToolSendMessageArgs {
   readonly sessionId: string;
@@ -249,6 +252,7 @@ const CREATE_SESSION_PROPERTIES = {
   text: { type: 'string', description: 'Self-contained task for the new session. It cannot see this conversation.' },
   at: { type: 'string', description: `Start the session later, at this future time: ${SEND_TIME_HINT} Requires title.` },
   title: { type: 'string', description: 'Short description of the task for the user\'s Scheduled list. Only with at. The new session does not see it.' },
+  repeatDays: { type: 'string', description: `Repeat the task on these weekdays at the local time of "at", starting a new session each time. Comma-separated, such as "mon,wed,fri", or "${WEEKDAYS.join(',')}" for every day. Only with at.` },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
   model: { type: 'string', description: `Model id for the specified or new-tab provider. ${LIST_OPTIONS_HINT}` },
@@ -331,9 +335,9 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_CREATE_SESSION,
     description: [
-      'Start a Claudian session with a task, now or at a set time. Choose a profile by name or specify model options. Omitted options use new-tab defaults.',
+      'Start a Claudian session with a task, now, at a set time or repeatedly. Choose a profile by name or specify model options. Omitted options use new-tab defaults.',
       'Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
-      'With at, it returns {status: "scheduled", at} and the session is created then, as a task in the user\'s Scheduled list. That session is not told who scheduled it.',
+      'With at, it returns {status: "scheduled", at}, the time of the first run, and the session is created then, as a task in the user\'s Scheduled list. That session is not told who scheduled it.',
       `The result stays in the new session, so request a reply in the task or read it later with ${TOOL_CLAUDIAN_READ_SESSION}.`,
     ].join(' '),
     inputSchema: { type: 'object', properties: CREATE_SESSION_PROPERTIES, required: ['text'], additionalProperties: false },
@@ -357,7 +361,7 @@ export function decodeSessionListOptions(options: { [K in keyof SessionListFilte
   };
 }
 
-export function sessionChoiceError({ profile, provider, model, reasoning }: Partial<SessionToolCreateSessionArgs>): string | undefined {
+export function sessionChoiceError({ profile, provider, model, reasoning }: Pick<SessionToolCreateSessionArgs, 'profile' | 'provider' | 'model' | 'reasoning'>): string | undefined {
   if (profile !== undefined && (provider !== undefined || model !== undefined || reasoning !== undefined)) {
     return '"profile" cannot be combined with "provider", "model" or "reasoning".';
   }
@@ -441,7 +445,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   if (mode !== 'queue' && mode !== 'steer' && mode !== 'interrupt') {
     return { ok: false, error: '"mode" must be "queue", "steer" or "interrupt".' };
   }
-  const keys = ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile', 'title'] as const;
+  const keys = ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile', 'title', 'repeatDays'] as const;
   const fields: Partial<Record<typeof keys[number], string>> = {};
   for (const key of keys) {
     const value = record[key];
@@ -469,7 +473,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   }
   const conflict = sessionChoiceError(fields);
   if (conflict) return { ok: false, error: conflict };
-  const { title, ...rest } = fields;
+  const { title, repeatDays: repeatDaysText, ...rest } = fields;
   if (record.at !== undefined && record.at !== null) {
     const { sessionId } = fields;
     if (name === TOOL_CLAUDIAN_SEND_MESSAGE) {
@@ -479,11 +483,15 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
     const time = decodeSendTime(record.at);
     if ('error' in time) return { ok: false, error: time.error };
     const args = { ...rest, text: fields.text!, at: time.at };
+    const repeatDays = repeatDaysText?.split(',').map(day => day.trim().toLowerCase());
+    if (repeatDays && !repeatDays.every(isWeekday)) {
+      return { ok: false, error: `"repeatDays" must be a comma-separated list of ${WEEKDAYS.join(', ')}.` };
+    }
     if (sessionId !== undefined) return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: { ...args, sessionId } } };
     if (title === undefined) return { ok: false, error: '"at" needs "title".' };
-    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...args, title } } };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...args, title, ...(repeatDays ? { repeatDays: [...new Set(repeatDays)] } : {}) } } };
   }
-  if (title !== undefined) return { ok: false, error: '"title" needs "at".' };
+  if (title !== undefined || repeatDaysText !== undefined) return { ok: false, error: '"title" and "repeatDays" need "at".' };
   // Older Codex threads start a session by sending without a recipient.
   if (fields.sessionId === undefined) {
     return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...rest, text: fields.text! } } };

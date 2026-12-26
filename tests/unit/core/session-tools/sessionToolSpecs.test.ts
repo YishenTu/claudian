@@ -14,7 +14,7 @@ describe('session tool specs', () => {
     expect(send.inputSchema.required).toEqual(['sessionId']);
     const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
     expect(create.inputSchema.required).toEqual(['text']);
-    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['at', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'text', 'title']);
+    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['at', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'repeatDays', 'text', 'title']);
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
@@ -83,7 +83,15 @@ describe('decodeSessionToolCall', () => {
   it('needs a title exactly when a new session is scheduled', () => {
     const at = localTime(testDate({ days: 1 }));
     expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', at })).toEqual({ ok: false, error: '"at" needs "title".' });
-    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', title: 'Greet' })).toEqual({ ok: false, error: '"title" needs "at".' });
+    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', title: 'Greet' })).toEqual({ ok: false, error: '"title" and "repeatDays" need "at".' });
+    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', repeatDays: 'mon' })).toMatchObject({ ok: false, error: expect.stringContaining('need "at"') });
+  });
+
+  it('repeats a later session on the weekdays listed', () => {
+    const at = testDate({ days: 1 }).toISOString();
+    const decode = (repeatDays: string) => decodeSessionToolCall('claudian_create_session', { text: 'Hi', title: 'Greet', at, repeatDays });
+    expect(decode('Fri, mon,fri')).toMatchObject({ ok: true, call: { args: { at, repeatDays: ['fri', 'mon'] } } });
+    expect(decode('mon,weekend')).toMatchObject({ ok: false, error: expect.stringContaining('sun, mon, tue') });
     expect(decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', at, title: 'Greet' }))
       .toEqual({ ok: false, error: 'Unexpected argument "title".' });
   });

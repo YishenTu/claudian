@@ -1,21 +1,4 @@
-import type { MailboxFile, NewSessionRecipient, ScheduledTask, TimedMessage } from '@/core/messaging/MailboxFile';
-
-/** What the user writes: a prompt for later, to an existing session or a new one. */
-export type ScheduledPromptDraft = Pick<ScheduledTask, 'at' | 'title'> & { readonly text: string }
-  & ({ readonly recipientId: string } | { readonly newSession: NewSessionRecipient });
-
-/**
- * The tasks waiting for their time on this device: what the user scheduled, or had an agent schedule. A message a
- * session sends itself or another for later is that agent's own work and is not among them.
- */
-export interface ScheduledPrompts {
-  /** The first due first. Throws while the file cannot be read. */
-  list(): ScheduledTask[];
-  /** Adds a prompt, or changes one. Rejects when its recipient is unavailable. */
-  save(draft: ScheduledPromptDraft, id?: string): Promise<void>;
-  sendNow(id: string): void;
-  remove(id: string): void;
-}
+import type { MailboxFile, TimedMessage } from '@/core/messaging/MailboxFile';
 
 /** The message was sent or removed since the user last saw it. */
 export class ScheduledMessageGoneError extends Error {
@@ -29,8 +12,11 @@ const MAX_DELAY_MS = 10 * 60_000;
 
 /** Its time passed while Obsidian was closed or the computer slept, so it is dropped instead of sent. */
 export function isMissed({ at }: TimedMessage): boolean {
-  return Date.now() - Date.parse(at) > MAX_DELAY_MS;
+  return Date.parse(at) < missedBefore().getTime();
 }
+
+/** What was due earlier than this is too late to send. */
+export function missedBefore(): Date { return new Date(Date.now() - MAX_DELAY_MS); }
 
 /** Owns when timed messages go out. The mailbox file is their only copy; sending one belongs to `send`. */
 export class ScheduledMessages {
@@ -57,22 +43,25 @@ export class ScheduledMessages {
     return this.deps.getMailbox().scheduled.filter(message => message.id !== sending);
   }
 
+  /** Throws once its sending has started, when it already belongs to its recipient's queue under this id, or it was removed. */
+  get(id: string): TimedMessage {
+    const message = this.list().find(candidate => candidate.id === id);
+    if (!message) throw new ScheduledMessageGoneError();
+    return message;
+  }
+
+  /** Adds a message, or replaces the one with its id. */
   add(message: TimedMessage): void {
     this.deps.getMailbox().save(message);
     this.changed();
   }
 
-  /** Checked in the same step as the write: a due message already belongs to its recipient's queue under this id. */
-  update(id: string, change: (message: TimedMessage) => TimedMessage): void {
-    this.add(change(this.require(id)));
-  }
-
   sendNow(id: string): void {
-    this.update(id, message => ({ ...message, at: new Date().toISOString() }));
+    this.add({ ...this.get(id), at: new Date().toISOString() });
   }
 
   remove(id: string): void {
-    this.require(id);
+    this.get(id);
     this.deps.getMailbox().remove([id]);
     this.changed();
   }
@@ -103,12 +92,6 @@ export class ScheduledMessages {
     if (this.schedule.phase !== 'waiting') return;
     window.clearTimeout(this.schedule.timer);
     this.schedule = { phase: 'idle' };
-  }
-
-  private require(id: string): TimedMessage {
-    const message = this.list().find(candidate => candidate.id === id);
-    if (!message) throw new ScheduledMessageGoneError();
-    return message;
   }
 
   private changed(): void {
