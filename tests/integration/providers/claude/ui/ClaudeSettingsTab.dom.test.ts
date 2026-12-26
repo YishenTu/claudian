@@ -20,6 +20,7 @@ import { claudeProviderRegistration } from '@/providers/claude/registration';
 import type { ClaudeCatalogProbe } from '@/providers/claude/runtime/ClaudeModels';
 import { getClaudeProviderSettings, updateClaudeProviderSettings } from '@/providers/claude/settings';
 import { piProviderRegistration } from '@/providers/pi/registration';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 registerProviderModules([claudeProviderRegistration, piProviderRegistration]);
 
@@ -61,7 +62,7 @@ afterEach(async () => {
 
 async function render() {
   control = services.settingsTabRenderer!.render(container, {
-    plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
+    plugin: fixture.host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged: notify,
   });
   await services.modelCatalog!.refresh();
 }

@@ -14,6 +14,7 @@ import { registerProviderModules } from '@/core/providers/registerProviderModule
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { codexProviderRegistration } from '@/providers/codex/registration';
 import { getCodexProviderSettings } from '@/providers/codex/settings';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 registerProviderModules([claudeProviderRegistration, codexProviderRegistration]);
 
@@ -49,7 +50,7 @@ it.each([
   }
   const container = document.body.createDiv();
   const control = fixture.services.settingsTabRenderer!.render(container, {
-    plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged() {},
+    plugin: host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged() {},
   });
   if (control) controls.push(control);
   const method = settingChoice(within(container), 'Installation method');

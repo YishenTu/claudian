@@ -24,6 +24,7 @@ import { grokProviderRegistration } from '@/providers/grok/registration';
 import { GrokCLIBuildDetector } from '@/providers/grok/runtime/GrokCLIBuildDetector';
 import { getGrokProviderSettings, updateGrokProviderSettings } from '@/providers/grok/settings';
 import { refreshCLIInstallations } from '@/shared/settings/CLIInstallationSetting';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
 
@@ -76,7 +77,7 @@ afterEach(async () => {
 
 async function render(): Promise<void> {
   const rendered = workspace.settingsTabRenderer?.render(container, {
-    plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
+    plugin: fixture.host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged: notify,
   });
   if (!rendered) throw new Error('Grok settings must expose cleanup');
   renderer = rendered;

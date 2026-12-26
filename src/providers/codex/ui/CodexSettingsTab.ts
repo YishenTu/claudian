@@ -87,7 +87,7 @@ export function createCodexSettingsTabRenderer(
       });
 
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'codex', textEdits: context.textEdits,
+        providerId: 'codex', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'Codex',
         getValue: () => getCodexProviderSettings(settingsBag),
         onChange: async updates => {
@@ -120,7 +120,7 @@ export function createCodexSettingsTabRenderer(
       const styleSetting = new AccessibleSetting(container)
         .setName(t('settings.codex.responseStyle.name'))
         .setDesc(t('settings.codex.responseStyle.desc'));
-      addCommittedMenu(styleSetting, [
+      addCommittedMenu(context.controls, styleSetting, [
         ['none', t('settings.codex.responseStyle.neutral')],
         ['pragmatic', t('settings.codex.responseStyle.pragmatic')],
         ['friendly', t('settings.codex.responseStyle.friendly')],
@@ -129,7 +129,7 @@ export function createCodexSettingsTabRenderer(
       const verbositySetting = new AccessibleSetting(container)
         .setName(t('settings.codex.responseVerbosity.name'))
         .setDesc(t('settings.codex.responseVerbosity.desc'));
-      addCommittedMenu(verbositySetting, [
+      addCommittedMenu(context.controls, verbositySetting, [
         ['default', t('settings.codex.responseVerbosity.default')],
         ['low', t('settings.codex.responseVerbosity.low')],
         ['medium', t('settings.codex.responseVerbosity.medium')],
@@ -139,7 +139,7 @@ export function createCodexSettingsTabRenderer(
       const summarySetting = new AccessibleSetting(container)
         .setName(t('settings.codex.reasoningSummary.name'))
         .setDesc(t('settings.codex.reasoningSummary.desc'));
-      addCommittedMenu(summarySetting, [
+      addCommittedMenu(context.controls, summarySetting, [
         ['none', t('settings.codex.reasoningSummary.off')],
         ['auto', t('settings.codex.reasoningSummary.auto')],
         ['concise', t('settings.codex.reasoningSummary.concise')],
@@ -153,7 +153,7 @@ export function createCodexSettingsTabRenderer(
       const sandboxSetting = new AccessibleSetting(container)
         .setName(t('settings.codexSandbox.name'))
         .setDesc(t('settings.codexSandbox.desc'));
-      addCommittedChoices(sandboxSetting, [
+      addCommittedChoices(context.controls, sandboxSetting, [
         ['read-only', t('settings.codex.safeMode.readOnly')],
         ['workspace-write', t('settings.codex.safeMode.workspaceWrite')],
       ], () => getCodexProviderSettings(settingsBag).safeMode, safeMode => save({ safeMode }));

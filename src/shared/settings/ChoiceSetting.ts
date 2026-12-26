@@ -1,6 +1,6 @@
+import type { CommittedControl, SettingsControls } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import type { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
-import { bindCommittedControl, type CommittedControl } from '@/shared/settings/CommittedControl';
 
 let nextNameId = 0;
 
@@ -9,6 +9,7 @@ let nextNameId = 0;
  * would commit every value they pass, and some values act at once, such as archiving sessions.
  */
 export function addCommittedChoices<T extends string | boolean>(
+  controls: SettingsControls,
   setting: AccessibleSetting,
   options: ReadonlyArray<readonly [value: T, label: string]>,
   getValue: () => T,
@@ -42,7 +43,7 @@ export function addCommittedChoices<T extends string | boolean>(
       buttons.set(value, button.buttonEl);
     });
   }
-  return bindCommittedControl<T>({
+  return controls.bind<T>({
     setValue: show,
     onChange: (callback) => { change = callback; },
   }, getValue, save, onChanged);
@@ -50,6 +51,7 @@ export function addCommittedChoices<T extends string | boolean>(
 
 /** Lists a setting's fixed values in a menu. `src/features/settings/AGENTS.md` says when to prefer one over buttons. */
 export function addCommittedMenu<T extends string>(
+  controls: SettingsControls,
   setting: AccessibleSetting,
   options: ReadonlyArray<readonly [value: T, label: string]>,
   getValue: () => T,
@@ -57,17 +59,18 @@ export function addCommittedMenu<T extends string>(
 ): void {
   setting.addDropdown((dropdown) => {
     for (const [value, label] of options) dropdown.addOption(value, label);
-    bindCommittedControl<string>(dropdown, getValue, value => save(value as T));
+    controls.bind<string>(dropdown, getValue, value => save(value as T));
   });
 }
 
 export const offOnChoices = () => [[false, t('common.off')], [true, t('common.on')]] as const;
 
 export function addOffOn(
+  controls: SettingsControls,
   setting: AccessibleSetting,
   getValue: () => boolean,
   save: (value: boolean) => Promise<void>,
   onChanged?: () => void,
 ): CommittedControl {
-  return addCommittedChoices(setting, offOnChoices(), getValue, save, onChanged);
+  return addCommittedChoices(controls, setting, offOnChoices(), getValue, save, onChanged);
 }

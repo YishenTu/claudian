@@ -99,7 +99,7 @@ export function createOpencodeSettingsTabRenderer(
       });
 
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'opencode', textEdits: context.textEdits,
+        providerId: 'opencode', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'OpenCode',
         getValue: () => getOpencodeProviderSettings(settingsBag),
         onChange: async updates => {

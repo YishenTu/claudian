@@ -44,6 +44,11 @@
   width: 100%;
 }
 
+.claudian-excluded-tags-list,
+.claudian-excluded-tag > span {
+  min-width: 0;
+}
+
 .claudian-excluded-tags-list:empty {
   display: none;
 }
@@ -51,8 +56,11 @@
 .claudian-excluded-tag {
   display: inline-flex;
   align-items: center;
-  height: 22px;
+  max-width: 100%;
+  min-height: 22px;
   padding-inline: 8px 1px;
+  overflow-wrap: anywhere;
+  text-align: start;
   border-radius: 5px;
   background: color-mix(in srgb, var(--text-normal) 10%, transparent);
   color: var(--text-normal);
@@ -61,6 +69,7 @@
 
 .setting-item.claudian-settings .claudian-excluded-tag button,
 .setting-item.claudian-settings .claudian-excluded-tag button:is(:hover, :focus, :focus-visible, :active) {
+  flex-shrink: 0;
   width: 20px;
   height: 20px;
   padding: 0;

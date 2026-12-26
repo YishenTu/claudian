@@ -7,6 +7,7 @@ import { fireEvent, within } from '@testing-library/dom';
 
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { addOffOn } from '@/shared/settings/ChoiceSetting';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 import { renderHostnameCLIPathSetting } from '@/shared/settings/HostnameCLIPathSetting';
 
 describe('provider settings controls', () => {
@@ -17,7 +18,7 @@ describe('provider settings controls', () => {
     let committed = true;
     let save = deferred();
     const container = document.body.createDiv();
-    addOffOn(new AccessibleSetting(container).setName('Example'), () => committed, async value => {
+    addOffOn(new CommittedControls(), new AccessibleSetting(container).setName('Example'), () => committed, async value => {
       changes.push(value);
       await save.promise;
       committed = value;

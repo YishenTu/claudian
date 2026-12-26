@@ -3,7 +3,6 @@ import type { ProviderSettingsTabRendererContext } from '@/core/providers/types'
 import { t } from '@/i18n/i18n';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { addOffOn } from '@/shared/settings/ChoiceSetting';
-import type { CommittedControl } from '@/shared/settings/CommittedControl';
 import {
   type ProviderModelEnablementWarningOptions,
   renderLastEnabledProviderWarning,
@@ -20,7 +19,6 @@ export function createProviderEnablement(
   const { providerId, providerName } = options;
   const lastProvider = renderLastEnabledProviderWarning(container);
   const models = renderProviderModelEnablementWarning(container, context, options);
-  let choice: CommittedControl | undefined;
   const change = async (enabled: boolean): Promise<void> => {
     // A known refusal must not invalidate sessions. Concurrent writes can change the answer.
     if (!ProviderSettingsCoordinator.canApplyProviderEnablement(plugin.settings, providerId, enabled)) {
@@ -45,11 +43,8 @@ export function createProviderEnablement(
     render: (parent: HTMLElement): void => {
       const setting = new AccessibleSetting(parent)
         .setName(t('settings.providerEnablement.name', { provider: providerName }));
-      choice = addOffOn(setting, () => options.getIsEnabled(), change);
+      addOffOn(context.controls, setting, () => options.getIsEnabled(), change, () => models.refresh());
     },
-    refresh: (): void => {
-      choice?.refresh();
-      models.refresh();
-    },
+    refresh: (): void => models.refresh(),
   };
 }

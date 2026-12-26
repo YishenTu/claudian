@@ -109,7 +109,7 @@ export function createAntigravitySettingsTabRenderer(workspace: {
       });
 
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'antigravity', textEdits: context.textEdits,
+        providerId: 'antigravity', textEdits: context.textEdits, controls: context.controls,
         container,
         getValue: () => getAntigravityProviderSettings(settingsBag),
         onChange: async updates => {

@@ -74,9 +74,10 @@
   width: 200px;
 }
 
-/* A message under the control it is about. */
+/* A message under the control it is about, as narrow as a long value may be. */
 .claudian-setting-stacked > .setting-item-control {
   flex-direction: column;
+  max-width: 55cqi;
   align-items: flex-end;
   gap: 6px;
 }

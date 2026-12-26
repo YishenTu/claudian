@@ -387,9 +387,29 @@ export interface SettingsTextEdits {
   onTextSettled(listener: (keys: readonly string[]) => void): () => void;
 }
 
+export interface CommittedControl {
+  /** Shows the committed value again after something else changed it. An edit in progress settles by itself. */
+  refresh(): void;
+}
+
+/** Binds controls that save as soon as they change; the settings tab keeps them right when a panel is rebuilt meanwhile. */
+export interface SettingsControls {
+  /**
+   * `save` returns false when the draft must stay visible, such as a validation failure. `onChanged` follows a new
+   * committed value, wherever it was changed.
+   */
+  bind<T>(
+    control: { setValue(value: T): unknown; onChange(callback: (value: T) => Promise<void>): unknown },
+    getValue: () => T,
+    save: (value: T) => Promise<void | false>,
+    onChanged?: () => void,
+  ): CommittedControl;
+}
+
 export interface ProviderSettingsTabRendererContext {
   plugin: ProviderHost;
   textEdits: SettingsTextEdits;
+  controls: SettingsControls;
   /** Publish provider model-option changes to every settings and chat consumer. */
   notifyProviderModelOptionsChanged(providerId: ProviderId): void;
 }

@@ -19,6 +19,7 @@ import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutio
 import { codexProviderRegistration } from '@/providers/codex/registration';
 import { getCodexProviderSettings } from '@/providers/codex/settings';
 import { codexChatUIConfig } from '@/providers/codex/ui/CodexChatUIConfig';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 registerProviderModules([claudeProviderRegistration, codexProviderRegistration]);
 
@@ -52,7 +53,7 @@ async function render(config: Record<string, unknown> = {}, workingDirectory?: s
   const container = document.body.createDiv();
   const notify = vi.fn();
   const control = fixture.services.settingsTabRenderer!.render(container, {
-    plugin: fixture.plugin, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
+    plugin: fixture.plugin, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged: notify,
   });
   if (control) controls.push(control);
   return { ...fixture, container, notify };

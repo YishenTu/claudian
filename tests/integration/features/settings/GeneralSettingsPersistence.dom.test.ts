@@ -177,6 +177,11 @@ describe('pictures of the committed settings', () => {
     }
   });
 
+  /** Leaves every element that `to` is outside of, as a browser does. */
+  const movePointer = (from: Element, to: Element) => {
+    for (let el: Element | null = from; el && !el.contains(to); el = el.parentElement) fireEvent.mouseLeave(el, { relatedTarget: to });
+  };
+
   it('shows the pictures only while a display option is pointed at or focused', async () => {
     const { ui } = await openSettings({});
     const row = (key: TranslationKey) => ui.getByRole('group', { name: t(key) }).closest<HTMLElement>('.setting-item')!;
@@ -189,11 +194,17 @@ describe('pictures of the committed settings', () => {
     const section = ui.getByRole('group', { name: t('settings.display') });
     expect(section.contains(pictured()[0])).toBe(true);
     // Moving on to another option, or onto the pictures themselves, keeps them.
-    fireEvent.mouseLeave(zen, { relatedTarget: titles });
+    movePointer(zen, titles);
     fireEvent.mouseEnter(titles);
-    fireEvent.mouseLeave(titles, { relatedTarget: pictured()[0] });
+    movePointer(titles, pictured()[0]);
     expect(pictured().map(el => el.textContent)).toEqual([t('settings.showTabTitlesByDefault.name')]);
-    fireEvent.mouseLeave(pictured()[0].parentElement!, { relatedTarget: section.nextElementSibling });
+    movePointer(pictured()[0], section.nextElementSibling!);
+    expect(pictured()).toEqual([]);
+    // The card has space around its options, which the pointer can leave through.
+    fireEvent.mouseEnter(zen);
+    movePointer(zen, zen.parentElement!);
+    expect(pictured()).toHaveLength(1);
+    movePointer(zen.parentElement!, section.nextElementSibling!);
     expect(pictured()).toEqual([]);
     // The keyboard shows them too, until focus leaves the section.
     const on = within(zen).getByRole('button', { name: t('common.on') });
@@ -201,6 +212,21 @@ describe('pictures of the committed settings', () => {
     expect(pictured()).toHaveLength(1);
     fireEvent.focusOut(on, { relatedTarget: within(ui.getByRole('group', { name: t('settings.autoTitle.name') })).getByRole('button', { name: t('common.on') }) });
     expect(pictured()).toEqual([]);
+  });
+
+  it('leaves the options alone while the pane has no room for pictures', async () => {
+    const { ui, container } = await openSettings({});
+    const style = document.head.createEl('style', { text: '.claudian-display-preview { display: none !important; }' });
+    onTestFinished(() => style.remove());
+    const zen = ui.getByRole('group', { name: t('settings.enableZenMode.name') }).closest<HTMLElement>('.setting-item')!;
+    const scroll = vi.spyOn(container, 'scrollTop', 'set');
+    fireEvent.mouseEnter(zen);
+    fireEvent.focusIn(within(zen).getByRole('button', { name: t('common.on') }));
+    expect(scroll).not.toHaveBeenCalled();
+    expect(ui.getAllByText(t('settings.enableZenMode.name'))).toHaveLength(1);
+    style.remove();
+    fireEvent.mouseMove(zen, { movementX: 1 });
+    expect(ui.getAllByText(t('settings.enableZenMode.name'))).toHaveLength(2);
   });
 
   it('pictures the end of a deferred option as well as the wait', async () => {
@@ -215,6 +241,10 @@ describe('pictures of the committed settings', () => {
     expect(state('On').textContent).toContain('vega-lite');
     expect(state('Off').textContent).toContain('vega-lite');
     const charted = (label: string) => state(label).querySelector('.claudian-display-picture-chart') !== null;
+    expect([charted('Off'), charted('On')]).toEqual([false, true]);
+    // A widget is its source or something to use.
+    fireEvent.focusIn(ui.getByRole('group', { name: t('settings.enableWidgets.name') }));
+    expect(['Off', 'On'].map(label => state(label).textContent.includes('<svg>'))).toEqual([true, false]);
     expect([charted('Off'), charted('On')]).toEqual([false, true]);
   });
 

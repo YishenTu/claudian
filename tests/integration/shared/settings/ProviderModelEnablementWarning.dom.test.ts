@@ -9,6 +9,7 @@ import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { within } from '@testing-library/dom';
 
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 import {
   renderLastEnabledProviderWarning,
   renderProviderModelEnablementWarning,
@@ -28,7 +29,7 @@ it('shows the model warning only when enabled without models and forwards releva
   const container = document.body.createEl('main');
   const notify = vi.fn();
   const warning = renderProviderModelEnablementWarning(container, {
-    plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: notify,
+    plugin: host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged: notify,
   }, { getIsEnabled: () => enabled, getHasEnabledModels: () => hasModels,
     providerId: 'codex', providerName: 'Codex' });
   const message = within(container).getByText('No Codex models are enabled. Go to Models below and enable at least one model.');
