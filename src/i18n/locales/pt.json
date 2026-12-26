@@ -11,7 +11,9 @@
     "confirm": "Confirmar",
     "refresh": "Atualizar",
     "retry": "Tentar novamente",
-    "none": "Nenhum"
+    "none": "Nenhum",
+    "on": "Ativado",
+    "off": "Desativado"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "Tags excluídas",
-      "desc": "Notas com estas tags não serão carregadas automaticamente como contexto (uma por linha, sem #)"
+      "desc": "Notas com estas tags não serão carregadas automaticamente como contexto. Pressione Enter após cada tag."
     },
     "mediaFolder": {
       "name": "Pasta de mídia",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "Exigir Command/Ctrl+Enter para enviar",
-      "descByDefault": "Enter envia, Shift+Enter insere uma quebra de linha e Cmd/Ctrl+Enter redireciona um turno em andamento.",
-      "descWhenRequired": "Enter insere uma quebra de linha, Cmd/Ctrl+Enter envia e Cmd/Ctrl+Shift+Enter redireciona um turno em andamento."
+      "send": "Enviar",
+      "newline": "Nova linha",
+      "steer": "Redirecionar um turno em andamento",
+      "enterKey": "Enter",
+      "shiftKey": "Shift",
+      "controlKey": "Ctrl"
     },
     "safety": "Segurança",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "Não foi possível salvar as configurações de inicialização. Tente novamente.",
       "refreshFailed": "As configurações de inicialização foram salvas, mas não foi possível atualizar a instalação.",
       "wslWindowsPath": "O modo WSL espera um comando Linux ou caminho absoluto Linux, não um caminho de executável do Windows."
+    },
+    "displayPreview": {
+      "chatTitle": "Mostre minha semana"
     }
   }
 }

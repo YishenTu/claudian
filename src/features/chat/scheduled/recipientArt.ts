@@ -1,4 +1,5 @@
-import { drawRobot, mountStamp } from '@/features/chat/scheduled/postageStamp';
+import { mountStamp } from '@/features/chat/scheduled/postageStamp';
+import { drawRobot } from '@/shared/art/robot';
 
 const CREAM = '#f4eddc';
 const CREAM_SHADE = '#dccfb2';

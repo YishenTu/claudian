@@ -62,6 +62,9 @@
 @import url("./settings/profiles.css");
 @import url("./settings/provider-model-picker.css");
 @import url("./settings/groups.css");
+@import url("./settings/general.css");
+@import url("./settings/display-preview.css");
+@import url("./settings/display-pictures.css");
 
 /* Accessibility */
 @import url("./accessibility.css");

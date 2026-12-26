@@ -5,8 +5,20 @@ body {
   --claudian-font-px: calc(var(--font-text-size) / 16 * var(--claudian-font-scale, 1));
 }
 
+/* Opaque paper of the surfaces drawn as stationery: the scheduled letter and the settings page. */
+body {
+  --claudian-paper: #232323;
+  --claudian-paper-raised: #2a2a2a;
+}
+
+body.theme-light {
+  --claudian-paper: #fdfcf9;
+  --claudian-paper-raised: #fff;
+}
+
 /* Each consumer falls back to its original theme token or tint when the setting is off. */
-body.claudian-color-blind-friendly {
+body.claudian-color-blind-friendly,
+.claudian-display-picture-chat--color-blind-colors {
   /* Finished tabs and to-dos sit beside the accent, which marks the current tab and in-progress to-dos. */
   --claudian-completed: var(--color-cyan);
   --claudian-success: var(--color-blue);

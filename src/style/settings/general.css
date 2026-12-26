@@ -1,0 +1,273 @@
+/* The General page: ruled rows on paper, in neutral ink. */
+.claudian-settings .claudian-settings-general {
+  --text-muted: color-mix(in srgb, var(--text-normal) 62%, var(--claudian-paper));
+  --claudian-ink-wash: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  --claudian-ink-line: color-mix(in srgb, var(--text-normal) 13%, transparent);
+  --toggle-background-enabled: color-mix(in srgb, var(--text-normal) 75%, var(--claudian-paper));
+}
+
+/* Obsidian starts controls beside their text on narrow pages. */
+.claudian-settings-general .checkbox-container {
+  margin-inline-start: auto;
+}
+
+.claudian-settings-general .checkbox-container.is-enabled {
+  --toggle-thumb-color: var(--claudian-paper);
+}
+
+.claudian-settings .claudian-settings-general .claudian-settings-group {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.claudian-settings .claudian-settings-general .claudian-settings-group > .setting-item-heading {
+  margin-top: 24px;
+  padding: 22px 0 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--text-normal) 22%, transparent);
+  border-bottom: 0;
+}
+
+.claudian-settings-general .claudian-settings-group-body {
+  padding: 0;
+}
+
+.claudian-settings .claudian-settings-general .setting-item:not(.setting-item-heading) {
+  align-items: center;
+  margin: 0;
+  padding: 11px 0;
+  border: 0;
+  border-bottom: 1px solid var(--claudian-ink-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.claudian-settings .claudian-settings-general > .setting-item:not(.setting-item-heading) {
+  padding-top: 0;
+  border-bottom: 0;
+}
+
+.claudian-settings .claudian-settings-general .setting-item:not(.setting-item-heading):last-child {
+  border-bottom: 0;
+}
+
+.claudian-settings .claudian-settings-general .setting-item.claudian-settings-textarea {
+  align-items: stretch;
+}
+
+.claudian-settings .claudian-settings-general .setting-item.claudian-setting-dependent:not(.setting-item-heading) {
+  padding-inline-start: 16px;
+}
+
+/* ── Choices shown side by side ── */
+
+.claudian-settings .claudian-settings-general .setting-item.claudian-setting-choices:not(.setting-item-heading) {
+  padding-block: 7px;
+}
+
+.claudian-settings .claudian-settings-general .setting-item.claudian-setting-choices--below:not(.setting-item-heading) {
+  padding-block: 11px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.claudian-setting-choices > .setting-item-control {
+  flex: 0 0 auto;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--claudian-ink-wash);
+}
+
+.setting-item.claudian-settings .claudian-setting-choices button,
+.setting-item.claudian-settings .claudian-setting-choices button:is(:hover, :focus, :focus-visible, :active) {
+  flex: 1 1 0;
+  min-width: 44px;
+  height: auto;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.3;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"],
+.setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
+  background: color-mix(in srgb, var(--text-normal) 16%, var(--claudian-paper));
+  color: var(--text-normal);
+  font-weight: var(--font-medium);
+}
+
+.theme-light .setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"],
+.theme-light .setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
+  background: var(--claudian-paper-raised);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+/* ── Greeting, prompt and tags ── */
+
+.claudian-settings-greeting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--claudian-ink-line);
+  color: var(--text-muted);
+  font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, 'Times New Roman', serif;
+  font-size: 19px;
+  font-weight: 300;
+}
+
+.claudian-settings-greeting > div {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 46px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #34332f;
+}
+
+.theme-light .claudian-settings-greeting > div {
+  background: #ebe6da;
+}
+
+.claudian-settings-greeting-robot {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.claudian-settings-general .setting-item.claudian-settings-paper textarea,
+.claudian-settings-general .setting-item.claudian-settings-paper textarea:is(:hover, :focus, :focus-visible, :active) {
+  --claudian-rule: 28px;
+  min-height: calc(var(--claudian-rule) * 5);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: repeating-linear-gradient(
+    transparent 0 calc(var(--claudian-rule) - 1px),
+    var(--claudian-ink-line) calc(var(--claudian-rule) - 1px) var(--claudian-rule)
+  ) 0 0 / 100% calc(var(--claudian-rule) * 200) no-repeat local;
+  box-shadow: none;
+  font-size: var(--font-text-size);
+  line-height: var(--claudian-rule);
+  resize: vertical;
+}
+
+.claudian-settings-general .setting-item.claudian-settings-paper textarea:focus-visible,
+.claudian-excluded-tags:focus-within {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 5px;
+  border-radius: 2px;
+}
+
+.claudian-excluded-tags,
+.claudian-excluded-tags-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.claudian-excluded-tags {
+  width: 100%;
+}
+
+.claudian-excluded-tags-list:empty {
+  display: none;
+}
+
+.claudian-excluded-tag {
+  --claudian-tag: #37342e;
+  --text-muted: #b9b1a1;
+  --text-normal: #ddd6c8;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding-inline: 18px 2px;
+  border-radius: 12px 4px 4px 12px;
+  background: radial-gradient(circle at 10px 50%, var(--claudian-paper) 2.5px, var(--claudian-tag) 3px);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+}
+
+.theme-light .claudian-excluded-tag {
+  --claudian-tag: #e6dcc6;
+  --text-muted: #7a6f5e;
+  --text-normal: #453d33;
+}
+
+.setting-item.claudian-settings .claudian-excluded-tag button,
+.setting-item.claudian-settings .claudian-excluded-tag button:is(:hover, :focus, :focus-visible, :active) {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.claudian-excluded-tag button svg {
+  width: 11px;
+  height: 11px;
+}
+
+.claudian-settings-general .claudian-excluded-tags input.claudian-excluded-tags-input,
+.claudian-settings-general .claudian-excluded-tags input.claudian-excluded-tags-input:is(:hover, :focus, :active) {
+  flex: 1 1 100px;
+  min-width: 80px;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── Send keys ── */
+
+.claudian-send-keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--claudian-ink-line);
+}
+
+.claudian-send-keys > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.claudian-send-keys dt {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+}
+
+.claudian-send-keys dd {
+  display: flex;
+  gap: 5px;
+  margin: 0;
+}
+
+.claudian-send-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--claudian-paper-raised);
+  box-shadow: inset 0 0 0 1px var(--claudian-ink-line), 0 3px 0 color-mix(in srgb, var(--text-normal) 22%, var(--claudian-paper));
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+}

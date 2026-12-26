@@ -11,7 +11,9 @@
     "confirm": "確認",
     "refresh": "更新",
     "retry": "再試行",
-    "none": "なし"
+    "none": "なし",
+    "on": "オン",
+    "off": "オフ"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "除外タグ",
-      "desc": "これらのタグが付いたノートはコンテキストとして自動読み込みされません（1 行に 1 つ、# なし）。"
+      "desc": "これらのタグが付いたノートはコンテキストとして自動読み込みされません。タグごとに Enter を押してください。"
     },
     "mediaFolder": {
       "name": "メディアフォルダー",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "Command/Ctrl+Enter でのみ送信",
-      "descByDefault": "Enter で送信、Shift+Enter で改行、Cmd/Ctrl+Enter で実行中のターンに指示を送信します。",
-      "descWhenRequired": "Enter で改行、Cmd/Ctrl+Enter で送信、Cmd/Ctrl+Shift+Enter で実行中のターンに指示を送信します。"
+      "send": "送信",
+      "newline": "改行",
+      "steer": "実行中のターンに指示",
+      "enterKey": "Enter",
+      "shiftKey": "Shift",
+      "controlKey": "Ctrl"
     },
     "safety": "セキュリティ",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "起動設定を保存できませんでした。もう一度お試しください。",
       "refreshFailed": "起動設定を保存しましたが、インストール情報を更新できませんでした。",
       "wslWindowsPath": "WSL モードでは Windows 実行ファイルパスではなく、Linux コマンドまたは Linux 絶対パスが必要です。"
+    },
+    "displayPreview": {
+      "chatTitle": "今週をグラフにして"
     }
   }
 }

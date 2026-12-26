@@ -11,7 +11,9 @@
     "confirm": "Confirmar",
     "refresh": "Actualizar",
     "retry": "Reintentar",
-    "none": "Ninguno"
+    "none": "Ninguno",
+    "on": "Activado",
+    "off": "Desactivado"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "Etiquetas excluidas",
-      "desc": "Las notas con estas etiquetas no se cargarán automáticamente como contexto (una por línea, sin #)"
+      "desc": "Las notas con estas etiquetas no se cargarán automáticamente como contexto. Pulsa Enter después de cada etiqueta."
     },
     "mediaFolder": {
       "name": "Carpeta de medios",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "Requerir Command/Ctrl+Enter para enviar",
-      "descByDefault": "Enter envía, Shift+Enter inserta un salto de línea y Cmd/Ctrl+Enter reorienta un turno en curso.",
-      "descWhenRequired": "Enter inserta un salto de línea, Cmd/Ctrl+Enter envía y Cmd/Ctrl+Shift+Enter reorienta un turno en curso."
+      "send": "Enviar",
+      "newline": "Nueva línea",
+      "steer": "Reorientar un turno en curso",
+      "enterKey": "Enter",
+      "shiftKey": "Shift",
+      "controlKey": "Ctrl"
     },
     "safety": "Seguridad",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "No se pudo guardar la configuración de inicio. Inténtalo de nuevo.",
       "refreshFailed": "Se guardó la configuración de inicio, pero no se pudo actualizar la instalación.",
       "wslWindowsPath": "El modo WSL espera un comando Linux o una ruta absoluta de Linux, no una ruta de ejecutable de Windows."
+    },
+    "displayPreview": {
+      "chatTitle": "Muestra mi semana"
     }
   }
 }
