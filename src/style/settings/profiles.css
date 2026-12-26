@@ -167,9 +167,7 @@
 
 .claudian-profile-field textarea {
   width: 100%;
-  box-sizing: border-box;
   margin-top: 8px;
-  resize: none;
 }
 
 .claudian-profile-actions {

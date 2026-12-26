@@ -62,7 +62,10 @@
 @import url("./settings/profiles.css");
 @import url("./settings/provider-model-picker.css");
 @import url("./settings/groups.css");
+@import url("./settings/page.css");
+@import url("./settings/fields.css");
 @import url("./settings/general.css");
+@import url("./settings/provider-switchboard.css");
 @import url("./settings/display-preview.css");
 @import url("./settings/display-pictures.css");
 

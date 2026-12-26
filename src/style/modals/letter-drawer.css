@@ -266,7 +266,7 @@
  * label.
  */
 .claudian-session-drawer :is(.claudian-session-section-header, .claudian-session-group-header) {
-  --claudian-divider: color-mix(in srgb, var(--text-normal) 16%, var(--claudian-paper-raised));
+  --claudian-divider: color-mix(in srgb, var(--text-normal) 16%, var(--claudian-letter-raised));
   --claudian-divider-ink: var(--text-normal);
 
   position: relative;
@@ -384,7 +384,7 @@
 
 /* A period is a slip between envelopes; the first one shares its section's line. */
 .claudian-session-drawer .claudian-history-section--sessions > .claudian-session-section-header {
-  background: var(--claudian-paper-raised);
+  background: var(--claudian-letter-raised);
 }
 
 .claudian-session-drawer .claudian-session-recency-divider {
@@ -396,7 +396,7 @@
   height: 26px;
   margin: 0;
   padding: 0 6px 4px;
-  background: var(--claudian-paper-raised);
+  background: var(--claudian-letter-raised);
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
   line-height: 16px;

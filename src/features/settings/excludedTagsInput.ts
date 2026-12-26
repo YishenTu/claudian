@@ -12,7 +12,7 @@ export interface ExcludedTagsInputOptions {
 
 const normalizeTag = (text: string): string => text.trim().replace(/^#/, '');
 
-/** A list of tags drawn as paper tags, with a field after them that adds one on Enter or a comma. */
+/** A list of removable tags, with a field after them that adds one on Enter or a comma. */
 export function addExcludedTagsInput(parent: HTMLElement, options: ExcludedTagsInputOptions): void {
   const tags = [...options.value];
   const el = parent.createDiv({ cls: 'claudian-excluded-tags' });

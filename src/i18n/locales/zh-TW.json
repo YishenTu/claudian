@@ -1181,9 +1181,9 @@
     },
     "autoScrollMode": {
       "name": "串流回應時自動捲動",
-      "desc": "向上捲動可暫停。選擇「一律跟隨」時，回到底部即可恢復。",
+      "desc": "「最新提問」會在回覆變長時讓你的最後一則訊息保持可見。向上捲動可暫停。選擇「一律跟隨」時，回到底部即可恢復。",
       "off": "關閉",
-      "prompt": "保持最新提問可見",
+      "prompt": "最新提問",
       "always": "一律跟隨"
     },
     "enableFlavorTexts": {
@@ -1258,10 +1258,6 @@
       "providerFilterLabel": "篩選模型提供者",
       "allProviders": "所有提供者（{count}）",
       "discover": "探索",
-      "visible": "顯示：",
-      "ofDiscovered": " / 已探索到 {count} 個",
-      "oneProvider": " | 1 個提供者",
-      "manyProviders": " | {count} 個提供者",
       "loadingModels": "正在載入模型…",
       "loading": "正在載入…",
       "available": "{count} 個可用",

@@ -5,17 +5,6 @@ body {
   --claudian-font-px: calc(var(--font-text-size) / 16 * var(--claudian-font-scale, 1));
 }
 
-/* Opaque paper of the surfaces drawn as stationery: the scheduled letter and the settings page. */
-body {
-  --claudian-paper: #232323;
-  --claudian-paper-raised: #2a2a2a;
-}
-
-body.theme-light {
-  --claudian-paper: #fdfcf9;
-  --claudian-paper-raised: #fff;
-}
-
 /* On each window's body while the setting is on. Each consumer falls back to its original theme token or tint without it. */
 .claudian-color-blind-friendly {
   /* Finished tabs and to-dos sit beside the accent, which marks the current tab and in-progress to-dos. */
@@ -97,7 +86,7 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="claude"],
 .claudian-inline-menu-layer[data-provider="claude"],
 .claudian-model-provider-tab[data-provider="claude"],
-.claudian-settings-provider-tab[data-provider="claude"],
+.claudian-switchboard-port[data-provider="claude"],
 .claudian-profile-icon[data-provider="claude"],
 .claudian-provider-stamp[data-provider="claude"] {
   --claudian-brand: var(--claudian-brand-claude);
@@ -109,7 +98,7 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="codex"],
 .claudian-inline-menu-layer[data-provider="codex"],
 .claudian-model-provider-tab[data-provider="codex"],
-.claudian-settings-provider-tab[data-provider="codex"],
+.claudian-switchboard-port[data-provider="codex"],
 .claudian-profile-icon[data-provider="codex"],
 .claudian-provider-stamp[data-provider="codex"] {
   --claudian-brand: var(--claudian-brand-codex);
@@ -121,7 +110,7 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="opencode"],
 .claudian-inline-menu-layer[data-provider="opencode"],
 .claudian-model-provider-tab[data-provider="opencode"],
-.claudian-settings-provider-tab[data-provider="opencode"],
+.claudian-switchboard-port[data-provider="opencode"],
 .claudian-profile-icon[data-provider="opencode"],
 .claudian-provider-stamp[data-provider="opencode"] {
   --claudian-brand: var(--claudian-brand-opencode);
@@ -133,7 +122,7 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="pi"],
 .claudian-inline-menu-layer[data-provider="pi"],
 .claudian-model-provider-tab[data-provider="pi"],
-.claudian-settings-provider-tab[data-provider="pi"],
+.claudian-switchboard-port[data-provider="pi"],
 .claudian-profile-icon[data-provider="pi"],
 .claudian-provider-stamp[data-provider="pi"] {
   --claudian-brand: var(--claudian-brand-pi);
@@ -145,7 +134,7 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="grok"],
 .claudian-inline-menu-layer[data-provider="grok"],
 .claudian-model-provider-tab[data-provider="grok"],
-.claudian-settings-provider-tab[data-provider="grok"],
+.claudian-switchboard-port[data-provider="grok"],
 .claudian-profile-icon[data-provider="grok"],
 .claudian-provider-stamp[data-provider="grok"] {
   --claudian-brand: var(--claudian-brand-grok);
@@ -157,7 +146,7 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="antigravity"],
 .claudian-inline-menu-layer[data-provider="antigravity"],
 .claudian-model-provider-tab[data-provider="antigravity"],
-.claudian-settings-provider-tab[data-provider="antigravity"],
+.claudian-switchboard-port[data-provider="antigravity"],
 .claudian-profile-icon[data-provider="antigravity"],
 .claudian-provider-stamp[data-provider="antigravity"] {
   /* Antigravity blue marks only its logo; its other accents read as normal text. */
@@ -170,7 +159,7 @@ body.theme-light .claudian-inline-menu-layer {
 .claudian-inline-input-container[data-provider="deepseek"],
 .claudian-inline-menu-layer[data-provider="deepseek"],
 .claudian-model-provider-tab[data-provider="deepseek"],
-.claudian-settings-provider-tab[data-provider="deepseek"],
+.claudian-switchboard-port[data-provider="deepseek"],
 .claudian-profile-icon[data-provider="deepseek"],
 .claudian-provider-stamp[data-provider="deepseek"] {
   /* DeepSeek blue marks only its logo; its other accents read as normal text. */

@@ -1181,9 +1181,9 @@
     },
     "autoScrollMode": {
       "name": "流式传输时自动滚动",
-      "desc": "向上滚动可暂停。选择“始终跟随”时，回到底部即可恢复。",
+      "desc": "“最新提问”会在回复变长时让你的最后一条消息保持可见。向上滚动可暂停。选择“始终跟随”时，回到底部即可恢复。",
       "off": "关闭",
-      "prompt": "保持最新提问可见",
+      "prompt": "最新提问",
       "always": "始终跟随"
     },
     "enableFlavorTexts": {
@@ -1258,10 +1258,6 @@
       "providerFilterLabel": "筛选模型提供商",
       "allProviders": "所有提供商（{count}）",
       "discover": "发现",
-      "visible": "可见：",
-      "ofDiscovered": " / 已发现 {count} 个",
-      "oneProvider": " | 1 个提供商",
-      "manyProviders": " | {count} 个提供商",
       "loadingModels": "正在加载模型…",
       "loading": "正在加载…",
       "available": "{count} 个可用",

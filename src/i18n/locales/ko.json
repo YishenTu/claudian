@@ -1181,9 +1181,9 @@
     },
     "autoScrollMode": {
       "name": "스트리밍 중 자동 스크롤",
-      "desc": "위로 스크롤하면 일시 정지됩니다. ‘항상 따라가기’에서는 맨 아래로 돌아가면 다시 시작됩니다.",
+      "desc": "‘최근 메시지’는 응답이 길어져도 내 마지막 메시지를 화면에 유지합니다. 위로 스크롤하면 일시 정지됩니다. ‘항상 따라가기’에서는 맨 아래로 돌아가면 다시 시작됩니다.",
       "off": "끄기",
-      "prompt": "내 최근 메시지 표시 유지",
+      "prompt": "최근 메시지",
       "always": "항상 따라가기"
     },
     "enableFlavorTexts": {
@@ -1258,10 +1258,6 @@
       "providerFilterLabel": "모델 제공자 필터",
       "allProviders": "모든 제공자 ({count})",
       "discover": "검색",
-      "visible": "표시: ",
-      "ofDiscovered": " / 발견된 {count}개",
-      "oneProvider": " | 제공자 1개",
-      "manyProviders": " | 제공자 {count}개",
       "loadingModels": "모델을 불러오는 중…",
       "loading": "불러오는 중…",
       "available": "{count}개 사용 가능",

@@ -39,6 +39,7 @@ export class EnvSnippetModal extends AccessibleModal {
     this.setTitle(this.snippet ? t('settings.envSnippets.modal.titleEdit') : t('settings.envSnippets.modal.titleSave'));
 
     this.modalEl.addClass('claudian-env-snippet-modal');
+    this.modalEl.addClass('claudian-fields');
 
     let nameEl: HTMLInputElement;
     let descEl: HTMLInputElement;
@@ -170,13 +171,13 @@ export class EnvSnippetManager {
 
     const snippets = this.plugin.settings.envSnippets.filter((snippet) => this.#shouldDisplaySnippet(snippet));
 
-    // The empty state is itself the save action, so the header button only appears beside a list.
+    // With nothing to list, the button spells out what it saves.
     if (snippets.length === 0) {
-      const emptyBtn = this.containerEl.createEl('button', {
-        cls: 'claudian-snippet-empty',
+      const emptyBtn = headerEl.createEl('button', {
+        cls: 'claudian-field-button',
         attr: { type: 'button' },
       });
-      setIcon(emptyBtn.createSpan({ cls: 'claudian-snippet-empty-icon' }), 'plus');
+      setIcon(emptyBtn.createSpan(), 'plus');
       emptyBtn.createSpan({ text: t('settings.envSnippets.saveCurrent') });
       emptyBtn.addEventListener('click', () => {
         void this.#saveCurrentEnv();

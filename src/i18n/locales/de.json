@@ -1181,9 +1181,9 @@
     },
     "autoScrollMode": {
       "name": "Automatisches Scrollen beim Streaming",
-      "desc": "Scrolle nach oben, um zu pausieren. Bei „Immer folgen“ wird das Scrollen fortgesetzt, sobald du wieder unten bist.",
+      "desc": "„Letzte Eingabe“ hält deine letzte Nachricht sichtbar, während die Antwort wächst. Scrolle nach oben, um zu pausieren. Bei „Immer folgen“ wird das Scrollen fortgesetzt, sobald du wieder unten bist.",
       "off": "Aus",
-      "prompt": "Letzte Eingabe sichtbar halten",
+      "prompt": "Letzte Eingabe",
       "always": "Immer folgen"
     },
     "enableFlavorTexts": {
@@ -1258,10 +1258,6 @@
       "providerFilterLabel": "Modellanbieter filtern",
       "allProviders": "Alle Anbieter ({count})",
       "discover": "Erkennen",
-      "visible": "Sichtbar: ",
-      "ofDiscovered": " von {count} erkannten",
-      "oneProvider": " | 1 Anbieter",
-      "manyProviders": " | {count} Anbieter",
       "loadingModels": "Modelle werden geladen...",
       "loading": "Wird geladen...",
       "available": "{count} verfügbar",

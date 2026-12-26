@@ -3,9 +3,9 @@
 import { deserialize, serialize } from 'node:v8';
 
 import { axe } from '@test/helpers/accessibility';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
+import { INSTALLATION_METHODS, settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -18,6 +18,7 @@ import {
 import { antigravityProviderRegistration } from '@/providers/antigravity/registration';
 import { getAntigravityProviderSettings, updateAntigravityProviderSettings } from '@/providers/antigravity/settings';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 registerProviderModules([claudeProviderRegistration, antigravityProviderRegistration]);
 
@@ -57,7 +58,7 @@ afterEach(async () => {
 
 function render(): void {
   const rendered = workspace.settingsTabRenderer?.render(container, {
-    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host, textEdits: createSettingsTextEdits(),
+    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(),
   });
   if (!rendered) throw new Error('Antigravity settings must expose cleanup');
   renderer = rendered;
@@ -77,14 +78,13 @@ describe('Windows installation method', () => {
       updateAntigravityProviderSettings(settings, { installationMethod: initial, wslDistroOverride: 'Ubuntu' });
     });
     render();
-    const method = within(container).getByRole('combobox', { name: 'Installation method' }) as HTMLSelectElement;
+    const method = settingChoice(within(container), 'Installation method');
     const distro = within(container).getByRole('textbox', { name: 'WSL distro override' }) as HTMLInputElement;
     const cli = cliInput();
     const card = cli.closest<HTMLElement>('.claudian-cli-installation')!;
-    expect(method.value).toBe(initial);
+    expect(method.value).toBe(INSTALLATION_METHODS[initial]);
 
-    fireEvent.change(method, { target: { value: requested } });
-    await controlChangeSettled(method);
+    await method.choose(INSTALLATION_METHODS[requested]);
 
     expect(getAntigravityProviderSettings(fixture.settings).installationMethod).toBe(requested);
     expect(getAntigravityProviderSettings(await fixture.settingsStorage.load()).installationMethod).toBe(requested);

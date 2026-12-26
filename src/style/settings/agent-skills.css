@@ -20,13 +20,10 @@
   flex-shrink: 0;
 }
 
-.claudian-agent-skill-instructions {
-  box-sizing: border-box;
+.claudian-fields .claudian-agent-skill-instructions {
   width: 100%;
   min-height: 220px;
   margin-top: 8px;
-  resize: vertical;
-  font-family: var(--font-monospace);
 }
 
 .claudian-agent-skill-modal-actions {
@@ -199,8 +196,25 @@
   margin-bottom: var(--size-4-6);
 }
 
-.claudian-settings .claudian-skills-subtabs {
+.claudian-skills-subtabs {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 2px;
+  margin-bottom: var(--size-4-4);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.setting-item.claudian-settings button.claudian-skills-subtab {
+  padding: 8px 14px;
+  border-radius: 0;
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.setting-item.claudian-settings button.claudian-skills-subtab[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--interactive-accent);
+  color: var(--text-normal);
 }
 
 .claudian-skills-synced-dot {
@@ -212,7 +226,7 @@
 }
 
 .claudian-skills-subtabs-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   padding-bottom: 4px;
 }
 

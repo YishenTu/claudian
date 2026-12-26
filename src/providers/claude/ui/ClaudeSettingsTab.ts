@@ -1,8 +1,9 @@
 import { type DropdownComponent } from 'obsidian';
 
-import type { ProviderCLIResolver } from '@/core/providers/types';
+import type { CommittedControl, ProviderCLIResolver } from '@/core/providers/types';
 import { CLAUDE_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
 import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
@@ -30,7 +31,6 @@ export function createClaudeSettingsTabRenderer(
   return {
     render(container, context) {
       const settingsBag = context.plugin.settings as unknown as Record<string, unknown>;
-      const claudeSettings = getClaudeProviderSettings(settingsBag);
 
       // --- Setup ---
 
@@ -52,7 +52,7 @@ export function createClaudeSettingsTabRenderer(
         icon: CLAUDE_PROVIDER_ICON,
         inspect: () => inspectClaudeInstallation(context.plugin.getRuntimeHost('claude')),
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const config = getClaudeProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -82,7 +82,7 @@ export function createClaudeSettingsTabRenderer(
         validate: value => validateExecutionTargetCLIPath(value, getClaudeProviderSettings(settingsBag)),
       });
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'claude', textEdits: context.textEdits,
+        providerId: 'claude', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'Claude Code',
         getValue: () => getClaudeProviderSettings(settingsBag),
         onChange: async updates => {
@@ -102,51 +102,47 @@ export function createClaudeSettingsTabRenderer(
       // --- Models ---
 
       new AccessibleSetting(container).setName(t('settings.models')).setHeading();
-      let outputStyleDropdown: DropdownComponent | null = null;
+      let responseStyle: CommittedControl | undefined;
       // Rebuilt whenever discovery reports a new list, keeping a saved style the list lacks selectable.
-      const renderOutputStyleOptions = (): void => {
-        if (!outputStyleDropdown) return;
-        const { outputStyle, discoveredOutputStyles } = getClaudeProviderSettings(settingsBag);
-        const names = outputStyle && !discoveredOutputStyles.includes(outputStyle)
-          ? [...discoveredOutputStyles, outputStyle]
+      const showOutputStyle = (dropdown: DropdownComponent, selected: string): void => {
+        const { discoveredOutputStyles } = getClaudeProviderSettings(settingsBag);
+        const names = selected && !discoveredOutputStyles.includes(selected)
+          ? [...discoveredOutputStyles, selected]
           : discoveredOutputStyles;
-        outputStyleDropdown.selectEl.replaceChildren();
-        outputStyleDropdown.addOption(INHERITED_OUTPUT_STYLE, t('settings.claude.responseStyle.inherit'));
+        dropdown.selectEl.replaceChildren();
+        dropdown.addOption(INHERITED_OUTPUT_STYLE, t('settings.claude.responseStyle.inherit'));
         for (const name of names) {
-          outputStyleDropdown.addOption(name, name === 'default' ? t('settings.claude.responseStyle.default') : name);
+          dropdown.addOption(name, name === 'default' ? t('settings.claude.responseStyle.default') : name);
         }
-        outputStyleDropdown.setValue(outputStyle ?? INHERITED_OUTPUT_STYLE);
+        dropdown.setValue(selected);
       };
 
       const modelPicker = renderProviderModelsSection(container, 'claude', 'Claude Code', claudeWorkspace.modelCatalog, context.textEdits, () => {
         enablement.refresh();
-        renderOutputStyleOptions();
+        responseStyle?.refresh();
       });
 
       // --- Responses ---
 
       new AccessibleSetting(container).setName(t('settings.responses')).setHeading();
 
-      new AccessibleSetting(container)
+      const suggestionsSetting = new AccessibleSetting(container)
         .setName(t('settings.claude.promptSuggestions.name'))
-        .setDesc(t('settings.claude.promptSuggestions.desc'))
-        .addToggle(toggle => toggle
-          .setValue(claudeSettings.promptSuggestions)
-          .onChange(async value => {
-            await context.plugin.mutateSettings(settings => {
-              updateClaudeProviderSettings(settings, { promptSuggestions: value });
-            });
-          }));
+        .setDesc(t('settings.claude.promptSuggestions.desc'));
+      addOffOn(context.controls, suggestionsSetting, () => getClaudeProviderSettings(settingsBag).promptSuggestions, async promptSuggestions => {
+        await context.plugin.mutateSettings(settings => { updateClaudeProviderSettings(settings, { promptSuggestions }); });
+      });
 
       new AccessibleSetting(container)
         .setName(t('settings.claude.responseStyle.name'))
         .setDesc(t('settings.claude.responseStyle.desc'))
         .addDropdown((dropdown) => {
-          outputStyleDropdown = dropdown;
           dropdown.selectEl.setAttribute('aria-label', t('settings.claude.responseStyle.name'));
-          renderOutputStyleOptions();
-          dropdown.onChange(async (value) => {
-            await context.plugin.mutateSettings((settings) => {
+          responseStyle = context.controls.bind<string>({
+            setValue: value => showOutputStyle(dropdown, value),
+            onChange: callback => dropdown.onChange(callback),
+          }, () => getClaudeProviderSettings(settingsBag).outputStyle ?? INHERITED_OUTPUT_STYLE, async value => {
+            await context.plugin.mutateSettings(settings => {
               updateClaudeProviderSettings(settings, { outputStyle: value || null });
             });
           });
@@ -156,18 +152,14 @@ export function createClaudeSettingsTabRenderer(
 
       new AccessibleSetting(container).setName(t('settings.claude.configuration')).setHeading();
 
-      new AccessibleSetting(container)
+      const userSettingsSetting = new AccessibleSetting(container)
         .setName(t('settings.loadUserSettings.name'))
-        .setDesc(t('settings.loadUserSettings.desc'))
-        .addToggle((toggle) =>
-          toggle
-            .setValue(claudeSettings.loadUserSettings)
-            .onChange(async (value) => {
-              await context.plugin.applyProviderRuntimeSettings(['claude'], settings => {
-                updateClaudeProviderSettings(settings, { loadUserSettings: value });
-              });
-            })
-        );
+        .setDesc(t('settings.loadUserSettings.desc'));
+      addOffOn(context.controls, userSettingsSetting, () => getClaudeProviderSettings(settingsBag).loadUserSettings, async loadUserSettings => {
+        await context.plugin.applyProviderRuntimeSettings(['claude'], settings => {
+          updateClaudeProviderSettings(settings, { loadUserSettings });
+        });
+      });
 
       // --- Environment ---
 
@@ -186,18 +178,12 @@ export function createClaudeSettingsTabRenderer(
 
       new AccessibleSetting(container).setName(t('settings.experimental')).setHeading();
 
-      new AccessibleSetting(container)
+      const chromeSetting = new AccessibleSetting(container)
         .setName(t('settings.enableChrome.name'))
-        .setDesc(t('settings.enableChrome.desc'))
-        .addToggle((toggle) =>
-          toggle
-            .setValue(claudeSettings.enableChrome)
-            .onChange(async (value) => {
-              await context.plugin.mutateSettings((settings) => {
-                updateClaudeProviderSettings(settings, { enableChrome: value });
-              });
-            })
-        );
+        .setDesc(t('settings.enableChrome.desc'));
+      addOffOn(context.controls, chromeSetting, () => getClaudeProviderSettings(settingsBag).enableChrome, async enableChrome => {
+        await context.plugin.mutateSettings(settings => { updateClaudeProviderSettings(settings, { enableChrome }); });
+      });
 
       return {
         refresh: () => modelPicker.refresh(),

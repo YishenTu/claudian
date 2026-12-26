@@ -67,7 +67,7 @@ export function createOpencodeSettingsTabRenderer(
           return installation;
         },
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const config = getOpencodeProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -99,7 +99,7 @@ export function createOpencodeSettingsTabRenderer(
       });
 
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'opencode', textEdits: context.textEdits,
+        providerId: 'opencode', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'OpenCode',
         getValue: () => getOpencodeProviderSettings(settingsBag),
         onChange: async updates => {

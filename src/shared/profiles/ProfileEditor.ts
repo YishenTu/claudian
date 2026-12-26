@@ -27,6 +27,7 @@ export class ProfileEditor extends AccessibleModal {
     const record = initial && 'name' in initial ? initial : undefined;
     this.setTitle(record?.id ? t('settings.profiles.title') : t('settings.profiles.add'));
     this.modalEl.addClass('claudian-profile-modal');
+    this.modalEl.addClass('claudian-fields');
     const name = new AccessibleSetting(contentEl).setName(t('settings.profiles.name'));
     const input = name.controlEl.createEl('input', { attr: { type: 'text', 'aria-label': t('settings.profiles.name') } });
     input.value = record?.name ?? '';

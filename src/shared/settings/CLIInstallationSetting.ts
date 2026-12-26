@@ -8,10 +8,10 @@ import {
   type HostnameCLIPathSettingOptions,
   renderHostnameCLIPathSetting,
 } from './HostnameCLIPathSetting';
-import { type ProviderEnablementSettingOptions, renderProviderEnablementSetting } from './ProviderEnablementSetting';
 
 export interface CLIInstallationSettingOptions extends Omit<HostnameCLIPathSettingOptions, 'description'> {
-  enablement?: Omit<ProviderEnablementSettingOptions, 'container' | 'description'>;
+  /** Renders the provider's Off/On choice beside the installation, where it stays visible while collapsed. */
+  renderEnablement?: (container: HTMLElement) => void;
   cliName: string;
   icon?: ProviderIconSvg;
   inspect: () => Promise<CLIInstallation>;
@@ -41,7 +41,6 @@ export function renderCLIInstallationSetting(
   let disabled = options.disabled ?? false;
   let saving = false;
   let generation = 0;
-  options.container.classList.add('claudian-cli-installation-container');
   const card = options.container.createDiv({ cls: 'claudian-cli-installation' });
   const heading = card.createDiv({ cls: 'claudian-cli-installation-heading' });
   const header = heading.createEl('button', {
@@ -56,11 +55,7 @@ export function renderCLIInstallationSetting(
   title.createSpan({ text: options.cliName });
   const version = title.createSpan({ cls: 'claudian-cli-installation-version' });
   const status = summary.createSpan({ cls: 'claudian-cli-installation-status', attr: { role: 'status' } });
-  const chevron = header.createSpan({ cls: 'claudian-cli-installation-chevron', text: '›', attr: { 'aria-hidden': 'true' } });
-  if (options.enablement) {
-    const enablement = heading.createDiv({ cls: 'claudian-cli-installation-enablement' });
-    renderProviderEnablementSetting({ ...options.enablement, container: enablement, description: '' });
-  }
+  options.renderEnablement?.(heading.createDiv({ cls: 'claudian-cli-installation-enablement' }));
   const body = card.createDiv({ cls: 'claudian-cli-installation-body' });
   body.id = `claudian-cli-installation-${++nextId}`;
   summary.id = `${body.id}-summary`;
@@ -71,7 +66,6 @@ export function renderCLIInstallationSetting(
   header.addEventListener('click', () => {
     body.hidden = !body.hidden;
     header.setAttribute('aria-expanded', String(!body.hidden));
-    chevron.textContent = body.hidden ? '›' : '⌄';
   });
 
   const location = body.createDiv({ cls: 'claudian-cli-installation-location' });

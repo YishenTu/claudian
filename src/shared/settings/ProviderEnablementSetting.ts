@@ -2,22 +2,14 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import type { ProviderSettingsTabRendererContext } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
-import { bindCommittedControl } from '@/shared/settings/CommittedControl';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import {
   type ProviderModelEnablementWarningOptions,
   renderLastEnabledProviderWarning,
   renderProviderModelEnablementWarning,
 } from '@/shared/settings/ProviderModelEnablementWarning';
 
-export interface ProviderEnablementSettingOptions {
-  container: HTMLElement;
-  description: string;
-  getValue: () => boolean;
-  name: string;
-  onChange: (enabled: boolean) => Promise<void> | void;
-}
-
-/** The installation card hosts the toggle. Its warnings sit below the card even when it is collapsed. */
+/** The installation card hosts the choice. Its warnings sit below the card even when it is collapsed. */
 export function createProviderEnablement(
   container: HTMLElement,
   context: ProviderSettingsTabRendererContext,
@@ -27,37 +19,32 @@ export function createProviderEnablement(
   const { providerId, providerName } = options;
   const lastProvider = renderLastEnabledProviderWarning(container);
   const models = renderProviderModelEnablementWarning(container, context, options);
-  const toggle = {
-    name: t('settings.providerEnablement.name', { provider: providerName }),
-    getValue: () => options.getIsEnabled(),
-    async onChange(enabled: boolean): Promise<void> {
-      // A known refusal must not invalidate sessions. Concurrent writes can change the answer.
-      if (!ProviderSettingsCoordinator.canApplyProviderEnablement(plugin.settings, providerId, enabled)) {
-        lastProvider.showFor();
-        return;
-      }
-      let accepted = false;
+  const change = async (enabled: boolean): Promise<void> => {
+    // A known refusal must not invalidate sessions. Concurrent writes can change the answer.
+    if (!ProviderSettingsCoordinator.canApplyProviderEnablement(plugin.settings, providerId, enabled)) {
+      lastProvider.showFor();
+      return;
+    }
+    let accepted = false;
+    try {
       await plugin.runProviderExecutionTransition([providerId], () => plugin.mutateSettingsConditionally(settings => {
         accepted = ProviderSettingsCoordinator.applyProviderEnablement(settings, providerId, enabled);
         return accepted;
       }));
       if (accepted) lastProvider.hide();
       else lastProvider.showFor();
-      models.context.notifyProviderModelOptionsChanged(providerId);
-    },
+    } finally {
+      // A change that committed and then failed to publish still has to reach the rest of settings and chat.
+      if (options.getIsEnabled() === enabled) models.context.notifyProviderModelOptionsChanged(providerId);
+    }
   };
-  return { toggle, ...models };
-}
-
-export function renderProviderEnablementSetting(
-  options: ProviderEnablementSettingOptions,
-): void {
-  new AccessibleSetting(options.container)
-    .setName(options.name)
-    .setDesc(options.description)
-    .addToggle((component) => {
-      bindCommittedControl(component, options.getValue, async (enabled) => {
-        await options.onChange(enabled);
-      });
-    });
+  return {
+    context: models.context,
+    render: (parent: HTMLElement): void => {
+      const setting = new AccessibleSetting(parent)
+        .setName(t('settings.providerEnablement.name', { provider: providerName }));
+      addOffOn(context.controls, setting, () => options.getIsEnabled(), change, () => models.refresh());
+    },
+    refresh: (): void => models.refresh(),
+  };
 }

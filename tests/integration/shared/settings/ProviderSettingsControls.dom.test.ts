@@ -1,43 +1,52 @@
 /** @vitest-environment jsdom */
 
+import { deferred } from '@test/helpers/async';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { fireEvent, within } from '@testing-library/dom';
 
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 import { renderHostnameCLIPathSetting } from '@/shared/settings/HostnameCLIPathSetting';
-import { renderProviderEnablementSetting } from '@/shared/settings/ProviderEnablementSetting';
 
 describe('provider settings controls', () => {
   afterEach(() => { document.body.replaceChildren(); });
 
-  it('renders enablement state and resynchronizes after callback side effects', async () => {
-    const events: string[] = [];
-    let persisted = true;
+  it('shows a choice at once, ignores the one already shown, and settles on the committed one with the focus kept', async () => {
+    const changes: boolean[] = [];
+    let committed = true;
+    let save = deferred();
     const container = document.body.createDiv();
-    renderProviderEnablementSetting({
-      container,
-      description: 'Provider-specific description',
-      getValue: () => {
-        events.push('read');
-        return persisted;
-      },
-      name: 'Enable Test Provider',
-      onChange: async (enabled) => {
-        events.push(`change:${enabled}`);
-        persisted = enabled;
-      },
+    addOffOn(new CommittedControls(), new AccessibleSetting(container).setName('Example'), () => committed, async value => {
+      changes.push(value);
+      await save.promise;
+      committed = value;
     });
-    const toggle = within(container).getByRole<HTMLInputElement>('switch', { name: 'Enable Test Provider' });
+    const example = settingChoice(within(container), 'Example');
+    expect(example.value).toBe('On');
 
-    expect(toggle.checked).toBe(true);
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-    events.length = 0;
+    await example.choose('On');
+    const off = within(example.group).getByRole('button', { name: 'Off' });
+    off.focus();
+    // Arrow keys must not commit the values they pass, as they would in radios.
+    fireEvent.keyDown(off, { key: 'ArrowRight' });
+    expect(changes).toEqual([]);
+    const refused = example.choose('Off');
+    expect(example.value).toBe('Off');
+    void example.choose('Off');
+    expect(changes).toEqual([false]);
+    save.reject(new Error('Save failed'));
+    await expect(refused).rejects.toThrow('Save failed');
+    expect(example.value).toBe('On');
+    expect(document.activeElement).toBe(off);
 
-    toggle.click();
-    await controlChangeSettled(toggle);
-
-    expect(events).toEqual(['change:false', 'read']);
-    expect(toggle.checked).toBe(false);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    save = deferred();
+    save.resolve();
+    await example.choose('Off');
+    expect(changes).toEqual([false, false]);
+    expect(example.value).toBe('Off');
+    expect(document.activeElement).toBe(off);
   });
 
   it('renders and edits the current-host CLI path, including clearing', async () => {

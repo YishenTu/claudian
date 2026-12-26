@@ -100,6 +100,7 @@ export class SkillSyncModal extends AccessibleModal {
 
   onOpen(): void {
     this.modalEl.addClass('claudian-skill-sync-modal');
+    this.modalEl.addClass('claudian-fields');
     this.setTitle(t('settings.skills.sync.title'));
     this.contentEl.createEl('p', { text: t('settings.skills.sync.loading') });
     void this.#load();

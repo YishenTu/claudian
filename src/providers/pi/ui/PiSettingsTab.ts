@@ -42,7 +42,7 @@ export function createPiSettingsTabRenderer(
         icon: PI_PROVIDER_ICON,
         inspect: () => inspectPiInstallation(context.plugin.getRuntimeHost('pi')),
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const config = getPiProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -74,7 +74,7 @@ export function createPiSettingsTabRenderer(
       });
 
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'pi', textEdits: context.textEdits,
+        providerId: 'pi', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'Pi', getValue: () => getPiProviderSettings(settingsBag),
         onChange: async updates => {
           await context.plugin.applyProviderRuntimeSettings(['pi'], settings => {

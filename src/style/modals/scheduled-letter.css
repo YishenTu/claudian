@@ -3,6 +3,8 @@
  * opaque paper color also keeps it readable over translucent themes.
  */
 .modal.claudian-letter {
+  --claudian-letter-paper: #232323;
+  --claudian-letter-raised: #2a2a2a;
   --claudian-letter-ink: #d8d4cc;
   --claudian-letter-rule: 28px;
   width: min(560px, 92vw);
@@ -10,10 +12,12 @@
   padding: 0;
   overflow: visible;
   border-radius: 12px;
-  background: var(--claudian-paper);
+  background: var(--claudian-letter-paper);
 }
 
 .theme-light .modal.claudian-letter {
+  --claudian-letter-paper: #fdfcf9;
+  --claudian-letter-raised: #fff;
   --claudian-letter-ink: #4a4458;
   --background-modifier-border: #e4e0d8;
   --background-modifier-border-hover: #d5d0c6;
@@ -143,7 +147,7 @@
 .claudian-letter :is(.claudian-letter-popover, .claudian-letter-picker .claudian-toolbar-popover) {
   border-color: var(--background-modifier-border-hover);
   border-radius: 10px;
-  background: var(--claudian-paper-raised);
+  background: var(--claudian-letter-raised);
   box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
 }
 

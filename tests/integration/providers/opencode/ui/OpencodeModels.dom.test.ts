@@ -12,6 +12,7 @@ import { OpencodeMetadataService } from '@/providers/opencode/metadata/OpencodeM
 import { OpencodeCLIResolver } from '@/providers/opencode/runtime/OpencodeCLIResolver';
 import { createOpencodeModels } from '@/providers/opencode/runtime/OpencodeModels';
 import { createOpencodeSettingsTabRenderer } from '@/providers/opencode/ui/OpencodeSettingsTab';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 import { createOpencodeHTTPMetadataFixture } from '../metadata/OpencodeHTTPMetadataFixture';
 
@@ -24,7 +25,7 @@ async function setup() {
   const container = document.body.createDiv();
   const render = () => createOpencodeSettingsTabRenderer({
     cliResolver: new OpencodeCLIResolver(), metadataService: service, modelCatalog: catalog,
-  }).render(container, { plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: () => undefined });
+  }).render(container, { plugin: host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged: () => undefined });
   return { fixture, catalog, container, render, async dispose() {
     await catalog.dispose();
     await service.dispose();

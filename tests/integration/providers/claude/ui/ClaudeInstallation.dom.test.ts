@@ -4,6 +4,7 @@ import { axe } from '@test/helpers/accessibility';
 import { deferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -47,9 +48,9 @@ it('persists Windows WSL controls and inspects Linux CLI paths through the selec
     const current = () => getClaudeProviderSettings(fixture.settings);
     const durable = async () => getClaudeProviderSettings(await fixture.settingsStorage.load());
 
-    const method = within(container).getByRole('combobox', { name: 'Installation method' });
+    const method = settingChoice(within(container), 'Installation method');
     expect(within(container).queryByRole('textbox', { name: 'WSL distro override' })).toBeNull();
-    fireEvent.change(method, { target: { value: 'wsl' } });
+    void method.choose('WSL');
     await waitFor(() => expect(current().installationMethod).toBe('wsl'));
     expect((await durable()).installationMethod).toBe('wsl');
     const distro = await within(container).findByRole('textbox', { name: 'WSL distro override' });
@@ -92,7 +93,7 @@ it('persists Windows WSL controls and inspects Linux CLI paths through the selec
     expect((await durable()).cliPathsByHost[key]).toBe(cli);
 
     fireEvent.input(distro, { target: { value: '' } });
-    fireEvent.change(method, { target: { value: 'native-windows' } });
+    void method.choose('Native Windows');
     await waitFor(() => expect(current().installationMethod).toBe('native-windows'));
     expect((await durable()).installationMethod).toBe('native-windows');
     expect((await durable()).wslDistroOverride).toBe('');
@@ -158,4 +159,44 @@ it('retains a failed WSL draft across remount and saves a later return to the or
   await waitFor(() => expect(getClaudeProviderSettings(fixture.settings).wslDistroOverride).toBe('Ubuntu'));
   expect(getClaudeProviderSettings(await fixture.settingsStorage.load()).wslDistroOverride).toBe('Ubuntu');
   expect(field().value).toBe('Ubuntu');
+});
+
+it('keeps a distro name whose save fails while the installation method changes', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  onTestFinished(() => { Object.defineProperty(process, 'platform', platform); });
+  vi.mocked(spawn).mockReset().mockImplementation(new WSLProcessFixture().spawn);
+  const key = getInstallationKey();
+  const started = deferred();
+  const gate = deferred();
+  const persist = vi.fn();
+  const fixture = await createProviderHostFixture({
+    settings: { providerConfigs: { claude: {
+      installationMethodsByHost: { [key]: 'wsl' }, wslDistroOverridesByHost: { [key]: 'Ubuntu' },
+    } } },
+    beforePersist: persist,
+    overrides: { workingDirectory: 'C:\\Vault' },
+  });
+  const services = await createClaudeWorkspaceServices(fixture.host, { catalogProbe: async () => ({ models: [], outputStyles: [] }) });
+  onTestFinished(() => services.dispose());
+  const panel = mountProviderSettings(services.settingsTabRenderer!, fixture.host);
+  await services.modelCatalog!.refresh();
+  persist.mockClear().mockImplementationOnce(async () => {
+    started.resolve();
+    await gate.promise;
+    throw new Error('Storage unavailable');
+  });
+  const distro = panel.ui.getByRole<HTMLInputElement>('textbox', { name: 'WSL distro override' });
+  fireEvent.input(distro, { target: { value: 'Debian' } });
+  fireEvent.blur(distro);
+  const method = settingChoice(panel.ui, 'Installation method');
+  const change = method.choose('Native Windows');
+  await started.promise;
+  gate.resolve();
+  await change;
+  const stored = async () => getClaudeProviderSettings(await fixture.settingsStorage.load());
+  expect(await stored()).toMatchObject({ installationMethod: 'native-windows', wslDistroOverride: 'Ubuntu' });
+  expect(distro.value).toBe('Debian');
+  await method.choose('WSL');
+  expect(await stored()).toMatchObject({ installationMethod: 'wsl', wslDistroOverride: 'Debian' });
 });

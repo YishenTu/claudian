@@ -1,6 +1,6 @@
 /* Compares the states of the display option pointed at, above the options of its section. */
 .claudian-settings-general {
-  --claudian-inset: color-mix(in srgb, var(--text-normal) 7%, var(--claudian-paper));
+  --claudian-inset: color-mix(in srgb, var(--text-normal) 7%, var(--claudian-settings-surface));
   /* The preview keeps the options in place itself. */
   overflow-anchor: none;
 }
@@ -10,11 +10,11 @@
   z-index: 1;
   /* Over the settings pane's own padding, so nothing shows above it. */
   top: calc(-1 * var(--size-4-12));
-  margin-inline: -24px;
-  padding: 14px 24px 16px;
+  margin-inline: -16px;
+  padding: 14px 16px 16px;
   border-bottom: 1px solid var(--claudian-ink-line);
   /* Opaque: the options scroll behind it. */
-  background: var(--claudian-paper);
+  background: var(--claudian-settings-card);
 }
 
 .claudian-display-preview-name,
@@ -83,7 +83,7 @@
 .claudian-settings .claudian-settings-general .claudian-display-option--active::before {
   position: absolute;
   inset-block: 5px;
-  inset-inline: -14px auto;
+  inset-inline: -16px auto;
   width: 3px;
   border-radius: 2px;
   background: var(--text-muted);

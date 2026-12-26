@@ -1,4 +1,4 @@
-import { Notice, Setting } from 'obsidian';
+import { Notice, setIcon, Setting } from 'obsidian';
 
 import type { SettingsTextEdits } from '@/core/providers/types';
 import { SettingsPostCommitError } from '@/core/types/settings';
@@ -52,13 +52,12 @@ export function renderProviderModelPicker(
     onDrop: (modelId, target, placement) => persistSelection({ type: 'move', modelId, target, placement }),
   });
 
-  const summaryEl = pickerEl.createDiv({ cls: 'claudian-provider-model-picker-summary' });
   const selectedEl = pickerEl.createDiv({ cls: 'claudian-provider-model-picker-selected' });
   const catalogEl = pickerEl.createEl('details', { cls: 'claudian-provider-model-picker-catalog' });
   catalogEl.open = options.getState().selectedIds.length === 0;
 
   const catalogSummaryEl = catalogEl.createEl('summary', {
-    cls: 'claudian-provider-model-picker-catalog-summary',
+    cls: 'claudian-settings-disclosure',
   });
   catalogSummaryEl.createSpan({
     cls: 'claudian-provider-model-picker-catalog-title',
@@ -81,7 +80,7 @@ export function renderProviderModelPicker(
   });
 
   const providerSelectEl = controlsEl.createEl('select', {
-    cls: 'claudian-provider-model-picker-provider',
+    cls: 'dropdown',
   });
   providerSelectEl.setAttribute('aria-label', t('settings.modelPicker.providerFilterLabel'));
   providerSelectEl.addEventListener('change', () => {
@@ -90,7 +89,7 @@ export function renderProviderModelPicker(
   });
 
   const catalogActionEl = controlsEl.createEl('button', {
-    cls: 'claudian-provider-model-picker-action',
+    cls: 'claudian-field-button',
     text: t('settings.modelPicker.discover'),
   });
   catalogActionEl.setAttribute('type', 'button');
@@ -101,27 +100,7 @@ export function renderProviderModelPicker(
   const listEl = catalogEl.createDiv({ cls: 'claudian-provider-model-picker-list' });
 
   const renderSummary = (): void => {
-    summaryEl.empty();
     const state = options.getState();
-    const providerCount = new Set(
-      state.models.map(model => model.providerKey).filter((key): key is string => Boolean(key)),
-    ).size;
-
-    summaryEl.createSpan({ text: t('settings.modelPicker.visible') });
-    summaryEl.createSpan({
-      cls: 'claudian-provider-model-picker-summary-value',
-      text: String(state.selectedIds.length),
-    });
-    summaryEl.createSpan({
-      text: t('settings.modelPicker.ofDiscovered', { count: state.discoveredCount }) + (
-        providerCount === 0
-          ? ''
-          : providerCount === 1
-          ? t('settings.modelPicker.oneProvider')
-          : t('settings.modelPicker.manyProviders', { count: providerCount })
-      ),
-    });
-
     catalogSummaryCountEl.setText(
       isLoading()
         ? t('settings.modelPicker.loadingModels')
@@ -164,11 +143,12 @@ export function renderProviderModelPicker(
     selectedEl.toggleClass('claudian-hidden', false);
     const modelsById = new Map(state.models.map(model => [model.id, model] as const));
     const headerEl = selectedEl.createDiv({ cls: 'claudian-provider-model-picker-selected-header' });
-    headerEl.createSpan({
+    const headingEl = headerEl.createDiv({ cls: 'claudian-provider-model-picker-selected-heading' });
+    headingEl.createSpan({
       cls: 'claudian-provider-model-picker-selected-label',
       text: t('settings.modelPicker.selected', { count: state.selectedIds.length }),
     });
-    const clearAllButton = headerEl.createEl('button', {
+    const clearAllButton = headingEl.createEl('button', {
       cls: 'claudian-provider-model-picker-selected-clear',
       text: t('common.clearAll'),
     });
@@ -176,6 +156,12 @@ export function renderProviderModelPicker(
     clearAllButton.setAttribute('aria-label', t('settings.modelPicker.clearAllLabel', { provider: options.providerName }));
     clearAllButton.addEventListener('click', () => {
       void persistSelection({ type: 'clear' });
+    });
+    // Heads the alias column. Narrow panes stack the fields, and each shows its own label instead.
+    headerEl.createSpan({
+      cls: 'claudian-provider-model-picker-selected-alias-heading',
+      text: t('settings.modelPicker.aliasLabel'),
+      attr: { 'aria-hidden': 'true' },
     });
 
     const rowsEl = selectedEl.createDiv({ cls: 'claudian-provider-model-picker-selected-rows' });
@@ -194,8 +180,8 @@ export function renderProviderModelPicker(
 
       const dragHandle = rowEl.createEl('button', {
         cls: 'claudian-provider-model-picker-selected-drag',
-        text: '⋮⋮',
       });
+      setIcon(dragHandle, 'grip-vertical');
       dragHandle.setAttribute('type', 'button');
       dragHandle.setAttribute(
         'aria-label',
@@ -279,8 +265,8 @@ export function renderProviderModelPicker(
 
       const removeButton = rowControlsEl.createEl('button', {
         cls: 'claudian-provider-model-picker-selected-remove',
-        text: '×',
       });
+      setIcon(removeButton, 'x');
       removeButton.setAttribute('type', 'button');
       removeButton.setAttribute('aria-label', t('settings.modelPicker.removeLabel', { model: defaultLabel }));
       removeButton.addEventListener('click', () => {
@@ -403,13 +389,8 @@ export function renderProviderModelPicker(
 
     for (const model of models) {
       const rowEl = listEl.createEl('label', { cls: 'claudian-provider-model-picker-row' });
-      const isSelected = selectedIds.has(model.id);
-      if (isSelected) {
-        rowEl.classList.add('claudian-provider-model-picker-row--selected');
-      }
-
       const checkboxEl = rowEl.createEl('input', { type: 'checkbox' });
-      checkboxEl.checked = isSelected;
+      checkboxEl.checked = selectedIds.has(model.id);
       checkboxEl.value = model.id;
       checkboxEl.addEventListener('change', () => {
         void persistSelection({ type: 'set', modelId: model.id, selected: checkboxEl.checked });
