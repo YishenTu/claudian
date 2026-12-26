@@ -27,7 +27,7 @@ Resolve the API when you need it rather than caching it across plugin reloads: d
 
 ## Allowing access
 
-The API is off by default. It works only while **Settings → Claudian → General → Advanced → Allow other plugins to use the plugin API** is on. The setting applies at once, without reloading either plugin.
+The API is off by default. It works only while **Settings → General → Advanced → Allow other plugins to use the plugin API** is on. The setting applies at once, without reloading either plugin.
 
 While it is off:
 

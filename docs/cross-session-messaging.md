@@ -4,7 +4,7 @@ Agents in one Claudian session can find other sessions, read them, send them mes
 
 Agents use five tools for this. You don't call them yourself: ask the agent, for example "ask the Review session what it found" or "start a Codex session to write the tests".
 
-For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md). To have prompts sent for you at a set time, and for the two tools agents use to manage them, see [Scheduled tasks](scheduled-tasks.md).
+For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md). To have prompts sent for you at a set time, see [Scheduled tasks](scheduled-tasks.md).
 
 ## The tools
 
@@ -73,8 +73,6 @@ The new session records the session that started it, and the session list shows 
 - A session keeps its own row when it is pinned, is in a different project, or is linked to different content. Folds stay within Pinned, Projects or Sessions, and nothing folds while you search. The compact history drop-up lists every session.
 - Hovering a session shows which session started it and which sessions it started. Its menu offers **Open parent session** while that session is active.
 - **Archive** and **Restore** on a session also move the sessions folded under it, except running ones, and say how many. A group's **Archive all sessions** includes the sessions folded in it. Deleting a session never deletes the sessions it started.
-
-The background-task panel above the composer lists the sessions the current one started, with their provider, model and status, and the session that started it as **Parent**. Click a session to open it, or stop its work from there. Forks and archived sessions it started are not listed.
 
 The link is stored as `origin` (`{ "kind": "session-tool" | "fork", "conversationId": "…" }`) in the session's `.meta.json`. It is written once, when the session is created. Sessions created before this version have no link and keep their own rows.
 
@@ -151,7 +149,7 @@ The tools are available in main chat and side chat sessions on these providers:
 | OpenCode | Needs OpenCode 2.0.5 or later. OpenCode's own permission rules see each tool with a `claudian_sessions_` prefix, such as `claudian_sessions_claudian_send_message`. |
 | Pi | |
 
-- In an older Codex session without the read tool, an @ mention still carries the session id, but the agent cannot read the session.
+- On providers or threads without the read tool, an @ mention still carries the session id, but the agent cannot read the session.
 - Calls that Claudian cannot tie to a running chat session are rejected with "Session tools are only available in Claudian main chat sessions with the default tool policy." For example, a Codex subagent or a session on a shared OpenCode or DeepSeek Harness process may see the tools listed without being bound to a Claudian chat; its calls fail.
 - A side chat acts as its parent session: its `self` entry and the sender of its messages are the parent, so it can message its own parent only at a set time. A side chat on a draft that hasn't been sent yet has no session tools.
 - Antigravity, Codex, OpenCode, DeepSeek Harness and Grok Build sessions reach the tools through a listener that accepts connections from 127.0.0.1 only.

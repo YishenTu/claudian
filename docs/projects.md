@@ -75,7 +75,7 @@ Each project in the **Projects** section has a collapse toggle, a New button and
 | Action | Effect |
 |---|---|
 | Pin project / Unpin project | Moves the project, with all its members, into Pinned. |
-| Edit project | Opens the editor for the name, icon, color, instructions and memory file. |
+| Edit project | Opens the editor for the name, instructions and memory file. |
 | Open project memory | Opens the memory window. |
 | Archive project | Archives the project and its member sessions. Disabled while any member is running. |
 | Delete project | Deletes the project after confirmation. See below. |

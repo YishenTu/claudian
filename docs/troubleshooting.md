@@ -12,7 +12,7 @@ On Windows, Obsidian uses the PATH from your user and system environment variabl
 
 Leave the CLI path setting empty first so Claudian can auto-detect the CLI. If auto-detection fails, find the executable path, open Settings → Claudian → Providers → Claude Code, expand the Claude Code installation card, and set Claude Code CLI path.
 
-For Codex on macOS, auto-detection also checks Codex.app and ChatGPT.app in `/Applications` and `~/Applications`, including ChatGPT.app's nested `codex-cli/CodexCLI.app` runtime. A configured CLI path or shared PATH entry takes precedence.
+For Codex on macOS, auto-detection also checks ChatGPT.app in `/Applications` and `~/Applications`, including its nested `codex-cli/CodexCLI.app` runtime. A configured CLI path or shared PATH entry takes precedence.
 
 | Platform | Command | Example Path |
 |----------|---------|--------------|
@@ -23,14 +23,6 @@ For Codex on macOS, auto-detection also checks Codex.app and ChatGPT.app in `/Ap
 > **Note**: On Windows, avoid `.cmd` and `.ps1` wrappers. Use `claude.exe` for native installs, or `cli-wrapper.cjs` for package-manager installs. `cli.js` is only a legacy fallback for older Claude Code npm packages.
 
 **Alternative**: Add your Node.js bin directory to PATH in Settings → Claudian → General → Environment → Shared environment.
-
-## Using a CLI installed in WSL
-
-On Windows, Claudian runs the Windows version of a CLI by default. To use one installed in WSL instead, open Settings → Claudian → Providers, open the provider, expand its installation card and set **Installation method** to **WSL**. Each provider has its own setting.
-
-- Leave the CLI path empty to find the CLI in the distro, or enter a Linux command or an absolute Linux path. Windows paths are rejected.
-- Claudian uses the distro your vault is in, or the default distro when the vault is on a Windows drive. Set **WSL distro override** to choose another.
-- In Antigravity, Codex, DeepSeek Harness, Grok Build and OpenCode sessions, the [cross-session tools](cross-session-messaging.md) reach Claudian by running Windows PowerShell from inside WSL. If a session fails with `WSL interop could not run Windows PowerShell for session tools`, set `enabled=true` under `[interop]` in `/etc/wsl.conf`, run `wsl --shutdown` and try again. An application policy that blocks PowerShell causes the same error.
 
 ## A newly released model is missing
 
