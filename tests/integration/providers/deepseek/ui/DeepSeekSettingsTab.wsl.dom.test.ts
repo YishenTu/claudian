@@ -2,9 +2,9 @@
 
 import { axe } from '@test/helpers/accessibility';
 import { NativePeer } from '@test/helpers/deepseek/NativePeer';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture, type WSLProcessRequest } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -52,14 +52,13 @@ it('switches to Linux WSL discovery in the vault distro, reserving Linux preset 
   const { container, ui } = mountProviderSettings(createDeepSeekSettingsTabRenderer({ cliResolver: new DeepSeekCLIResolver(), modelCatalog }), fixture.host);
   const durable = async () => getDeepSeekProviderSettings(await fixture.settingsStorage.load());
 
-  const method = ui.getByRole('combobox', { name: 'Installation method' });
+  const method = settingChoice(ui, 'Installation method');
   fireEvent.click(ui.getByRole('button', { name: 'DeepSeek Harness installation' }));
   const cli = ui.getByRole('textbox', { name: 'CLI path' });
   const details = ui.getByText(/^Auto prefers dsh/);
   expect(cli).toHaveProperty('placeholder', '%LOCALAPPDATA%\\Programs\\DeepSeek Harness');
   expect(wsl.requests).toEqual([]);
-  fireEvent.change(method, { target: { value: 'wsl' } });
-  await controlChangeSettled(method);
+  await method.choose('WSL');
   expect(getDeepSeekProviderSettings(fixture.settings).installationMethod).toBe('wsl');
   expect((await durable()).installationMethod).toBe('wsl');
   expect(cli).toHaveProperty('placeholder', 'dsh');
@@ -112,9 +111,8 @@ it('retires the running Host when the installation method or WSL distro changes,
   await workspace.deepseek.read(async () => undefined);
   expect(targets()).toEqual(['native-windows']);
   const { ui } = mountProviderSettings(workspace.settingsTabRenderer!, fixture.host);
-  const method = ui.getByRole('combobox', { name: 'Installation method' });
-  fireEvent.change(method, { target: { value: 'wsl' } });
-  await controlChangeSettled(method);
+  const method = settingChoice(ui, 'Installation method');
+  await method.choose('WSL');
   expect(lifecycle.disposed).toBe(1);
   await workspace.deepseek.read(async () => undefined);
   expect(targets()).toEqual(['native-windows', 'wsl Ubuntu']);

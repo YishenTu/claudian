@@ -1,0 +1,262 @@
+/*
+ * The providers as cords from a rail to a row of sockets. The open socket joins the page below. The robot stands on the
+ * page's edge, in the space beside the tabs, and is wired to the end of the rail.
+ */
+.claudian-switchboard {
+  --claudian-board: color-mix(in srgb, var(--text-normal) 5%, var(--claudian-settings-surface));
+  container-type: inline-size;
+  margin: -20px -24px 16px;
+  padding: 12px 20px 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--claudian-board);
+}
+
+.claudian-switchboard-rail {
+  position: relative;
+  height: 14px;
+  margin-inline: 16px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-normal) 15%, var(--claudian-settings-surface));
+}
+
+.claudian-switchboard-robot {
+  position: absolute;
+  right: -30px;
+  bottom: calc(100% + 11px);
+  width: 40px;
+  height: 34px;
+  /* The robot is cream, as light paper is. */
+  filter: drop-shadow(0 0 0.8px rgb(0 0 0 / 45%));
+}
+
+.claudian-switchboard-lead-drawing {
+  position: absolute;
+  top: -12px;
+  right: -36px;
+  width: 40px;
+  height: 34px;
+}
+
+.claudian-switchboard-lead {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-normal) 52%, var(--claudian-settings-surface));
+  stroke-width: 2.8;
+  stroke-linecap: round;
+}
+
+.claudian-switchboard-ports {
+  display: flex;
+  align-items: stretch;
+  margin-top: -14px;
+}
+
+.setting-item.claudian-settings button.claudian-switchboard-port,
+.setting-item.claudian-settings button.claudian-switchboard-port:is(:hover, :focus, :focus-visible, :active) {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 12px 12px 0 0;
+  cursor: pointer;
+}
+
+.claudian-switchboard-port > :first-child {
+  z-index: 1;
+  height: 50px;
+  pointer-events: none;
+}
+
+.claudian-switchboard-cable {
+  display: block;
+  width: 74px;
+  height: 60px;
+  overflow: visible;
+}
+
+.claudian-switchboard-socket {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 3px 8px;
+  border-radius: 10px 10px 0 0;
+  font-size: 11px;
+  font-weight: var(--font-normal);
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+
+.claudian-switchboard-port[aria-pressed="true"] > .claudian-switchboard-socket {
+  background: var(--claudian-settings-surface);
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-switchboard-plate {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-normal) 9%, var(--claudian-settings-surface));
+  box-shadow: inset 0 0 0 1px var(--claudian-ink-line);
+}
+
+.claudian-switchboard-port:hover .claudian-switchboard-plate {
+  background: color-mix(in srgb, var(--text-normal) 14%, var(--claudian-settings-surface));
+}
+
+.setting-item.claudian-settings button.claudian-switchboard-port:focus-visible {
+  outline: none;
+}
+
+.claudian-switchboard-port:focus-visible .claudian-switchboard-plate {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.claudian-switchboard-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--claudian-provider-logo);
+}
+
+.claudian-switchboard-port:not(.claudian-switchboard-port--enabled) .claudian-switchboard-icon {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+/* ── Cords ── */
+
+.claudian-switchboard-light {
+  fill: color-mix(in srgb, var(--text-normal) 30%, var(--claudian-settings-surface));
+}
+
+.claudian-switchboard-outlet {
+  fill: color-mix(in srgb, var(--text-normal) 34%, var(--claudian-settings-surface));
+}
+
+.claudian-switchboard-cord,
+.claudian-switchboard-signal {
+  d: path("M0 5C2 15 12 11 9 19");
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-normal) 24%, var(--claudian-settings-surface));
+  stroke-width: 2.8;
+  stroke-linecap: round;
+}
+
+.claudian-switchboard-signal {
+  stroke: #f4c65d;
+  stroke-dasharray: 7 193;
+  opacity: 0;
+}
+
+.claudian-switchboard-plug {
+  transform: translate(9px, 21px) rotate(-14deg) scale(0.8);
+}
+
+.claudian-switchboard-plug-body {
+  fill: color-mix(in srgb, var(--text-normal) 30%, var(--claudian-settings-surface));
+}
+
+.claudian-switchboard-prongs {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-normal) 40%, var(--claudian-settings-surface));
+  stroke-width: 2.4;
+}
+
+.claudian-switchboard-plug-grip {
+  fill: none;
+  stroke: var(--claudian-settings-surface);
+  stroke-width: 1.2;
+  opacity: 0.5;
+}
+
+.claudian-switchboard-port--enabled .claudian-switchboard-light {
+  fill: #f4c65d;
+}
+
+.claudian-switchboard-port--enabled :is(.claudian-switchboard-cord, .claudian-switchboard-signal) {
+  d: path("M0 5C-7 14 7 24 0 35");
+}
+
+.claudian-switchboard-port--enabled .claudian-switchboard-cord {
+  stroke: color-mix(in srgb, var(--text-normal) 52%, var(--claudian-settings-surface));
+}
+
+.claudian-switchboard-port--enabled .claudian-switchboard-plug {
+  transform: translate(0, 38px) scale(0.8);
+}
+
+.claudian-switchboard-port--enabled .claudian-switchboard-plug-body {
+  fill: color-mix(in srgb, var(--text-normal) 72%, var(--claudian-settings-surface));
+}
+
+/* The prongs are in the socket. */
+.claudian-switchboard-port--enabled .claudian-switchboard-prongs {
+  opacity: 0;
+}
+
+/* A signal runs down the cord of the open provider, and stops: nothing here keeps drawing. */
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-switchboard-cord,
+  .claudian-switchboard-plug {
+    transition: d 0.28s cubic-bezier(0.3, 1.3, 0.6, 1), transform 0.28s cubic-bezier(0.3, 1.3, 0.6, 1);
+  }
+
+  .claudian-switchboard-port--enabled[aria-pressed="true"] .claudian-switchboard-signal {
+    animation: claudian-switchboard-signal 0.9s ease-in-out 0.25s 2;
+  }
+}
+
+@keyframes claudian-switchboard-signal {
+  from {
+    stroke-dashoffset: 7;
+    opacity: 1;
+  }
+
+  to {
+    stroke-dashoffset: -100;
+    opacity: 1;
+  }
+}
+
+/*
+ * The tabs reach the page's end, in the longest language, so the robot sits on the rail. Names no longer fit under the
+ * sockets either; they stay the buttons' accessible names.
+ */
+@container (max-width: 430px) {
+  .claudian-switchboard-rail {
+    margin-top: 26px;
+  }
+
+  .claudian-switchboard-lead-drawing {
+    display: none;
+  }
+
+  .claudian-switchboard-robot {
+    right: calc(50% - 16px);
+    bottom: 100%;
+    width: 32px;
+    height: 27px;
+  }
+
+  .claudian-switchboard-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

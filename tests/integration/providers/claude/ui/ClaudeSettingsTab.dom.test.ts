@@ -8,6 +8,7 @@ import { axe } from '@test/helpers/accessibility';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -59,10 +60,7 @@ async function render() {
 }
 
 async function toggle(name: string, checked: boolean) {
-  const input = within(container).getByRole<HTMLInputElement>('switch', { name });
-  fireEvent.change(input, { target: { checked } });
-  await controlChangeSettled(input);
-  return input;
+  await settingChoice(within(container), name).choose(checked ? 'On' : 'Off');
 }
 function cliInput() {
   const disclosure = within(container).getByRole('button', { name: 'Claude Code installation' });
@@ -82,11 +80,11 @@ async function storedConfig() {
 it('offers default-off prompt suggestions in Responses and durably persists changes', async () => {
   await render();
   const responses = within(container).getByRole('heading', { name: t('settings.responses') });
-  const input = within(container).getByRole<HTMLInputElement>('switch', { name: t('settings.claude.promptSuggestions.name') });
+  const suggestions = settingChoice(within(container), t('settings.claude.promptSuggestions.name'));
   const configuration = within(container).getByRole('heading', { name: t('settings.claude.configuration') });
-  expect(responses.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(input.compareDocumentPosition(configuration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(input.checked).toBe(false);
+  expect(responses.compareDocumentPosition(suggestions.group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(suggestions.group.compareDocumentPosition(configuration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(suggestions.value).toBe('Off');
   await toggle(t('settings.claude.promptSuggestions.name'), true);
   expect((await storedConfig()).promptSuggestions).toBe(true);
 });
@@ -152,7 +150,7 @@ it('rejects disabling the last provider and shows the real warning', async () =>
   fixture.lifecycle.registerTransitionHook('claude', { beforeTransition: before });
   await toggle('Enable Claude Code', false);
   expect(getClaudeProviderSettings(fixture.settings).enabled).toBe(true);
-  expect(within(container).getByRole<HTMLInputElement>('switch', { name: 'Enable Claude Code' }).checked).toBe(true);
+  expect(settingChoice(within(container), 'Enable Claude Code').value).toBe('On');
   expect(getComputedStyle(within(container).getByText(t('settings.providerEnablement.lastProviderWarning'))).display).not.toBe('none');
   expect(before).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();
@@ -203,7 +201,7 @@ it('renders accessible provider controls', async () => {
   expect(cliInput().placeholder).toContain('cli-wrapper.cjs');
   expect(cliInput().placeholder).not.toContain('cli.js');
   const forbidden = /slash commands|hidden commands|agent skills|enable opus.*1m|enable sonnet.*1m|default model|custom models/i;
-  const controls = () => ['button', 'switch', 'textbox', 'combobox', 'heading'].flatMap(role =>
+  const controls = () => ['button', 'group', 'textbox', 'combobox', 'heading'].flatMap(role =>
     within(container).queryAllByRole(role, { name: forbidden }));
   expect(controls()).toEqual([]);
   const injected = container.createEl('button', { text: 'Agent skills', attr: { type: 'button' } });

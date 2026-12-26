@@ -5,11 +5,11 @@ import * as path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 
 import { axe } from '@test/helpers/accessibility';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createGrokVersionRunner,GROK_LEGACY_VERSION, GROK_UNIFIED_VERSION } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
+import { INSTALLATION_METHODS, settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -83,14 +83,7 @@ async function render(): Promise<void> {
   await workspace.modelCatalog!.refresh();
 }
 
-function toggle(): HTMLInputElement {
-  return within(container).getByRole('switch', { name: 'Enable Grok Build' }) as HTMLInputElement;
-}
-async function changeEnabled(): Promise<void> {
-  const input = toggle();
-  fireEvent.change(input);
-  await controlChangeSettled(input);
-}
+const enablement = () => settingChoice(within(container), 'Enable Grok Build');
 function cliInput(): HTMLInputElement {
   const disclosure = within(container).getByRole('button', { name: 'Grok Build installation' });
   if (disclosure.getAttribute('aria-expanded') === 'false') fireEvent.click(disclosure);
@@ -121,36 +114,33 @@ it('commits Grok enablement inside a transition without creating metadata', asyn
     afterTransition: () => { boundaries.push(getGrokProviderSettings(fixture.settings).enabled); },
   });
   await render();
-  await changeEnabled();
+  await enablement().choose('On');
   expect(boundaries).toEqual([false, true]);
   expect(getGrokProviderSettings(fixture.settings).enabled).toBe(true);
-  expect(toggle().checked).toBe(true);
-  expect(toggle().getAttribute('aria-checked')).toBe('true');
+  expect(enablement().value).toBe('On');
   expect(persist).toHaveBeenCalled();
   expect(spawn).not.toHaveBeenCalled();
   expect(notify).toHaveBeenCalledWith('grok');
 });
 
-it('resynchronizes the Grok toggle when disabling the final provider is rejected', async () => {
+it('resynchronizes Grok enablement when disabling the final provider is rejected', async () => {
   for (const id of ProviderRegistry.getRegisteredProviderIds()) ProviderRegistry.setEnabled(id, fixture.settings, id === 'grok');
   await render();
-  await changeEnabled();
-  expect(toggle().checked).toBe(true);
-  expect(toggle().getAttribute('aria-checked')).toBe('true');
+  await enablement().choose('Off');
+  expect(enablement().value).toBe('On');
   expect(getGrokProviderSettings(fixture.settings).enabled).toBe(true);
   expect(persist).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();
   expect(within(container).getByText(t('settings.providerEnablement.lastProviderWarning'))).toBeTruthy();
 });
 
-it('resynchronizes the Grok toggle when the enablement transition fails', async () => {
+it('resynchronizes Grok enablement when the enablement transition fails', async () => {
   const transitionError = new Error('transition failed');
   fixture.lifecycle.registerTransitionHook('grok', { beforeTransition: () => { throw transitionError; } });
   await render();
   vi.mocked(spawn).mockClear();
-  await expect(changeEnabled()).rejects.toBe(transitionError);
-  expect(toggle().checked).toBe(true);
-  expect(toggle().getAttribute('aria-checked')).toBe('true');
+  await expect(enablement().choose('Off')).rejects.toBe(transitionError);
+  expect(enablement().value).toBe('On');
   expect(getGrokProviderSettings(fixture.settings).enabled).toBe(true);
   expect(persist).not.toHaveBeenCalled();
   expect(spawn).not.toHaveBeenCalled();
@@ -331,14 +321,13 @@ describe('Windows installation method', () => {
     if (outcome === 'rejected') persist.mockRejectedValueOnce(new Error('Disk full'));
     if (outcome === 'committed-error') publish.mockImplementationOnce(() => { throw new Error('Runtime reset failed'); });
     await render();
-    const method = within(container).getByRole('combobox', { name: 'Installation method' }) as HTMLSelectElement;
+    const method = settingChoice(within(container), 'Installation method');
     const distro = within(container).getByRole('textbox', { name: 'WSL distro override' }) as HTMLInputElement;
     const cli = cliInput();
     const card = cli.closest<HTMLElement>('.claudian-cli-installation')!;
-    expect(method.value).toBe(initial);
+    expect(method.value).toBe(INSTALLATION_METHODS[initial]);
     const apply = vi.spyOn(fixture.host, 'applyProviderRuntimeSettings');
-    fireEvent.change(method, { target: { value: requested } });
-    await controlChangeSettled(method);
+    await method.choose(INSTALLATION_METHODS[requested]);
     // The control handles the failure for the user. The settings owner still reports the durable outcome.
     const failure = await apply.mock.results[0].value.then(() => null, (error: unknown) => error);
     expect(failure).toEqual({
@@ -353,7 +342,7 @@ describe('Windows installation method', () => {
     const expected = outcome === 'rejected' ? initial : requested;
     expect(getGrokProviderSettings(fixture.settings).installationMethod).toBe(expected);
     expect(getGrokProviderSettings(await fixture.settingsStorage.load()).installationMethod).toBe(expected);
-    expect(method.value).toBe(expected);
+    expect(method.value).toBe(INSTALLATION_METHODS[expected]);
     expect(distro.disabled).toBe(expected !== 'wsl');
     expect(cli.placeholder).toBe(expected === 'wsl' ? 'grok' : 'C:\\Users\\you\\.grok\\bin\\grok.exe');
     fireEvent.input(cli, { target: { value: '/missing/linux/grok' } });

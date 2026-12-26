@@ -5,9 +5,9 @@ import { existsSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { axe } from '@test/helpers/accessibility';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createSettingsTextEdits, mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { INSTALLATION_METHODS, settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -95,9 +95,7 @@ it('commits enablement through the real lifecycle and refreshes model options wi
   f.registry.acquire({ providerId: 'opencode', createSession: () => session }, {} as never, 'chat');
   vi.mocked(spawn).mockClear();
   try {
-    const toggle = f.ui.getByRole('switch', { name: 'Enable OpenCode' });
-    fireEvent.click(toggle);
-    await controlChangeSettled(toggle);
+    await settingChoice(f.ui, 'Enable OpenCode').choose('On');
     expect(f.context.notifyProviderModelOptionsChanged).toHaveBeenCalledWith('opencode');
     expect((await axe(f.container)).violations).toEqual([]);
     expect(spawn).not.toHaveBeenCalled();
@@ -114,11 +112,10 @@ it.each([false, true])('resynchronizes enablement to committed settings after tr
   if (committed) f.registry.registerTransitionHook('opencode', { afterTransition: async () => { throw new Error('publication failed'); } });
   else f.persist.mockRejectedValueOnce(new Error('storage failed'));
   try {
-    const toggle = f.ui.getByRole('switch', { name: 'Enable OpenCode' }) as HTMLInputElement;
-    fireEvent.click(toggle);
-    await expect(controlChangeSettled(toggle)).rejects.toThrow(committed ? 'publication failed' : 'storage failed');
+    const enablement = settingChoice(f.ui, 'Enable OpenCode');
+    await expect(enablement.choose('Off')).rejects.toThrow(committed ? 'publication failed' : 'storage failed');
     expect(getOpencodeProviderSettings(f.host.settings).enabled).toBe(!committed);
-    expect(toggle.checked).toBe(!committed);
+    expect(enablement.value).toBe(committed ? 'Off' : 'On');
     expect(f.context.notifyProviderModelOptionsChanged).not.toHaveBeenCalled();
   } finally { await f.dispose(); }
 });
@@ -199,13 +196,12 @@ describe('Windows installation method', () => {
     if (outcome === 'rejected') persist.mockRejectedValueOnce(new Error('Disk full'));
     if (outcome === 'committed-error') publish.mockImplementationOnce(() => { throw new Error('Runtime reset failed'); });
     const { ui, cli } = render();
-    const method = ui.getByRole('combobox', { name: 'Installation method' }) as HTMLSelectElement;
+    const method = settingChoice(ui, 'Installation method');
     const distro = ui.getByRole('textbox', { name: 'WSL distro override' }) as HTMLInputElement;
     const card = cli.closest<HTMLElement>('.claudian-cli-installation')!;
-    expect(method.value).toBe(initial);
+    expect(method.value).toBe(INSTALLATION_METHODS[initial]);
     const apply = vi.spyOn(app.host, 'applyProviderRuntimeSettings');
-    fireEvent.change(method, { target: { value: requested } });
-    await controlChangeSettled(method);
+    await method.choose(INSTALLATION_METHODS[requested]);
     // The control handles the failure for the user. The settings owner still reports the durable outcome.
     const failure = await apply.mock.results[0].value.then(() => null, (error: unknown) => error);
     expect(failure).toEqual({
@@ -220,7 +216,7 @@ describe('Windows installation method', () => {
     const expected = outcome === 'rejected' ? initial : requested;
     expect(getOpencodeProviderSettings(app.settings).installationMethod).toBe(expected);
     expect(getOpencodeProviderSettings(await app.settingsStorage.load()).installationMethod).toBe(expected);
-    expect(method.value).toBe(expected);
+    expect(method.value).toBe(INSTALLATION_METHODS[expected]);
     expect(distro.disabled).toBe(expected !== 'wsl');
     expect(cli.placeholder).toBe(expected === 'wsl' ? 'opencode' : 'C:\\Users\\you\\AppData\\Roaming\\npm\\opencode.cmd');
     fireEvent.input(cli, { target: { value: '/missing/linux/opencode' } });

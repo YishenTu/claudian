@@ -15,12 +15,12 @@ import { DisplayPreview, type TrackedDisplayOption } from '@/features/settings/D
 import { addExcludedTagsInput } from '@/features/settings/excludedTagsInput';
 import { buildNavMappingText, parseNavMappings } from '@/features/settings/keyboardNavigation';
 import { createProfilesSettings, type ProfilesSettings } from '@/features/settings/ProfilesSettings';
+import { ProviderSwitchboard } from '@/features/settings/ProviderSwitchboard';
 import { drawGreeting, drawSendKeys } from '@/features/settings/settingPictures';
 import { getAvailableLocales, getLocaleDisplayName, setLocale, t } from '@/i18n/i18n';
 import type { Locale } from '@/i18n/types';
-import { createProviderIconSvg } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
-import { addCommittedChoices } from '@/shared/settings/ChoiceSetting';
+import { addCommittedChoices, addCommittedMenu, addOffOn, offOnChoices } from '@/shared/settings/ChoiceSetting';
 import { bindCommittedControl } from '@/shared/settings/CommittedControl';
 import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
 import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
@@ -96,6 +96,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     this.disposePanel();
     containerEl.empty();
     containerEl.addClass('claudian-settings');
+    containerEl.addClass('claudian-fields');
     const settingItems = containerEl.parentElement;
     if (settingItems?.classList.contains('setting-items')) {
       settingItems.classList.add('claudian-settings-items');
@@ -116,23 +117,33 @@ export class ClaudianSettingTab extends PluginSettingTab {
     const tabButtons = new Map<SettingsTabId, HTMLButtonElement>();
     const tabContents = new Map<SettingsTabId, HTMLDivElement>();
     const providersContent = containerEl.createDiv({
-      cls: `claudian-settings-tab-content${this.activeTab === 'providers' ? ' claudian-settings-tab-content--active' : ''}`,
+      cls: `claudian-settings-tab-content claudian-settings-page${this.activeTab === 'providers' ? ' claudian-settings-tab-content--active' : ''}`,
     });
     tabContents.set('providers', providersContent);
-    const providerTabBar = providersContent.createDiv({
-      cls: 'claudian-settings-provider-tabs',
+    const showProvider = (selected: ProviderId | null): void => {
+      switchboard.select(selected);
+      for (const [id, content] of providerContents) {
+        content.toggleClass('claudian-settings-provider-content--active', id === selected);
+      }
+    };
+    const switchboard = new ProviderSwitchboard(providersContent, providerTabs.map(id => ({
+      id,
+      name: ProviderRegistry.getProviderDisplayName(id),
+      icon: ProviderRegistry.getChatUIConfig(id).getProviderIcon?.() ?? undefined,
+    })), (providerId) => {
+      this.activeProviderTab = providerId;
+      showProvider(providerId);
+      void renderProviderTab(providerId);
     });
     const providerContentHost = providersContent.createDiv({
       cls: 'claudian-settings-provider-content-host',
     });
-    const providerButtons = new Map<ProviderId, HTMLButtonElement>();
     const providerContents = new Map<ProviderId, HTMLDivElement>();
     // Disabled providers keep only their installation card; later sections collapse until enabled.
     const syncProviderEnablement = (providerId: ProviderId): void => {
-      providerContents.get(providerId)?.toggleClass(
-        'claudian-settings-provider-content--disabled',
-        !ProviderRegistry.isEnabled(providerId, this.host.settings),
-      );
+      const enabled = ProviderRegistry.isEnabled(providerId, this.host.settings);
+      switchboard.setEnabled(providerId, enabled);
+      providerContents.get(providerId)?.toggleClass('claudian-settings-provider-content--disabled', !enabled);
     };
     const panel: SettingsPanel = { providers: new Map(), syncProviderEnablement };
     this.panel = panel;
@@ -209,7 +220,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     for (const id of tabIds.filter(id => id !== 'providers')) {
       const content = containerEl.createDiv({
-        cls: `claudian-settings-tab-content claudian-settings-${id}${id === this.activeTab ? ' claudian-settings-tab-content--active' : ''}`,
+        cls: `claudian-settings-tab-content claudian-settings-${id}${id === 'general' ? ' claudian-settings-page' : ''}${id === this.activeTab ? ' claudian-settings-tab-content--active' : ''}`,
       });
       tabContents.set(id, content);
     }
@@ -235,37 +246,10 @@ export class ClaudianSettingTab extends PluginSettingTab {
     if (this.activeTab === 'skills') renderSkillsTab();
 
     for (const providerId of providerTabs) {
-      const content = providerContentHost.createDiv({
-        cls: `claudian-settings-provider-content${providerId === this.activeProviderTab ? ' claudian-settings-provider-content--active' : ''}`,
-      });
-      providerContents.set(providerId, content);
-      const providerName = ProviderRegistry.getProviderDisplayName(providerId);
-      const providerIcon = ProviderRegistry.getChatUIConfig(providerId).getProviderIcon?.();
-      // A tab shows its provider's icon; the name stays its accessible name and hover tooltip.
-      const button = providerTabBar.createEl('button', {
-        attr: { 'aria-label': providerName, 'data-provider': providerId, type: 'button' },
-        cls: `claudian-settings-provider-tab${providerIcon ? ' claudian-settings-provider-tab--icon' : ''}${providerId === this.activeProviderTab ? ' claudian-settings-provider-tab--active' : ''}`,
-        ...(providerIcon ? {} : { text: providerName }),
-      });
-      if (providerIcon) {
-        createProviderIconSvg(providerIcon, { className: 'claudian-settings-provider-icon', dataProvider: providerId, parent: button });
-      }
-      button.addEventListener('click', () => {
-        this.activeProviderTab = providerId;
-        for (const candidate of providerTabs) {
-          providerButtons.get(candidate)?.toggleClass(
-            'claudian-settings-provider-tab--active',
-            candidate === providerId,
-          );
-          providerContents.get(candidate)?.toggleClass(
-            'claudian-settings-provider-content--active',
-            candidate === providerId,
-          );
-        }
-        void renderProviderTab(providerId);
-      });
-      providerButtons.set(providerId, button);
+      providerContents.set(providerId, providerContentHost.createDiv({ cls: 'claudian-settings-provider-content' }));
+      syncProviderEnablement(providerId);
     }
+    showProvider(this.activeProviderTab);
 
     if (this.activeTab === 'providers' && this.activeProviderTab) {
       void renderProviderTab(this.activeProviderTab);
@@ -340,7 +324,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
       }, whenShown(onChanged));
       return setting;
     };
-    const offOn = [[false, t('common.off')], [true, t('common.on')]] as const;
+    const offOn = offOnChoices();
 
     displayChoices('chatViewPlacement', [
       ['left-sidebar', t('settings.chatViewPlacement.leftSidebar')],
@@ -413,14 +397,12 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     new AccessibleSetting(container).setName(t('settings.conversations')).setHeading();
 
-    new AccessibleSetting(container)
+    const autoTitleSetting = new AccessibleSetting(container)
       .setName(t('settings.autoTitle.name'))
-      .setDesc(t('settings.autoTitle.desc'))
-      .addToggle((toggle) => {
-        bindCommittedControl(toggle, () => this.host.settings.enableAutoTitleGeneration, async value => {
-          await this.host.mutateSettings(settings => { settings.enableAutoTitleGeneration = value; });
-        }, () => this.update());
-      });
+      .setDesc(t('settings.autoTitle.desc'));
+    addOffOn(autoTitleSetting, () => this.host.settings.enableAutoTitleGeneration, async value => {
+      await this.host.mutateSettings(settings => { settings.enableAutoTitleGeneration = value; });
+    }, () => this.update());
 
     if (this.host.settings.enableAutoTitleGeneration) {
       new AccessibleSetting(container)
@@ -439,6 +421,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
       new AccessibleSetting(container)
         .setName(t('settings.titleModel.name'))
         .setDesc(t('settings.titleModel.desc'))
+        .setClass('claudian-setting-stacked')
         .addDropdown((dropdown) => {
           dropdown.selectEl.setAttribute('aria-label', t('settings.titleModel.name'));
           const warning = dropdown.selectEl.parentElement!.createDiv();
@@ -491,7 +474,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
           t('settings.sessionAutoArchiveAfter.multiSelectHint'),
         );
       }));
-    addCommittedChoices(archiveSetting, [
+    addCommittedMenu(archiveSetting, [
       ['off', t('settings.sessionAutoArchiveAfter.off')],
       ['7d', t('settings.sessionAutoArchiveAfter.days7')],
       ['14d', t('settings.sessionAutoArchiveAfter.days14')],
@@ -500,14 +483,12 @@ export class ClaudianSettingTab extends PluginSettingTab {
       await this.host.mutateSettings(settings => { settings.sessionAutoArchiveAfter = value; });
     });
 
-    new AccessibleSetting(container)
+    const archiveProjectsSetting = new AccessibleSetting(container)
       .setName(t('settings.sessionAutoArchiveProjectSessions.name'))
-      .setDesc(t('settings.sessionAutoArchiveProjectSessions.desc'))
-      .addToggle((toggle) => {
-        bindCommittedControl(toggle, () => this.host.settings.sessionAutoArchiveProjectSessions === true, async value => {
-          await this.host.mutateSettings(settings => { settings.sessionAutoArchiveProjectSessions = value; });
-        });
-      });
+      .setDesc(t('settings.sessionAutoArchiveProjectSessions.desc'));
+    addOffOn(archiveProjectsSetting, () => this.host.settings.sessionAutoArchiveProjectSessions === true, async value => {
+      await this.host.mutateSettings(settings => { settings.sessionAutoArchiveProjectSessions = value; });
+    });
 
     // --- Content ---
 
@@ -537,7 +518,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
       .setName(t('settings.systemPrompt.name'))
       .setDesc(t('settings.systemPrompt.desc'))
       .setClass('claudian-settings-textarea')
-      .setClass('claudian-settings-paper')
       .addTextArea((text) => {
         text
           .setPlaceholder(t('settings.systemPrompt.name'))
@@ -579,7 +559,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
               settings.mediaFolder = value.trim();
             });
           });
-        text.inputEl.addClass('claudian-settings-media-input');
         text.inputEl.addEventListener('blur', () => {
           void this.textEdits.flush();
         });
@@ -594,11 +573,9 @@ export class ClaudianSettingTab extends PluginSettingTab {
     const keysEl = container.createEl('dl', { cls: 'claudian-send-keys' });
     const syncSendKeys = (): void => drawSendKeys(keysEl, this.host.settings.requireCommandOrControlEnterToSend ?? false);
     syncSendKeys();
-    sendKeySetting.addToggle((toggle) => {
-      bindCommittedControl(toggle, () => this.host.settings.requireCommandOrControlEnterToSend ?? false, async value => {
-        await this.host.mutateSettings(settings => { settings.requireCommandOrControlEnterToSend = value; });
-      }, syncSendKeys);
-    });
+    addOffOn(sendKeySetting, () => this.host.settings.requireCommandOrControlEnterToSend ?? false, async value => {
+      await this.host.mutateSettings(settings => { settings.requireCommandOrControlEnterToSend = value; });
+    }, syncSendKeys);
 
     new AccessibleSetting(container)
       .setName(t('settings.navMappings.name'))
@@ -654,14 +631,12 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     new AccessibleSetting(container).setName(t('settings.advanced')).setHeading();
 
-    new AccessibleSetting(container)
+    const pluginAPISetting = new AccessibleSetting(container)
       .setName(t('settings.allowPluginAPIActions.name'))
-      .setDesc(t('settings.allowPluginAPIActions.desc'))
-      .addToggle((toggle) => {
-        bindCommittedControl(toggle, () => this.host.settings.allowPluginAPIActions, async value => {
-          await this.host.mutateSettings(settings => { settings.allowPluginAPIActions = value; });
-        });
-      });
+      .setDesc(t('settings.allowPluginAPIActions.desc'));
+    addOffOn(pluginAPISetting, () => this.host.settings.allowPluginAPIActions, async value => {
+      await this.host.mutateSettings(settings => { settings.allowPluginAPIActions = value; });
+    });
     return stopEnvironment;
   }
 

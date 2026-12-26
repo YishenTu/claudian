@@ -7,8 +7,8 @@ import type { ProviderSettingsTabRenderer } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { DEEPSEEK_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
-import { bindCommittedControl } from '@/shared/settings/CommittedControl';
 import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
 import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
@@ -86,17 +86,12 @@ export function createDeepSeekSettingsTabRenderer(workspace: { cliResolver: Deep
       new AccessibleSetting(container).setName(t('settings.models')).setHeading();
       const modelPicker = renderProviderModelsSection(container, 'deepseek', 'DeepSeek Harness', workspace.modelCatalog, context.textEdits, () => enablement.refresh());
       new AccessibleSetting(container).setName(t('settings.deepseek.preset')).setHeading();
-      new AccessibleSetting(container).setName(t('settings.deepseek.codeMode.name')).setDesc(t('settings.deepseek.codeMode.desc'))
-        .addToggle(toggle => {
-          bindCommittedControl(
-            toggle,
-            () => settings().codeMode,
-            async codeMode => {
-              await host.mutateSettings(next => { updateDeepSeekProviderSettings(next, { codeMode }); });
-            },
-          );
-          toggle.toggleEl.setAttribute('aria-label', t('settings.deepseek.codeMode.name'));
-        });
+      const codeModeSetting = new AccessibleSetting(container)
+        .setName(t('settings.deepseek.codeMode.name'))
+        .setDesc(t('settings.deepseek.codeMode.desc'));
+      addOffOn(codeModeSetting, () => settings().codeMode, async codeMode => {
+        await host.mutateSettings(next => { updateDeepSeekProviderSettings(next, { codeMode }); });
+      });
       const refreshPreset = renderPresetPlugins(container, host, settings);
       const stopEnvironment = renderEnvironmentSettingsSection({
         textEdits: context.textEdits, container, plugin: host, scope: 'provider:deepseek', heading: t('settings.environment'), name: t('settings.deepseek.environment.name'),
@@ -130,7 +125,7 @@ function renderPresetPlugins(container: HTMLElement, host: ProviderHost, setting
       field.setAttribute('aria-label', name);
     });
   const preview = container.createEl('details', { cls: 'claudian-deepseek-preset-preview' });
-  preview.createEl('summary', { text: t('settings.deepseek.presetPreview') });
+  preview.createEl('summary', { cls: 'claudian-settings-disclosure', text: t('settings.deepseek.presetPreview') });
   const code = preview.createEl('pre').createEl('code');
   // A saved value that no longer parses fails at launch instead; the preview then shows Claudian's own rows.
   const refresh = (): void => {

@@ -56,7 +56,7 @@ export function renderCLIInstallationSetting(
   title.createSpan({ text: options.cliName });
   const version = title.createSpan({ cls: 'claudian-cli-installation-version' });
   const status = summary.createSpan({ cls: 'claudian-cli-installation-status', attr: { role: 'status' } });
-  const chevron = header.createSpan({ cls: 'claudian-cli-installation-chevron', text: '›', attr: { 'aria-hidden': 'true' } });
+  header.createSpan({ cls: 'claudian-cli-installation-chevron', attr: { 'aria-hidden': 'true' } });
   if (options.enablement) {
     const enablement = heading.createDiv({ cls: 'claudian-cli-installation-enablement' });
     renderProviderEnablementSetting({ ...options.enablement, container: enablement, description: '' });
@@ -71,7 +71,6 @@ export function renderCLIInstallationSetting(
   header.addEventListener('click', () => {
     body.hidden = !body.hidden;
     header.setAttribute('aria-expanded', String(!body.hidden));
-    chevron.textContent = body.hidden ? '›' : '⌄';
   });
 
   const location = body.createDiv({ cls: 'claudian-cli-installation-location' });

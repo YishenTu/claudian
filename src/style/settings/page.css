@@ -1,0 +1,179 @@
+/* The General and Providers pages: a card per section, with ruled rows, in neutral colors. */
+.claudian-settings .claudian-settings-page {
+  --text-muted: color-mix(in srgb, var(--text-normal) 62%, var(--claudian-settings-surface));
+  --claudian-ink-wash: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  --claudian-ink-line: color-mix(in srgb, var(--text-normal) 13%, transparent);
+  --claudian-ink: color-mix(in srgb, var(--text-normal) 75%, var(--claudian-settings-surface));
+  --slider-fill-background: var(--claudian-ink);
+  --checkbox-color: var(--claudian-ink);
+  --checkbox-color-hover: var(--claudian-ink);
+  --checkbox-marker-color: var(--claudian-settings-surface);
+}
+
+/* Opaque, since the display preview covers rows that scroll behind it. */
+.claudian-settings-group-body {
+  min-width: 0;
+  padding: 0 16px;
+  /* Rounds the display preview too, while it is not held at the top of the pane. */
+  overflow: clip;
+  border-radius: 10px;
+  background: var(--claudian-settings-card);
+}
+
+.claudian-settings-group {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.claudian-settings .claudian-settings-group > .setting-item-heading {
+  margin: 28px 0 0;
+  padding: 0 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.claudian-settings .claudian-settings-group > .setting-item-heading .setting-item-name {
+  margin: 0;
+}
+
+.claudian-settings .claudian-settings-page .setting-item:not(.setting-item-heading) {
+  align-items: center;
+  min-height: 52px;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--claudian-ink-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+/* A setting outside the sections is a card of its own. */
+.claudian-settings .claudian-settings-page > .setting-item:not(.setting-item-heading) {
+  padding-inline: 16px;
+  border-bottom: 0;
+  border-radius: 10px;
+  background: var(--claudian-settings-card);
+}
+
+.claudian-settings .claudian-settings-page .setting-item:not(.setting-item-heading):last-child {
+  border-bottom: 0;
+}
+
+.claudian-settings .claudian-settings-page .setting-item.claudian-settings-textarea {
+  align-items: stretch;
+}
+
+.claudian-settings .claudian-settings-page .setting-item.claudian-setting-dependent:not(.setting-item-heading) {
+  padding-inline-start: 16px;
+}
+
+/* Short fields beside their names; paths take the whole row. */
+.claudian-settings-page .setting-item-control > input[type="text"]:not(.claudian-settings-cli-path-input) {
+  width: 200px;
+}
+
+/* A message under the control it is about. */
+.claudian-setting-stacked > .setting-item-control {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.claudian-setting-stacked .claudian-setting-validation {
+  margin: 0;
+}
+
+/* Messages at the top of a card. */
+.claudian-settings-group-body > .claudian-env-review-warning,
+.claudian-provider-model-status:not(:empty) {
+  margin: 0;
+  padding-top: 12px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.claudian-provider-model-status {
+  color: var(--text-muted);
+}
+
+/* ── A row that opens ── */
+
+.claudian-settings .claudian-settings-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.claudian-settings-disclosure::-webkit-details-marker {
+  display: none;
+}
+
+.claudian-settings-disclosure::after {
+  width: 7px;
+  height: 7px;
+  margin-inline: auto 3px;
+  border: solid var(--text-muted);
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  transform: rotate(-45deg);
+}
+
+[open] > .claudian-settings-disclosure::after {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+/* ── Choices shown side by side ── */
+
+.claudian-settings .claudian-settings-page .setting-item.claudian-setting-choices--below:not(.setting-item-heading) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.claudian-setting-choices > .setting-item-control {
+  display: grid;
+  flex: 0 0 auto;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--claudian-ink-wash);
+}
+
+.setting-item.claudian-settings .claudian-setting-choices button,
+.setting-item.claudian-settings .claudian-setting-choices button:is(:hover, :focus, :focus-visible, :active) {
+  min-width: 44px;
+  height: auto;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.3;
+  white-space: normal;
+  cursor: pointer;
+}
+
+/* The value in effect is solid. */
+.setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"],
+.setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
+  background: var(--claudian-ink);
+  color: var(--claudian-settings-surface);
+  font-weight: var(--font-semibold);
+}
+
+/* Off stays quieter than On, so a column of settings shows at a glance which are on. */
+.setting-item.claudian-settings .claudian-setting-choices button.claudian-setting-choice--off[aria-pressed="true"],
+.setting-item.claudian-settings .claudian-setting-choices button.claudian-setting-choice--off[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
+  background: color-mix(in srgb, var(--text-normal) 24%, var(--claudian-settings-surface));
+  color: var(--text-normal);
+}

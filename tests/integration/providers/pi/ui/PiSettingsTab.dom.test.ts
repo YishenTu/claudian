@@ -7,9 +7,9 @@ import { deserialize, serialize } from 'node:v8';
 
 import { axe } from '@test/helpers/accessibility';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -69,15 +69,7 @@ async function render() {
   return fixture.coordinator;
 }
 
-function toggle(): HTMLInputElement {
-  return within(container).getByRole('switch', { name: 'Enable Pi' }) as HTMLInputElement;
-}
-
-async function changeEnabled(enabled: boolean): Promise<void> {
-  const input = toggle();
-  fireEvent.change(input, { target: { checked: enabled } });
-  await controlChangeSettled(input);
-}
+const enablement = () => settingChoice(within(container), 'Enable Pi');
 
 function cliInput(): HTMLInputElement {
   const disclosure = within(container).getByRole('button', { name: 'Pi installation' });
@@ -99,36 +91,36 @@ it('commits enablement inside the provider transition without launching metadata
     beforeTransition: () => { boundaryValues.push(getPiProviderSettings(settings).enabled); },
     afterTransition: () => { boundaryValues.push(getPiProviderSettings(settings).enabled); },
   });
-  await changeEnabled(true);
+  await enablement().choose('On');
   expect(boundaryValues).toEqual([false, true]);
   expect(getPiProviderSettings(settings).enabled).toBe(true);
-  expect(toggle().checked).toBe(true);
+  expect(enablement().value).toBe('On');
   expect(persist).toHaveBeenCalled();
   expect(notify).toHaveBeenCalledWith('pi');
   expect(spawn).not.toHaveBeenCalled();
 });
 
-it('rejects disabling the final provider and restores the rendered toggle', async () => {
+it('rejects disabling the final provider and restores the rendered choice', async () => {
   for (const id of ProviderRegistry.getRegisteredProviderIds()) ProviderRegistry.setEnabled(id, settings, id === 'pi');
   await render();
-  expect(toggle().checked).toBe(true);
-  await changeEnabled(false);
-  expect(toggle().checked).toBe(true);
+  expect(enablement().value).toBe('On');
+  await enablement().choose('Off');
+  expect(enablement().value).toBe('On');
   expect(getPiProviderSettings(settings).enabled).toBe(true);
   expect(persist).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();
   expect(within(container).getByText(t('settings.providerEnablement.lastProviderWarning'))).toBeTruthy();
 });
 
-it.each(['before', 'after'] as const)('resynchronizes the toggle to durable settings when %s-transition fails', async phase => {
+it.each(['before', 'after'] as const)('resynchronizes the choice to durable settings when %s-transition fails', async phase => {
   await render();
   lifecycle.registerTransitionHook('pi', {
     beforeTransition: () => { if (phase === 'before') throw new Error('transition failed'); },
     afterTransition: () => { if (phase === 'after') throw new Error('transition failed'); },
   });
-  await expect(changeEnabled(true)).rejects.toThrow();
+  await expect(enablement().choose('On')).rejects.toThrow();
   expect(getPiProviderSettings(settings).enabled).toBe(phase === 'after');
-  expect(toggle().checked).toBe(phase === 'after');
+  expect(enablement().value).toBe(phase === 'after' ? 'On' : 'Off');
   expect(notify).not.toHaveBeenCalled();
   expect(spawn).not.toHaveBeenCalled();
 });
@@ -203,7 +195,7 @@ it('uses the active settings locale for the model heading', async () => {
 
 it('renders accessible Pi controls without skill or hidden-command management', async () => {
   await render();
-  expect(toggle()).toBeTruthy();
+  expect(enablement().group).toBeTruthy();
   expect(within(container).getByText('Models')).toBeTruthy();
   cliInput();
   for (const name of ['Skills', 'Commands', 'Hidden Pi commands and skills']) expect(within(container).queryByText(name)).toBeNull();
@@ -232,18 +224,18 @@ it('preserves spaces typed into the real Pi WSL CLI path until the final commit'
     await waitFor(() => expect(getPiProviderSettings(settings).cliPathsByHost[installationKey]).toBe(typed));
     expect(getPiProviderSettings(await fixture.settingsStorage.load()).cliPathsByHost[installationKey]).toBe(typed);
     expect(input.value).toBe(typed);
-    const method = within(container).getByRole('combobox', { name: 'Installation method' });
+    const method = settingChoice(within(container), 'Installation method');
     const distro = within(container).getByRole('textbox', { name: 'WSL distro override' }) as HTMLInputElement;
     expect(distro.disabled).toBe(false);
-    fireEvent.change(method, { target: { value: 'native-windows' } });
+    void method.choose('Native Windows');
     await waitFor(() => expect(distro.disabled).toBe(true));
     expect(getPiProviderSettings(settings).installationMethod).toBe('native-windows');
-    fireEvent.change(method, { target: { value: 'wsl' } });
+    void method.choose('WSL');
     await waitFor(() => expect(distro.disabled).toBe(false));
     fireEvent.input(distro, { target: { value: 'Debian' } });
     fireEvent.blur(distro);
     await waitFor(() => expect(getPiProviderSettings(settings).wslDistroOverride).toBe('Debian'));
-    expect((await axe(method.parentElement!)).violations).toEqual([]);
+    expect((await axe(method.group)).violations).toEqual([]);
     expect((await axe(distro.parentElement!)).violations).toEqual([]);
     expect((await axe(input.closest('.claudian-cli-installation')!)).violations).toEqual([]);
   } finally {

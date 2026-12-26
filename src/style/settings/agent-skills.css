@@ -20,13 +20,10 @@
   flex-shrink: 0;
 }
 
-.claudian-agent-skill-instructions {
-  box-sizing: border-box;
+.claudian-fields .claudian-agent-skill-instructions {
   width: 100%;
   min-height: 220px;
   margin-top: 8px;
-  resize: vertical;
-  font-family: var(--font-monospace);
 }
 
 .claudian-agent-skill-modal-actions {

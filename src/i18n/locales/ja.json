@@ -1181,9 +1181,9 @@
     },
     "autoScrollMode": {
       "name": "ストリーミング中の自動スクロール",
-      "desc": "上にスクロールすると一時停止します。「常に追従」では最下部に戻ると再開します。",
+      "desc": "「最新の入力」では、応答が伸びても最後のメッセージを画面に残します。上にスクロールすると一時停止します。「常に追従」では最下部に戻ると再開します。",
       "off": "オフ",
-      "prompt": "最新の入力を画面に残す",
+      "prompt": "最新の入力",
       "always": "常に追従"
     },
     "enableFlavorTexts": {
@@ -1258,10 +1258,6 @@
       "providerFilterLabel": "モデルプロバイダーを絞り込む",
       "allProviders": "すべてのプロバイダー（{count}）",
       "discover": "検出",
-      "visible": "表示：",
-      "ofDiscovered": " / 検出 {count}",
-      "oneProvider": " | 1 プロバイダー",
-      "manyProviders": " | {count} プロバイダー",
       "loadingModels": "モデルを読み込んでいます…",
       "loading": "読み込み中…",
       "available": "{count} 件利用可能",

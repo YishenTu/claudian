@@ -2,6 +2,7 @@
 import type { ProviderCLIResolver } from '@/core/providers/types';
 import { OPENAI_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addCommittedChoices, addCommittedMenu } from '@/shared/settings/ChoiceSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
 import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
@@ -21,7 +22,6 @@ export function createCodexSettingsTabRenderer(
   return {
     render(container, context) {
       const settingsBag = context.plugin.settings as unknown as Record<string, unknown>;
-      const codexSettings = getCodexProviderSettings(settingsBag);
       const hostnameKey = context.plugin.storage.installationKey;
       const isWindowsHost = process.platform === 'win32';
 
@@ -114,88 +114,49 @@ export function createCodexSettingsTabRenderer(
 
       new AccessibleSetting(container).setName(t('settings.responses')).setHeading();
 
-      new AccessibleSetting(container)
+      const save = async (updates: Parameters<typeof updateCodexProviderSettings>[1]): Promise<void> => {
+        await context.plugin.mutateSettings(settings => { updateCodexProviderSettings(settings, updates); });
+      };
+      const styleSetting = new AccessibleSetting(container)
         .setName(t('settings.codex.responseStyle.name'))
-        .setDesc(t('settings.codex.responseStyle.desc'))
-        .addDropdown((dropdown) => {
-          dropdown.selectEl.setAttribute('aria-label', t('settings.codex.responseStyle.name'));
-          dropdown
-            .addOption('none', t('settings.codex.responseStyle.neutral'))
-            .addOption('pragmatic', t('settings.codex.responseStyle.pragmatic'))
-            .addOption('friendly', t('settings.codex.responseStyle.friendly'))
-            .setValue(codexSettings.responseStyle)
-            .onChange(async (value) => {
-              await context.plugin.mutateSettings((settings) => {
-                updateCodexProviderSettings(settings, {
-                  responseStyle: value === 'friendly' || value === 'none' ? value : 'pragmatic',
-                });
-              });
-            });
-        });
+        .setDesc(t('settings.codex.responseStyle.desc'));
+      addCommittedMenu(styleSetting, [
+        ['none', t('settings.codex.responseStyle.neutral')],
+        ['pragmatic', t('settings.codex.responseStyle.pragmatic')],
+        ['friendly', t('settings.codex.responseStyle.friendly')],
+      ], () => getCodexProviderSettings(settingsBag).responseStyle, responseStyle => save({ responseStyle }));
 
-      new AccessibleSetting(container)
+      const verbositySetting = new AccessibleSetting(container)
         .setName(t('settings.codex.responseVerbosity.name'))
-        .setDesc(t('settings.codex.responseVerbosity.desc'))
-        .addDropdown((dropdown) => {
-          dropdown.selectEl.setAttribute('aria-label', t('settings.codex.responseVerbosity.name'));
-          for (const value of ['default', 'low', 'medium', 'high'] as const) {
-            dropdown.addOption(value, t(`settings.codex.responseVerbosity.${value}`));
-          }
-          dropdown.setValue(codexSettings.responseVerbosity).onChange(async (value) => {
-            await context.plugin.mutateSettings((settings) => {
-              updateCodexProviderSettings(settings, {
-                responseVerbosity: value === 'low' || value === 'medium' || value === 'high' ? value : 'default',
-              });
-            });
-          });
-        });
+        .setDesc(t('settings.codex.responseVerbosity.desc'));
+      addCommittedMenu(verbositySetting, [
+        ['default', t('settings.codex.responseVerbosity.default')],
+        ['low', t('settings.codex.responseVerbosity.low')],
+        ['medium', t('settings.codex.responseVerbosity.medium')],
+        ['high', t('settings.codex.responseVerbosity.high')],
+      ], () => getCodexProviderSettings(settingsBag).responseVerbosity, responseVerbosity => save({ responseVerbosity }));
 
-      const SUMMARY_OPTIONS: { value: string; label: string }[] = [
-        { value: 'auto', label: t('settings.codex.reasoningSummary.auto') },
-        { value: 'concise', label: t('settings.codex.reasoningSummary.concise') },
-        { value: 'detailed', label: t('settings.codex.reasoningSummary.detailed') },
-        { value: 'none', label: t('settings.codex.reasoningSummary.off') },
-      ];
-
-      new AccessibleSetting(container)
+      const summarySetting = new AccessibleSetting(container)
         .setName(t('settings.codex.reasoningSummary.name'))
-        .setDesc(t('settings.codex.reasoningSummary.desc'))
-        .addDropdown((dropdown) => {
-          for (const opt of SUMMARY_OPTIONS) {
-            dropdown.addOption(opt.value, opt.label);
-          }
-          dropdown.setValue(codexSettings.reasoningSummary);
-          dropdown.onChange(async (value) => {
-            await context.plugin.mutateSettings((settings) => {
-              updateCodexProviderSettings(
-                settings,
-                { reasoningSummary: value as 'auto' | 'concise' | 'detailed' | 'none' },
-              );
-            });
-          });
-        });
+        .setDesc(t('settings.codex.reasoningSummary.desc'));
+      addCommittedMenu(summarySetting, [
+        ['none', t('settings.codex.reasoningSummary.off')],
+        ['auto', t('settings.codex.reasoningSummary.auto')],
+        ['concise', t('settings.codex.reasoningSummary.concise')],
+        ['detailed', t('settings.codex.reasoningSummary.detailed')],
+      ], () => getCodexProviderSettings(settingsBag).reasoningSummary, reasoningSummary => save({ reasoningSummary }));
 
       // --- Safety ---
 
       new AccessibleSetting(container).setName(t('settings.safety')).setHeading();
 
-      new AccessibleSetting(container)
+      const sandboxSetting = new AccessibleSetting(container)
         .setName(t('settings.codexSandbox.name'))
-        .setDesc(t('settings.codexSandbox.desc'))
-        .addDropdown((dropdown) => {
-          dropdown
-            .addOption('workspace-write', t('settings.codex.safeMode.workspaceWrite'))
-            .addOption('read-only', t('settings.codex.safeMode.readOnly'))
-            .setValue(codexSettings.safeMode)
-            .onChange(async (value) => {
-              await context.plugin.mutateSettings((settings) => {
-                updateCodexProviderSettings(
-                  settings,
-                  { safeMode: value as 'workspace-write' | 'read-only' },
-                );
-              });
-            });
-        });
+        .setDesc(t('settings.codexSandbox.desc'));
+      addCommittedChoices(sandboxSetting, [
+        ['read-only', t('settings.codex.safeMode.readOnly')],
+        ['workspace-write', t('settings.codex.safeMode.workspaceWrite')],
+      ], () => getCodexProviderSettings(settingsBag).safeMode, safeMode => save({ safeMode }));
 
       // --- Environment ---
 

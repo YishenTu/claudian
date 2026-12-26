@@ -83,6 +83,7 @@ class AgentSkillModal extends AccessibleModal {
     const { initial } = this.options;
     this.setTitle(this.options.title);
     this.modalEl.addClass('claudian-agent-skill-modal');
+    this.modalEl.addClass('claudian-fields');
 
     if (this.options.droppedKeys && this.options.droppedKeys.length > 0) {
       this.contentEl.createEl('p', {

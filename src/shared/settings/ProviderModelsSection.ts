@@ -12,7 +12,7 @@ export function renderProviderModelsSection(
   onUpdate?: () => void,
   emptyCatalogText?: string,
 ): ProviderModelPickerController {
-  const status = container.createDiv({ attr: { role: 'status', 'aria-live': 'polite' } });
+  const status = container.createDiv({ cls: 'claudian-provider-model-status', attr: { role: 'status', 'aria-live': 'polite' } });
   const updateStatus = () => {
     const snapshot = catalog.getSnapshot();
     const emptyText = snapshot.status === 'ready' && snapshot.discoveredCount === 0 ? emptyCatalogText : undefined;

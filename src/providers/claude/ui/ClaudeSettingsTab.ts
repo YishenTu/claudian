@@ -3,6 +3,7 @@ import { type DropdownComponent } from 'obsidian';
 import type { ProviderCLIResolver } from '@/core/providers/types';
 import { CLAUDE_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
 import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
@@ -30,7 +31,6 @@ export function createClaudeSettingsTabRenderer(
   return {
     render(container, context) {
       const settingsBag = context.plugin.settings as unknown as Record<string, unknown>;
-      const claudeSettings = getClaudeProviderSettings(settingsBag);
 
       // --- Setup ---
 
@@ -127,16 +127,12 @@ export function createClaudeSettingsTabRenderer(
 
       new AccessibleSetting(container).setName(t('settings.responses')).setHeading();
 
-      new AccessibleSetting(container)
+      const suggestionsSetting = new AccessibleSetting(container)
         .setName(t('settings.claude.promptSuggestions.name'))
-        .setDesc(t('settings.claude.promptSuggestions.desc'))
-        .addToggle(toggle => toggle
-          .setValue(claudeSettings.promptSuggestions)
-          .onChange(async value => {
-            await context.plugin.mutateSettings(settings => {
-              updateClaudeProviderSettings(settings, { promptSuggestions: value });
-            });
-          }));
+        .setDesc(t('settings.claude.promptSuggestions.desc'));
+      addOffOn(suggestionsSetting, () => getClaudeProviderSettings(settingsBag).promptSuggestions, async promptSuggestions => {
+        await context.plugin.mutateSettings(settings => { updateClaudeProviderSettings(settings, { promptSuggestions }); });
+      });
 
       new AccessibleSetting(container)
         .setName(t('settings.claude.responseStyle.name'))
@@ -156,18 +152,14 @@ export function createClaudeSettingsTabRenderer(
 
       new AccessibleSetting(container).setName(t('settings.claude.configuration')).setHeading();
 
-      new AccessibleSetting(container)
+      const userSettingsSetting = new AccessibleSetting(container)
         .setName(t('settings.loadUserSettings.name'))
-        .setDesc(t('settings.loadUserSettings.desc'))
-        .addToggle((toggle) =>
-          toggle
-            .setValue(claudeSettings.loadUserSettings)
-            .onChange(async (value) => {
-              await context.plugin.applyProviderRuntimeSettings(['claude'], settings => {
-                updateClaudeProviderSettings(settings, { loadUserSettings: value });
-              });
-            })
-        );
+        .setDesc(t('settings.loadUserSettings.desc'));
+      addOffOn(userSettingsSetting, () => getClaudeProviderSettings(settingsBag).loadUserSettings, async loadUserSettings => {
+        await context.plugin.applyProviderRuntimeSettings(['claude'], settings => {
+          updateClaudeProviderSettings(settings, { loadUserSettings });
+        });
+      });
 
       // --- Environment ---
 
@@ -186,18 +178,12 @@ export function createClaudeSettingsTabRenderer(
 
       new AccessibleSetting(container).setName(t('settings.experimental')).setHeading();
 
-      new AccessibleSetting(container)
+      const chromeSetting = new AccessibleSetting(container)
         .setName(t('settings.enableChrome.name'))
-        .setDesc(t('settings.enableChrome.desc'))
-        .addToggle((toggle) =>
-          toggle
-            .setValue(claudeSettings.enableChrome)
-            .onChange(async (value) => {
-              await context.plugin.mutateSettings((settings) => {
-                updateClaudeProviderSettings(settings, { enableChrome: value });
-              });
-            })
-        );
+        .setDesc(t('settings.enableChrome.desc'));
+      addOffOn(chromeSetting, () => getClaudeProviderSettings(settingsBag).enableChrome, async enableChrome => {
+        await context.plugin.mutateSettings(settings => { updateClaudeProviderSettings(settings, { enableChrome }); });
+      });
 
       return {
         refresh: () => modelPicker.refresh(),

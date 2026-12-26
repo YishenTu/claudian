@@ -5,6 +5,7 @@ import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createObsidianPlugin, mountSettingTab } from '@test/helpers/ObsidianSettingsHost';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { type BoundFunctions, fireEvent, type queries, within } from '@testing-library/dom';
 import { Platform } from 'obsidian';
 
@@ -37,7 +38,10 @@ const CHOICES: Partial<Record<string, Record<string, TranslationKey>>> = {
   chatViewPlacement: { 'right-sidebar': 'settings.chatViewPlacement.rightSidebar', 'main-tab': 'settings.chatViewPlacement.mainTab' },
   dualPaneSide: { left: 'settings.dualPaneSide.left', right: 'settings.dualPaneSide.right' },
   autoScrollMode: { off: 'settings.autoScrollMode.off', prompt: 'settings.autoScrollMode.prompt', always: 'settings.autoScrollMode.always' },
-  sessionAutoArchiveAfter: { off: 'settings.sessionAutoArchiveAfter.off', '7d': 'settings.sessionAutoArchiveAfter.days7' },
+  enableAutoTitleGeneration: OFF_ON,
+  sessionAutoArchiveProjectSessions: OFF_ON,
+  requireCommandOrControlEnterToSend: OFF_ON,
+  allowPluginAPIActions: OFF_ON,
 };
 
 const cases = [
@@ -78,11 +82,11 @@ describe.each(['persist-failure', 'publish-failure', 'success'] as const)('%s', 
     const dispose = mountSettingTab(tab, container);
     onTestFinished(dispose);
     const choices = CHOICES[key];
-    const role = typeof initial === 'boolean' ? 'switch' : typeof initial === 'number' ? 'slider' : 'combobox';
+    const role = typeof initial === 'number' ? 'slider' : 'combobox';
     const group = () => within(within(container).getByRole('group', { name: t(label) }));
     const input: HTMLElement = choices ? group().getByRole('button', { name: t(choices[String(next)]) })
       : within(container).getByRole(role, { name: t(label) });
-    if (choices || typeof next === 'boolean') fireEvent.click(input);
+    if (choices) fireEvent.click(input);
     else fireEvent.change(input, { target: { value: String(next) } });
     const error = await controlChangeSettled(input).then(() => '', (failure: Error) => failure.message);
     expect(error).toBe(phase === 'persist-failure' ? 'Storage unavailable'
@@ -94,8 +98,8 @@ describe.each(['persist-failure', 'publish-failure', 'success'] as const)('%s', 
     const current = choices ? within(container).getByRole('group', { name: t(label) })
       : within(container).getByRole<HTMLInputElement | HTMLSelectElement>(role, { name: t(label) });
     const shown = choices ? group().getAllByRole('button', { pressed: true }).map(button => button.textContent).join()
-      : typeof initial === 'boolean' ? (current as HTMLInputElement).checked : (current as HTMLInputElement).value;
-    expect(shown).toBe(choices ? t(choices[String(committed)]) : typeof committed === 'number' ? String(committed) : committed);
+      : (current as HTMLInputElement).value;
+    expect(shown).toBe(choices ? t(choices[String(committed)]) : String(committed));
     expect(await axe(current.closest<HTMLElement>('.setting-item')!)).toHaveNoViolations();
   });
 });
@@ -114,7 +118,7 @@ describe('pictures of the committed settings', () => {
   }
   const failSave = async () => { throw new Error('Storage unavailable'); };
 
-  it.each(['persist-failure', 'success'] as const)('lists the keys of the committed send mode after a %s toggle', async phase => {
+  it.each(['persist-failure', 'success'] as const)('lists the keys of the committed send mode after a %s change', async phase => {
     const { ui } = await openSettings({ requireCommandOrControlEnterToSend: false }, phase === 'success' ? undefined : failSave);
     const keys = () => ['send', 'newline', 'steer'].map(action => ui
       .getByText(t(`settings.requireCommandOrControlEnterToSend.${action as 'send' | 'newline' | 'steer'}`))
@@ -122,9 +126,7 @@ describe('pictures of the committed settings', () => {
     const mod = Platform.isMacOS ? 'Cmd' : 'Ctrl';
     const byDefault = ['Enter', 'ShiftEnter', `${mod}Enter`];
     expect(keys()).toEqual(byDefault);
-    const toggle = ui.getByRole('switch', { name: t('settings.requireCommandOrControlEnterToSend.name') });
-    fireEvent.click(toggle);
-    await controlChangeSettled(toggle).catch(() => undefined);
+    await settingChoice(ui, t('settings.requireCommandOrControlEnterToSend.name')).choose(t('common.on')).catch(() => undefined);
     expect(keys()).toEqual(phase === 'success' ? [`${mod}Enter`, 'Enter', `${mod}ShiftEnter`] : byDefault);
   });
 
@@ -156,7 +158,7 @@ describe('pictures of the committed settings', () => {
     expect(comparison(ui, 'Left sidebar', 'Main editor tab', 'Right sidebar')).toEqual(['Left sidebar', 'Main editor tab', '[Right sidebar]']);
     expect(shown('settings.chatViewPlacement.name')).toEqual([true, false]);
     point('settings.autoScrollMode.name');
-    expect(comparison(ui, 'Off', 'Keep latest prompt visible', 'Always follow')).toEqual(['Off', '[Keep latest prompt visible]', 'Always follow']);
+    expect(comparison(ui, 'Off', 'Latest prompt', 'Always follow')).toEqual(['Off', '[Latest prompt]', 'Always follow']);
     expect(shown('settings.autoScrollMode.name')).toEqual([true, false]);
     expect(shown('settings.chatViewPlacement.name')).toEqual([false]);
     point('settings.chatFontScale.name');
@@ -196,7 +198,7 @@ describe('pictures of the committed settings', () => {
     const on = within(zen).getByRole('button', { name: t('common.on') });
     fireEvent.focusIn(on);
     expect(pictured()).toHaveLength(1);
-    fireEvent.focusOut(on, { relatedTarget: ui.getByRole('switch', { name: t('settings.autoTitle.name') }) });
+    fireEvent.focusOut(on, { relatedTarget: within(ui.getByRole('group', { name: t('settings.autoTitle.name') })).getByRole('button', { name: t('common.on') }) });
     expect(pictured()).toEqual([]);
   });
 

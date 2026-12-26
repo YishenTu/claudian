@@ -1181,9 +1181,9 @@
     },
     "autoScrollMode": {
       "name": "Desplazamiento automático durante la transmisión",
-      "desc": "Desplázate hacia arriba para pausar. Con «Seguir siempre», vuelve al final para reanudar el desplazamiento.",
+      "desc": "«Último mensaje» mantiene visible tu último mensaje mientras crece la respuesta. Desplázate hacia arriba para pausar. Con «Seguir siempre», vuelve al final para reanudar el desplazamiento.",
       "off": "Desactivado",
-      "prompt": "Mantener visible tu último mensaje",
+      "prompt": "Último mensaje",
       "always": "Seguir siempre"
     },
     "enableFlavorTexts": {
@@ -1258,10 +1258,6 @@
       "providerFilterLabel": "Filtrar proveedores de modelos",
       "allProviders": "Todos los proveedores ({count})",
       "discover": "Descubrir",
-      "visible": "Visibles: ",
-      "ofDiscovered": " de {count} descubiertos",
-      "oneProvider": " | 1 proveedor",
-      "manyProviders": " | {count} proveedores",
       "loadingModels": "Cargando modelos...",
       "loading": "Cargando...",
       "available": "{count} disponibles",
