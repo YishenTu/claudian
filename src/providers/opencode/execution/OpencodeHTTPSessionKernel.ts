@@ -218,6 +218,7 @@ export class OpencodeHTTPSessionKernel implements OpencodeSessionKernel {
       options.systemPrompt,
     );
     connected.models = await loadOpencodeNativeModels(this.requireClient(), this.controller.signal);
+    if (this.options.config.sessionTools) await client.waitForSessionTools();
   }
 
   async findModel(rawModelId: string): Promise<OpencodeModelLookup> {

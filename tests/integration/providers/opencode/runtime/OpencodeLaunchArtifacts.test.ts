@@ -2,7 +2,6 @@ import * as fs from 'node:fs/promises';
 vi.mock('node:fs/promises', async () => ({ ...await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises') }));
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import {
   buildOpencodeManagedConfig,
@@ -144,14 +143,15 @@ describe('prepareOpencodeLaunchArtifacts', () => {
     await fs.writeFile(path.join(legacyPrompts, 'main.md'), 'Stale instructions\n');
     try {
       const result = await prepareOpencodeLaunchArtifacts({
-        workspaceRoot: root, runtimeEnv: { HOME: root, OPENCODE_DB: ':memory:', OPENCODE_CONFIG_CONTENT: '{"plugins":["user-plugin"]}' },
-        sessionToolsPluginPath: path.join(root, 'plugin.js'),
+        workspaceRoot: root, runtimeEnv: { HOME: root, OPENCODE_DB: ':memory:', OPENCODE_CONFIG_CONTENT: '{"plugins":["user-plugin"],"mcp":{"timeout":{"startup":1},"servers":{"user":{"type":"local"}}}}' },
+        sessionToolServer: { type: 'remote' },
       });
       expect(result.configContent).not.toMatch(/"(prompt|system)"/);
       expect(result.configContent).not.toContain('Stale instructions');
-      expect(JSON.parse(result.configContent).plugins).toEqual([
-        'user-plugin', { package: pathToFileURL(path.join(root, 'plugin.js')).href },
-      ]);
+      expect(JSON.parse(result.configContent)).toMatchObject({
+        plugins: ['user-plugin'],
+        mcp: { timeout: { startup: 1 }, servers: { user: { type: 'local' }, claudian_sessions: { type: 'remote' } } },
+      });
       await expect(fs.access(legacyPrompts)).rejects.toThrow();
     } finally {
       await fs.rm(root, { recursive: true, force: true });

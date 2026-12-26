@@ -146,7 +146,7 @@ The tools are available in main chat and side chat sessions on these providers:
 | Codex | Sessions that got these tools in Claudian 2.3.65 or earlier, and their forks, keep the tools they started with and may lack newer ones. Start a new session to get the current tools. |
 | DeepSeek Harness | |
 | Grok Build | |
-| OpenCode | |
+| OpenCode | Needs OpenCode 2.0.5 or later. OpenCode's own permission rules see each tool with a `claudian_sessions_` prefix, such as `claudian_sessions_claudian_send_message`. |
 | Pi | |
 
 - On providers or threads without the read tool, an @ mention still carries the session id, but the agent cannot read the session.

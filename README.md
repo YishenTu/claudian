@@ -105,7 +105,7 @@ Then enable Claudian in **Settings → Community plugins**.
 ## Privacy
 
 - **What is sent**: your input, attached files, images and tool call outputs go to the provider you choose: Anthropic (Claude), OpenAI (Codex), xAI (Grok), Google (Antigravity), or whichever provider you configure in OpenCode, Pi or DeepSeek Harness. Provider settings and environment variables can change the destination.
-- **No telemetry**: Claudian's network activity is limited to provider work you start, the MCP endpoints and services you configure, and a `127.0.0.1`-only listener for its session tools in OpenCode, DeepSeek and Grok sessions.
+- **No telemetry**: Claudian's network activity is limited to provider work you start, the MCP endpoints and services you configure, and a `127.0.0.1`-only listener for its session tools in Antigravity, Codex, DeepSeek, Grok and OpenCode sessions.
 
 ## Contributing
 

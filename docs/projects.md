@@ -45,7 +45,7 @@ Members are told to use the [cross-session tools](cross-session-messaging.md) wi
 - `claudian_read_session` reads a member. To hand off, delegate or coordinate work, an agent starts a session with `claudian_create_session` or messages an existing one with `claudian_send_message`. Messages must be self-contained, since the recipient cannot see the sender's conversation.
 - A session started with `claudian_create_session` joins the caller's project, unless the agent passes another project's `projectId`. `claudian_list_destinations` with `includeProjects: true` lists the projects. A session outside any project can start one in a project the same way.
 
-On Codex, project listing and choosing a project for a new session need a thread started with the current session tools; older threads lack them.
+Codex sessions that got these tools in an earlier version may be unable to list projects or choose one for a new session. See [Availability](cross-session-messaging.md#availability).
 
 ## Creating a project
 

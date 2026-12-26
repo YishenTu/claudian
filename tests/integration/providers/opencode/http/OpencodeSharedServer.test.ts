@@ -1,19 +1,20 @@
 // @test-ci {"native":true,"inputs":["tests/helpers/providers/opencode/OpencodeNativePeer.cjs"]}
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
-import { createFixture, turn, waitFor } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
+import { ASYNC_WAIT_TIMEOUT_MS, collect } from '@test/helpers/async';
+import { createFixture, turn } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 
 import { type ProviderExecutionEvent, type ProviderExecutionRequest } from '@/core/execution';
 import { normalizeProviderCommandDiscoveryItems } from '@/core/providers/commands/ProviderCommandDiscoveryResult';
 import { ProviderCommandDiscoveryStore } from '@/core/providers/commands/ProviderCommandDiscoveryStore';
+import { SESSION_TOOL_SPECS } from '@/core/session-tools/sessionToolSpecs';
 import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 import { SlashCommandSource } from '@/shared/composer-dropdown/SlashCommandSource';
 
-interface NativeConfig { plugins: Array<{ package: string; options?: Record<string, unknown> }>; agent: Record<string, { prompt: string }> }
+interface NativeConfig { mcp: { servers: Record<string, { url: string; headers: Record<string, string> }> }; plugins: Array<{ package: string; options?: Record<string, unknown> }>; agent: Record<string, { prompt: string }> }
 
 it('prewarms concurrent tab-presence requests without creating native draft sessions', async () => {
   const f = await createFixture();
@@ -364,44 +365,93 @@ it('executes commands added after an existing session connected through the nati
   } finally { await session.dispose(); await f.dispose(); }
 });
 
-it('loads a module plugin folder once per shared server and forwards the native caller to its port', async () => {
+// OpenCode's first model request leaves out a server that is still starting, which is common under WSL.
+it.each([
+  // Native registers the tools 100 ms after it reports the server connected.
+  { outcome: 'connected', marginMs: 100 },
+  { outcome: 'failed', marginMs: 0 },
+])('holds the first prompt until the session tool server has $outcome', async ({ outcome, marginMs }) => {
+  const f = await createFixture();
+  await f.workspace.metadataService.loadCatalog();
+  const hold = `${f.log}.mcp-hold`;
+  writeFileSync(hold, 'unlisted');
+  const session = f.createSession({ sessionTools: unconfiguredSessionTools });
+  const events: ProviderExecutionEvent[] = [];
+  const run = (async () => { for await (const e of session.execute(turn('hold')).events) events.push(e); })();
+  try {
+    await vi.waitFor(() => expect(readFileSync(hold, 'utf8')).toBe('pending'), ASYNC_WAIT_TIMEOUT_MS);
+    // Sessions without the tools share the process and do not wait for them.
+    const peer = f.createSession();
+    expect((await collect(peer.execute(turn('peer')).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+    await peer.dispose();
+    expect(events.some(e => e.type === 'text_delta')).toBe(false);
+    const settledAt = performance.now();
+    writeFileSync(hold, outcome);
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta' })), ASYNC_WAIT_TIMEOUT_MS);
+    expect(performance.now() - settledAt).toBeGreaterThan(marginMs);
+  } finally { await session.dispose(); await run; await f.dispose(); }
+});
+
+it('sends the first prompt once its wait is over even when the status request never answers', async () => {
+  const f = await createFixture();
+  await f.workspace.metadataService.loadCatalog();
+  const control = await f.workspace.serverService.acquire(f.cli, f.root, f.environment);
+  await control.request('/fixture/hold-route', { method: 'POST', body: { route: '/api/mcp' } });
+  const { timeout } = AbortSignal;
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => timeout.call(AbortSignal, ms === 10_000 ? 100 : ms));
+  const session = f.createSession({ sessionTools: unconfiguredSessionTools });
+  const events: ProviderExecutionEvent[] = [];
+  const run = (async () => { for await (const e of session.execute(turn('hold')).events) events.push(e); })();
+  try {
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta' })), ASYNC_WAIT_TIMEOUT_MS);
+  } finally {
+    deadline.mockRestore();
+    await control.request('/fixture/release-route', { method: 'POST', body: { route: '/api/mcp' } });
+    await session.dispose(); await run; await control.dispose(); await f.dispose();
+  }
+});
+
+it('attaches one session tool server per shared process and answers its caller through that caller\'s port', async () => {
   const f = await createFixture();
   await f.workspace.metadataService.loadCatalog();
   const list = vi.fn().mockResolvedValue({ sessions: [{ sessionId: 'target' }] });
   const send = vi.fn().mockResolvedValue({ sessionId: 'target', title: 'Review', provider: 'codex', status: 'queued' });
   const session = f.createSession({ sessionTools: { ...unconfiguredSessionTools, list, send } });
+  const otherList = vi.fn().mockResolvedValue({ sessions: [{ sessionId: 'other' }] });
+  const otherSession = f.createSession({ sessionTools: { ...unconfiguredSessionTools, list: otherList } });
   const control = await f.workspace.serverService.acquire(f.cli, f.root, f.environment);
-  const events: ProviderExecutionEvent[] = [];
-  const run = (async () => { for await (const e of session.execute(turn('hold')).events) events.push(e); })();
+  const start = async (target: typeof session) => {
+    const events: ProviderExecutionEvent[] = [];
+    const done = (async () => { for await (const e of target.execute(turn('hold')).events) events.push(e); })();
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta' })), ASYNC_WAIT_TIMEOUT_MS);
+    return { done };
+  };
+  const { done: run } = await start(session);
+  const { done: otherRun } = await start(otherSession);
   try {
-    await waitFor(() => events.some(e => e.type === 'text_delta'));
-    const { data } = await control.request<{ data: { config: NativeConfig; path: string; url: string; routeId: string } }>('/fixture/config');
-    const configPath = data.path;
-    expect(data.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/call$/);
-    expect(data.routeId).toEqual(expect.any(String));
-    const entry = data.config.plugins.find((p) => p.package.includes('/session-tools'))!;
-    const dir = fileURLToPath(entry.package);
-    expect(path.dirname(dir)).toBe(path.dirname(data.path));
-    expect(JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'))).toEqual({ type: 'module' });
-    expect(existsSync(path.join(dir, 'index.js'))).toBe(true);
-    const call = (sessionID: string) => control.request<{ data: { isError?: boolean; result: { output: string } } }>('/fixture/session-tool', { method: 'POST', body: { tool: 'claudian_list_destinations', args: {}, sessionID } });
-    expect((await call('ses_1')).data).toMatchObject({ specs: [
-      { name: 'claudian_list_destinations', options: { codemode: false } },
-      { name: 'claudian_send_message', options: { codemode: false } },
-      { name: 'claudian_read_session', options: { codemode: false } },
-      { name: 'claudian_list_profiles', options: { codemode: false } },
-      { name: 'claudian_create_session', options: { codemode: false } },
-      { name: 'claudian_list_tasks', options: { codemode: false } },
-      { name: 'claudian_manage_task', options: { codemode: false } },
-    ], result: { output: '{"sessions":[{"sessionId":"target"}]}' } });
+    const { data } = await control.request<{ data: { config: NativeConfig; path: string } }>('/fixture/config');
+    const { url, headers, ...server } = data.config.mcp.servers.claudian_sessions;
+    // Outside Code Mode the model sees the tools directly.
+    expect(server).toEqual({ type: 'remote', codemode: false, oauth: false });
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    const native = async (body: Record<string, unknown>) =>
+      (await control.request<{ data: { isError?: boolean; text?: string; tools?: string[] } }>('/fixture/session-tool', { method: 'POST', body })).data;
+    const call = (sessionID?: string, extra = {}) => native({ tool: 'claudian_list_destinations', args: {}, sessionID, ...extra });
+    expect((await native({ list: true })).tools).toEqual(SESSION_TOOL_SPECS.map(spec => spec.name));
+    expect(await call('ses_1')).toEqual({ isError: false, text: '{"sessions":[{"sessionId":"target"}]}' });
     expect(list).toHaveBeenCalledTimes(1);
-    expect((await call('unknown')).data.isError).toBe(true);
+    expect((await call('unknown')).isError).toBe(true);
+    expect((await call()).isError).toBe(true);
+    expect(await call('ses_2')).toEqual({ isError: false, text: '{"sessions":[{"sessionId":"other"}]}' });
     expect(list).toHaveBeenCalledTimes(1);
-    const aborted = await control.request<{ data: { isError?: boolean; result: { output: string } } }>('/fixture/session-tool', { method: 'POST', body: { tool: 'claudian_list_destinations', args: {}, sessionID: 'ses_1', aborted: true } });
-    expect(aborted.data.isError).toBe(true);
-    expect(list).toHaveBeenCalledTimes(1);
-    const sent = await control.request<{ data: { isError?: boolean; result: { output: string } } }>('/fixture/session-tool', { method: 'POST', body: { tool: 'claudian_send_message', args: { sessionId: 'target', text: 'Hello' }, sessionID: 'ses_1' } });
-    expect(sent.data.result.output).toBe('{"sessionId":"target","title":"Review","provider":"codex","status":"queued"}');
+    // OpenCode cancels an admitted call by closing its request.
+    otherList.mockImplementationOnce((_args: unknown, signal: AbortSignal) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+    }));
+    expect((await call('ses_2', { cancelAfterMs: 200 })).isError).toBe(true);
+    await vi.waitFor(() => expect((otherList.mock.calls[1][1] as AbortSignal).aborted).toBe(true));
+    expect((await native({ tool: 'claudian_send_message', args: { sessionId: 'target', text: 'Hello' }, sessionID: 'ses_1' })).text)
+      .toBe('{"sessionId":"target","title":"Review","provider":"codex","status":"queued"}');
     expect(send).toHaveBeenCalledWith({ sessionId: 'target', text: 'Hello' }, expect.any(AbortSignal));
     const peer = await f.workspace.serverService.acquire(f.cli, f.root, f.environment);
     await peer.dispose();
@@ -410,13 +460,13 @@ it('loads a module plugin folder once per shared server and forwards the native 
     await session.dispose();
     await run;
     expect(signal.aborted).toBe(true);
-    expect((await call('ses_1')).data.isError).toBe(true);
+    expect((await call('ses_1')).isError).toBe(true);
     await control.dispose();
     await f.workspace.dispose?.();
-    expect(existsSync(path.dirname(configPath))).toBe(false);
-    const response = await fetch(data.url, {method:'POST',headers:{'Content-Type':'application/json','X-Claudian-Route':data.routeId},body:JSON.stringify({tool:'claudian_list_destinations',args:{},callerNativeId:'ses_1'})});
+    expect(existsSync(path.dirname(data.path))).toBe(false);
+    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: '{}' });
     expect(response.status).toBe(404);
-  } finally { await session.dispose(); await run; await control.dispose(); await f.dispose(); }
+  } finally { await Promise.all([session.dispose(), otherSession.dispose()]); await run; await otherRun; await control.dispose(); await f.dispose(); }
 });
 
 it('answers a running-server lookup only after a lease has started its server', async () => {

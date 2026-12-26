@@ -146,8 +146,10 @@ describe.skipIf(path.sep === '\\')('OpenCode sessions in a WSL distro', () => {
     // tools reach the host through the Windows PowerShell relay rather than a Linux-unreachable URL.
     expect(launches.length).toBeGreaterThan(0);
     for (const launch of launches) {
-      expect([launch.cwd, launch.env.OPENCODE_DB, launch.env.CLAUDIAN_SESSION_TOOLS_URL]).toEqual([`${root}/vault`, `${root}/home/.local/share/opencode/opencode.db`, undefined]);
-      expect(JSON.parse(launch.env.CLAUDIAN_SESSION_TOOLS_RELAY ?? '{}')).toMatchObject({ command: '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe' });
+      expect([launch.cwd, launch.env.OPENCODE_DB]).toEqual([`${root}/vault`, `${root}/home/.local/share/opencode/opencode.db`]);
+      const server = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT ?? '{}').mcp.servers.claudian_sessions;
+      expect(server).toMatchObject({ type: 'local', codemode: false, environment: { CLAUDIAN_SESSION_TOOL_MODE: 'mcp', CLAUDIAN_SESSION_TOOL_URL: expect.stringMatching(/\/mcp$/) } });
+      expect(server.command[0]).toBe('/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe');
     }
     for (const request of native.requests) expect(request.args).toEqual(expect.arrayContaining(['--distribution', 'Ubuntu', '--cd', `${root}/vault`]));
 

@@ -2,7 +2,7 @@
 
 ## Verification
 
-- Verify changes to the undocumented plugin tool bridge against a real installed `opencode serve` with an isolated database and fake LLM; mocks cannot establish native registration or caller identity.
+- Verify changes to how session tools attach against a real installed `opencode serve` with an isolated database and fake LLM; mocks cannot establish native registration or caller identity. `OpencodeSessionTools.native.test.ts` does this.
 
 ## Native storage and discovery
 
@@ -25,5 +25,5 @@
 - Consumers, including auxiliary sessions, may share a process for a compatible environment and persistent database. Different database bindings require separate processes. Give dynamic system instructions distinct agent definitions so changes cannot affect another session.
 - Steers enter the native session inbox and are accepted only on inbox delivery, after the submitted prompt's own user boundary; the requested run stays open until each admitted steer is delivered or recalled. Interrupts leave undelivered inbox items queued, so any path that ends the run must recall them.
 - OpenCode keeps an admitted prompt even when Stop interrupts it before its turn starts; the cancelled run still announces that prompt's user boundary with its admitted id.
-- Session tools use a module plugin folder in private managed storage; the native tool API requires `codemode: false` for direct tools. Keep the per-process call route outside the server-sharing key. Resolve native callers through kernel ownership, including children; a child must never inherit a later run's tool policy or cancellation lifetime. Auxiliary agents retain their deny-all policy.
+- Each process gets one session-tool MCP server through its inline launch config, with `codemode: false` so the model sees the tools directly. Its calls name the calling session in `_meta["ai.opencode/sessionID"]`; reject a call without it. OpenCode omits a server that starts slowly, so main sessions wait for it before their first prompt. Keep the per-process route outside the server-sharing key. Resolve native callers through kernel ownership, including children; a child must never inherit a later run's tool policy or cancellation lifetime. Auxiliary agents retain their deny-all policy.
 - The background-task list reads OpenCode's experimental job list (`descendants=true`, so a child's own shells are included). Job rows outlive the server that ran them, still `running`, so rows that started before the current server process are dropped. A child session's rows keep that session as their parent, also once its own subagent job has ended.

@@ -8,7 +8,6 @@ import { isRecord } from '@/utils/plainData';
 
 import { opencodeHostPath, opencodeTargetPath } from '../runtime/OpencodeExecutionTarget';
 import { parseOpencodeConfig, resolveOpencodeConfigPath, resolveOpencodePluginReferences, writeIfChanged } from '../runtime/OpencodeLaunchArtifacts';
-import { OPENCODE_SESSION_TOOLS_PLUGIN_SOURCE } from '../runtime/OpencodeSessionToolsPlugin';
 
 /** Writable explicit-config layer; user files are read, never edited. */
 export class OpencodeServerConfig {
@@ -17,7 +16,7 @@ export class OpencodeServerConfig {
   #state: { phase: 'open' | 'disposed' } | { phase: 'watching'; unwatch(): void } = { phase: 'open' };
   private readonly source: string | undefined;
 
-  constructor(readonly file: string, cwd: string, private readonly environment: NodeJS.ProcessEnv, readonly sessionToolsPluginPath?: string, private readonly target?: ExecutionTarget) {
+  constructor(readonly file: string, cwd: string, private readonly environment: NodeJS.ProcessEnv, private readonly target?: ExecutionTarget) {
     this.source = target?.method === 'wsl' && environment.OPENCODE_CONFIG
       ? opencodeHostPath(path.posix.resolve(opencodeTargetPath(cwd, target), environment.OPENCODE_CONFIG.startsWith('~/') ? path.posix.join(environment.HOME!, environment.OPENCODE_CONFIG.slice(2)) : opencodeTargetPath(environment.OPENCODE_CONFIG, target)), target)
       : resolveOpencodeConfigPath(environment.OPENCODE_CONFIG, cwd);
@@ -68,17 +67,11 @@ export class OpencodeServerConfig {
   }
 }
 
-export async function createOpencodeServerConfig(cwd: string, environment: NodeJS.ProcessEnv, sessionTools = false, target?: ExecutionTarget): Promise<OpencodeServerConfig> {
+export async function createOpencodeServerConfig(cwd: string, environment: NodeJS.ProcessEnv, target?: ExecutionTarget): Promise<OpencodeServerConfig> {
   // Explicit config can contain credentials; never copy it into a synced vault.
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-opencode-'));
   try {
-    const pluginPath = sessionTools ? path.join(root, 'session-tools') : undefined;
-    if (pluginPath) {
-      await fs.mkdir(pluginPath);
-      await fs.writeFile(path.join(pluginPath, 'package.json'), JSON.stringify({ type: 'module' }));
-      await fs.writeFile(path.join(pluginPath, 'index.js'), OPENCODE_SESSION_TOOLS_PLUGIN_SOURCE);
-    }
-    return new OpencodeServerConfig(path.join(root, 'config.json'), cwd, environment, pluginPath, target);
+    return new OpencodeServerConfig(path.join(root, 'config.json'), cwd, environment, target);
   } catch (error) { await fs.rm(root, { recursive: true, force: true }); throw error; }
 }
 

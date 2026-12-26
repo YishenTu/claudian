@@ -19,7 +19,7 @@ export function opencodeEnvironment(env: NodeJS.ProcessEnv): Record<string, stri
 export function getOpencodeWSLForwardedEnvironment(env: NodeJS.ProcessEnv, environmentText = ''): WSLForwardedVariable[] {
   return selectWSLForwardedEnvironment({
     env, configured: parseEnvironmentVariables(environmentText),
-    inheritedKeys: [...Object.keys(env).filter(key => /^(?:OPENCODE_|CLAUDIAN_SESSION_TOOLS_)/u.test(key)), 'XDG_DATA_HOME'],
+    inheritedKeys: [...Object.keys(env).filter(key => key.startsWith('OPENCODE_')), 'XDG_DATA_HOME'],
     providerPathVariables: [{ key: 'HOME' }, { key: 'XDG_DATA_HOME' }, { key: 'OPENCODE_DB' }, { key: 'OPENCODE_CONFIG' }],
   });
 }

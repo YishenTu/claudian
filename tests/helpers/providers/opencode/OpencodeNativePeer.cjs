@@ -35,6 +35,16 @@ function readConfig() {
   return { ...base, ...inline, plugins: [...(base.plugins || []), ...(inline.plugins || [])],
     agent: { ...base.agent, ...inline.agent }, agents: { ...base.agents, ...inline.agents } };
 }
+/**
+ * Native lists no servers until it has loaded its configuration, then reports each one as it connects.
+ * @param {import('node:http').ServerResponse} res
+ */
+function replyMCPServers(res) {
+  const hold = env.PROCESS_LOG + '.mcp-hold', status = fs.existsSync(hold) ? fs.readFileSync(hold, 'utf8') : 'connected';
+  if (status === 'unlisted') fs.writeFileSync(hold, 'pending');
+  const names = status === 'unlisted' ? [] : Object.keys(readConfig().mcp?.servers ?? {});
+  res.end(JSON.stringify({ data: names.map(name => ({ name, status: { status } })) }));
+}
 /** @returns {WireObject[]} */
 function readAgents() {
   const config = readConfig();
@@ -296,7 +306,7 @@ const handle = async (req, res, url, body, route) => {
   }
   if (route === '/api/session/global/form/frm_mcp/reply') { mcpAnswer = body.answer; interactions.emit('changed'); emit('form.replied', { sessionID: 'global', id: 'frm_mcp' }); res.writeHead(204).end(); return; }
   if (route === '/api/session/global/form/frm_mcp' && req.method === 'DELETE') { mcpAnswer = 'cancelled'; interactions.emit('changed'); emit('form.cancelled', { sessionID: 'global', id: 'frm_mcp' }); if (cancelRace) await new Promise(resolve => setTimeout(resolve, 30)); res.writeHead(204).end(); return; }
-  if (route === '/api/mcp') { res.end(JSON.stringify({ data: [] })); return; }
+  if (route === '/api/mcp') { replyMCPServers(res); return; }
   if (route === '/api/session' && env.EXPECT_RESUME === '1') { res.writeHead(409).end(); return; }
   if (route === '/api/session' || (route === '/api/session/ses_test' && req.method === 'GET')) { if (body.agent) selectedAgents.push(body.agent); res.end(JSON.stringify({ data: { id: 'ses_test' } })); return; }
   if (route.endsWith('/prompt') && body.delivery === 'steer') {
@@ -796,24 +806,29 @@ const handle = async (req, res, url, body, route) => {
  });
  const fault = routeErrors.get(route);
  if (fault) { res.writeHead(fault.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(fault.body)); return; }
- if (route === '/fixture/config') return reply({ config:config(), path:env.OPENCODE_CONFIG, url:env.CLAUDIAN_SESSION_TOOLS_URL, routeId:env.CLAUDIAN_SESSION_TOOLS_ROUTE_ID });
+ if (route === '/fixture/config') return reply({ config:config(), path:env.OPENCODE_CONFIG });
+ // Native names the calling session in the request metadata of every MCP tool call.
  if (route === '/fixture/session-tool') {
-   const entry = config().plugins?.find(/** @param {WireObject} p */ p => p.package?.includes('/session-tools'));
-   if (!entry) return reply({isError:true,text:'missing plugin'});
-   const plugin = await import(entry.package + '/index.js');
-   /** @typedef {{name: string, options: unknown, execute: (args: WireObject, context: {sessionID: string, signal: AbortSignal}) => Promise<unknown>}} NativeTool */
-   /** @type {NativeTool[]} */
-   const tools = [];
-   const controller = new AbortController();
-   if (body.aborted) controller.abort();
-   await plugin.default.setup({tool:{transform:async (/** @type {(tools: {add: (tool: NativeTool) => void}) => Promise<void>} */ f)=>f({add:d=>tools.push(d)})}});
-   try { return reply({specs:tools.map(t=>({name:t.name,options:t.options})), result:await tools.find(t=>t.name===body.tool)?.execute(body.args,{sessionID:body.sessionID,signal:controller.signal})}); }
-   catch(error) { return reply({isError:true,text:error instanceof Error ? error.message : String(error)}); }
+   const server = config().mcp?.servers?.claudian_sessions;
+   if (!server) return reply({ isError: true, text: 'missing server' });
+   try {
+     const response = await fetch(server.url, {
+       method: 'POST', headers: { 'Content-Type': 'application/json', ...server.headers },
+       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: body.list ? 'tools/list' : 'tools/call', params: body.list ? {} : {
+         name: body.tool, arguments: body.args, ...(body.sessionID ? { _meta: { 'ai.opencode/sessionID': body.sessionID } } : {}),
+       } }),
+       ...(body.cancelAfterMs ? { signal: AbortSignal.timeout(body.cancelAfterMs) } : {}),
+     });
+     if (!response.ok) return reply({ isError: true, text: 'HTTP ' + response.status });
+     const { result } = /** @type {WireObject} */ (await response.json());
+     return reply(body.list ? { tools: result.tools.map((/** @type {WireObject} */ tool) => tool.name) } : { isError: result.isError, text: result.content[0].text });
+   } catch (error) { return reply({ isError: true, text: error instanceof Error ? error.message : String(error) }); }
  }
  if (route === '/fixture/event') { emit(body.type, body.data); res.writeHead(204).end(); return; }
  if (route === '/fixture/disconnect') { for(const f of feeds) f.end(); res.writeHead(204).end(); return; }
  if (route === '/api/session/global/form/form_owned' && req.method==='DELETE') { emit('form.cancelled',{sessionID:'global',id:'form_owned'}); res.writeHead(204).end(); return; }
  // Saved provider credentials live in the native database.
+ if (route === '/api/mcp') return replyMCPServers(res);
  if (route === '/api/model') return reply(env.OPENCODE_DB === ':memory:' ? [{ id:'free', providerID:'opencode', name:'Free', enabled:true, variants:[] }] : [{ id:'chat', providerID:'local', name:env.GENERATION || 'Chat ' + path.basename(env.OPENCODE_DB), enabled:true, variants:[] }]);
  if (route === '/api/form') return reply([...forms.values()]);
  if (route.startsWith('/api/experimental/session/') && route.endsWith('/wait')) return setTimeout(() => { res.writeHead(204).end(); }, 50);

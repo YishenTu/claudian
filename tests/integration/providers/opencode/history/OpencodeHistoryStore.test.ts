@@ -494,12 +494,13 @@ it('keeps a shell report body intact when its command contains a redirection or 
   expect(message.contentBlocks).toEqual([{ type: 'task_notification', content: `\`\`\`sh\n${command}\n\`\`\`\n\n\`\`\`text\na\n\`\`\`` }]);
 });
 
-it('decodes v2 session-message attribution before stripping prompt tags and preserves neutral tool names', () => {
+// Sessions saved before the tools moved to MCP hold the bare name.
+it.each(['claudian_sessions_claudian_send_message', 'claudian_send_message'])('decodes v2 session-message attribution before stripping prompt tags and gives %s its neutral name', rawName => {
   const text = encodeSessionMessage({ from: 'Research', sessionId: 'source', text: 'The result' });
   const messages = mapOpencodeNativeMessages([
     { id: 'user', type: 'user', text: text + '\n\n<linked_content path="note.md" />' },
-    { id: 'assistant', type: 'assistant', content: [{ type: 'tool', id: 'call', name: 'claudian_send_message', state: { status: 'completed', input: {text:'Hello'}, content: [{type:'text',text:'{}'}] } }] },
+    { id: 'assistant', type: 'assistant', content: [{ type: 'tool', id: 'call', name: rawName, state: { status: 'completed', input: {text:'Hello'}, content: [{type:'text',text:'{}'}] } }] },
   ]);
   expect(messages[0]).toMatchObject({content:'The result',sessionMessage:{from:'Research',sessionId:'source'}});
-  expect(messages[1].toolCalls?.[0]).toMatchObject({name:'claudian_send_message',providerPayload:{rawName:'claudian_send_message'}});
+  expect(messages[1].toolCalls?.[0]).toMatchObject({name:'claudian_send_message',providerPayload:{rawName}});
 });
