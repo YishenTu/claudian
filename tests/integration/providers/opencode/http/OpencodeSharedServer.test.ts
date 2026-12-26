@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { ASYNC_WAIT_TIMEOUT_MS } from '@test/helpers/async';
+import { ASYNC_WAIT_TIMEOUT_MS, collect } from '@test/helpers/async';
 import { createFixture, turn, waitFor } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 
@@ -363,6 +363,30 @@ it('executes commands added after an existing session connected through the nati
     expect(events.filter(event => event.type === 'text_delta')).toEqual([expect.objectContaining({ text: 'Command: added' })]);
     expect(f.processes()).toHaveLength(1);
   } finally { await session.dispose(); await f.dispose(); }
+});
+
+// OpenCode's first model request leaves out a server that is still starting, which is common under WSL.
+it.each(['connected', 'failed'])('holds the first prompt until the session tool server has %s', async outcome => {
+  const f = await createFixture();
+  await f.workspace.metadataService.loadCatalog();
+  const hold = `${f.log}.mcp-hold`;
+  writeFileSync(hold, 'unlisted');
+  const session = f.createSession({ sessionTools: unconfiguredSessionTools });
+  const events: ProviderExecutionEvent[] = [];
+  const run = (async () => { for await (const e of session.execute(turn('hold')).events) events.push(e); })();
+  try {
+    await vi.waitFor(() => expect(readFileSync(hold, 'utf8')).toBe('pending'), ASYNC_WAIT_TIMEOUT_MS);
+    // Sessions without the tools share the process and do not wait for them.
+    const peer = f.createSession();
+    expect((await collect(peer.execute(turn('peer')).events)).at(-1)).toMatchObject({ type: 'turn_completed' });
+    await peer.dispose();
+    expect(events.some(e => e.type === 'text_delta')).toBe(false);
+    const settledAt = performance.now();
+    writeFileSync(hold, outcome);
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta' })), ASYNC_WAIT_TIMEOUT_MS);
+    // Native registers the tools 100 ms after it reports the server.
+    expect(performance.now() - settledAt).toBeGreaterThan(100);
+  } finally { await session.dispose(); await run; await f.dispose(); }
 });
 
 it('attaches one session tool server per shared process and answers its caller through that caller\'s port', async () => {

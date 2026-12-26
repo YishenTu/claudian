@@ -35,6 +35,16 @@ function readConfig() {
   return { ...base, ...inline, plugins: [...(base.plugins || []), ...(inline.plugins || [])],
     agent: { ...base.agent, ...inline.agent }, agents: { ...base.agents, ...inline.agents } };
 }
+/**
+ * Native lists no servers until it has loaded its configuration, then reports each one as it connects.
+ * @param {import('node:http').ServerResponse} res
+ */
+function replyMCPServers(res) {
+  const hold = env.PROCESS_LOG + '.mcp-hold', status = fs.existsSync(hold) ? fs.readFileSync(hold, 'utf8') : 'connected';
+  if (status === 'unlisted') fs.writeFileSync(hold, 'pending');
+  const names = status === 'unlisted' ? [] : Object.keys(readConfig().mcp?.servers ?? {});
+  res.end(JSON.stringify({ data: names.map(name => ({ name, status: { status } })) }));
+}
 /** @returns {WireObject[]} */
 function readAgents() {
   const config = readConfig();
@@ -296,7 +306,7 @@ const handle = async (req, res, url, body, route) => {
   }
   if (route === '/api/session/global/form/frm_mcp/reply') { mcpAnswer = body.answer; interactions.emit('changed'); emit('form.replied', { sessionID: 'global', id: 'frm_mcp' }); res.writeHead(204).end(); return; }
   if (route === '/api/session/global/form/frm_mcp' && req.method === 'DELETE') { mcpAnswer = 'cancelled'; interactions.emit('changed'); emit('form.cancelled', { sessionID: 'global', id: 'frm_mcp' }); if (cancelRace) await new Promise(resolve => setTimeout(resolve, 30)); res.writeHead(204).end(); return; }
-  if (route === '/api/mcp') { res.end(JSON.stringify({ data: [] })); return; }
+  if (route === '/api/mcp') { replyMCPServers(res); return; }
   if (route === '/api/session' && env.EXPECT_RESUME === '1') { res.writeHead(409).end(); return; }
   if (route === '/api/session' || (route === '/api/session/ses_test' && req.method === 'GET')) { if (body.agent) selectedAgents.push(body.agent); res.end(JSON.stringify({ data: { id: 'ses_test' } })); return; }
   if (route.endsWith('/prompt') && body.delivery === 'steer') {
@@ -818,6 +828,7 @@ const handle = async (req, res, url, body, route) => {
  if (route === '/fixture/disconnect') { for(const f of feeds) f.end(); res.writeHead(204).end(); return; }
  if (route === '/api/session/global/form/form_owned' && req.method==='DELETE') { emit('form.cancelled',{sessionID:'global',id:'form_owned'}); res.writeHead(204).end(); return; }
  // Saved provider credentials live in the native database.
+ if (route === '/api/mcp') return replyMCPServers(res);
  if (route === '/api/model') return reply(env.OPENCODE_DB === ':memory:' ? [{ id:'free', providerID:'opencode', name:'Free', enabled:true, variants:[] }] : [{ id:'chat', providerID:'local', name:env.GENERATION || 'Chat ' + path.basename(env.OPENCODE_DB), enabled:true, variants:[] }]);
  if (route === '/api/form') return reply([...forms.values()]);
  if (route.startsWith('/api/experimental/session/') && route.endsWith('/wait')) return setTimeout(() => { res.writeHead(204).end(); }, 50);

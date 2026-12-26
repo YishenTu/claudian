@@ -4,6 +4,7 @@ import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { ProviderTransitionFence } from '@/core/providers/metadata/ProviderTransitionFence';
 import { invokeSessionTool, type SessionToolInvocation } from '@/core/session-tools/invokeSessionTool';
 import type { SessionToolEndpoint, SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
+import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMCP';
 import { createWSLSessionToolRelay } from '@/core/session-tools/WSLSessionToolRelay';
 import { toAbortError } from '@/utils/abort';
 import { AsyncDisposal } from '@/utils/AsyncDisposal';
@@ -20,6 +21,8 @@ import { createOpencodeServerConfig, type OpencodeServerConfig } from './Opencod
 type Subscriber = { event: (event: OpencodeHTTPEvent) => void; error: (error: Error) => void; interactive: () => boolean; sessionTools?: (nativeId: string) => SessionToolInvocation | undefined };
 interface Server {
   sessionToolRoute?: SessionToolRoute;
+  /** The one wait for the session tools is over, whatever its outcome. */
+  sessionToolsSettled?: boolean;
   client: OpencodeHTTPClient;
   config: OpencodeServerConfig;
   databasePath: string | null;
@@ -361,6 +364,30 @@ export class OpencodeServerLease {
       // Readiness is best-effort: retain catalog polling for older versions or stalled plugins.
       ownedSignal.throwIfAborted();
     }
+  }
+
+  /**
+   * OpenCode sends a first model request without the tools of a server that has not connected within two seconds,
+   * and the WSL relay can take longer. Best-effort: a failed or stalled server must not block the session.
+   */
+  async waitForSessionTools(): Promise<void> {
+    if (!this.server.sessionToolRoute || this.server.sessionToolsSettled) return;
+    const signal = this.signal();
+    let registeredBy: number | undefined;
+    try {
+      await pollOpencodeUntil(
+        () => this.request<{ data: Array<{ name: string; status: { status: string } }> }>('/api/mcp', { signal }),
+        // Servers are unlisted until OpenCode has loaded its configuration.
+        ({ data }) => {
+          if (!data.some(server => server.name === SESSION_TOOL_MCP_SERVER_NAME && server.status.status !== 'pending')) return false;
+          // Tools register 100 ms after the server connects, and older v2 releases do not wait for that either.
+          registeredBy ??= Date.now() + 250;
+          return Date.now() >= registeredBy;
+        },
+        10_000, signal, 100,
+      );
+    } catch { signal.throwIfAborted(); }
+    this.server.sessionToolsSettled = true;
   }
 
   async subscribe(event: Subscriber['event'], error: Subscriber['error'], interactive: Subscriber['interactive'], sessionTools?: Subscriber['sessionTools']): Promise<void> {
