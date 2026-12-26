@@ -16,9 +16,8 @@ body.theme-light {
   --claudian-paper-raised: #fff;
 }
 
-/* Each consumer falls back to its original theme token or tint when the setting is off. */
-body.claudian-color-blind-friendly,
-.claudian-display-picture-chat--color-blind-colors {
+/* On each window's body while the setting is on. Each consumer falls back to its original theme token or tint without it. */
+.claudian-color-blind-friendly {
   /* Finished tabs and to-dos sit beside the accent, which marks the current tab and in-progress to-dos. */
   --claudian-completed: var(--color-cyan);
   --claudian-success: var(--color-blue);
@@ -28,9 +27,20 @@ body.claudian-color-blind-friendly,
   --claudian-warning-text: var(--claudian-warning);
 }
 
-body.theme-light.claudian-color-blind-friendly {
+body.theme-light.claudian-color-blind-friendly,
+.theme-light .claudian-color-blind-friendly {
   /* Tab badges stay yellow; warning text and icons sit directly on light surfaces and need more contrast. */
   --claudian-warning-text: color-mix(in srgb, var(--claudian-warning) 55%, black);
+}
+
+/* Returns a part of the page to those fallbacks while the setting is on. Resets every token of the palette. */
+.claudian-standard-colors {
+  --claudian-completed: initial;
+  --claudian-success: initial;
+  --claudian-success-rgb: initial;
+  --claudian-warning: initial;
+  --claudian-warning-rgb: initial;
+  --claudian-warning-text: initial;
 }
 
 /* Brand & semantic color tokens */

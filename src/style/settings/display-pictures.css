@@ -223,14 +223,6 @@
   box-shadow: inset 0 0 0 1px var(--text-muted);
 }
 
-/* Without the color-blind palette, even while it is in effect. Its own colors come from variables.css. */
-.claudian-display-picture-chat--standard-colors {
-  --claudian-completed: initial;
-  --claudian-success: initial;
-  --claudian-success-rgb: initial;
-  --claudian-warning: initial;
-}
-
 .claudian-display-picture-tabs > .claudian-display-picture-tab--finished {
   box-shadow: inset 0 0 0 2px var(--claudian-completed, var(--color-green));
 }
@@ -304,6 +296,11 @@
 .claudian-display-picture-bar:nth-child(6) { height: 20%; }
 .claudian-display-picture-bar:nth-child(7) { height: 55%; }
 
+/* Measures the pointer's way across, which a transform cannot take from the chart in percent. */
+.claudian-display-picture-chart--interactive {
+  container-type: inline-size;
+}
+
 /* The pointer rests on the bar it lights up. */
 .claudian-display-picture-chart--interactive > .claudian-display-picture-bar:nth-child(4) {
   background: var(--text-normal);
@@ -312,12 +309,20 @@
 .claudian-display-picture-pointer {
   position: absolute;
   top: 58%;
-  left: 50%;
+  left: 0;
   width: 11px;
   height: 16px;
+  /* Sets it off from the lit bar. The shape is a child's, since it would cut this off too. */
+  filter: drop-shadow(0 0 1px var(--claudian-paper)) drop-shadow(0 0 1px var(--claudian-paper));
+  transform: translateX(50cqw);
+}
+
+.claudian-display-picture-pointer::before {
+  position: absolute;
+  inset: 0;
   background: var(--text-normal);
   clip-path: polygon(0 0, 100% 68%, 58% 70%, 80% 96%, 60% 100%, 40% 74%, 0 92%);
-  filter: drop-shadow(0 0 1px var(--claudian-paper));
+  content: "";
 }
 
 .claudian-display-picture-math {
@@ -554,12 +559,12 @@
 
 /* Lit for the twelfth of the loop the pointer takes to cross a bar. */
 @keyframes claudian-display-hovered {
-  0%, 10% { background: color-mix(in srgb, var(--text-normal) 38%, transparent); }
-  11%, 18% { background: var(--text-normal); }
-  19%, 100% { background: color-mix(in srgb, var(--text-normal) 38%, transparent); }
+  0%, 10% { background-color: color-mix(in srgb, var(--text-normal) 38%, transparent); }
+  11%, 18% { background-color: var(--text-normal); }
+  19%, 100% { background-color: color-mix(in srgb, var(--text-normal) 38%, transparent); }
 }
 
 @keyframes claudian-display-points {
-  0%, 10% { left: 0; }
-  68%, 100% { left: 96%; }
+  0%, 10% { transform: translateX(0); }
+  68%, 100% { transform: translateX(96cqw); }
 }

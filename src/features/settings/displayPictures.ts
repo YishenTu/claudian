@@ -148,7 +148,7 @@ const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => voi
   colorBlindFriendlyColors: (scene, value) => {
     scene.el.addClass('claudian-display-picture--vivid');
     const { chatEl, tabEls } = chatTabs(appWindow(scene), ['1', '2']);
-    chatEl.addClass(`claudian-display-picture-chat--${value ? 'color-blind' : 'standard'}-colors`);
+    chatEl.addClass(value ? 'claudian-color-blind-friendly' : 'claudian-standard-colors');
     tabEls[0].addClass('claudian-display-picture-tab--finished');
     tabEls[1].addClass('claudian-display-picture-tab--asks');
     diff(chatEl);
