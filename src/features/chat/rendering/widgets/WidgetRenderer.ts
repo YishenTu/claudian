@@ -113,6 +113,7 @@ export function renderWidgets(
     if (!wrapper) continue;
     // A live fence's own reading decides its body and whether it closed; the host's may already see a closer.
     const widget = mountWidget(wrapper, code, host(), {
+      surface: 'chat',
       body: live?.body ?? code.textContent ?? '',
       closed: live?.closed ?? fence.closed,
       attributes: fence.attributes,
@@ -156,7 +157,7 @@ export function createNoteWidgetProcessor(app: App, enabled: () => boolean, life
       }
       if (attributes === undefined) return;
       const host = scope.addChild(new WidgetFrameHost(app, el, enabled));
-      mountWidget(wrapper, code, host, { body: source, closed: true, attributes });
+      mountWidget(wrapper, code, host, { surface: 'note', body: source, closed: true, attributes });
       mounted = { attributes, host };
     };
     refresh(fence);
@@ -174,6 +175,7 @@ export function createNoteWidgetProcessor(app: App, enabled: () => boolean, life
 }
 
 interface WidgetContent {
+  surface: 'chat' | 'note';
   body: string;
   closed: boolean;
   attributes: string;
@@ -235,16 +237,18 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     };
     this.#actions = new WidgetActions(this.container, {
       reset,
-      markdown: () => widgetMarkdown(options.attributes, this.#body),
       expanded: open => this.#announceExpanded(open),
-      source: () => {
-        const showSource = this.#source.hidden;
-        this.#source.hidden = !showSource;
-        this.#runtime.element.hidden = showSource;
-        this.#actions.source.setAttribute('aria-pressed', String(showSource));
-      },
+      chat: options.surface === 'chat' ? {
+        markdown: () => widgetMarkdown(options.attributes, this.#body),
+        source: () => {
+          const showSource = this.#source.hidden;
+          this.#source.hidden = !showSource;
+          this.#runtime.element.hidden = showSource;
+          this.#actions.chat?.source.setAttribute('aria-pressed', String(showSource));
+        },
+      } : undefined,
     });
-    this.#actions.copy.disabled = !this.#closed;
+    if (this.#actions.chat) this.#actions.chat.copy.disabled = !this.#closed;
     this.#actions.setReady(false);
     this.#runtime = { phase: 'dormant', element: this.container.createDiv({ cls: 'claudian-widget-frame' }) };
     this.#notice = this.container.createDiv({ cls: 'claudian-widget-error', attr: { role: 'alert' } });
@@ -273,7 +277,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#runtime.element.hidden = false;
     this.#notice.hidden = true;
     this.#actions.toolbar.hidden = false;
-    this.#actions.source.setAttribute('aria-pressed', 'false');
+    this.#actions.chat?.source.setAttribute('aria-pressed', 'false');
     if (!this.#closed) {
       this.container.setAttribute('aria-busy', 'true');
       this.container.createSpan({ cls: 'claudian-widget-generating', text: t('chat.widget.generating') });
@@ -298,7 +302,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     // The source view and its copy control show the fence as it is now.
     this.#code.setText(body);
     if (closed) {
-      this.#actions.copy.disabled = false;
+      if (this.#actions.chat) this.#actions.chat.copy.disabled = false;
       this.container.querySelector('.claudian-widget-generating')?.remove();
       this.container.removeAttribute('aria-busy');
       void highlightCode(this.#code);
@@ -380,7 +384,10 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#host.point(this, false);
     this.#runtime = next;
     previous.replaceWith(next.element);
-    if (focused) this.#actions.source.focus({ preventScroll: true });
+    if (focused) {
+      const target = this.#actions.chat?.source ?? this.#actions.toolbar.querySelector<HTMLButtonElement>('button:enabled');
+      target?.focus({ preventScroll: true });
+    }
   }
 
   #load(theme: WidgetTheme): void {

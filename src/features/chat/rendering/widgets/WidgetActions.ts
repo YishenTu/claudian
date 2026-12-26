@@ -12,27 +12,28 @@ function iconButton(parent: HTMLElement, label: string, icon: string, action?: (
 
 export class WidgetActions {
   readonly toolbar: HTMLElement;
-  readonly source: HTMLButtonElement;
-  readonly copy: HTMLButtonElement;
+  readonly chat?: { source: HTMLButtonElement; copy: HTMLButtonElement };
   readonly #reset: HTMLButtonElement;
 
   constructor(container: HTMLElement, actions: {
-    markdown: () => string;
-    source: () => void;
+    chat?: { markdown: () => string; source: () => void };
     reset: () => void;
     expanded: (open: boolean) => void;
   }) {
     const toolbar = this.toolbar = container.createDiv({ cls: 'claudian-widget-toolbar' });
     this.#reset = iconButton(toolbar, t('chat.widget.reset'), 'rotate-ccw', actions.reset);
-    this.source = iconButton(toolbar, t('chat.widget.showSource'), 'code-2', actions.source);
-    this.source.setAttribute('aria-pressed', 'false');
-    const label = t('chat.widget.copyForNote');
-    this.copy = iconButton(toolbar, label, 'clipboard-copy');
-    const feedback = (copied: boolean) => {
-      this.copy.setAttribute('aria-label', copied ? t('chat.codeBlock.copied') : label);
-      setIcon(this.copy, copied ? 'check' : 'clipboard-copy');
-    };
-    bindCopyFeedback(this.copy, actions.markdown, () => feedback(true), () => feedback(false));
+    if (actions.chat) {
+      const source = iconButton(toolbar, t('chat.widget.showSource'), 'code-2', actions.chat.source);
+      source.setAttribute('aria-pressed', 'false');
+      const label = t('chat.widget.copyForNote');
+      const copy = iconButton(toolbar, label, 'clipboard-copy');
+      const feedback = (copied: boolean) => {
+        copy.setAttribute('aria-label', copied ? t('chat.codeBlock.copied') : label);
+        setIcon(copy, copied ? 'check' : 'clipboard-copy');
+      };
+      bindCopyFeedback(copy, actions.chat.markdown, () => feedback(true), () => feedback(false));
+      this.chat = { source, copy };
+    }
     // The top layer enlarges the existing frame without reparenting it or running its scripts again.
     if (typeof container.showPopover === 'function') {
       // Outside the view scope Obsidian can suppress native dismissal but still deliver the key.

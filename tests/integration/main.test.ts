@@ -337,6 +337,8 @@ describe('ClaudianPlugin', () => {
       });
       const frame = within(el).getByTitle<HTMLIFrameElement>('My chart');
       expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+      const controls = within(el).getAllByRole('button').map(button => button.getAttribute('aria-label'));
+      expect(controls).toEqual(['Reset widget', ...(typeof el.showPopover === 'function' ? ['Expand widget'] : [])]);
       const post = vi.spyOn(frame.contentWindow!, 'postMessage');
       window.dispatchEvent(new MessageEvent('message', {
         source: frame.contentWindow, data: { claudianWidget: 1, type: 'ready' },
