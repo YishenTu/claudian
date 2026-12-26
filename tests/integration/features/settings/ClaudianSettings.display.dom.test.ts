@@ -497,7 +497,7 @@ it('updates title eligibility from real provider catalogs after selection and ca
 
 it('omits title guidance while automatic titles are disabled', async () => {
   const h = await createSettings();
-  expect(within(h.container).getByRole('switch', { name: t('settings.autoTitle.name') })).toBeDefined();
+  expect(within(h.container).getByRole('group', { name: t('settings.autoTitle.name') })).toBeDefined();
   expect(within(h.container).queryByRole('status')).toBeNull();
 });
 
@@ -531,17 +531,25 @@ it.each([
   expect(await within(h.container).findByText(expected)).toBeDefined();
 });
 
-it('titles each provider tab with its own icon, keeping the provider name as its accessible name', async () => {
-  const h = await createSettings();
+it('shows each provider under its icon and name, and says which one is open and which are enabled', async () => {
+  const h = await createSettings({ settingsProvider: 'claude', providerConfigs: { codex: { enabled: false } } });
   fireEvent.click(within(h.container).getByRole('button', { name: t('settings.tabs.providers') }));
+  const tab = (name: string) => within(h.container).getByRole('button', { name });
   for (const [name, providerId] of [['Claude Code', 'claude'], ['Codex', 'codex']] as const) {
-    const tab = within(h.container).getByRole('button', { name });
-    expect(tab.textContent).toBe('');
-    const icon = tab.querySelector('svg.claudian-provider-icon');
+    expect(within(tab(name)).getByText(name)).toBeDefined();
+    const icon = tab(name).querySelector('svg.claudian-provider-icon');
     expect(icon?.getAttribute('data-provider')).toBe(providerId);
     expect(icon?.getAttribute('viewBox')).toBe(ProviderRegistry.getChatUIConfig(providerId).getProviderIcon?.()?.viewBox);
   }
-  expect(await axe(h.container.querySelector('.claudian-settings-provider-tabs')!)).toHaveNoViolations();
+  const state = (name: string) => [tab(name).getAttribute('aria-pressed'), tab(name).getAttribute('aria-description')];
+  expect([state('Claude Code'), state('Codex')]).toEqual([['true', t('common.on')], ['false', t('common.off')]]);
+  fireEvent.click(tab('Codex'));
+  const enable = await within(h.container).findByRole('button', { name: 'Enable codex' });
+  expect([state('Claude Code'), state('Codex')]).toEqual([['false', t('common.on')], ['true', t('common.off')]]);
+  fireEvent.click(enable);
+  await controlChangeSettled(enable);
+  expect(state('Codex')).toEqual(['true', t('common.on')]);
+  expect(await axe(tab('Codex').parentElement!)).toHaveNoViolations();
 });
 
 it('updates a disabled provider surface from its committed enablement notification', async () => {

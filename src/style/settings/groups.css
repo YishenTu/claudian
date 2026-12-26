@@ -1,34 +1,4 @@
 /* Shared settings hierarchy; provider controls keep their existing behavior. */
-.claudian-settings .claudian-settings-group {
-  min-width: 0;
-  container-type: inline-size;
-  margin: 0 0 var(--size-4-5);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-l);
-  background: transparent;
-}
-
-.claudian-settings .claudian-settings-group > .setting-item-heading {
-  margin: 0;
-  padding: var(--size-4-4);
-  border: 0;
-  border-bottom: 1px solid var(--background-modifier-border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.claudian-settings .claudian-settings-group > .setting-item-heading .setting-item-name {
-  margin: 0;
-  font-size: var(--font-ui-medium);
-  font-weight: var(--font-semibold);
-}
-
-.claudian-settings-group-body {
-  min-width: 0;
-  padding: var(--size-4-4);
-}
-
-.claudian-settings .claudian-settings-group .setting-item:not(.setting-item-heading),
 :is(.claudian-agent-skill-modal, .claudian-env-snippet-modal) .setting-item {
   margin: 0;
   padding: var(--size-4-3) 0;
@@ -37,16 +7,8 @@
   background: transparent;
 }
 
-.claudian-settings .claudian-settings-group .setting-item::before {
+.claudian-settings .claudian-settings-page .setting-item::before {
   content: none;
-}
-
-.claudian-settings .claudian-settings-group-body > .setting-item:first-child {
-  padding-top: 0;
-}
-
-.claudian-settings .claudian-settings-group-body > .setting-item:last-child {
-  padding-bottom: 0;
 }
 
 .claudian-settings .setting-item-name,
@@ -66,24 +28,9 @@
   color: var(--text-muted);
 }
 
-/* Existing named subgroups retain outlines, without filled nested panels. */
-.claudian-settings :is(
-  .claudian-provider-model-picker-selected,
-  .claudian-provider-model-picker-catalog,
-  .claudian-env-snippets-container
-) {
-  min-width: 0;
-  margin-top: var(--size-4-3);
-  padding: var(--size-4-3);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  background: transparent;
-}
-
 .claudian-settings :is(
   .claudian-snippet-label,
   .claudian-provider-model-picker-selected-label,
-  .claudian-provider-model-picker-catalog-summary,
   .claudian-provider-model-picker-catalog-title
 ) {
   font-size: var(--font-ui-small);
@@ -93,27 +40,16 @@
   color: var(--text-normal);
 }
 
-.claudian-settings :is(
-  .claudian-sp-header,
-  .claudian-snippet-header
-) {
+.claudian-settings .claudian-sp-header {
   margin: 0 0 var(--size-4-3);
   padding: 0;
   gap: var(--size-4-3);
 }
 
-.claudian-settings .claudian-provider-model-picker-summary {
-  padding-inline: 0;
-}
-
 .claudian-settings :is(
   .claudian-sp-item,
   .claudian-sp-empty-state,
-  .claudian-snippet-item,
-  .claudian-provider-model-picker-selected-row,
-  .claudian-provider-model-picker-list,
-  .claudian-provider-model-picker-row,
-  .claudian-provider-model-picker-row:hover
+  .claudian-snippet-item
 ),
 .claudian-settings :is(
   .claudian-sp-item,
@@ -122,14 +58,10 @@
   background: transparent;
 }
 
-.claudian-settings :is(.claudian-sp-item, .claudian-snippet-item) {
+.claudian-settings .claudian-sp-item {
   padding: var(--size-4-3);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
-}
-
-.claudian-settings .claudian-cli-installation {
-  margin: 0;
 }
 
 .claudian-settings .claudian-cli-installation-enablement .setting-item {
@@ -203,40 +135,31 @@
   width: 100%;
 }
 
-/* DeepSeek additional preset rows: YAML source and the read-only preset they extend. */
-.claudian-settings .claudian-deepseek-preset-plugins textarea {
-  font-family: var(--font-monospace);
-  font-size: var(--font-ui-smaller);
-  resize: vertical;
-  max-height: 480px;
-}
-
+/* DeepSeek additional preset rows, and the read-only preset they extend. */
 .claudian-settings .claudian-deepseek-preset-plugins-error {
   margin-top: var(--size-4-1);
   color: var(--text-error);
   font-size: var(--font-ui-smaller);
 }
 
-.claudian-settings .claudian-deepseek-preset-preview > summary {
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-  cursor: pointer;
+.claudian-deepseek-preset-preview[open] {
+  padding-bottom: 14px;
 }
 
 .claudian-settings .claudian-deepseek-preset-preview > pre {
-  max-height: 320px;
-  margin: var(--size-4-2) 0 0;
+  max-height: 480px;
+  margin: 0;
+  padding: 10px;
   overflow: auto;
+  border: 1px solid var(--claudian-field-border);
+  border-radius: 7px;
+  background: var(--claudian-field);
+  line-height: 1.5;
   font-size: var(--font-ui-smaller);
   user-select: text;
 }
 
-/* Installation cards stand on their own above the named provider groups. */
-.claudian-settings .claudian-settings-provider-content > .claudian-cli-installation-container {
-  margin-bottom: var(--size-4-5);
-}
-
-/* Disabled providers keep the installation card; their named groups collapse until enabled. */
+/* Disabled providers keep the installation; their named groups collapse until enabled. */
 .claudian-settings .claudian-settings-provider-content--disabled > .claudian-settings-group {
   display: none;
 }

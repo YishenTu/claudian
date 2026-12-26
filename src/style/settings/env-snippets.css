@@ -1,15 +1,13 @@
-/* Environment Snippets Styles */
+/* Environment snippets */
 .claudian-env-snippets-container {
-  margin-top: 16px;
+  padding: 10px 0;
 }
 
 .claudian-snippet-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
-  margin-top: 16px;
-  padding: 0 12px;
+  min-height: 32px;
 }
 
 .claudian-snippet-label {
@@ -18,63 +16,26 @@
   font-weight: var(--font-medium);
 }
 
-/* Empty state doubles as the save action; specificity beats the settings button reset. */
-.claudian-settings .claudian-env-snippets-container button.claudian-snippet-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--size-4-2);
-  width: 100%;
-  height: auto;
-  padding: var(--size-4-3);
-  border-radius: var(--radius-m);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-/* The border must survive every interaction state, or the settings reset drops it and shifts layout. */
-.claudian-settings .claudian-env-snippets-container button.claudian-snippet-empty,
-.claudian-settings .claudian-env-snippets-container button.claudian-snippet-empty:is(:hover, :focus-visible, :active) {
-  border: 1px dashed var(--background-modifier-border);
-}
-
-.claudian-settings .claudian-env-snippets-container button.claudian-snippet-empty:is(:hover, :focus-visible) {
-  border-color: var(--interactive-accent);
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-.claudian-snippet-empty-icon {
-  display: inline-flex;
-}
-
-.claudian-snippet-empty-icon svg {
-  width: 14px;
-  height: 14px;
+/* Icons end at the card's inner edge; their hover area reaches past it. */
+.claudian-env-snippets-container .claudian-settings-action-btn:last-child {
+  margin-inline-end: -7px;
 }
 
 .claudian-snippet-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
 }
 
 .claudian-snippet-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px;
-  background: var(--background-secondary);
-  border-radius: 6px;
-  transition: background-color 0.2s;
+  padding: 10px 0;
+  border-top: 1px solid var(--claudian-ink-line);
 }
 
-.claudian-snippet-item:hover {
-  background: var(--background-modifier-hover);
+.claudian-snippet-item:last-child {
+  padding-bottom: 0;
 }
 
 .claudian-snippet-info {
@@ -83,13 +44,14 @@
 }
 
 .claudian-snippet-name {
-  font-weight: 600;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
   word-break: break-word;
 }
 
 .claudian-snippet-description {
-  font-size: 13px;
+  font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
 
@@ -102,8 +64,8 @@
 
 /* Env Snippet Modal */
 .claudian-env-snippet-modal .modal-content {
-  max-width: 550px;
   width: 550px;
+  max-width: 100%;
   padding: 16px;
 }
 
@@ -138,9 +100,6 @@
 .claudian-env-snippet-control textarea {
   width: 100%;
   min-width: 100%;
-  font-family: var(--font-monospace);
-  font-size: 12px;
-  resize: vertical;
 }
 
 .claudian-snippet-buttons {

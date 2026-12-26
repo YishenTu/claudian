@@ -1,9 +1,6 @@
 /* CLI installation summary and manual path override. */
 .claudian-cli-installation {
-  margin: 12px 0 20px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-  overflow: hidden;
+  margin: 0;
 }
 
 .claudian-cli-installation button.claudian-cli-installation-header {
@@ -25,7 +22,8 @@
 
 .claudian-cli-installation button.claudian-cli-installation-header:focus-visible {
   outline: 2px solid var(--interactive-accent);
-  outline-offset: -3px;
+  outline-offset: 5px;
+  border-radius: 4px;
 }
 
 .claudian-cli-installation button.claudian-cli-installation-header:disabled,
@@ -46,7 +44,7 @@
   height: auto;
   gap: 14px;
   align-items: center;
-  padding: 16px;
+  padding: 0;
   text-align: left;
   white-space: normal;
 }
@@ -60,7 +58,7 @@
 .claudian-cli-installation-icon {
   position: relative;
   display: flex;
-  flex: 0 0 40px;
+  flex: 0 0 32px;
   height: 40px;
   align-items: center;
   justify-content: center;
@@ -81,7 +79,7 @@
   bottom: -2px;
   width: 11px;
   height: 11px;
-  border: 2px solid var(--background-primary);
+  border: 2px solid var(--claudian-settings-surface);
   border-radius: 50%;
   background: var(--text-faint);
 }
@@ -108,7 +106,9 @@
   gap: 4px 10px;
   align-items: baseline;
   color: var(--text-normal);
+  font-size: 17px;
   font-weight: var(--font-semibold);
+  line-height: 1.3;
 }
 
 .claudian-cli-installation-version {
@@ -120,7 +120,6 @@
 
 .claudian-cli-installation-location {
   display: flex;
-  padding-inline: var(--size-4-4);
   min-width: 0;
   flex-wrap: wrap;
   gap: 3px 8px;
@@ -138,17 +137,25 @@
 
 .claudian-cli-installation-chevron {
   flex-shrink: 0;
-  font-size: 22px;
+  width: 7px;
+  height: 7px;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+[aria-expanded="true"] > .claudian-cli-installation-chevron {
+  transform: rotate(45deg);
 }
 
 .claudian-cli-installation-heading {
   display: flex;
+  gap: 16px;
   align-items: center;
 }
 
 .claudian-cli-installation-enablement {
   flex-shrink: 0;
-  padding-right: 16px;
 }
 
 .claudian-cli-installation-enablement .setting-item {
@@ -172,21 +179,22 @@
 .claudian-cli-installation-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 0;
+  gap: 6px;
+  padding: 12px 0 0 46px;
 }
 
 .claudian-cli-installation-body[hidden] {
   display: none;
 }
 
-.claudian-settings .claudian-cli-installation-body > .setting-item {
+.claudian-settings .claudian-settings-page .claudian-cli-installation-body > .setting-item.setting-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  min-height: 0;
   margin: 0;
-  padding: var(--size-4-4);
-  border-top: 1px solid var(--background-modifier-border);
+  padding: 10px 0 0;
+  border: 0;
 }
 
 .claudian-settings .claudian-cli-installation-body > .setting-item::before {
@@ -203,46 +211,8 @@
   min-width: 0;
 }
 
-.claudian-cli-installation-body .claudian-settings-cli-path-input {
-  min-width: 0;
-  height: 36px;
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-modifier-form-field);
-  box-shadow: none;
-  color: var(--text-normal);
-  font: inherit;
-}
-
-.claudian-cli-installation-body .claudian-settings-cli-path-input:hover {
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-modifier-form-field);
-  box-shadow: none;
-}
-
-.claudian-cli-installation-body .claudian-settings-cli-path-input:focus {
-  border-color: var(--interactive-accent);
-  outline: none;
-  background: var(--background-modifier-form-field);
-  box-shadow: none;
-}
-
-.claudian-cli-installation-body .claudian-settings-cli-path-input::placeholder {
-  color: var(--text-muted);
-}
-
-.claudian-cli-installation-body .claudian-settings-cli-path-input:disabled {
-  color: var(--text-faint);
-  cursor: default;
-}
-
-.claudian-cli-installation-body .claudian-settings-cli-path-input.claudian-input-error,
-.claudian-cli-installation-body .claudian-settings-cli-path-input.claudian-input-error:hover,
-.claudian-cli-installation-body .claudian-settings-cli-path-input.claudian-input-error:focus {
-  border-color: var(--text-error);
-}
-
 .claudian-cli-installation-details {
-  margin: calc(-1 * var(--size-4-2)) var(--size-4-4) var(--size-4-4);
+  margin: 0;
 }
 
 .claudian-cli-installation-details > p {
@@ -255,5 +225,5 @@
 
 .claudian-cli-installation-body .claudian-cli-path-validation {
   grid-column: 1 / -1;
-  margin: 0 var(--size-4-4) var(--size-4-4);
+  margin: 0;
 }

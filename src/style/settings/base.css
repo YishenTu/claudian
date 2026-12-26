@@ -6,6 +6,18 @@
   --no-tooltip: true;
 }
 
+/* Opaque, so the page stays readable over translucent themes. */
+.claudian-settings {
+  --claudian-settings-surface: #232323;
+  --claudian-settings-raised: #333;
+  --claudian-settings-card: color-mix(in srgb, var(--text-normal) 5%, var(--claudian-settings-surface));
+}
+
+.theme-light .claudian-settings {
+  --claudian-settings-surface: #fff;
+  --claudian-settings-raised: #fff;
+}
+
 /* ── Settings tab navigation: dividers standing behind the open page ── */
 
 .claudian-settings .claudian-settings-tabs {
@@ -22,7 +34,7 @@
   padding: 0 18px 2px;
   border: 0;
   border-radius: 8px 8px 0 0;
-  background: color-mix(in srgb, var(--text-normal) 7%, var(--claudian-paper));
+  background: color-mix(in srgb, var(--text-normal) 7%, var(--claudian-settings-surface));
   box-shadow: none;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -37,7 +49,7 @@
 .setting-item.claudian-settings button.claudian-settings-tab--active,
 .setting-item.claudian-settings button.claudian-settings-tab--active:is(:hover, :focus, :focus-visible, :active) {
   height: 38px;
-  background: var(--claudian-paper);
+  background: var(--claudian-settings-surface);
   color: var(--text-normal);
   font-weight: var(--font-semibold);
 }
@@ -47,8 +59,7 @@
   box-sizing: border-box;
   padding: 20px 24px 24px;
   border-radius: 12px;
-  /* Opaque, so it stays readable over translucent themes. */
-  background: var(--claudian-paper);
+  background: var(--claudian-settings-surface);
 }
 
 .claudian-settings-tab-content--active {
@@ -82,25 +93,6 @@
 .claudian-settings button.claudian-settings-provider-tab--active {
   color: var(--text-normal);
   background: transparent;
-}
-
-/* Icon tabs: each icon in its provider's logo colour, dimmed until hovered, focused or selected. */
-.claudian-settings button.claudian-settings-provider-tab--icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 10px;
-}
-
-.claudian-settings-provider-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--claudian-provider-logo);
-  opacity: 0.55;
-}
-
-.claudian-settings button.claudian-settings-provider-tab:is(:hover, :focus-visible, .claudian-settings-provider-tab--active) .claudian-settings-provider-icon {
-  opacity: 1;
 }
 
 .claudian-settings-provider-content {
@@ -188,25 +180,17 @@
   margin-bottom: 0.5em;
 }
 
+/* These stand between groups instead of following a field. */
+.claudian-setting-validation.claudian-provider-model-warning {
+  margin: 14px 0 0;
+}
+
 .claudian-setting-validation-error {
   color: var(--text-error);
 }
 
 .claudian-setting-validation-warning {
   color: var(--claudian-warning-text, var(--text-warning));
-}
-
-.claudian-settings-cli-path-input {
-  width: 100%;
-}
-
-.claudian-settings-cli-path-input.claudian-input-error {
-  border-color: var(--text-error);
-}
-
-/* Media folder input width */
-.claudian-settings-media-input {
-  width: 200px;
 }
 
 /* ── Shared settings panel layout (used by command, skill, and provider agent settings) ── */
@@ -281,13 +265,4 @@
   gap: 4px;
   margin-left: 16px;
   flex-shrink: 0;
-}
-
-/* Focus lives on the native switch input; keep the host's visible toggle ring. */
-.claudian-setting-toggle:focus-within {
-  outline: var(--toggle-s-border-width) solid var(--background-modifier-border-focus);
-}
-
-.modal .claudian-setting-toggle:focus-within {
-  outline-width: var(--toggle-border-width);
 }

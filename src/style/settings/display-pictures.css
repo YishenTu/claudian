@@ -49,7 +49,7 @@
   min-width: 0;
   padding: 10px 12px;
   border-radius: 12px 12px 12px 3px;
-  background: var(--claudian-paper);
+  background: var(--claudian-settings-surface);
 }
 
 .theme-dark .claudian-display-picture-bubble {
@@ -91,7 +91,7 @@
   flex-direction: column;
   min-width: 0;
   padding: 10px;
-  background: var(--claudian-paper);
+  background: var(--claudian-settings-surface);
 }
 
 .theme-dark .claudian-display-picture-chat,
@@ -194,7 +194,7 @@
 
 .claudian-display-picture-zen > .claudian-display-picture-composer {
   width: 100%;
-  background: var(--claudian-paper);
+  background: var(--claudian-settings-surface);
 }
 
 .theme-dark .claudian-display-picture-zen > .claudian-display-picture-composer {
@@ -247,7 +247,7 @@
   min-width: 0;
   padding: 10px 13px;
   overflow: hidden;
-  background: var(--claudian-paper);
+  background: var(--claudian-settings-surface);
 }
 
 /* Fixed sizes: a history of 39px, a prompt of 22px and a reply of 159px, seen through 78px. */
@@ -313,7 +313,7 @@
   width: 11px;
   height: 16px;
   /* Sets it off from the lit bar. The shape is a child's, since it would cut this off too. */
-  filter: drop-shadow(0 0 1px var(--claudian-paper)) drop-shadow(0 0 1px var(--claudian-paper));
+  filter: drop-shadow(0 0 1px var(--claudian-settings-surface)) drop-shadow(0 0 1px var(--claudian-settings-surface));
   transform: translateX(50cqw);
 }
 

@@ -4,6 +4,7 @@ import { axe } from '@test/helpers/accessibility';
 import { deferred } from '@test/helpers/async';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import spawn from 'cross-spawn';
@@ -47,9 +48,9 @@ it('persists Windows WSL controls and inspects Linux CLI paths through the selec
     const current = () => getClaudeProviderSettings(fixture.settings);
     const durable = async () => getClaudeProviderSettings(await fixture.settingsStorage.load());
 
-    const method = within(container).getByRole('combobox', { name: 'Installation method' });
+    const method = settingChoice(within(container), 'Installation method');
     expect(within(container).queryByRole('textbox', { name: 'WSL distro override' })).toBeNull();
-    fireEvent.change(method, { target: { value: 'wsl' } });
+    void method.choose('WSL');
     await waitFor(() => expect(current().installationMethod).toBe('wsl'));
     expect((await durable()).installationMethod).toBe('wsl');
     const distro = await within(container).findByRole('textbox', { name: 'WSL distro override' });
@@ -92,7 +93,7 @@ it('persists Windows WSL controls and inspects Linux CLI paths through the selec
     expect((await durable()).cliPathsByHost[key]).toBe(cli);
 
     fireEvent.input(distro, { target: { value: '' } });
-    fireEvent.change(method, { target: { value: 'native-windows' } });
+    void method.choose('Native Windows');
     await waitFor(() => expect(current().installationMethod).toBe('native-windows'));
     expect((await durable()).installationMethod).toBe('native-windows');
     expect((await durable()).wslDistroOverride).toBe('');

@@ -1,12 +1,14 @@
 import * as fs from 'fs';
-import { type DropdownComponent, Notice, Setting } from 'obsidian';
+import { Notice } from 'obsidian';
 import * as path from 'path';
 
 import { isWindowsStyleCLIReference, normalizeConfiguredCLIPath } from '@/core/process/cliPath';
-import { type InstallationSettings, normalizeInstallationMethod } from '@/core/providers/settings/InstallationSettings';
+import type { InstallationSettings } from '@/core/providers/settings/InstallationSettings';
 import type { ProviderId, SettingsTextEdits } from '@/core/providers/types';
 import { SettingsPostCommitError } from '@/core/types/settings';
 import { t } from '@/i18n/i18n';
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addCommittedChoices } from '@/shared/settings/ChoiceSetting';
 import { stripSurroundingQuotes } from '@/utils/strings';
 
 interface ExecutionTargetSettingsOptions {
@@ -23,12 +25,10 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
   if (process.platform !== 'win32') return () => {};
   const { container, getValue, textEdits } = options;
   const key = `distro:${options.providerId}`;
-  let method: DropdownComponent;
   let distroInput: HTMLInputElement;
   const refresh = () => {
     const settings = getValue();
     const isWSL = settings.installationMethod === 'wsl';
-    method.setValue(settings.installationMethod);
     distroInput.value = textEdits.getText(key)?.value ?? settings.wslDistroOverride;
     distroSetting.settingEl.toggleClass('claudian-hidden', !isWSL);
     distroInput.disabled = !isWSL;
@@ -57,19 +57,14 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
     }
   };
   const saveDistro = () => { void commit(); };
-  new Setting(container)
+  const methodSetting = new AccessibleSetting(container)
     .setName(t('settings.executionTarget.installationMethod.name'))
-    .setDesc(t('settings.executionTarget.installationMethod.desc', { provider: options.providerName }))
-    .addDropdown(dropdown => {
-      method = dropdown;
-      dropdown.selectEl.setAttribute('aria-label', t('settings.executionTarget.installationMethod.name'));
-      dropdown
-        .addOption('native-windows', t('settings.executionTarget.installationMethod.nativeWindows'))
-        .addOption('wsl', t('settings.executionTarget.installationMethod.wsl'))
-        .setValue(getValue().installationMethod)
-        .onChange(value => commit(normalizeInstallationMethod(value)));
-    });
-  const distroSetting = new Setting(container)
+    .setDesc(t('settings.executionTarget.installationMethod.desc', { provider: options.providerName }));
+  addCommittedChoices(methodSetting, [
+    ['native-windows', t('settings.executionTarget.installationMethod.nativeWindows')],
+    ['wsl', t('settings.executionTarget.installationMethod.wsl')],
+  ], () => getValue().installationMethod, commit);
+  const distroSetting = new AccessibleSetting(container)
     .setName(t('settings.executionTarget.wslDistroOverride.name'))
     .setDesc(t('settings.executionTarget.wslDistroOverride.desc'));
   distroSetting.addText(text => {

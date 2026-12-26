@@ -1,3 +1,4 @@
+import { t } from '@/i18n/i18n';
 import type { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { bindCommittedControl } from '@/shared/settings/CommittedControl';
 
@@ -5,7 +6,7 @@ let nextNameId = 0;
 
 /**
  * Shows a setting's few values side by side instead of in a menu. These are buttons rather than radios: arrow keys
- * would commit every value they pass, and some values act at once, such as archiving sessions.
+ * would commit every value they pass, and some values restart a provider.
  */
 export function addCommittedChoices<T extends string | boolean>(
   setting: AccessibleSetting,
@@ -16,22 +17,57 @@ export function addCommittedChoices<T extends string | boolean>(
 ): void {
   const { controlEl, nameEl, settingEl } = setting;
   settingEl.addClass('claudian-setting-choices');
-  // Two short choices fit beside the name.
-  settingEl.toggleClass('claudian-setting-choices--below', options.length > 2);
+  const fitsBesideName = options.length <= 2 && options.every(([, label]) => label.length <= 12);
+  settingEl.toggleClass('claudian-setting-choices--below', !fitsBesideName);
   nameEl.id ||= `claudian-choice-name-${++nextNameId}`;
   controlEl.setAttribute('role', 'group');
   controlEl.setAttribute('aria-labelledby', nameEl.id);
   const buttons = new Map<T, HTMLButtonElement>();
   let change: (value: T) => Promise<void> = async () => {};
+  // The newest choice, which can be ahead of the committed one while it saves.
+  let shown: T;
+  const show = (value: T): void => {
+    shown = value;
+    buttons.forEach((button, option) => button.setAttribute('aria-pressed', String(option === value)));
+  };
   for (const [value, label] of options) {
     setting.addButton((button) => {
-      button.setButtonText(label).onClick(() => change(value));
+      button.setButtonText(label).onClick(() => {
+        if (value === shown) return;
+        show(value);
+        return change(value);
+      });
       button.buttonEl.type = 'button';
+      button.buttonEl.toggleClass('claudian-setting-choice--off', value === false);
       buttons.set(value, button.buttonEl);
     });
   }
   bindCommittedControl<T>({
-    setValue: value => buttons.forEach((button, option) => button.setAttribute('aria-pressed', String(option === value))),
+    setValue: show,
     onChange: (callback) => { change = callback; },
   }, getValue, save, onChanged);
+}
+
+/** Lists a setting's fixed values in a menu. `src/features/settings/AGENTS.md` says when to prefer one over buttons. */
+export function addCommittedMenu<T extends string>(
+  setting: AccessibleSetting,
+  options: ReadonlyArray<readonly [value: T, label: string]>,
+  getValue: () => T,
+  save: (value: T) => Promise<void>,
+): void {
+  setting.addDropdown((dropdown) => {
+    for (const [value, label] of options) dropdown.addOption(value, label);
+    bindCommittedControl<string>(dropdown, getValue, value => save(value as T));
+  });
+}
+
+export const offOnChoices = () => [[false, t('common.off')], [true, t('common.on')]] as const;
+
+export function addOffOn(
+  setting: AccessibleSetting,
+  getValue: () => boolean,
+  save: (value: boolean) => Promise<void>,
+  onChanged?: () => void,
+): void {
+  addCommittedChoices(setting, offOnChoices(), getValue, save, onChanged);
 }

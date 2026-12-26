@@ -1181,9 +1181,9 @@
     },
     "autoScrollMode": {
       "name": "Auto-scroll during streaming",
-      "desc": "Scroll up to pause. With “Always follow” selected, return to the bottom to resume.",
+      "desc": "“Latest prompt” keeps your last message in view while the reply grows. Scroll up to pause. With “Always follow” selected, return to the bottom to resume.",
       "off": "Off",
-      "prompt": "Keep latest prompt visible",
+      "prompt": "Latest prompt",
       "always": "Always follow"
     },
     "enableFlavorTexts": {
@@ -1258,10 +1258,6 @@
       "providerFilterLabel": "Filter model providers",
       "allProviders": "All providers ({count})",
       "discover": "Discover",
-      "visible": "Visible: ",
-      "ofDiscovered": " of {count} discovered",
-      "oneProvider": " | 1 provider",
-      "manyProviders": " | {count} providers",
       "loadingModels": "Loading models...",
       "loading": "Loading...",
       "available": "{count} available",

@@ -9,9 +9,9 @@ import { dirname, join } from 'node:path';
 
 import { axe } from '@test/helpers/accessibility';
 import { deferred } from '@test/helpers/async';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createSettingsTextEdits, mountProviderSettings } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
@@ -221,73 +221,66 @@ describe('DeepSeekSettingsTab', () => {
     }
   });
 
-  it('persists the code-mode preference from its accessibly named switch', async () => {
+  it('persists the code-mode preference from its accessibly named choice', async () => {
     const { host, container, ui } = await render();
-    const toggle = ui.getByRole('switch', { name: 'Enable code mode' }) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
+    const codeMode = settingChoice(ui, 'Enable code mode');
+    expect(codeMode.value).toBe('Off');
 
-    fireEvent.click(toggle);
-    await waitFor(() => expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(true));
-    fireEvent.click(toggle);
-    await waitFor(() => expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(false));
+    await codeMode.choose('On');
+    expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(true);
+    await codeMode.choose('Off');
+    expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(false);
     expect(host.runProviderExecutionTransition).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it('restores the committed code-mode state after a rejected save and permits retry', async () => {
     const { host, persist, container, ui } = await render();
-    const toggle = ui.getByRole('switch', { name: 'Enable code mode' }) as HTMLInputElement;
+    const codeMode = settingChoice(ui, 'Enable code mode');
     persist.mockRejectedValueOnce(new Error('Settings write failed'));
 
-    fireEvent.click(toggle);
-    await expect(controlChangeSettled(toggle)).rejects.toThrow('Settings write failed');
+    await expect(codeMode.choose('On')).rejects.toThrow('Settings write failed');
 
     expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(false);
-    expect(toggle.checked).toBe(false);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(codeMode.value).toBe('Off');
     expect(persist).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(toggle);
-    await controlChangeSettled(toggle);
+    await codeMode.choose('On');
     expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(true);
-    expect(toggle.checked).toBe(true);
+    expect(codeMode.value).toBe('On');
     expect(persist).toHaveBeenCalledTimes(2);
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it('keeps a later code-mode choice while an earlier save is pending', async () => {
     const { host, persist, ui } = await render();
-    const toggle = ui.getByRole('switch', { name: 'Enable code mode' }) as HTMLInputElement;
+    const codeMode = settingChoice(ui, 'Enable code mode');
     let entered!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; });
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     persist.mockImplementationOnce(async () => { entered(); await held; });
 
-    fireEvent.click(toggle);
-    const first = controlChangeSettled(toggle);
+    const first = codeMode.choose('On');
     await started;
-    fireEvent.click(toggle);
-    const latest = controlChangeSettled(toggle);
+    const latest = codeMode.choose('Off');
     release();
     await Promise.all([first, latest]);
 
     expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(false);
-    expect(toggle.checked).toBe(false);
+    expect(codeMode.value).toBe('Off');
     expect(persist).toHaveBeenCalledTimes(2);
   });
 
   it('keeps a durably saved code-mode choice when later publication fails', async () => {
     const { host, persist, publish, ui } = await render();
-    const toggle = ui.getByRole('switch', { name: 'Enable code mode' }) as HTMLInputElement;
+    const codeMode = settingChoice(ui, 'Enable code mode');
     publish.mockRejectedValueOnce(new Error('Publication failed'));
 
-    fireEvent.click(toggle);
-    await expect(controlChangeSettled(toggle)).rejects.toThrow('post-commit publication failed');
+    await expect(codeMode.choose('On')).rejects.toThrow('post-commit publication failed');
 
     expect(getDeepSeekProviderSettings(host.settings).codeMode).toBe(true);
-    expect(toggle.checked).toBe(true);
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(codeMode.value).toBe('On');
     expect(persist).toHaveBeenCalledTimes(1);
   });
 
@@ -395,14 +388,14 @@ describe('DeepSeekSettingsTab', () => {
       createDeepSeekSettingsTabRenderer({ cliResolver: new DeepSeekCLIResolver(), modelCatalog }),
       host, { notifyProviderModelOptionsChanged: notify },
     );
-    const first = claude.ui.getByRole<HTMLInputElement>('switch', { name: 'Enable Claude Code' });
-    const second = deep.ui.getByRole<HTMLInputElement>('switch', { name: 'Enable DeepSeek Harness' });
-    fireEvent.click(first);
+    const first = settingChoice(claude.ui, 'Enable Claude Code');
+    const second = settingChoice(deep.ui, 'Enable DeepSeek Harness');
+    const firstSettled = first.choose('Off');
     await started.promise;
-    fireEvent.click(second);
+    const secondSettled = second.choose('Off');
     written.resolve();
-    await Promise.all([controlChangeSettled(first), controlChangeSettled(second)]);
-    expect([first.checked, second.checked]).toEqual([false, true]);
+    await Promise.all([firstSettled, secondSettled]);
+    expect([first.value, second.value]).toEqual(['Off', 'On']);
     const warning = deep.ui.getByText(t('settings.providerEnablement.lastProviderWarning'));
     expect(warning.classList.contains('claudian-hidden')).toBe(false);
     expect(notify).toHaveBeenCalledWith('deepseek');
@@ -410,19 +403,19 @@ describe('DeepSeekSettingsTab', () => {
 
   it('commits enablement inside the DeepSeek execution transition', async () => {
     const { host, transitions, mutationsInsideTransition, context, ui } = await render(false);
-    const toggle = ui.getByRole('switch', { name: 'Enable DeepSeek Harness' }) as HTMLInputElement;
+    const enablement = settingChoice(ui, 'Enable DeepSeek Harness');
 
-    fireEvent.click(toggle);
-    await waitFor(() => expect(getDeepSeekProviderSettings(host.settings).enabled).toBe(true));
+    await enablement.choose('On');
+    expect(getDeepSeekProviderSettings(host.settings).enabled).toBe(true);
     expect(transitions).toEqual([['deepseek']]);
     expect(mutationsInsideTransition.length).toBeGreaterThan(0);
     expect(mutationsInsideTransition.every(Boolean)).toBe(true);
-    await waitFor(() => expect(context.notifyProviderModelOptionsChanged).toHaveBeenCalledWith('deepseek'));
-    expect(toggle.checked).toBe(true);
+    expect(context.notifyProviderModelOptionsChanged).toHaveBeenCalledWith('deepseek');
+    expect(enablement.value).toBe('On');
 
     host.settings.providerConfigs.claude = { ...host.settings.providerConfigs.claude, enabled: false };
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.checked).toBe(true));
+    await enablement.choose('Off');
+    expect(enablement.value).toBe('On');
     expect(getDeepSeekProviderSettings(host.settings).enabled).toBe(true);
     expect(transitions).toEqual([['deepseek']]);
   });

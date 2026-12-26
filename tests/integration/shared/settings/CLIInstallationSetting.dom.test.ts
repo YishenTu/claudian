@@ -2,9 +2,9 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { fireEvent, isInaccessible, waitFor, within } from '@testing-library/dom';
 
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
@@ -79,9 +79,7 @@ describe('CLI installation feedback', () => {
       onChange: value => { enabled = value; },
     } });
     const ui = within(container);
-    const toggle = ui.getByRole('switch', { name: 'Enable Test' });
-    fireEvent.click(toggle);
-    await controlChangeSettled(toggle);
+    await settingChoice(ui, 'Enable Test').choose('On');
     expect(enabled).toBe(true);
     expect(ui.getByRole('button', { name: 'Test CLI installation' }).getAttribute('aria-expanded')).toBe('false');
     expect(ui.queryByRole('textbox')).toBeNull();

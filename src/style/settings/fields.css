@@ -1,0 +1,116 @@
+/* One look for every field, menu and button beside a field, in settings and in the dialogs settings opens. The class is doubled to outrank themes. */
+.claudian-fields {
+  /* Settings fields sit on a card and show the page through; dialogs have no cards. */
+  --claudian-field: var(--claudian-settings-surface, color-mix(in srgb, var(--text-normal) 5%, transparent));
+  --claudian-field-border: color-mix(in srgb, var(--text-normal) 16%, transparent);
+}
+
+.claudian-fields.claudian-fields :is(input[type="text"], input[type="search"], textarea, .claudian-excluded-tags):is(*, :hover, :focus, :active) {
+  box-sizing: border-box;
+  border: 1px solid var(--claudian-field-border);
+  border-radius: 7px;
+  outline: none;
+  background: var(--claudian-field);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  transition: none;
+}
+
+.claudian-fields.claudian-fields :is(input[type="text"], input[type="search"]) {
+  height: 32px;
+  padding: 0 10px;
+}
+
+.claudian-fields.claudian-fields :is(select.dropdown, button.claudian-field-button):is(*, :hover, :focus, :active) {
+  box-sizing: border-box;
+  height: 32px;
+  border: 1px solid var(--claudian-field-border);
+  border-radius: 7px;
+  outline: none;
+  background-color: var(--claudian-field);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-normal);
+  cursor: pointer;
+}
+
+.claudian-fields.claudian-fields select.dropdown {
+  padding: 0 28px 0 10px;
+  text-align: start;
+  text-align-last: start;
+}
+
+.claudian-fields.claudian-fields button.claudian-field-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+}
+
+.claudian-field-button svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* Longer text wraps in a field as wide as its row. */
+.claudian-fields.claudian-fields textarea {
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.claudian-fields textarea {
+  min-height: 72px;
+  max-height: 480px;
+}
+
+.claudian-fields.claudian-fields .claudian-excluded-tags {
+  min-height: 32px;
+  padding: 4px;
+}
+
+.claudian-fields.claudian-fields :is(input[type="text"], input[type="search"], textarea, select.dropdown, button.claudian-field-button, .claudian-excluded-tags):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text-normal) 26%, transparent);
+}
+
+.claudian-fields.claudian-fields :is(input[type="text"]:focus, input[type="search"]:focus, textarea:focus, select.dropdown:focus-visible, button.claudian-field-button:focus-visible, .claudian-excluded-tags:focus-within) {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+
+.claudian-fields.claudian-fields :is(input[type="text"], input[type="search"], textarea)::placeholder {
+  color: var(--text-faint);
+}
+
+.claudian-fields.claudian-fields :is(input[type="text"], input[type="search"], textarea, select.dropdown, button.claudian-field-button):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.claudian-fields.claudian-fields input[type="text"].claudian-input-error:is(*, :hover, :focus) {
+  border-color: var(--text-error);
+}
+
+.claudian-fields.claudian-fields input[type="text"].claudian-input-error:focus {
+  box-shadow: 0 0 0 1px var(--text-error);
+}
+
+/* Paths, variables and code. */
+.claudian-fields.claudian-fields :is(
+  input[type="text"].claudian-settings-cli-path-input,
+  textarea.claudian-settings-env-textarea,
+  textarea.claudian-agent-skill-instructions,
+  .claudian-deepseek-preset-plugins textarea,
+  .claudian-env-snippet-control textarea
+) {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-settings-cli-path-input {
+  width: 100%;
+}

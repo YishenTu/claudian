@@ -2,7 +2,7 @@ import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCo
 import type { ProviderSettingsTabRendererContext } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
-import { bindCommittedControl } from '@/shared/settings/CommittedControl';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import {
   type ProviderModelEnablementWarningOptions,
   renderLastEnabledProviderWarning,
@@ -17,7 +17,7 @@ export interface ProviderEnablementSettingOptions {
   onChange: (enabled: boolean) => Promise<void> | void;
 }
 
-/** The installation card hosts the toggle. Its warnings sit below the card even when it is collapsed. */
+/** The installation card hosts the choice. Its warnings sit below the card even when it is collapsed. */
 export function createProviderEnablement(
   container: HTMLElement,
   context: ProviderSettingsTabRendererContext,
@@ -52,12 +52,8 @@ export function createProviderEnablement(
 export function renderProviderEnablementSetting(
   options: ProviderEnablementSettingOptions,
 ): void {
-  new AccessibleSetting(options.container)
+  const setting = new AccessibleSetting(options.container)
     .setName(options.name)
-    .setDesc(options.description)
-    .addToggle((component) => {
-      bindCommittedControl(component, options.getValue, async (enabled) => {
-        await options.onChange(enabled);
-      });
-    });
+    .setDesc(options.description);
+  addOffOn(setting, options.getValue, async enabled => { await options.onChange(enabled); });
 }

@@ -6,6 +6,7 @@ import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
 import { createCodexWorkspaceHarness } from '@test/helpers/providers/codex/CodexWorkspaceHarness';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
+import { settingChoice } from '@test/helpers/settingChoices';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import * as fs from 'fs';
@@ -61,10 +62,7 @@ function cliInput(container: HTMLElement) {
   return within(container).getByRole<HTMLInputElement>('textbox', { name: 'Codex CLI path' });
 }
 async function toggle(container: HTMLElement, name: string, checked: boolean) {
-  const input = within(container).getByRole<HTMLInputElement>('switch', { name });
-  fireEvent.change(input, { target: { checked } });
-  await controlChangeSettled(input);
-  return input;
+  await settingChoice(within(container), name).choose(checked ? 'On' : 'Off');
 }
 function commitText(input: HTMLInputElement, value: string) {
   fireEvent.input(input, { target: { value } });
@@ -138,25 +136,34 @@ it('persists response selectors through the complete settings surface', async ()
   expect(within(h.container).getByRole('heading', { name: 'Models' })).toBeDefined();
   expect(within(h.container).getByRole('heading', { name: 'Responses' })).toBeDefined();
   expect(within(h.container).getByRole('heading', { name: 'Safety' })).toBeDefined();
-  expect(within(h.container).queryByRole('combobox', { name: 'Installation method' })).toBeNull();
+  expect(within(h.container).queryByRole('group', { name: 'Installation method' })).toBeNull();
   expect(within(h.container).queryByRole('textbox', { name: 'WSL distro override' })).toBeNull();
-  const forbidden = h.container.createEl('select', { attr: { 'aria-label': 'Installation method' } });
-  expect(within(h.container).getByRole('combobox', { name: 'Installation method' })).toBe(forbidden);
+  const forbidden = h.container.createDiv({ attr: { role: 'group', 'aria-label': 'Installation method' } });
+  expect(within(h.container).getByRole('group', { name: 'Installation method' })).toBe(forbidden);
   forbidden.remove();
   expect(within(h.container).queryByText('Custom models')).toBeNull();
   for (const [name, key, initial, values] of [
-    ['Response style', 'responseStyle', 'pragmatic', [['Friendly', 'friendly'], ['Neutral', 'none'], ['Pragmatic', 'pragmatic']]],
-    ['Response verbosity', 'responseVerbosity', 'default', [['Low', 'low'], ['Medium', 'medium'], ['High', 'high'], ['Default', 'default']]],
+    ['Response style', 'responseStyle', 'Pragmatic', [['Friendly', 'friendly'], ['Neutral', 'none'], ['Pragmatic', 'pragmatic']]],
+    ['Response verbosity', 'responseVerbosity', 'Default', [['Low', 'low'], ['Medium', 'medium'], ['High', 'high'], ['Default', 'default']]],
+    ['Reasoning summary', 'reasoningSummary', 'Detailed', [['Off', 'none'], ['Auto', 'auto'], ['Concise', 'concise'], ['Detailed', 'detailed']]],
   ] as const) {
-    const select = within(h.container).getByRole<HTMLSelectElement>('combobox', { name });
-    expect(select.value).toBe(initial);
+    const menu = within(h.container).getByRole<HTMLSelectElement>('combobox', { name });
+    const shown = () => menu.selectedOptions[0].textContent;
+    expect(shown()).toBe(initial);
     for (const [label, value] of values) {
-      const option = within(select).getByRole<HTMLOptionElement>('option', { name: label });
-      fireEvent.change(select, { target: { value: option.value } });
-      await controlChangeSettled(select);
+      fireEvent.change(menu, { target: { value: within(menu).getByRole<HTMLOptionElement>('option', { name: label }).value } });
+      await controlChangeSettled(menu);
+      expect(shown()).toBe(label);
       expect(getCodexProviderSettings(h.saves.at(-1)!)[key]).toBe(value);
       expect(getCodexProviderSettings(await h.settingsStorage.load())[key]).toBe(value);
     }
+  }
+  const sandbox = settingChoice(within(h.container), 'Sandbox');
+  expect(sandbox.value).toBe('Workspace write');
+  for (const [label, value] of [['Read only', 'read-only'], ['Workspace write', 'workspace-write']] as const) {
+    await sandbox.choose(label);
+    expect(sandbox.value).toBe(label);
+    expect(getCodexProviderSettings(await h.settingsStorage.load()).safeMode).toBe(value);
   }
   expect(h.settings.providerConfigs.codex).not.toHaveProperty('customModels');
   expect((await axe(h.container)).violations).toEqual([]);
@@ -169,7 +176,7 @@ it('offers an Ultra-only model without a separate Ultra switch', async () => {
     serviceTiers: [], defaultServiceTier: null, inputModalities: ['text'], isDefault: true,
   }], visibleModels: ['ultra-only'] });
   expect(within(h.container).getAllByText('Ultra Only').length).toBeGreaterThan(0);
-  expect(within(h.container).queryByRole('switch', { name: 'Enable ultra effort' })).toBeNull();
+  expect(within(h.container).queryByRole('group', { name: 'Enable ultra effort' })).toBeNull();
   expect(codexChatUIConfig.getModelOptions(h.settings)).toEqual([expect.objectContaining({ value: 'openai-codex/ultra-only' })]);
   expect(within(h.container).queryByText('Requires Ultra effort to be enabled')).toBeNull();
 });
@@ -205,11 +212,10 @@ it.each([false, true])('resynchronizes enablement after a failed transition (com
     if (committed) await transition(ids, mutate);
     throw new Error('enablement transition failed');
   });
-  const input = within(h.container).getByRole<HTMLInputElement>('switch', { name: 'Enable Codex' });
-  fireEvent.change(input, { target: { checked: false } });
-  await expect(controlChangeSettled(input)).rejects.toThrow('enablement transition failed');
+  const enablement = settingChoice(within(h.container), 'Enable Codex');
+  await expect(enablement.choose('Off')).rejects.toThrow('enablement transition failed');
   expect(getCodexProviderSettings(h.settings).enabled).toBe(!committed);
-  expect(input.checked).toBe(!committed);
+  expect(enablement.value).toBe(committed ? 'Off' : 'On');
   expect(h.notify).not.toHaveBeenCalled();
 });
 

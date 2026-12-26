@@ -3,9 +3,9 @@
 
 
 import { axe } from '@test/helpers/accessibility';
-import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createCodexWorkspaceHarness } from '@test/helpers/providers/codex/CodexWorkspaceHarness';
 import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
+import { INSTALLATION_METHODS, settingChoice } from '@test/helpers/settingChoices';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 
@@ -52,15 +52,14 @@ it.each([
     plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged() {},
   });
   if (control) controls.push(control);
-  const select = within(container).getByRole<HTMLSelectElement>('combobox', { name: 'Installation method' });
+  const method = settingChoice(within(container), 'Installation method');
   const distro = within(container).getByPlaceholderText('Ubuntu') as HTMLInputElement;
   const cliCard = container.querySelector<HTMLElement>('.claudian-cli-installation')!;
   fireEvent.click(within(cliCard).getByRole('button', { name: 'Codex CLI installation' }));
   const cli = within(cliCard).getByRole('textbox', { name: 'Codex CLI path' }) as HTMLInputElement;
-  expect(select.value).toBe(initial);
+  expect(method.value).toBe(INSTALLATION_METHODS[initial]);
   vi.mocked(Notice).mockClear();
-  fireEvent.change(select, { target: { value: requested } });
-  await controlChangeSettled(select);
+  await method.choose(INSTALLATION_METHODS[requested]);
   expect(vi.mocked(Notice).mock.calls.map(([message]) => message)).toEqual({
     accepted: [],
     rejected: ['Could not save the launch settings. Try again.'],
@@ -68,7 +67,7 @@ it.each([
   }[outcome]);
   const expected = outcome === 'rejected' ? initial : requested;
   expect(getCodexProviderSettings(settings).installationMethod).toBe(expected);
-  expect(select.value).toBe(expected);
+  expect(method.value).toBe(INSTALLATION_METHODS[expected]);
   expect(distro.disabled).toBe(expected !== 'wsl');
   expect(cli.placeholder).toBe(expected === 'wsl' ? 'codex' : 'C:\\Users\\you\\AppData\\Roaming\\npm\\codex.exe');
   fireEvent.input(cli, { target: { value: '/missing/linux/codex' } });
