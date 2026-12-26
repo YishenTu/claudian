@@ -78,7 +78,7 @@ In Obsidian, open **Settings → Community plugins → Browse**, then install an
 
 <br>
 
-Use the Node.js version in `.node-version` and the Bun version in `package.json`. Run this in your vault's `.obsidian/plugins` folder, then enable Claudian in **Community plugins**:
+In your vault's `.obsidian/plugins` folder:
 
 ```bash
 git clone https://github.com/YishenTu/claudian.git realclaudian
