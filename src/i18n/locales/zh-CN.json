@@ -689,6 +689,24 @@
       "tomorrowDate": "明天，{date}",
       "when": "{day} {time}",
       "once": "一次",
+      "interval": "间隔",
+      "daily": "每天",
+      "everyHour": "每小时",
+      "everyHours": {
+        "one": "每 {count} 小时",
+        "few": "每 {count} 小时",
+        "other": "每 {count} 小时"
+      },
+      "everyMinute": "每分钟",
+      "everyMinutes": {
+        "one": "每 {count} 分钟",
+        "few": "每 {count} 分钟",
+        "other": "每 {count} 分钟"
+      },
+      "timeBetween": "运行间隔",
+      "shorterInterval": "缩短间隔",
+      "longerInterval": "延长间隔",
+      "changeUnit": "{unit}，更改单位",
       "repeat": "重复",
       "everyDay": "每天",
       "weekdays": "工作日",

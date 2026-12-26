@@ -347,7 +347,6 @@
   flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   height: 26px;
   padding: 0;
   border: 0;
@@ -368,7 +367,7 @@
   background: var(--background-modifier-hover);
 }
 
-.claudian-letter :is(.claudian-letter-mode, .claudian-letter-repeat) svg {
+.claudian-letter .claudian-letter-repeat svg {
   display: block;
   width: 13px;
   height: 13px;
@@ -434,6 +433,80 @@
   color: var(--text-on-accent);
 }
 
+.claudian-letter-interval {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 38px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: 500;
+}
+
+.claudian-letter .claudian-letter-interval-button,
+.claudian-letter .claudian-letter-interval-button:is(:hover, :focus, :active) {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.claudian-letter .claudian-letter-interval-button:hover:enabled {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.claudian-letter .claudian-letter-interval-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.claudian-letter .claudian-letter-interval-unit,
+.claudian-letter .claudian-letter-interval-unit:is(:hover, :focus, :active) {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: auto;
+  padding: 0 6px;
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-letter-interval-unit svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.claudian-letter-interval input[type="number"],
+.claudian-letter-interval input[type="number"]:is(:hover, :focus) {
+  box-sizing: border-box;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  padding: 0 4px;
+  appearance: textfield;
+  border: 0;
+  border-radius: 5px;
+  background: var(--background-modifier-form-field);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.claudian-letter-interval input::-webkit-inner-spin-button {
+  display: none;
+}
+
 .claudian-letter-next {
   color: var(--text-normal);
   font-weight: 500;
@@ -463,6 +536,40 @@
   min-width: 0;
 }
 
+/* The sliders of interactive widgets, in the popover's accent color. */
+@media (forced-colors: none) {
+  .claudian-letter-popover-row input[type="range"] {
+    height: 24px;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .claudian-letter-popover-row input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(to right, var(--interactive-accent) var(--claudian-slider-fill, 0%), var(--background-modifier-border-hover) var(--claudian-slider-fill, 0%));
+  }
+
+  .claudian-letter-popover-row input[type="range"]::-webkit-slider-thumb,
+  .claudian-letter-popover-row input[type="range"]:is(:hover, :focus, :active)::-webkit-slider-thumb {
+    --edge: 0 0 0 0.5px rgb(0 0 0 / 18%), 0 1px 4px rgb(0 0 0 / 28%);
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
+    appearance: none;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: var(--edge);
+    transition: box-shadow 140ms ease;
+  }
+
+  .claudian-letter-popover-row input[type="range"]:hover::-webkit-slider-thumb {
+    box-shadow: var(--edge), 0 0 0 6px color-mix(in srgb, var(--text-normal) 14%, transparent);
+  }
+}
+
 .claudian-letter-popover-row--date {
   justify-content: space-between;
   padding-top: 8px;
@@ -485,7 +592,7 @@
   font-weight: 500;
 }
 
-.claudian-letter-popover-row input:focus-visible {
+.claudian-letter-popover :is(input, .claudian-letter-interval-button):focus-visible {
   outline: 2px solid var(--interactive-accent);
 }
 

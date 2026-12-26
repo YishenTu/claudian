@@ -571,16 +571,19 @@ describe('scheduled prompt letter', () => {
     const weekday = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long' });
     const day = (name: string) => popover.getByRole('button', { name });
     const when = () => letter().getByRole('button', { name: /^Send / }).textContent;
-    fireEvent.click(day('Repeat'));
-    expect(day('Repeat').getAttribute('aria-pressed')).toBe('true');
+    const all = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    fireEvent.click(day('Daily'));
+    expect(day('Daily').getAttribute('aria-pressed')).toBe('true');
     expect(popover.queryByLabelText('Date')).toBeNull();
+    // Every day, until days are taken off.
+    expect(when()).toBe('Every day at 09:00');
+    for (const name of all) if (name !== weekday(1)) fireEvent.click(day(name));
     expect(when()).toBe(`Every ${weekday(1)} at 09:00`);
     expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
     // Its only day stays chosen.
     fireEvent.click(day(weekday(1)));
     expect(day(weekday(1)).getAttribute('aria-pressed')).toBe('true');
 
-    const all = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     const choose = (names: string[]) => {
       for (const name of all) if (day(name).getAttribute('aria-pressed') === 'false') fireEvent.click(day(name));
       for (const name of all) if (!names.includes(name)) fireEvent.click(day(name));
@@ -618,22 +621,75 @@ describe('scheduled prompt letter', () => {
     await edit(view, { ...summarize, at: onDay(20, 9) });
     fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
-    fireEvent.click(popover.getByRole('button', { name: 'Repeat' }));
-    const weekday = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long' });
-    fireEvent.click(popover.getByRole('button', { name: weekday(19) }));
+    fireEvent.click(popover.getByRole('button', { name: 'Daily' }));
     expect(await save(view)).toMatchObject({ at: onDay(20, 9) });
   });
 
-  it('adds an earlier day of this week to a task that starts within it', async () => {
+  it('repeats every few hours or minutes from the next run', async () => {
     const view = await createView();
-    // An agent may give seconds, which a repeating task does not keep.
-    await edit(view, { ...summarize, at: new Date(Date.parse(onDay(3, 9)) + 30_000).toISOString() });
+    await edit(view, summarize);
     fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
-    fireEvent.click(popover.getByRole('button', { name: 'Repeat' }));
-    const weekday = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long' });
-    fireEvent.click(popover.getByRole('button', { name: weekday(1) }));
-    expect(await save(view)).toMatchObject({ at: onDay(1, 9) });
+    const button = (name: string) => popover.getByRole<HTMLButtonElement>('button', { name });
+    const press = (...names: string[]) => { for (const name of names) fireEvent.click(button(name)); };
+    const when = () => letter().getByRole('button', { name: /^Send / }).textContent;
+    press('Interval');
+    expect(when()).toBe('Every hour');
+    expect(popover.queryByRole('button', { name: 'Monday' })).toBeNull();
+    expect(popover.queryByLabelText('Date')).toBeNull();
+    press('Longer interval');
+    expect(when()).toBe('Every 2 hours');
+    press('Shorter interval');
+    expect(when()).toBe('Every hour');
+    expect(button('Shorter interval').disabled).toBe(true);
+    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+
+    press('hour, change unit');
+    expect(when()).toBe('Every 30 minutes');
+    press('Shorter interval');
+    expect(when()).toBe('Every 25 minutes');
+    const field = popover.getByRole<HTMLInputElement>('spinbutton', { name: 'Time between runs' });
+    const type = (value: string) => fireEvent.change(field, { target: { value } });
+    type('7');
+    press('Longer interval');
+    expect(when()).toBe('Every 10 minutes');
+    type('1');
+    expect(when()).toBe('Every minute');
+    expect(button('Shorter interval').disabled).toBe(true);
+    // A full hour reads as one.
+    type('60');
+    expect(when()).toBe('Every hour');
+    expect(field.value).toBe('1');
+    for (const [typed, kept] of [['0', '1'], ['', '1'], ['5', '5']]) {
+      type(typed);
+      expect(field.value).toBe(kept);
+    }
+    press('hours, change unit');
+    type('90');
+    expect(when()).toBe('Every 90 minutes');
+    await save(view);
+    expect(view.plugin.storage.repeatingTasks.read()).toMatchObject([{ title: 'Summarize my notes', repeat: { everyMinutes: 90, start: onDay(1, 9) } }]);
+    expect(saved(view)).toMatchObject([{ at: onDay(1, 9) }]);
+  });
+
+  it.each([
+    ['Interval', 'today, moving to tomorrow only at a time that has passed', 0, 15, 1],
+    ['Interval', 'tomorrow', 1, 9, 1],
+    ['Daily', 'tomorrow', 1, 9, 1],
+  ])('keeps the day chosen before %s when the time changes: %s', async (mode, _label, chosen, hour, afterMorning) => {
+    const view = await createView();
+    await edit(view, { ...summarize, at: onDay(chosen, hour) });
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    fireEvent.click(popover.getByRole('button', { name: mode }));
+    const slider = popover.getByRole('slider', { name: 'Time of day' });
+    const expectNext = (days: number) => expect(popover.getByText(new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' }))).toBeDefined();
+    fireEvent.input(slider, { target: { value: String(10 * 60) } });
+    fireEvent.change(slider);
+    expectNext(afterMorning);
+    fireEvent.input(slider, { target: { value: String(16 * 60) } });
+    expectNext(chosen);
+    expect(await save(view)).toMatchObject({ at: onDay(chosen, 16) });
   });
 
   it('keeps the first day of a task that has not started when its text changes', async () => {

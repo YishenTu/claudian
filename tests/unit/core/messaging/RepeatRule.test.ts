@@ -29,8 +29,22 @@ it('keeps its local time all year, across clock changes', () => {
   }
 });
 
+it('runs at its interval from its start, through the night', () => {
+  const rule = { everyMinutes: 300, start: at(1, 14).toISOString() };
+  expect(nextRun(rule, at(0, 8))).toEqual(at(1, 14));
+  const next = (after: Date) => (nextRun(rule, after).getTime() - at(1, 14).getTime()) / 3_600_000;
+  const later = (hours: number) => new Date(at(1, 14).getTime() + hours * 3_600_000);
+  expect(next(later(0))).toBe(5);
+  expect(next(later(4.9))).toBe(5);
+  // Its rhythm outlasts a long break.
+  expect(next(later(501))).toBe(505);
+  expect(nextRun({ ...rule, everyMinutes: 10 }, later(0.25))).toEqual(later(20 / 60));
+});
+
 it.each([
   [{ days: [], time: '09:00' }], [{ days: ['someday'], time: '09:00' }], [{ days: ['mon'], time: '24:00' }], [{ days: ['mon'] }], [{ days: ['mon'], time: '09:00', from: 'soon' }], [null],
+  [{ everyMinutes: 0, start: at(0, 9).toISOString() }], [{ everyMinutes: 1.5, start: at(0, 9).toISOString() }], [{ everyMinutes: 1e12, start: at(0, 9).toISOString() }],
+  [{ everyMinutes: 2 }], [{ everyMinutes: 2, start: 'soon' }],
 ])('refuses the saved rule %j, which could never run', (rule) => {
   expect(isRepeatRule(rule)).toBe(false);
 });

@@ -689,6 +689,24 @@
       "tomorrowDate": "Завтра, {date}",
       "when": "{day} в {time}",
       "once": "Один раз",
+      "interval": "Интервал",
+      "daily": "По дням",
+      "everyHour": "Каждый час",
+      "everyHours": {
+        "one": "Каждый {count} час",
+        "few": "Каждые {count} часа",
+        "other": "Каждые {count} часов"
+      },
+      "everyMinute": "Каждую минуту",
+      "everyMinutes": {
+        "one": "Каждую {count} минуту",
+        "few": "Каждые {count} минуты",
+        "other": "Каждые {count} минут"
+      },
+      "timeBetween": "Время между запусками",
+      "shorterInterval": "Уменьшить интервал",
+      "longerInterval": "Увеличить интервал",
+      "changeUnit": "{unit}, сменить единицу",
       "repeat": "Повторять",
       "everyDay": "Каждый день",
       "weekdays": "По будням",
