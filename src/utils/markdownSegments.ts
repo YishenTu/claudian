@@ -4,7 +4,7 @@
  * maintain competing parsers or depend on internal segment state.
  */
 
-import { parser } from '@lezer/markdown';
+import { parser, Table } from '@lezer/markdown';
 
 type ProtectedBlock =
   | { kind: 'literal'; end: number }
@@ -820,11 +820,12 @@ interface MarkdownTransforms {
   preserveLiterals?: boolean;
   fence?: (opener: string, fence: MarkdownFenceOpening) => string;
   text?: (text: string) => string;
-  rawHtml?: (text: string) => string;
+  /** `start` is the offset of `text` in the source. */
+  rawHtml?: (text: string, start: number) => string;
   wikilink?: (wikilink: string, metadata: MarkdownWikilink) => string;
 }
 
-function segmentTransform(segment: MarkdownSegment, transforms: MarkdownTransforms): ((text: string) => string) | undefined {
+function segmentTransform(segment: MarkdownSegment, transforms: MarkdownTransforms): ((text: string, start: number) => string) | undefined {
   switch (segment.kind) {
     case 'text': return transforms.text;
     case 'literal': return undefined;
@@ -848,14 +849,14 @@ export function transformMarkdownSegments(
       offset += segment.text.length;
       const transform = segmentTransform(segment, transforms);
       if (transform) {
-        if (literalLinks.length === 0) return transform(segment.text);
+        if (literalLinks.length === 0) return transform(segment.text, start);
         while (nextLink < literalLinks.length && literalLinks[nextLink].to <= start) nextLink++;
         let cursor = start;
         const parts: string[] = [];
         while (nextLink < literalLinks.length && literalLinks[nextLink].from < offset) {
           const link = literalLinks[nextLink];
           const before = markdown.slice(cursor, Math.max(cursor, link.from));
-          parts.push(transform(before));
+          parts.push(transform(before, cursor));
           const end = Math.min(offset, link.to);
           parts.push(markdown.slice(Math.max(cursor, link.from), end));
           cursor = end;
@@ -863,12 +864,50 @@ export function transformMarkdownSegments(
           nextLink++;
         }
         const tail = markdown.slice(cursor, offset);
-        parts.push(transform(tail));
+        parts.push(transform(tail, cursor));
         return parts.join('');
       }
       return segment.text;
     })
     .join('');
+}
+
+const tableParser = parser.configure(Table);
+const LINE_BREAK_TAG_PATTERN = /^<br[ \t]*\/?>$/i;
+
+/**
+ * `markdown` with offsets kept and what Obsidian's tables accept but the parser's do not blanked or moved: carriage
+ * returns, spaces after a delimiter row's last pipe, and wikilink alias pipes, which rendering escapes later.
+ */
+function normalizeTablesForParser(markdown: string): string {
+  return markdown
+    .replace(/\r/g, ' ')
+    .replace(/^([ \t>|:-]+)\|([ \t]+)$/gm, '$1$2|')
+    .replace(/\[\[[^[\]\n]*\]\]/g, link => link.replace(/\|/g, ' '));
+}
+
+/**
+ * Start offsets of the attribute-free `<br>` tags inside `markdown`'s table cells, which have no Markdown line break.
+ * A table directly under prose counts: Obsidian shows it as text for want of a blank line, but its breaks are still meant.
+ */
+export function findTableLineBreaks(markdown: string): Set<number> {
+  const offsets = new Set<number>();
+  if (!/<br[ \t]*\/?>/i.test(markdown) || !markdown.includes('|')) return offsets;
+  let cellEnd = 0;
+  let tableEnded = false;
+  tableParser.parse(normalizeTablesForParser(markdown)).iterate({
+    enter(node) {
+      if (node.name === 'Table') tableEnded = false;
+      // Obsidian ends a table at a line without a pipe, where the parser reads on.
+      if (node.name === 'TableRow' && !node.node.getChild('TableDelimiter')) tableEnded = true;
+      if (node.name === 'TableRow' && tableEnded) return false;
+      if (node.name === 'TableCell') cellEnd = node.to;
+      else if (node.name === 'HTMLTag' && node.from < cellEnd
+        && LINE_BREAK_TAG_PATTERN.test(markdown.slice(node.from, node.to))) offsets.add(node.from);
+      return undefined;
+    },
+  });
+  return offsets;
 }
 
 const CODE_BLOCK_NODES = new Set(['FencedCode', 'CodeBlock']);
