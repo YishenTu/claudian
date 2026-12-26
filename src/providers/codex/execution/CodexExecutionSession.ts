@@ -46,6 +46,7 @@ import type {
 import { assertCodexModelAvailable } from '@/providers/codex/runtime/CodexModelAvailability';
 import { CodexNotificationRouter } from '@/providers/codex/runtime/CodexNotificationRouter';
 import { CodexRPCResponseError } from '@/providers/codex/runtime/CodexRPCTransport';
+import { CODEX_MCP_STARTUP_METHOD, CodexSessionToolServer } from '@/providers/codex/runtime/CodexSessionToolServer';
 import { describeAutoReview, describeReviewAction, isReportedReview, reviewActionSummary } from '@/providers/codex/runtime/notifications/codexAutoReview';
 import {
   clearCodexResumeState,
@@ -160,6 +161,7 @@ export class CodexExecutionSession
   private transcript: Transcript;
   private workspaceDependencyToolVersion: number | null;
   private sessionToolVersion: number | null;
+  private readonly sessionToolServer: CodexSessionToolServer | null;
 
   private get threadId(): string | null { return this.binding.threadId; }
   private get sessionFilePath(): string | null {
@@ -203,6 +205,10 @@ export class CodexExecutionSession
         this.serverRequestRouter.setDynamicToolRegistry(null);
       },
     }, config.sessionTools);
+    const { sessionTools } = config;
+    this.sessionToolServer = sessionTools
+      ? new CodexSessionToolServer(host.sessionToolEndpoint, call => this.serverRequestRouter.callSessionTool(call, sessionTools))
+      : null;
     this.threads = new CodexThreadBinder(
       {
         threadResumed: thread => this.subagents.seed(thread),
@@ -227,6 +233,7 @@ export class CodexExecutionSession
       this.connection,
       codexState.forkSource,
       normalizePendingForkTarget(codexState.pendingForkTarget),
+      this.sessionToolServer,
     );
     const pendingForkTarget = this.threads.pendingForkTarget;
     const threadId = pendingForkTarget?.threadId
@@ -400,6 +407,7 @@ export class CodexExecutionSession
   async #disposeInternal(): Promise<void> {
     this.inputBundles.releaseAll();
     this.turn.release();
+    this.sessionToolServer?.dispose();
     try {
       const [releaseResult] = await Promise.allSettled([
         this.#releaseConnectionAfterForkIdentity(),
@@ -460,6 +468,7 @@ export class CodexExecutionSession
           threadId: this.threadId,
           sessionFilePath: this.sessionFilePath,
           workspaceDependencyToolVersion: this.workspaceDependencyToolVersion,
+          sessionToolVersion: this.sessionToolVersion,
         },
         () => this.#isRunCurrent(active, generation),
       );
@@ -475,6 +484,8 @@ export class CodexExecutionSession
         this.state.setStatus('executing');
         this.#emitSnapshot(active);
       }
+      await this.sessionToolServer?.waitForRelay(active.cancellation.signal);
+      if (!this.#isRunCurrent(active, generation)) return;
 
       if (policy.approvalsReviewer === 'auto_review' && !this.threads.supportsApprovalReviewer) {
         throw new Error('Codex did not enable automatic approval review. Update Codex or choose Ask for approval.');
@@ -641,6 +652,10 @@ export class CodexExecutionSession
       }
     }
     if (this.disposal.started) return;
+    if (method === CODEX_MCP_STARTUP_METHOD) {
+      this.sessionToolServer?.observeStartup(params);
+      return;
+    }
     if (method === 'thread/closed') {
       const closed = params as { threadId: string };
       if (closed.threadId !== this.threadId) {

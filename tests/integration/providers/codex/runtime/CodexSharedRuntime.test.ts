@@ -10,6 +10,7 @@ import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { type CodexNativeRequest, type CodexNativeTestProcess as FakeProcess,CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
 import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testClock } from '@test/helpers/testClock';
+import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
 
 import type { ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig, ProviderSessionToolPort, ProviderToolPolicy } from '@/core/execution';
@@ -260,26 +261,147 @@ describe('Codex shared runtime', () => {
     });
   }
 
-  it.each([true, false])('registers session specs and their version only with a port (%s)', async ported => {
+  /** The `mcp_servers` entry a thread request attaches for session tools. */
+  function sessionToolServer(call: CodexNativeRequest | undefined) {
+    return call?.params.config?.mcp_servers?.claudian_sessions;
+  }
+
+  /** Calls the attached MCP server as Codex does, naming the calling thread and turn in the metadata. */
+  async function mcpToolCall(process: FakeProcess, threadId: string, tool = 'claudian_list_destinations', args: unknown = {}, turnId: string | null = process.turns.get(threadId)!.id) {
+    const server = sessionToolServer([...process.requests].reverse().find(call => sessionToolServer(call)))!;
+    const response = await fetch(server.url!, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...server.http_headers },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name: tool, arguments: args, ...(turnId ? { _meta: { 'x-codex-turn-metadata': { thread_id: threadId, turn_id: turnId } } } : {}),
+      } }),
+    });
+    if (response.status !== 200) return { status: response.status };
+    const { result } = await response.json() as { result: { isError: boolean } };
+    return { result: { success: !result.isError } };
+  }
+  const transports = { mcp: mcpToolCall, dynamic: sessionToolCall };
+
+  // Codex starts a turn without the tools of a server that needs more than about a second to connect.
+  describe('session tool relay in WSL', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    beforeEach(() => {
+      Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+      vi.stubEnv('SystemRoot', 'C:\\Windows');
+      Object.defineProperty(plugin, 'workingDirectory', { value: 'C:\\vault', configurable: true });
+      updateCodexProviderSettings(plugin.settings, { installationMethod: 'wsl', wslDistroOverride: 'Ubuntu' });
+      const relay = new WSLProcessFixture();
+      vi.mocked(spawn).mockImplementation((command, args, options) => args?.some(arg => arg.includes('powershell.exe'))
+        ? relay.spawn(command, args, options)
+        : mockNative.createProcess({ platformFamily: 'unix', platformOs: 'linux' }));
+      mockNative.autoReconcile = true;
+    });
+    afterEach(() => {
+      Object.defineProperty(process, 'platform', platform);
+      vi.unstubAllEnvs();
+      vi.mocked(spawn).mockImplementation(() => mockNative.createProcess());
+    });
+
+    async function expectNoTurn(native: FakeProcess) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(native.requests.filter(call => call.method === 'turn/start')).toHaveLength(0);
+    }
+
+    /** Runs a first turn up to its loaded thread, whose relay is still starting. */
+    async function loadThread() {
+      const session = createBackend(plugin, createRuntime()).createSession({ ...config, workingDirectory: 'C:\\vault', sessionTools: unconfiguredSessionTools });
+      const run = session.execute(request);
+      const output = collect(run.events);
+      const native = await waitForRequest('thread/start');
+      const report = (name: string, status: string) => native.notify('mcpServer/startupStatus/updated', { threadId: 'thread-1', name, status });
+      report('claudian_sessions', 'starting');
+      report('user_server', 'ready');
+      await expectNoTurn(native);
+      return { session, run, output, native, report };
+    }
+
+    it.each(['ready', 'failed'])('holds the first turn until the relay is %s', async status => {
+      const { session, output, native, report } = await loadThread();
+      report('claudian_sessions', status);
+      await waitForRequest('turn/start');
+      complete(native, 'thread-1');
+      await output;
+      // The loaded thread keeps its server, so later turns start at once.
+      const second = collect(session.execute(request).events);
+      await waitForRequest('turn/start', 0, 2);
+      complete(native, 'thread-1');
+      expect((await second).at(-1)).toMatchObject({ type: 'turn_completed' });
+      await session.dispose();
+    });
+
+    it('lets the user cancel while the relay starts, and holds the retry on the same thread', async () => {
+      const { session, run, output, native, report } = await loadThread();
+      run.cancel();
+      expect((await output).at(-1)).toMatchObject({ type: 'cancelled' });
+      const retry = collect(session.execute(request).events);
+      await expectNoTurn(native);
+      report('claudian_sessions', 'ready');
+      await waitForRequest('turn/start');
+      complete(native, 'thread-1');
+      expect((await retry).at(-1)).toMatchObject({ type: 'turn_completed' });
+      expect(native.requests.filter(call => ['thread/start', 'thread/resume'].includes(call.method))).toHaveLength(1);
+      await session.dispose();
+    });
+
+    // Codex 0.180 declares the tools it already listed and starts the relay once the turn needs it.
+    it('reloads a thread without waiting once the relay has been ready', async () => {
+      const { session, output, native, report } = await loadThread();
+      report('claudian_sessions', 'ready');
+      await waitForRequest('turn/start');
+      complete(native, 'thread-1');
+      await output;
+      const reloaded = collect(session.execute({ ...request, configuration: {
+        ...request.configuration, systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'Be thorough.' },
+      } }).events);
+      await waitForRequest('thread/resume');
+      await waitForRequest('turn/start', 0, 2);
+      complete(native, 'thread-1');
+      expect((await reloaded).at(-1)).toMatchObject({ type: 'turn_completed' });
+      await session.dispose();
+    });
+  });
+
+  it('attaches the session tool server to a new thread and answers only its own turn', async () => {
     mockNative.autoReconcile = true;
     const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
-    const session = createBackend(plugin, createRuntime()).createSession({ ...config, ...(ported ? { sessionTools: port } : {}) });
+    const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port });
     const output = collect(session.execute(request).events);
     const process = await waitForRequest('turn/start');
-    const specs = process.requests.find(call => call.method === 'thread/start')!.params.dynamicTools ?? [];
-    expect(specs.filter((spec) => spec.namespace === 'claudian_sessions').map((spec) => spec.name))
-      .toEqual(ported ? ['claudian_list_destinations', 'claudian_send_message', 'claudian_read_session', 'claudian_list_profiles', 'claudian_create_session', 'claudian_list_tasks', 'claudian_manage_task'] : []);
-    expect(specs.every((spec) => !('type' in spec))).toBe(true);
-    expect(await sessionToolCall(process, 'thread-1')).toMatchObject({ result: { success: ported } });
-    expect(port.list.mock.calls).toHaveLength(ported ? 1 : 0);
+    const started = process.requests.find(call => call.method === 'thread/start')!;
+    expect(started.params.dynamicTools?.map(spec => spec.namespace)).toEqual(['codex_app']);
+    // A subagent shares its parent's server, and a call without an identity has no owner.
+    expect(await mcpToolCall(process, 'child-thread', undefined, {}, 'child-turn')).toEqual({ result: { success: false } });
+    expect(await mcpToolCall(process, 'thread-1', undefined, {}, null)).toEqual({ result: { success: false } });
+    expect(port.list).not.toHaveBeenCalled();
+    expect(await mcpToolCall(process, 'thread-1')).toEqual({ result: { success: true } });
+    expect(port.list).toHaveBeenCalledTimes(1);
     complete(process, 'thread-1');
     await output;
-    // The version is published with the thread once Codex accepts its first turn.
-    expect(session.getSnapshot().providerState?.sessionToolVersion).toBe(ported ? 7 : undefined);
+    // The marker belongs to threads that carry their own session tool specs.
+    expect(session.getSnapshot().providerState).not.toHaveProperty('sessionToolVersion');
+    await session.dispose();
+    expect(await mcpToolCall(process, 'thread-1')).toEqual({ status: 404 });
+  });
+
+  it('attaches no session tools to a new thread without a port', async () => {
+    mockNative.autoReconcile = true;
+    const session = createBackend(plugin, createRuntime()).createSession(config);
+    const output = collect(session.execute(request).events);
+    const process = await waitForRequest('turn/start');
+    const started = process.requests.find(call => call.method === 'thread/start')!;
+    expect(started.params.dynamicTools?.map(spec => spec.namespace)).toEqual(['codex_app']);
+    expect(sessionToolServer(started)).toBeUndefined();
+    expect(await sessionToolCall(process, 'thread-1')).toMatchObject({ result: { success: false } });
+    complete(process, 'thread-1');
+    await output;
     await session.dispose();
   });
 
-  it.each([undefined, 1])('resumes a version %s thread without attempting to replace its fixed specs', async sessionToolVersion => {
+  it.each([undefined, 1])('attaches the session tool server on resume unless the thread has its own specs (version %s)', async sessionToolVersion => {
     mockNative.autoReconcile = true;
     const session = createBackend(plugin, createRuntime()).createSession({ ...config,
       sessionTools: { ...unconfiguredSessionTools, list: async () => ({ sessions: [] }) },
@@ -290,6 +412,8 @@ describe('Codex shared runtime', () => {
     const resumed = process.requests.find(call => call.method === 'thread/resume')!;
     expect(resumed.params).not.toHaveProperty('dynamicTools');
     expect(resumed.params.baseInstructions).not.toContain('claudian_send_message');
+    // Codex would offer both sets: the specs saved with the thread and the server's tools.
+    expect(sessionToolServer(resumed) !== undefined).toBe(sessionToolVersion === undefined);
     expect(session.getSnapshot().providerState?.sessionToolVersion).toBe(sessionToolVersion);
     complete(process, 'existing');
     await output;
@@ -310,14 +434,58 @@ describe('Codex shared runtime', () => {
       const process = await waitForRequest(resume ? 'thread/resume' : 'turn/start');
       const threadId = resume ? 'persisted' : 'thread-1';
       await waitForRequest('turn/start', 0, 1, rpc => rpc.params.threadId === threadId);
-      expect(process.requests.find(call => call.method === 'thread/start')!.params.dynamicTools ?? [])
-        .not.toEqual(expect.arrayContaining([expect.objectContaining({ namespace: 'claudian_sessions' })]));
+      expect(process.requests.filter(call => sessionToolServer(call))).toEqual([]);
       expect(await sessionToolCall(process, threadId)).toMatchObject({ result: { success: false } });
       expect(port.list).not.toHaveBeenCalled();
       complete(process, threadId);
       await output;
       await session.dispose();
     }
+  });
+
+  it('applies the policy of the turn that calls the attached server', async () => {
+    mockNative.autoReconcile = true;
+    const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
+    const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port });
+    const output = collect(session.execute(request).events);
+    const process = await waitForRequest('turn/start');
+    complete(process, 'thread-1');
+    await output;
+    const restricted = collect(session.execute({ ...request, toolPolicy: { kind: 'read-only' } }).events);
+    await waitForRequest('turn/start', 0, 2);
+    expect(await mcpToolCall(process, 'thread-1')).toEqual({ result: { success: false } });
+    expect(port.list).not.toHaveBeenCalled();
+    complete(process, 'thread-1');
+    await restricted;
+    await session.dispose();
+  });
+
+  it.each([
+    { persistence: 'persistent', sessionToolVersion: undefined }, { persistence: 'ephemeral', sessionToolVersion: undefined },
+    { persistence: 'persistent', sessionToolVersion: 1 }, { persistence: 'ephemeral', sessionToolVersion: 1 },
+  ] as const)('attaches the session tool server to a $persistence fork of a version $sessionToolVersion thread', async ({ persistence, sessionToolVersion }) => {
+    mockNative.autoReconcile = true;
+    mockNative.requestOverride = (process, call) => {
+      if (call.method !== 'thread/fork' && call.method !== 'thread/resume') return false;
+      process.subscriptions.set('fork-child', 'subscribed');
+      process.respond(call.id, { thread: { id: 'fork-child', path: '/tmp/fork-child.jsonl', turns: [{ id: 'checkpoint', items: [] }] } });
+      return true;
+    };
+    const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
+    const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: port,
+      ...(persistence === 'ephemeral' ? { nativePersistence: 'disabled-if-supported' as const } : {}),
+      resumeSeed: { providerState: { forkSource: { sessionId: 'source', resumeAt: 'checkpoint' }, sessionToolVersion } },
+    });
+    const output = collect(session.execute(request).events);
+    const process = await waitForRequest('turn/start');
+    const loads = process.requests.filter(call => /^thread\/(?:fork|unsubscribe|resume)$/.test(call.method));
+    // Codex keeps the configuration of a subscribed thread, so the child is released before its resume configures it.
+    expect(loads.map(call => call.method)).toEqual(persistence === 'ephemeral'
+      ? ['thread/fork'] : ['thread/fork', 'thread/unsubscribe', 'thread/resume']);
+    expect(sessionToolServer(loads.at(-1)) !== undefined).toBe(sessionToolVersion === undefined);
+    complete(process, 'fork-child');
+    await output;
+    await session.dispose();
   });
 
   it('returns an error result for inherited session specs on an unported fork', async () => {
@@ -339,7 +507,7 @@ describe('Codex shared runtime', () => {
     await session.dispose();
   });
 
-  it.each(['interrupt', 'settlement', 'release'] as const)('revokes a deferred send on %s before port admission', async stop => {
+  it.each((['interrupt', 'settlement', 'release'] as const).flatMap(stop => (['mcp', 'dynamic'] as const).map(transport => [transport, stop] as const)))('revokes a deferred %s send on %s before port admission', async (transport, stop) => {
     mockNative.autoReconcile = true;
     let signal: AbortSignal | undefined;
     let finishCreation!: () => void;
@@ -359,7 +527,7 @@ describe('Codex shared runtime', () => {
     const run = session.execute(request);
     const output = collect(run.events);
     const process = await waitForRequest('turn/start');
-    const response = sessionToolCall(process, 'thread-1', 'claudian_send_message', { text: 'hello' });
+    const response = transports[transport](process, 'thread-1', 'claudian_send_message', { text: 'hello' });
     await entered;
     expect(signal).toBeDefined();
     if (stop === 'interrupt') run.cancel();
@@ -368,12 +536,16 @@ describe('Codex shared runtime', () => {
     await output;
     expect(signal?.aborted).toBe(true);
     finishCreation();
-    expect(await response).toMatchObject({ result: { success: false } });
+    // Releasing the session also revokes its MCP route, which ends the held request.
+    expect(await response).toMatchObject(transport === 'mcp' && stop === 'release' ? { status: 410 } : { result: { success: false } });
     expect(admitted).toEqual([]);
     await session.dispose();
   });
 
-  it('keeps an admitted recipient independent and rejects old calls during the next run', async () => {
+  it.each([
+    ['mcp', { result: { success: false } }], ['dynamic', { error: { code: expect.any(Number) } }],
+  ] as const)('keeps an admitted recipient independent and rejects old %s calls during the next run', async (transport, refusal) => {
+    const call = transports[transport];
     mockNative.autoReconcile = true;
     const admitted: string[] = [];
     let signal: AbortSignal | undefined;
@@ -387,16 +559,16 @@ describe('Codex shared runtime', () => {
     const output = collect(run.events);
     const process = await waitForRequest('turn/start');
     const oldTurn = process.turns.get('thread-1')!.id;
-    expect(await sessionToolCall(process, 'thread-1', 'claudian_send_message', { text: 'hello' })).toMatchObject({ result: { success: true } });
+    expect(await call(process, 'thread-1', 'claudian_send_message', { text: 'hello' })).toMatchObject({ result: { success: true } });
     run.cancel();
     await output;
     expect(signal?.aborted).toBe(true);
     expect(admitted).toEqual(['hello']);
     const nextOutput = collect(session.execute(request).events);
     await waitForRequest('turn/start', 0, 2);
-    expect(await sessionToolCall(process, 'thread-1', 'claudian_list_destinations', {}, oldTurn)).toMatchObject({ error: expect.anything() });
+    expect(await call(process, 'thread-1', 'claudian_list_destinations', {}, oldTurn)).toMatchObject(refusal);
     expect(port.list).not.toHaveBeenCalled();
-    expect(await sessionToolCall(process, 'thread-1')).toMatchObject({ result: { success: true } });
+    expect(await call(process, 'thread-1')).toMatchObject({ result: { success: true } });
     complete(process, 'thread-1');
     await nextOutput;
     await session.dispose();

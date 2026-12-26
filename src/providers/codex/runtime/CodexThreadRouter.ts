@@ -1,5 +1,6 @@
 import type { Thread, ThreadReadResult } from './codexAppServerTypes';
 import type { CodexRPCTransport } from './CodexRPCTransport';
+import { CODEX_MCP_STARTUP_METHOD } from './CodexSessionToolServer';
 
 /** `stopping` means a detached owner is still settling native work; the claimant may retry. */
 export type CodexThreadRelinquishResult = { completedTurnIds: ReadonlySet<string> } | 'stopping' | 'owned';
@@ -20,7 +21,7 @@ const NOTIFICATIONS = [
   'thread/started', 'thread/status/changed', 'thread/closed', 'turn/started', 'serverRequest/resolved',
   'item/commandExecution/outputDelta', 'item/fileChange/outputDelta', 'item/fileChange/patchUpdated',
   'item/autoApprovalReview/started', 'item/autoApprovalReview/completed', 'autoApprovalReview/strictReviewRequired', 'guardianWarning',
-  'rawResponseItem/completed', 'rawResponse/completed', 'event_msg',
+  'rawResponseItem/completed', 'rawResponse/completed', 'event_msg', CODEX_MCP_STARTUP_METHOD,
 ];
 const SERVER_REQUESTS = [
   'item/commandExecution/requestApproval', 'item/fileChange/requestApproval',

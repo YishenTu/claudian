@@ -219,8 +219,8 @@ export interface SessionToolCallRequest {
   readonly args: unknown;
   /** Aborted when the native caller cancels the call or disconnects. */
   readonly signal: AbortSignal;
-  /** Native tool-use id, when the transport carries one. */
-  readonly nativeToolUseId?: string;
+  /** Native request metadata, when the transport carries any. Providers read their own keys from it. */
+  readonly meta?: Readonly<Record<string, unknown>>;
 }
 
 export type SessionToolCallHandler = (request: SessionToolCallRequest) => Promise<SessionToolResult>;

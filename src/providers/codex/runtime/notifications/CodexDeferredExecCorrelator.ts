@@ -5,6 +5,7 @@ import {
   codexScriptToolNamesMatch,
   codexToolRequestsMatch,
   type DecodedCodexExecEnvelopeCall,
+  isCodexMCPToolName,
   isCodexToolOutputError,
   stableValueKey,
   stringifyCodexToolOutput,
@@ -195,7 +196,7 @@ export class CodexDeferredExecCorrelator {
         // Native completion carries search sources, MCP results and withheld command
         // output; script output, which may only report a yield, closes those at turn end.
         if (emitResult && call.state.phase === 'claimed'
-          && (turnEnded || (this.options.streamRawExecCalls && call.name !== 'WebSearch' && !call.name.startsWith('mcp__')
+          && (turnEnded || (this.options.streamRawExecCalls && call.name !== 'WebSearch' && !isCodexMCPToolName(call.name)
             && !deferredExec.withholdsRawOutput))) {
           this.ledger.canonicalCompletedIds.add(call.state.itemId);
           this.sink.emit({ type: 'tool_result', id: call.state.itemId, ...resultFor(call) });

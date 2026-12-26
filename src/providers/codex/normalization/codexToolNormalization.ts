@@ -1,3 +1,4 @@
+import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMCP';
 import { isSessionTool } from '@/core/tools/toolNames';
 import { extractToolResultContent } from '@/core/tools/toolResultContent';
 import type { ToolProviderPayload } from '@/core/types';
@@ -52,9 +53,12 @@ export function isCodexInternalToolCall(rawName: string | undefined, namespace?:
   return INTERNAL_TOOL_NAMES.has(rawName ?? '');
 }
 
+/** Session tools are MCP tools; threads that predate the MCP server call them as `claudian_sessions` dynamic tools. */
+const SESSION_TOOL_PREFIX = new RegExp(`^(?:mcp__)?${SESSION_TOOL_MCP_SERVER_NAME}__`);
+
 export function normalizeCodexToolName(rawName: string | undefined): string {
   if (!rawName) return 'tool';
-  const sessionName = rawName.startsWith('claudian_sessions__') ? rawName.slice('claudian_sessions__'.length) : rawName;
+  const sessionName = rawName.replace(SESSION_TOOL_PREFIX, '');
   if (isSessionTool(sessionName)) return sessionName;
   if (NATIVE_TOOLS.has(rawName)) return rawName;
   // Own entries only: prototype keys (e.g. constructor) stay unknown names verbatim.
@@ -773,11 +777,16 @@ export interface NormalizedCodexMCPToolState {
   result?: string;
 }
 
-export function normalizeCodexMCPToolName(server: unknown, tool: unknown): string {
+export function normalizeCodexMCPToolCall(server: unknown, tool: unknown, rawArguments: unknown): NormalizedCodexToolCall {
   const serverName = typeof server === 'string' ? server : '';
   const toolName = typeof tool === 'string' ? tool : '';
-  if (!serverName && !toolName) return 'tool';
-  return `mcp__${serverName}__${toolName}`;
+  const rawName = serverName || toolName ? `mcp__${serverName}__${toolName}` : undefined;
+  return { name: normalizeCodexToolName(rawName), input: normalizeCodexMCPToolInput(rawArguments), ...sessionToolPayload(rawName) };
+}
+
+/** Whether a normalized tool completes through its own native MCP item, not through script output. */
+export function isCodexMCPToolName(name: string): boolean {
+  return name.startsWith('mcp__') || isSessionTool(name);
 }
 
 /** Code Mode calls MCP tools by identifier-safe names, e.g. `github.fetch` as `github_fetch`. */

@@ -31,6 +31,35 @@ describe('CodexHistoryStore', () => {
     expect(messages.flatMap(message => message.toolCalls ?? [])).toEqual([expect.objectContaining({ name: 'claudian_send_message', providerPayload: expect.objectContaining({ rawName: 'claudian_sessions__claudian_send_message' }) })]);
   });
 
+  it.each(['direct', 'script', 'opaque script'])('restores a session tool called over MCP by a %s once, with its native result', kind => {
+    const args = { text: 'Reply', sessionId: 'sender' };
+    const result = '{"sessionId":"sender","status":"started"}';
+    const direct = kind === 'direct';
+    const script = kind === 'script'
+      ? 'const r = await tools.mcp__claudian_sessions__claudian_send_message({text:"Reply",sessionId:"sender"}); text(r.isError);'
+      : 'const r = await tools.mcp__claudian_sessions__claudian_send_message({text:`Reply`,sessionId:"sender"}); text(r.isError);';
+    const content = [
+      { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn' } },
+      { type: 'response_item', payload: direct
+        ? { type: 'function_call', name: 'claudian_send_message', namespace: 'mcp__claudian_sessions', call_id: 'send', arguments: JSON.stringify(args) }
+        : { type: 'custom_tool_call', name: 'exec', namespace: 'functions', call_id: 'send', input: script } },
+      { type: 'event_msg', payload: { type: 'item_completed', item: {
+        type: 'McpToolCall', id: direct ? 'send' : 'exec-native', server: 'claudian_sessions', tool: 'claudian_send_message', arguments: args,
+        status: 'completed', result: { content: [{ type: 'text', text: result }], isError: false },
+      } } },
+      { type: 'response_item', payload: { type: direct ? 'function_call_output' : 'custom_tool_call_output', call_id: 'send', output: [
+        { type: 'input_text', text: direct ? 'Wall time: 0.8058 seconds\nOutput:' : 'Script completed\nWall time 0.8 seconds\nOutput:\n' },
+        { type: 'input_text', text: direct ? result : 'false' },
+      ] } },
+    ].map(record => JSON.stringify({ ...record, timestamp: testDate().toISOString() })).join('\n');
+    const calls = parseCodexSessionContent(content).flatMap(message => message.toolCalls ?? []);
+    expect(calls.filter(call => call.name !== 'exec')).toEqual([expect.objectContaining({
+      name: 'claudian_send_message', input: args, status: 'completed', result,
+      providerPayload: expect.objectContaining({ rawName: expect.stringMatching(/claudian_send_message$/) }),
+    })]);
+    expect(calls).toHaveLength(kind === 'opaque script' ? 2 : 1);
+  });
+
   it.each(['function_call', 'custom_tool_call'])('replays native activity across parent turns with a raw %s follow-up', rawType => {
     let seconds = 0;
     const event = (type: string, payload: Record<string, unknown>) => ({ type, timestamp: testDate({ seconds: seconds++ }).toISOString(), payload });
