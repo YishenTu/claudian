@@ -1,0 +1,570 @@
+/* Pictures of the display options. At rest each holds the moment that tells the states apart. */
+
+.claudian-display-picture {
+  /* The sides named by the options are physical ones. */
+  direction: ltr;
+  /* One height for every option, so the options below stay put as the pictures change. */
+  height: 100px;
+  overflow: hidden;
+  border: 1px solid var(--claudian-ink-line);
+  border-radius: 9px;
+  background: var(--claudian-inset);
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: none;
+  /* The scale of the chat's own styles. */
+  --claudian-font-px: 0.85px;
+}
+
+.claudian-display-picture-window {
+  position: relative;
+  display: flex;
+  height: 100%;
+}
+
+.claudian-display-picture-robot {
+  flex: none;
+  width: 32px;
+  height: 29px;
+}
+
+.claudian-display-picture-robot-drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The robot is cream, as light paper is. */
+  filter: drop-shadow(0 0 0.8px rgb(0 0 0 / 45%));
+}
+
+.claudian-display-picture-says {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 100%;
+  padding: 8px 10px;
+}
+
+.claudian-display-picture-bubble {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px 12px 12px 3px;
+  background: var(--claudian-paper);
+}
+
+.theme-dark .claudian-display-picture-bubble {
+  background: color-mix(in srgb, var(--text-normal) 9%, var(--claudian-inset));
+}
+
+.claudian-display-picture code {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+  color: inherit;
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  white-space: pre;
+}
+
+.claudian-display-picture-line {
+  flex: none;
+  height: 5px;
+  margin-bottom: 8px;
+  border-radius: 3px;
+  background: var(--claudian-ink-wash);
+}
+
+.claudian-display-picture-line:nth-child(3n) {
+  width: 65%;
+}
+
+.claudian-display-picture-note {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 13px;
+}
+
+.claudian-display-picture-chat {
+  display: flex;
+  flex: 0 0 46%;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px;
+  background: var(--claudian-paper);
+}
+
+.theme-dark .claudian-display-picture-chat,
+.theme-dark .claudian-display-picture-transcript {
+  background: color-mix(in srgb, var(--text-normal) 9%, var(--claudian-inset));
+}
+
+.claudian-display-picture-chat > .claudian-display-picture-robot {
+  margin: auto;
+}
+
+.claudian-display-picture-chat--fills {
+  flex: 1;
+}
+
+.claudian-display-picture-chat--covers {
+  position: absolute;
+  inset: 0;
+}
+
+.claudian-display-picture-chat--closes {
+  margin-right: -46%;
+}
+
+.claudian-display-picture-view {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  width: 100%;
+  background: var(--claudian-inset);
+}
+
+/* Two moments share one place, as tall as the taller one. */
+.claudian-display-picture-moments {
+  display: grid;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.claudian-display-picture-moments > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.claudian-display-picture-moments--defers > .claudian-display-picture-after,
+.claudian-display-picture-moments--finishes > .claudian-display-picture-before,
+.claudian-display-picture-moments--restarts > .claudian-display-picture-before {
+  opacity: 0;
+}
+
+.claudian-display-picture-moments--restarts {
+  align-items: stretch;
+}
+
+.claudian-display-picture-moments--restarts > * {
+  display: flex;
+}
+
+.claudian-display-picture-prompt {
+  flex: none;
+  align-self: flex-end;
+  width: 45%;
+  height: 13px;
+  margin-bottom: 9px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-normal) 26%, transparent);
+}
+
+.claudian-display-picture-composer {
+  flex: none;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--claudian-ink-wash);
+}
+
+.claudian-display-picture-sessions {
+  flex: 0 0 32%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 11px 9px;
+  overflow: hidden;
+}
+
+.claudian-display-picture-sessions > .claudian-display-picture-line {
+  width: auto;
+  height: 14px;
+  margin-bottom: 6px;
+  background: color-mix(in srgb, var(--text-normal) 20%, transparent);
+}
+
+.claudian-display-picture-zen {
+  position: absolute;
+  inset: auto 20% 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.claudian-display-picture-zen > .claudian-display-picture-composer {
+  width: 100%;
+  background: var(--claudian-paper);
+}
+
+.theme-dark .claudian-display-picture-zen > .claudian-display-picture-composer {
+  background: color-mix(in srgb, var(--text-normal) 26%, var(--claudian-inset));
+}
+
+.claudian-display-picture-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.claudian-display-picture-tabs > span {
+  min-width: 0;
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--claudian-ink-wash);
+  font-size: 11px;
+  line-height: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-display-picture-tabs > .claudian-display-picture-tab--current {
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+
+.claudian-display-picture-tabs > .claudian-display-picture-tab--finished {
+  box-shadow: inset 0 0 0 2px var(--claudian-completed, var(--color-green));
+}
+
+.claudian-display-picture-tabs > .claudian-display-picture-tab--asks {
+  box-shadow: inset 0 0 0 2px var(--claudian-warning, var(--color-orange));
+}
+
+.claudian-display-picture-line + .claudian-display-picture-robot.claudian-display-picture-robot {
+  margin: auto 0 0;
+}
+
+.claudian-display-picture-greeting {
+  margin: 0 auto auto;
+  color: var(--text-muted);
+  font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, 'Times New Roman', serif;
+  font-size: 16px;
+}
+
+.claudian-display-picture-transcript {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 13px;
+  overflow: hidden;
+  background: var(--claudian-paper);
+}
+
+/* Fixed sizes: a history of 39px, a prompt of 22px and a reply of 159px, seen through 78px. */
+.claudian-display-picture-track {
+  display: flex;
+  flex-direction: column;
+}
+
+.claudian-display-picture-track--prompt {
+  transform: translateY(-39px);
+}
+
+.claudian-display-picture-track--always {
+  transform: translateY(-142px);
+}
+
+.claudian-display-picture-text {
+  margin-bottom: 6px;
+  font-size: calc(24px * var(--claudian-picture-font-scale, 1));
+  line-height: 1.3;
+}
+
+.claudian-display-picture-note > .claudian-display-picture-text {
+  margin-top: -4px;
+  color: var(--text-muted);
+}
+
+.claudian-display-picture-chart {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 56px;
+}
+
+.claudian-display-picture-bar {
+  flex: 1;
+  height: 40%;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-normal) 38%, transparent);
+}
+
+.claudian-display-picture-bar:nth-child(2) { height: 95%; }
+.claudian-display-picture-bar:nth-child(3) { height: 60%; }
+.claudian-display-picture-bar:nth-child(4) { height: 75%; }
+.claudian-display-picture-bar:nth-child(6) { height: 20%; }
+.claudian-display-picture-bar:nth-child(7) { height: 55%; }
+
+/* Measures the pointer's way across, which a transform cannot take from the chart in percent. */
+.claudian-display-picture-chart--interactive {
+  container-type: inline-size;
+}
+
+/* The pointer rests on the bar it lights up. */
+.claudian-display-picture-chart--interactive > .claudian-display-picture-bar:nth-child(4) {
+  background: var(--text-normal);
+}
+
+.claudian-display-picture-pointer {
+  position: absolute;
+  top: 58%;
+  left: 0;
+  width: 11px;
+  height: 16px;
+  /* Sets it off from the lit bar. The shape is a child's, since it would cut this off too. */
+  filter: drop-shadow(0 0 1px var(--claudian-paper)) drop-shadow(0 0 1px var(--claudian-paper));
+  transform: translateX(50cqw);
+}
+
+.claudian-display-picture-pointer::before {
+  position: absolute;
+  inset: 0;
+  background: var(--text-normal);
+  clip-path: polygon(0 0, 100% 68%, 58% 70%, 80% 96%, 60% 100%, 40% 74%, 0 92%);
+  content: "";
+}
+
+.claudian-display-picture-math {
+  margin-bottom: 6px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.claudian-display-picture-math sup {
+  line-height: 0;
+}
+
+.claudian-display-picture-bubble > .claudian-display-picture-line:last-child {
+  width: 70%;
+  margin-bottom: 0;
+}
+
+.claudian-display-picture-math > i {
+  font-family: 'Times New Roman', serif;
+  font-size: 1.15em;
+}
+
+.claudian-display-picture .claudian-thinking {
+  overflow: hidden;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* Every tick in one place, one of them showing. */
+.claudian-display-picture-clock {
+  display: inline-grid;
+  white-space: pre;
+}
+
+.claudian-display-picture-clock > span {
+  grid-area: 1 / 1;
+}
+
+.claudian-display-picture-clock > span:not(:nth-child(3)),
+.claudian-display-picture-moments--waits > .claudian-display-picture-after,
+.claudian-display-picture-waits-again {
+  opacity: 0;
+}
+
+.claudian-display-picture .claudian-write-edit-block {
+  margin: 0 0 6px;
+}
+
+.claudian-write-edit-block > .claudian-display-picture-moments {
+  align-items: start;
+}
+
+.claudian-display-picture .claudian-write-edit-header {
+  padding: 2px 0;
+  cursor: inherit;
+}
+
+.claudian-display-picture .claudian-diff-line {
+  white-space: pre;
+}
+
+/* ── What happens in them, all on one clock ── */
+
+@media (prefers-reduced-motion: no-preference) {
+  [class*="claudian-display-picture-arrives-"],
+  .claudian-display-picture-before,
+  .claudian-display-picture-after,
+  .claudian-display-picture-waits-again,
+  .claudian-display-picture-clock > span,
+  .claudian-display-picture-chat,
+  .claudian-display-picture-zen,
+  .claudian-display-picture-view,
+  .claudian-display-picture-sessions,
+  .claudian-display-picture-bar {
+    animation: var(--claudian-picture-loop) infinite;
+  }
+
+  .claudian-display-picture-arrives-1.claudian-display-picture-arrives-1 { animation-name: claudian-display-arrives-1; }
+  .claudian-display-picture-arrives-2.claudian-display-picture-arrives-2 { animation-name: claudian-display-arrives-2; }
+  .claudian-display-picture-arrives-3.claudian-display-picture-arrives-3 { animation-name: claudian-display-arrives-3; }
+
+  .claudian-display-picture-before { animation-name: claudian-display-before; }
+  .claudian-display-picture-after { animation-name: claudian-display-after; }
+  .claudian-display-picture-moments--restarts > .claudian-display-picture-before { animation-name: claudian-display-closes-app; }
+  .claudian-display-picture-moments--restarts > .claudian-display-picture-after { animation-name: claudian-display-opens-app; }
+
+  .claudian-display-picture-moments--waits > .claudian-display-picture-before { animation-name: claudian-display-waits; }
+  .claudian-display-picture-moments--waits > .claudian-display-picture-after { animation-name: claudian-display-replies; }
+  .claudian-display-picture-waits-again { animation-name: claudian-display-waits-again; }
+
+  .claudian-display-picture-clock > span {
+    animation-name: claudian-display-tick;
+    animation-delay: calc((var(--claudian-picture-tick) / 6 - 1) * var(--claudian-picture-loop));
+    animation-timing-function: step-end;
+  }
+
+  .claudian-display-picture-chat--opens-left { animation-name: claudian-display-opens-left; }
+  .claudian-display-picture-chat--opens-right { animation-name: claudian-display-opens-right; }
+  .claudian-display-picture-chat--closes { animation-name: claudian-display-closes; }
+  .claudian-display-picture-zen { animation-name: claudian-display-zen; }
+
+  .claudian-display-picture-view { animation-name: claudian-display-widens; }
+  .claudian-display-picture-sessions--joins { animation-name: claudian-display-joins; }
+
+  .claudian-display-picture-reply { animation: claudian-display-reply var(--claudian-picture-loop) linear infinite; }
+  .claudian-display-picture-track--prompt { animation: claudian-display-track-prompt var(--claudian-picture-loop) linear infinite; }
+  .claudian-display-picture-track--always { animation: claudian-display-track-always var(--claudian-picture-loop) linear infinite; }
+
+  .claudian-display-picture-chart--interactive > .claudian-display-picture-bar.claudian-display-picture-bar {
+    background: color-mix(in srgb, var(--text-normal) 38%, transparent);
+    animation-name: claudian-display-hovered;
+    animation-delay: calc((var(--claudian-picture-bar) / 12 - 1) * var(--claudian-picture-loop));
+    animation-timing-function: linear;
+  }
+
+  .claudian-display-picture-pointer { animation: claudian-display-points var(--claudian-picture-loop) linear infinite; }
+}
+
+@keyframes claudian-display-arrives-1 {
+  0%, 6% { opacity: 0; }
+  9%, 96% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+
+@keyframes claudian-display-arrives-2 {
+  0%, 16% { opacity: 0; }
+  19%, 96% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+
+@keyframes claudian-display-arrives-3 {
+  0%, 30% { opacity: 0; }
+  33%, 96% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+
+@keyframes claudian-display-before {
+  0%, 54% { opacity: 1; }
+  57%, 100% { opacity: 0; }
+}
+
+@keyframes claudian-display-after {
+  0%, 54% { opacity: 0; }
+  57%, 96% { opacity: 1; }
+  99%, 100% { opacity: 0; }
+}
+
+@keyframes claudian-display-closes-app {
+  0%, 30% { opacity: 1; transform: none; }
+  35%, 95% { opacity: 0; transform: scale(0.92); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes claudian-display-opens-app {
+  0%, 46% { opacity: 0; transform: scale(0.92); }
+  52%, 92% { opacity: 1; transform: none; }
+  95%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes claudian-display-waits {
+  0%, 6% { opacity: 0; }
+  7%, 44% { opacity: 1; }
+  45%, 100% { opacity: 0; }
+}
+
+@keyframes claudian-display-replies {
+  0%, 45% { opacity: 0; }
+  48%, 97% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes claudian-display-waits-again {
+  0%, 62% { opacity: 0; }
+  63%, 97% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes claudian-display-tick {
+  0% { opacity: 1; }
+  16.67%, 100% { opacity: 0; }
+}
+
+@keyframes claudian-display-opens-left {
+  0%, 10% { margin-left: -46%; }
+  20%, 94% { margin-left: 0; }
+  100% { margin-left: -46%; }
+}
+
+@keyframes claudian-display-opens-right {
+  0%, 10% { margin-right: -46%; }
+  20%, 94% { margin-right: 0; }
+  100% { margin-right: -46%; }
+}
+
+@keyframes claudian-display-closes {
+  0%, 25% { margin-right: 0; }
+  35%, 92% { margin-right: -46%; }
+  100% { margin-right: 0; }
+}
+
+@keyframes claudian-display-zen {
+  0%, 34% { opacity: 0; transform: translateY(8px); }
+  40%, 88% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: translateY(8px); }
+}
+
+@keyframes claudian-display-widens {
+  0%, 15% { width: 46%; }
+  45%, 92% { width: 100%; }
+  100% { width: 46%; }
+}
+
+@keyframes claudian-display-joins {
+  0%, 38% { flex-basis: 0; padding-inline: 0; }
+  46%, 92% { flex-basis: 32%; padding-inline: 9px; }
+  95%, 100% { flex-basis: 0; padding-inline: 0; }
+}
+
+/* The reply arrives at one speed; the view starts to follow when it fills up, at 12%. */
+@keyframes claudian-display-reply {
+  0%, 5% { clip-path: inset(0 0 100%); }
+  70%, 100% { clip-path: inset(0); }
+}
+
+@keyframes claudian-display-track-prompt {
+  0%, 12% { transform: none; }
+  28%, 100% { transform: translateY(-39px); }
+}
+
+@keyframes claudian-display-track-always {
+  0%, 12% { transform: none; }
+  70%, 100% { transform: translateY(-142px); }
+}
+
+/* Lit for the twelfth of the loop the pointer takes to cross a bar. */
+@keyframes claudian-display-hovered {
+  0%, 10% { background-color: color-mix(in srgb, var(--text-normal) 38%, transparent); }
+  11%, 18% { background-color: var(--text-normal); }
+  19%, 100% { background-color: color-mix(in srgb, var(--text-normal) 38%, transparent); }
+}
+
+@keyframes claudian-display-points {
+  0%, 10% { transform: translateX(0); }
+  68%, 100% { transform: translateX(96cqw); }
+}

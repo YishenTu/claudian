@@ -30,8 +30,8 @@ it('applies saved appearance settings in every window and follows committed chan
   style.textContent = readFileSync('src/style/base/variables.css', 'utf8');
   document.head.appendChild(style);
   onTestFinished(() => style.remove());
-  const palette = () => {
-    const css = getComputedStyle(document.body);
+  const palette = (el: Element = document.body) => {
+    const css = getComputedStyle(el);
     return ['--claudian-completed', '--claudian-success', '--claudian-warning', '--claudian-success-rgb', '--claudian-warning-rgb']
       .map(token => css.getPropertyValue(token).trim());
   };
@@ -89,14 +89,21 @@ it('applies saved appearance settings in every window and follows committed chan
   const windows = [document, existingPopout, popout];
   const enabled = () => windows.map(doc => doc.body.classList.contains('claudian-color-blind-friendly'));
   expect(enabled()).toEqual([true, true, true]);
-  const toggle = within(container).getByRole('switch', { name: t('settings.colorBlindFriendlyColors.name') });
-  fireEvent.click(toggle);
-  await controlChangeSettled(toggle);
+  const colors = within(within(container).getByRole('group', { name: t('settings.colorBlindFriendlyColors.name') }));
+  const off = colors.getByRole('button', { name: t('common.off') });
+  const on = colors.getByRole('button', { name: t('common.on') });
+  fireEvent.mouseEnter(off.closest('.setting-item')!);
+  // Its comparison shows both palettes, whichever is in effect. jsdom inherits no tokens, so each side declares its own.
+  const [offPicture, onPicture] = container.querySelectorAll('.claudian-display-picture-chat');
+  expect(palette(offPicture)).toEqual(palette().map(() => 'initial'));
+  expect(palette(onPicture)).toEqual(palette());
+  fireEvent.click(off);
+  await controlChangeSettled(off);
   expect(palette()).toEqual(['', '', '', '', '']);
   expect(popout.body.style.getPropertyValue(SCALE)).toBe('1.1');
   expect(enabled()).toEqual([false, false, false]);
-  fireEvent.click(toggle);
-  await controlChangeSettled(toggle);
+  fireEvent.click(on);
+  await controlChangeSettled(on);
   expect(enabled()).toEqual([true, true, true]);
   workspace.trigger('window-close', {}, { document: existingPopout });
   expect(enabled()).toEqual([true, false, true]);

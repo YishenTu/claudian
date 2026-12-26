@@ -11,7 +11,9 @@
     "confirm": "Bestätigen",
     "refresh": "Aktualisieren",
     "retry": "Erneut versuchen",
-    "none": "Keine"
+    "none": "Keine",
+    "on": "Ein",
+    "off": "Aus"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "Ausgeschlossene Tags",
-      "desc": "Notizen mit diesen Tags werden nicht automatisch als Kontext geladen (einer pro Zeile, ohne #)"
+      "desc": "Notizen mit diesen Tags werden nicht automatisch als Kontext geladen. Drücke nach jedem Tag Enter."
     },
     "mediaFolder": {
       "name": "Medienordner",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "Command/Strg+Enter zum Senden erfordern",
-      "descByDefault": "Enter sendet, Umschalt+Enter fügt einen Zeilenumbruch ein und Cmd/Strg+Enter steuert eine laufende Antwort ein.",
-      "descWhenRequired": "Enter fügt einen Zeilenumbruch ein, Cmd/Strg+Enter sendet und Cmd/Strg+Umschalt+Enter steuert eine laufende Antwort ein."
+      "send": "Senden",
+      "newline": "Neue Zeile",
+      "steer": "Laufende Antwort steuern",
+      "enterKey": "Enter",
+      "shiftKey": "Umschalt",
+      "controlKey": "Strg"
     },
     "safety": "Sicherheit",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "Die Starteinstellungen konnten nicht gespeichert werden. Versuche es erneut.",
       "refreshFailed": "Die Starteinstellungen wurden gespeichert, aber die Installation konnte nicht aktualisiert werden.",
       "wslWindowsPath": "Der WSL-Modus erwartet einen Linux-Befehl oder absoluten Linux-Pfad, keinen Windows-Programmpfad."
+    },
+    "displayPreview": {
+      "chatTitle": "Zeig meine Woche"
     }
   }
 }

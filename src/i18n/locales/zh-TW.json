@@ -11,7 +11,9 @@
     "confirm": "確認",
     "refresh": "重新整理",
     "retry": "重試",
-    "none": "無"
+    "none": "無",
+    "on": "開啟",
+    "off": "關閉"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "排除的標籤",
-      "desc": "包含這些標籤的筆記不會自動載入為上下文（每行一個，不需加 #）"
+      "desc": "包含這些標籤的筆記不會自動載入為上下文。每輸入一個標籤後按 Enter。"
     },
     "mediaFolder": {
       "name": "媒體資料夾",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "需要 Command/Ctrl+Enter 才能傳送",
-      "descByDefault": "Enter 傳送，Shift+Enter 換行，Cmd/Ctrl+Enter 引導正在執行的回合。",
-      "descWhenRequired": "Enter 換行，Cmd/Ctrl+Enter 傳送，Cmd/Ctrl+Shift+Enter 引導正在執行的回合。"
+      "send": "傳送",
+      "newline": "換行",
+      "steer": "引導正在執行的回合",
+      "enterKey": "Enter",
+      "shiftKey": "Shift",
+      "controlKey": "Ctrl"
     },
     "safety": "安全",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "無法儲存啟動設定，請再試一次。",
       "refreshFailed": "已儲存啟動設定，但無法重新整理安裝資訊。",
       "wslWindowsPath": "WSL 模式需要 Linux 指令或 Linux 絕對路徑，而非 Windows 可執行檔路徑。"
+    },
+    "displayPreview": {
+      "chatTitle": "畫出我的一週"
     }
   }
 }

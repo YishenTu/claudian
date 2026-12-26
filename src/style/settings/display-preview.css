@@ -1,0 +1,113 @@
+/* Compares the states of the display option pointed at, above the options of its section. */
+.claudian-settings-general {
+  --claudian-inset: color-mix(in srgb, var(--text-normal) 7%, var(--claudian-paper));
+  /* The preview keeps the options in place itself. */
+  overflow-anchor: none;
+}
+
+.claudian-display-preview {
+  position: sticky;
+  z-index: 1;
+  /* Over the settings pane's own padding, so nothing shows above it. */
+  top: calc(-1 * var(--size-4-12));
+  margin-inline: -24px;
+  padding: 14px 24px 16px;
+  border-bottom: 1px solid var(--claudian-ink-line);
+  /* Opaque: the options scroll behind it. */
+  background: var(--claudian-paper);
+}
+
+.claudian-display-preview-name,
+.claudian-display-preview-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-display-preview-name {
+  margin-bottom: 10px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  line-height: 1.3;
+}
+
+.claudian-display-preview-states {
+  display: flex;
+  gap: 14px;
+}
+
+.claudian-display-preview-state {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.claudian-display-preview-label {
+  margin-top: 7px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.3;
+  text-align: center;
+}
+
+.claudian-display-preview-state[aria-current] > .claudian-display-preview-label {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-display-preview-state:not([aria-current]) > .claudian-display-picture {
+  opacity: 0.5;
+}
+
+/* Dimming would falsify a comparison of colors. */
+.claudian-display-preview-state > .claudian-display-picture.claudian-display-picture--vivid {
+  opacity: 1;
+}
+
+/* Too short a pane has no room for pictures. */
+@media (max-height: 519.98px) {
+  .claudian-settings-general .claudian-display-preview {
+    display: none;
+  }
+}
+
+/* The option pictured above. A control reached by keyboard stops below the pictures. */
+.claudian-display-option {
+  position: relative;
+}
+
+.claudian-display-option :is(button, input, textarea) {
+  scroll-margin-top: 200px;
+}
+
+.claudian-settings .claudian-settings-general .claudian-display-option--active::before {
+  position: absolute;
+  inset-block: 5px;
+  inset-inline: -14px auto;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--text-muted);
+  content: "";
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-display-preview {
+    animation: claudian-display-show 0.12s ease-out;
+  }
+
+  .claudian-display-picture-robot,
+  .claudian-display-picture-bubble {
+    animation: claudian-display-arrive 0.22s cubic-bezier(0.3, 1.4, 0.6, 1);
+  }
+}
+
+@keyframes claudian-display-show {
+  from { opacity: 0; }
+}
+
+@keyframes claudian-display-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}

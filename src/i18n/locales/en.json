@@ -11,7 +11,9 @@
     "confirm": "Confirm",
     "refresh": "Refresh",
     "retry": "Retry",
-    "none": "None"
+    "none": "None",
+    "on": "On",
+    "off": "Off"
   },
   "chat": {
     "queue": {
@@ -1037,7 +1039,7 @@
     },
     "excludedTags": {
       "name": "Excluded tags",
-      "desc": "Notes with these tags will not auto-load as context (one per line, without #)"
+      "desc": "Notes with these tags will not auto-load as context. Press Enter after each tag."
     },
     "mediaFolder": {
       "name": "Media folder",
@@ -1080,8 +1082,12 @@
     },
     "requireCommandOrControlEnterToSend": {
       "name": "Require Command/Ctrl+Enter to send",
-      "descByDefault": "Enter sends, Shift+Enter inserts a newline, and Cmd/Ctrl+Enter steers a running turn.",
-      "descWhenRequired": "Enter inserts a newline, Cmd/Ctrl+Enter sends, and Cmd/Ctrl+Shift+Enter steers a running turn."
+      "send": "Send",
+      "newline": "New line",
+      "steer": "Steer a running turn",
+      "enterKey": "Enter",
+      "shiftKey": "Shift",
+      "controlKey": "Ctrl"
     },
     "safety": "Safety",
     "loadUserSettings": {
@@ -1519,6 +1525,9 @@
       "saveFailed": "Could not save the launch settings. Try again.",
       "refreshFailed": "Launch settings were saved, but the installation could not refresh.",
       "wslWindowsPath": "WSL mode expects a Linux command or Linux absolute path, not a Windows executable path."
+    },
+    "displayPreview": {
+      "chatTitle": "Chart my week"
     }
   }
 }

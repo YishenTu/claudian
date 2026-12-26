@@ -17,6 +17,7 @@ import type { ProviderSettingsTabRenderer } from '@/core/providers/types';
 import type { ClaudianSettings } from '@/core/types';
 import { ClaudianSettingTab } from '@/features/settings/ClaudianSettings';
 import { setLocale, t } from '@/i18n/i18n';
+import type { TranslationKey } from '@/i18n/types';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { updateClaudeProviderSettings } from '@/providers/claude/settings';
 import { codexProviderRegistration } from '@/providers/codex/registration';
@@ -30,6 +31,10 @@ afterEach(async () => {
   ProviderWorkspaceRegistry.clear();
   document.body.replaceChildren();
 });
+
+/** A display option's Off or On button. */
+const choice = (container: HTMLElement, option: TranslationKey, on: boolean) => within(within(container).getByRole('group', { name: t(option) }))
+  .getByRole('button', { name: t(on ? 'common.on' : 'common.off') });
 
 async function createSettings(
   overrides: Partial<ClaudianSettings> = {},
@@ -359,19 +364,44 @@ it('renders the declarative settings surface and loads real skills only on first
   expect(h.getAdapter).toHaveBeenCalledTimes(1);
 });
 
-it('persists dual-pane changes before rerendering the available display controls', async () => {
+it.each([
+  ['enableDualPane', 'common.on', 'common.off'],
+  ['dualPaneSide', 'settings.dualPaneSide.right', 'settings.dualPaneSide.left'],
+  ['autoScrollMode', 'settings.autoScrollMode.prompt', 'settings.autoScrollMode.always'],
+] as const)('shows a %s change that settles after the panel was rebuilt', async (option, before, after) => {
+  let release = (): void => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const h = await createSettings({ enableDualPane: true, dualPaneSide: 'right', autoScrollMode: 'prompt' }, () => held);
+  const group = () => within(h.container).getByRole('group', { name: t(`settings.${option}.name`) });
+  const pressed = () => within(group()).getByRole('button', { pressed: true }).textContent;
+  const change = within(group()).getByRole('button', { name: t(after) });
+  fireEvent.click(change);
+  await vi.waitFor(() => expect(h.persist).toHaveBeenCalledTimes(1));
+  h.tab.update();
+  expect(pressed()).toBe(t(before));
+  release();
+  await controlChangeSettled(change);
+  expect(pressed()).toBe(t(after));
+  expect(within(h.container).queryByText(t('settings.dualPaneSide.name')) === null).toBe(option === 'enableDualPane');
+  // The preview marks the same value as the buttons.
+  fireEvent.focusIn(group());
+  expect(h.container.querySelector('.claudian-display-preview [aria-current="true"]')!.textContent).toContain(t(after));
+});
+
+it('persists dual-pane changes before offering the side, keeping focus on the choice', async () => {
   const h = await createSettings({ enableDualPane: true });
   expect(within(h.container).getByText(t('settings.dualPaneSide.name'))).toBeDefined();
-  const initialToggle = within(h.container).getByRole('switch', { name: t('settings.enableDualPane.name') });
-  fireEvent.click(initialToggle);
-  await controlChangeSettled(initialToggle);
+  const off = choice(h.container, 'settings.enableDualPane.name', false);
+  off.focus();
+  fireEvent.click(off);
+  await controlChangeSettled(off);
+  expect(document.activeElement).toBe(choice(h.container, 'settings.enableDualPane.name', false));
   expect(within(h.container).queryByText(t('settings.dualPaneSide.name'))).toBeNull();
   expect((await h.storage.load()).enableDualPane).toBe(false);
-  expect(within(h.container).getByRole('switch', { name: t('settings.restoreTabsOnStartup.name') })).toBeDefined();
-  // Query the rerendered control rather than a detached old checkbox.
-  const currentToggle = within(h.container).getByRole('switch', { name: t('settings.enableDualPane.name') });
-  fireEvent.click(currentToggle);
-  await controlChangeSettled(currentToggle);
+  expect(within(h.container).getByRole('group', { name: t('settings.restoreTabsOnStartup.name') })).toBeDefined();
+  const on = choice(h.container, 'settings.enableDualPane.name', true);
+  fireEvent.click(on);
+  await controlChangeSettled(on);
   expect(within(h.container).getByText(t('settings.dualPaneSide.name'))).toBeDefined();
   expect((await h.storage.load()).enableDualPane).toBe(true);
 });
@@ -379,12 +409,12 @@ it('persists dual-pane changes before rerendering the available display controls
 it.each([
   ['restoreTabsOnStartup', 'settings.restoreTabsOnStartup.name'],
   ['enableZenMode', 'settings.enableZenMode.name'],
-] as const)('persists the %s toggle through the settings owner', async (key, label) => {
+] as const)('persists the %s choice through the settings owner', async (key, label) => {
   const h = await createSettings();
   expect(h.settings[key]).toBe(true);
-  const toggle = within(h.container).getByRole('switch', { name: t(label) });
-  fireEvent.click(toggle);
-  await controlChangeSettled(toggle);
+  const button = choice(h.container, label, false);
+  fireEvent.click(button);
+  await controlChangeSettled(button);
   expect(h.settings[key]).toBe(false);
   expect((await h.storage.load())[key]).toBe(false);
 });
@@ -392,27 +422,27 @@ it.each([
 it.each([false, true])('persists the tab-title default, on by default, with automatic title generation %s', async enableAutoTitleGeneration => {
   const h = await createSettings({ enableAutoTitleGeneration });
   expect(h.settings.showTabTitlesByDefault).toBe(true);
-  const toggle = within(h.container).getByRole('switch', { name: t('settings.showTabTitlesByDefault.name') });
-  fireEvent.click(toggle);
-  await controlChangeSettled(toggle);
+  const button = choice(h.container, 'settings.showTabTitlesByDefault.name', false);
+  fireEvent.click(button);
+  await controlChangeSettled(button);
   expect(h.settings.showTabTitlesByDefault).toBe(false);
   expect((await h.storage.load()).showTabTitlesByDefault).toBe(false);
 });
 
-it('publishes toggle preferences only after persistence completes', async () => {
+it('publishes display preferences only after persistence completes', async () => {
   let finish!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; });
   let started!: () => void;
   const writing = new Promise<void>(resolve => { started = resolve; });
   const h = await createSettings({ expandFileEditsByDefault: false }, () => { started(); return gate; });
-  const toggle = within(h.container).getByRole('switch', { name: t('settings.expandFileEditsByDefault.name') });
-  fireEvent.click(toggle);
+  const button = choice(h.container, 'settings.expandFileEditsByDefault.name', true);
+  fireEvent.click(button);
   try {
     await writing;
     expect(h.persist).toHaveBeenCalledTimes(1);
     expect(h.settings.expandFileEditsByDefault).toBe(false);
   } finally { finish(); }
-  await controlChangeSettled(toggle);
+  await controlChangeSettled(button);
   expect(h.settings.expandFileEditsByDefault).toBe(true);
   expect((await h.storage.load()).expandFileEditsByDefault).toBe(true);
 });

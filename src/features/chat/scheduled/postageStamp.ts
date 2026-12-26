@@ -1,4 +1,5 @@
 import { formatDate, formatTime, minutesOf } from '@/features/chat/scheduled/scheduleDates';
+import { drawRobot, mountDrawing } from '@/shared/art/robot';
 
 /** The stamp's paper; the picture sits inside it above the caption, and the postmark overlaps its left edge. */
 const PAPER = { x: 72, y: 6, width: 66, height: 84 };
@@ -50,16 +51,6 @@ function skyObject(hour: number, sky: string): string {
 
 const CENTER_X = PICTURE.x + PICTURE.width / 2;
 const GROUND_Y = PICTURE.y + PICTURE.height;
-const ROBOT_EYES = {
-  open: '<circle cx="-3.4" cy="-1.3" r="1.5" fill="#ffe6a3"/><circle cx="3.4" cy="-1.3" r="1.5" fill="#ffe6a3"/>',
-  asleep: '<path d="M-4.8-1.2q1.3 1.3 2.6 0M2.2-1.2q1.3 1.3 2.6 0" stroke="#ffe6a3" stroke-width="1.3" fill="none" stroke-linecap="round"/>',
-};
-/** The robot's head, centered on a point. */
-export const drawRobot = (x: number, y: number, eyes: keyof typeof ROBOT_EYES = 'open') => `<g transform="translate(${x} ${y})">`
-  + '<path d="M0-9v-4" stroke="#fbf7ee" stroke-width="1.6"/><circle cy="-14" r="1.9" fill="#f4c65d"/>'
-  + '<rect x="-13" y="-4" width="3.4" height="7" rx="1.4" fill="#d9d2c3"/><rect x="9.6" y="-4" width="3.4" height="7" rx="1.4" fill="#d9d2c3"/>'
-  + '<rect x="-10.5" y="-9" width="21" height="17" rx="5" fill="#fbf7ee"/><rect x="-7.5" y="-5.6" width="15" height="8.6" rx="3.4" fill="#352c52"/>'
-  + `${ROBOT_EYES[eyes]}</g>`;
 const ENVELOPE = `<g transform="translate(${CENTER_X + 9} ${GROUND_Y - 11}) rotate(-8)">`
   + '<rect x="-7" y="-4.6" width="14" height="9.2" rx="1" fill="#fff" stroke="#352c52" stroke-width=".8"/>'
   + '<path d="M-6.6-4.2 0 .8 6.6-4.2" fill="none" stroke="#352c52" stroke-width=".8"/>'
@@ -98,11 +89,7 @@ function drawPaper(id: string, date: Date, paper: typeof PAPER): { defs: string;
 }
 
 export function mountStamp(container: HTMLElement, viewBox: string, content: string): SVGElement {
-  const markup = `<svg xmlns="http://www.w3.org/2000/svg" class="claudian-stamp" viewBox="${viewBox}" aria-hidden="true">${content}</svg>`;
-  const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement;
-  const stamp = container.ownerDocument.importNode(parsed, true) as unknown as SVGElement;
-  container.replaceChildren(stamp);
-  return stamp;
+  return mountDrawing(container, viewBox, content, 'claudian-stamp');
 }
 
 /** Draws a task's stamp for a list, showing its time of day. Decorative, as the time is in text beside it. */
