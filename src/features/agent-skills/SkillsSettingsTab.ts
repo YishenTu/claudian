@@ -202,7 +202,6 @@ export class SkillsSettingsTab {
       .setName(t('settings.skills.hidden.name'))
       .setDesc(t('settings.skills.hidden.desc'))
       .setClass('claudian-settings-textarea')
-      .setClass('claudian-skills-hidden-setting')
       .addTextArea((text) => {
         text
           .setPlaceholder(t('settings.skills.hidden.placeholder'))

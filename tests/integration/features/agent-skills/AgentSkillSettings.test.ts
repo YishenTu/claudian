@@ -19,7 +19,7 @@ import {
 } from '@/features/agent-skills/AgentSkillRepository';
 import { AgentSkillSettings } from '@/features/agent-skills/AgentSkillSettings';
 import { ClaudeCommandRepository } from '@/features/agent-skills/ClaudeCommandRepository';
-import { t } from '@/i18n/i18n';
+import { setLocale, t } from '@/i18n/i18n';
 
 vi.mock('node:fs/promises', async () => {
   const actual = (await vi.importActual<typeof fs>('node:fs/promises'));
@@ -128,7 +128,7 @@ describe('AgentSkillSettings', () => {
   it.each([
     ['name', 'Shared_Skill', /lowercase/],
     ['description', '  ', /description is required/],
-    ['instructions', '', /instructions are required/],
+    ['instructions', '', /Instructions are required/],
   ] as const)('explains an invalid %s beside the field until it is edited', async (field, value, message) => {
     const { repository } = await setup();
     const dialog = await openAdd();
@@ -149,6 +149,16 @@ describe('AgentSkillSettings', () => {
     save(dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((await repository.list()).skills).toHaveLength(1);
+  });
+
+  it('explains an invalid field in the language of the interface', async () => {
+    await setup();
+    setLocale('de');
+    onTestFinished(() => { setLocale('en'); });
+    const dialog = await openAdd();
+    fill(dialog, 'Shared_Skill');
+    save(dialog);
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Der Name darf nur Kleinbuchstaben und Zahlen enthalten, getrennt durch einzelne Bindestriche');
   });
 
   it('shows the file a name saves to and keeps the description on one line', async () => {
@@ -540,6 +550,24 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     fireEvent.click(screen.getAllByRole('button', { name: t('common.delete') })[0]);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('shows where a nested command is, and where a new name moves it', async () => {
+    const { vault, commands, settings } = await setupClaude('preserve');
+    await vault.write(`${CLAUDE_COMMANDS_ROOT}/ops/deploy.md`, commandSource);
+    await settings.render();
+    fireEvent.click(screen.getByRole('button', { name: t('settings.agentSkills.edit', { name: '/ops/deploy' }) }));
+    const dialog = screen.getByRole('dialog');
+    const file = () => [within(dialog).queryByText('.claude/commands/ops'), within(dialog).queryByText('deploy.md')].map(Boolean);
+    expect(file()).toEqual([true, true]);
+    const name = within(dialog).getByRole('textbox', { name: t('settings.agentSkills.modal.name') });
+    fireEvent.input(name, { target: { value: 'team/web/ship' } });
+    expect(file()).toEqual([false, false]);
+    expect(within(dialog).getByText('.claude/commands/team/web')).toBeTruthy();
+    expect(within(dialog).getByText('ship.md')).toBeTruthy();
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await commands.list()).commands.map(command => command.filePath)).toEqual(['.claude/commands/team/web/ship.md']);
   });
 
   it('edits a command description without touching its other frontmatter before sync', async () => {

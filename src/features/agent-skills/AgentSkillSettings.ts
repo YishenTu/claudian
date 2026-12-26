@@ -175,7 +175,7 @@ export class AgentSkillSettings {
 
   #renderHeader(): void {
     const header = this.rootEl.createDiv({
-      cls: 'claudian-sp-header claudian-agent-skills-header',
+      cls: 'claudian-agent-skills-header',
     });
     const help = header.createDiv({ cls: 'claudian-agent-skills-help' });
     help.createEl('h3', { cls: 'claudian-agent-skills-title', text: t('settings.tabs.skills') });

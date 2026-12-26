@@ -295,10 +295,20 @@
 .claudian-fields.claudian-fields.claudian-fields textarea.claudian-agent-skill-instructions:is(*, :hover, :focus, :active) {
   min-height: 280px;
   max-height: 46vh;
+  width: calc(100% + 12px);
+  margin-inline-start: -12px;
   padding: 4px 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   font-size: var(--font-ui-small);
   line-height: 1.6;
+}
+
+/* The page is the field, so a line in its margin marks the focus. */
+.claudian-fields.claudian-fields.claudian-fields textarea.claudian-agent-skill-instructions:focus {
+  border-inline-start-color: color-mix(in srgb, var(--text-normal) 45%, transparent);
 }
 
 .claudian-agent-skill-warning {

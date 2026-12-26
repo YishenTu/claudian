@@ -1327,6 +1327,17 @@
       }
     },
     "agentSkills": {
+      "problems": {
+        "nameRequired": "名前は必須です",
+        "nameTooLong": "名前は {max} 文字以内にしてください",
+        "namePattern": "名前に使えるのは、単一のハイフンで区切った小文字と数字だけです",
+        "nameWindows": "Windows の予約デバイス名は使えません",
+        "nameYAML": "YAML の予約語は使えません",
+        "namePath": "名前は相対パスにしてください",
+        "descriptionRequired": "説明は必須です",
+        "descriptionTooLong": "説明は {max} 文字以内にしてください",
+        "instructionsRequired": "指示は必須です"
+      },
       "edit": "{name}を編集",
       "noSkills": "共有スキルは設定されていません。+ をクリックして作成してください。",
       "skillBadge": "スキル",

@@ -1327,6 +1327,17 @@
       }
     },
     "agentSkills": {
+      "problems": {
+        "nameRequired": "名稱為必填",
+        "nameTooLong": "名稱不能超過 {max} 個字元",
+        "namePattern": "名稱只能包含小寫字母和數字，並以單一連字號分隔",
+        "nameWindows": "名稱不能是 Windows 保留的裝置名稱",
+        "nameYAML": "名稱不能是 YAML 保留字",
+        "namePath": "名稱必須是相對路徑",
+        "descriptionRequired": "描述為必填",
+        "descriptionTooLong": "描述不能超過 {max} 個字元",
+        "instructionsRequired": "指示為必填"
+      },
       "edit": "編輯{name}",
       "noSkills": "尚未設定共用技能。點選 + 建立一個。",
       "skillBadge": "技能",

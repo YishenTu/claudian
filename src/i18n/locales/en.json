@@ -1327,6 +1327,17 @@
       }
     },
     "agentSkills": {
+      "problems": {
+        "nameRequired": "A name is required",
+        "nameTooLong": "The name must be {max} characters or fewer",
+        "namePattern": "The name can only contain lowercase letters and numbers separated by single hyphens",
+        "nameWindows": "The name cannot be a reserved Windows device name",
+        "nameYAML": "The name cannot be a reserved YAML word",
+        "namePath": "The name must be a relative path",
+        "descriptionRequired": "A description is required",
+        "descriptionTooLong": "The description must be {max} characters or fewer",
+        "instructionsRequired": "Instructions are required"
+      },
       "edit": "Edit {name}",
       "noSkills": "No shared skills configured. Click + to create one.",
       "skillBadge": "skill",

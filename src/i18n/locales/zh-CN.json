@@ -1327,6 +1327,17 @@
       }
     },
     "agentSkills": {
+      "problems": {
+        "nameRequired": "名称为必填项",
+        "nameTooLong": "名称不能超过 {max} 个字符",
+        "namePattern": "名称只能包含小写字母和数字，并以单个连字符分隔",
+        "nameWindows": "名称不能是 Windows 保留设备名",
+        "nameYAML": "名称不能是 YAML 保留字",
+        "namePath": "名称必须是相对路径",
+        "descriptionRequired": "描述为必填项",
+        "descriptionTooLong": "描述不能超过 {max} 个字符",
+        "instructionsRequired": "指令为必填项"
+      },
       "edit": "编辑{name}",
       "noSkills": "尚未配置共享技能。点击 + 创建一个。",
       "skillBadge": "技能",

@@ -1327,6 +1327,17 @@
       }
     },
     "agentSkills": {
+      "problems": {
+        "nameRequired": "El nombre es obligatorio",
+        "nameTooLong": "El nombre debe tener {max} caracteres o menos",
+        "namePattern": "El nombre solo puede contener letras minúsculas y números separados por guiones simples",
+        "nameWindows": "El nombre no puede ser un nombre de dispositivo reservado de Windows",
+        "nameYAML": "El nombre no puede ser una palabra reservada de YAML",
+        "namePath": "El nombre debe ser una ruta relativa",
+        "descriptionRequired": "La descripción es obligatoria",
+        "descriptionTooLong": "La descripción debe tener {max} caracteres o menos",
+        "instructionsRequired": "Las instrucciones son obligatorias"
+      },
       "edit": "Editar {name}",
       "noSkills": "No hay skills compartidos configurados. Haz clic en + para crear uno.",
       "skillBadge": "skill",

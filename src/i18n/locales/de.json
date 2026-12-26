@@ -1327,6 +1327,17 @@
       }
     },
     "agentSkills": {
+      "problems": {
+        "nameRequired": "Ein Name ist erforderlich",
+        "nameTooLong": "Der Name darf höchstens {max} Zeichen lang sein",
+        "namePattern": "Der Name darf nur Kleinbuchstaben und Zahlen enthalten, getrennt durch einzelne Bindestriche",
+        "nameWindows": "Der Name darf kein reservierter Windows-Gerätename sein",
+        "nameYAML": "Der Name darf kein reserviertes YAML-Wort sein",
+        "namePath": "Der Name muss ein relativer Pfad sein",
+        "descriptionRequired": "Eine Beschreibung ist erforderlich",
+        "descriptionTooLong": "Die Beschreibung darf höchstens {max} Zeichen lang sein",
+        "instructionsRequired": "Anweisungen sind erforderlich"
+      },
       "edit": "{name} bearbeiten",
       "noSkills": "Keine gemeinsamen Skills konfiguriert. Klicke auf +, um einen zu erstellen.",
       "skillBadge": "Skill",
