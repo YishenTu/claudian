@@ -42,7 +42,10 @@ function setup(scrollTop: number) {
     pictured: () => picturesEl.hidden ? null : picturesEl.firstElementChild!.textContent,
     focus: (index: number) => rows[index].querySelector('button')!.focus(),
     y: (index: number) => rows[index].getBoundingClientRect().top,
-    leave: (index: number, clientY: number) => fireEvent.mouseLeave(rows[index], { relatedTarget: document.body, clientY }),
+    /** Leaves the row and the section around it, as a browser reports it. */
+    leave: (index: number, clientY: number) => {
+      for (const el of [rows[index], section]) fireEvent.mouseLeave(el, { relatedTarget: document.body, clientY });
+    },
   };
 }
 

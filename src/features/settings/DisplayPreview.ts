@@ -29,7 +29,6 @@ export class DisplayPreview {
   constructor(parent: HTMLElement, private readonly paneEl: HTMLElement) {
     this.#el = parent.createDiv({ cls: 'claudian-display-preview', attr: { 'aria-hidden': 'true' } });
     this.#el.hidden = true;
-    this.#el.addEventListener('mouseleave', this.#onMouseLeave);
     this.#el.addEventListener('mousemove', event => this.#noticeMovement(event));
   }
 
@@ -42,7 +41,6 @@ export class DisplayPreview {
       this.#noticeMovement(event);
       point();
     });
-    rowEl.addEventListener('mouseleave', this.#onMouseLeave);
     rowEl.addEventListener('focusin', (event) => {
       this.#driver = (event.target as Element).matches(':focus-visible') ? 'focus' : 'pointer';
       this.#show(tracked);
@@ -72,7 +70,7 @@ export class DisplayPreview {
 
   #show(tracked: TrackedDisplayOption): void {
     const previous = this.#shown;
-    if (previous?.tracked === tracked) return;
+    if (previous?.tracked === tracked || (!previous && !this.#hasRoom())) return;
     previous?.tracked.rowEl.removeClass('claudian-display-option--active');
     tracked.rowEl.addClass('claudian-display-option--active');
     this.#draw(tracked);
@@ -80,8 +78,18 @@ export class DisplayPreview {
     this.#shown = { tracked, scroll: previous?.scroll ?? this.#open(tracked.rowEl) };
   }
 
+  /** The stylesheet leaves the pictures out of a pane too short for them. */
+  #hasRoom(): boolean {
+    this.#el.hidden = false;
+    const hasRoom = this.#el.ownerDocument.defaultView?.getComputedStyle(this.#el).display !== 'none';
+    this.#el.hidden = true;
+    return hasRoom;
+  }
+
   /** Makes room for the pictures. The row stays under the pointer, unless they would cover it. */
   #open(rowEl: HTMLElement): { before: number; opened: number } {
+    // The card is framed around the options after they render, and has space of its own that the pointer leaves through.
+    this.#el.parentElement?.addEventListener('mouseleave', this.#onMouseLeave);
     const before = this.paneEl.scrollTop;
     const rowTop = rowEl.getBoundingClientRect().top;
     this.#el.hidden = false;
@@ -107,7 +115,7 @@ export class DisplayPreview {
   }
 
   readonly #onMouseLeave = (event: MouseEvent): void => {
-    if (this.#driver === 'focus' || this.#sectionContains(event.relatedTarget)) return;
+    if (this.#driver === 'focus') return;
     // Only what still shows above the pictures can be what the pointer moved on to; it stays under it.
     const { top } = this.#el.getBoundingClientRect();
     this.#hide(event.clientY >= top || top <= this.paneEl.getBoundingClientRect().top);
