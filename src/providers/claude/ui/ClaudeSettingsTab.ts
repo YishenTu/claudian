@@ -5,6 +5,7 @@ import { CLAUDE_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
+import { bindCommittedControl, type CommittedControl } from '@/shared/settings/CommittedControl';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
 import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
@@ -52,7 +53,7 @@ export function createClaudeSettingsTabRenderer(
         icon: CLAUDE_PROVIDER_ICON,
         inspect: () => inspectClaudeInstallation(context.plugin.getRuntimeHost('claude')),
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const config = getClaudeProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';
@@ -102,25 +103,24 @@ export function createClaudeSettingsTabRenderer(
       // --- Models ---
 
       new AccessibleSetting(container).setName(t('settings.models')).setHeading();
-      let outputStyleDropdown: DropdownComponent | null = null;
+      let responseStyle: CommittedControl | undefined;
       // Rebuilt whenever discovery reports a new list, keeping a saved style the list lacks selectable.
-      const renderOutputStyleOptions = (): void => {
-        if (!outputStyleDropdown) return;
-        const { outputStyle, discoveredOutputStyles } = getClaudeProviderSettings(settingsBag);
-        const names = outputStyle && !discoveredOutputStyles.includes(outputStyle)
-          ? [...discoveredOutputStyles, outputStyle]
+      const showOutputStyle = (dropdown: DropdownComponent, selected: string): void => {
+        const { discoveredOutputStyles } = getClaudeProviderSettings(settingsBag);
+        const names = selected && !discoveredOutputStyles.includes(selected)
+          ? [...discoveredOutputStyles, selected]
           : discoveredOutputStyles;
-        outputStyleDropdown.selectEl.replaceChildren();
-        outputStyleDropdown.addOption(INHERITED_OUTPUT_STYLE, t('settings.claude.responseStyle.inherit'));
+        dropdown.selectEl.replaceChildren();
+        dropdown.addOption(INHERITED_OUTPUT_STYLE, t('settings.claude.responseStyle.inherit'));
         for (const name of names) {
-          outputStyleDropdown.addOption(name, name === 'default' ? t('settings.claude.responseStyle.default') : name);
+          dropdown.addOption(name, name === 'default' ? t('settings.claude.responseStyle.default') : name);
         }
-        outputStyleDropdown.setValue(outputStyle ?? INHERITED_OUTPUT_STYLE);
+        dropdown.setValue(selected);
       };
 
       const modelPicker = renderProviderModelsSection(container, 'claude', 'Claude Code', claudeWorkspace.modelCatalog, context.textEdits, () => {
         enablement.refresh();
-        renderOutputStyleOptions();
+        responseStyle?.refresh();
       });
 
       // --- Responses ---
@@ -138,11 +138,12 @@ export function createClaudeSettingsTabRenderer(
         .setName(t('settings.claude.responseStyle.name'))
         .setDesc(t('settings.claude.responseStyle.desc'))
         .addDropdown((dropdown) => {
-          outputStyleDropdown = dropdown;
           dropdown.selectEl.setAttribute('aria-label', t('settings.claude.responseStyle.name'));
-          renderOutputStyleOptions();
-          dropdown.onChange(async (value) => {
-            await context.plugin.mutateSettings((settings) => {
+          responseStyle = bindCommittedControl<string>({
+            setValue: value => showOutputStyle(dropdown, value),
+            onChange: callback => dropdown.onChange(callback),
+          }, () => getClaudeProviderSettings(settingsBag).outputStyle ?? INHERITED_OUTPUT_STYLE, async value => {
+            await context.plugin.mutateSettings(settings => {
               updateClaudeProviderSettings(settings, { outputStyle: value || null });
             });
           });

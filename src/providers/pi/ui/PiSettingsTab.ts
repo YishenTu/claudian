@@ -42,7 +42,7 @@ export function createPiSettingsTabRenderer(
         icon: PI_PROVIDER_ICON,
         inspect: () => inspectPiInstallation(context.plugin.getRuntimeHost('pi')),
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const config = getPiProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';

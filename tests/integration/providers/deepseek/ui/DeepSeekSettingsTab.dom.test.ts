@@ -398,7 +398,8 @@ describe('DeepSeekSettingsTab', () => {
     expect([first.value, second.value]).toEqual(['Off', 'On']);
     const warning = deep.ui.getByText(t('settings.providerEnablement.lastProviderWarning'));
     expect(warning.classList.contains('claudian-hidden')).toBe(false);
-    expect(notify).toHaveBeenCalledWith('deepseek');
+    // A refused change leaves nothing to publish.
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('commits enablement inside the DeepSeek execution transition', async () => {

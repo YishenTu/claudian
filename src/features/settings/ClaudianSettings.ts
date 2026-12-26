@@ -20,7 +20,7 @@ import { drawGreeting, drawSendKeys } from '@/features/settings/settingPictures'
 import { getAvailableLocales, getLocaleDisplayName, setLocale, t } from '@/i18n/i18n';
 import type { Locale } from '@/i18n/types';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
-import { addCommittedChoices, addCommittedMenu, addOffOn, offOnChoices } from '@/shared/settings/ChoiceSetting';
+import { addCommittedChoices, addOffOn, offOnChoices } from '@/shared/settings/ChoiceSetting';
 import { bindCommittedControl } from '@/shared/settings/CommittedControl';
 import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
 import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
@@ -39,7 +39,7 @@ export type SettingsFeatureHost = FeatureHost & SkillsSettingsHost & { readonly 
 interface SettingsPanel {
   readonly providers: Map<ProviderId, { phase: 'loading' } | { phase: 'rendered'; handle?: ProviderSettingsTabRenderHandle }>;
   readonly syncProviderEnablement: (providerId: ProviderId) => void;
-  titleModel?: { refreshOptions(): void; refit(): void };
+  refreshTitleModels?: () => void;
   profiles?: ProfilesSettings;
   skills?: SkillsSettingsTab;
   stopEnvironment?: () => void;
@@ -208,7 +208,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
           tabButtons.get(tabId)?.toggleClass('claudian-settings-tab--active', tabId === id);
           tabContents.get(tabId)?.toggleClass('claudian-settings-tab-content--active', tabId === id);
         }
-        if (id === 'general') panel.titleModel?.refit();
         if (id === 'providers' && this.activeProviderTab) {
           void renderProviderTab(this.activeProviderTab);
         }
@@ -449,13 +448,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
             dropdown.setValue(this.host.settings.titleGenerationModel || '');
           };
 
-          if (this.panel) {
-            this.panel.titleModel = {
-              refreshOptions,
-              // Obsidian measures a hidden dropdown at zero width. Reapply its current value once visible.
-              refit: () => { dropdown.setValue(dropdown.getValue()); },
-            };
-          }
+          if (this.panel) this.panel.refreshTitleModels = refreshOptions;
           refreshOptions();
           bindCommittedControl(dropdown, () => this.host.settings.titleGenerationModel || '', async value => {
             await this.host.mutateSettings(settings => {
@@ -474,7 +467,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
           t('settings.sessionAutoArchiveAfter.multiSelectHint'),
         );
       }));
-    addCommittedMenu(archiveSetting, [
+    addCommittedChoices(archiveSetting, [
       ['off', t('settings.sessionAutoArchiveAfter.off')],
       ['7d', t('settings.sessionAutoArchiveAfter.days7')],
       ['14d', t('settings.sessionAutoArchiveAfter.days14')],
@@ -657,13 +650,16 @@ export class ClaudianSettingTab extends PluginSettingTab {
     for (const provider of this.panel.providers.values()) {
       if (provider.phase === 'rendered') provider.handle?.refresh();
     }
-    this.panel.titleModel?.refreshOptions();
+    this.panel.refreshTitleModels?.();
   }
 
   private notifyProviderModelOptionsChanged(providerId: ProviderId): void {
-    this.host.notifyProviderChatOptionsChanged(providerId);
+    // The panel may have been rebuilt since the control that made this change.
+    const provider = this.panel?.providers.get(providerId);
+    if (provider?.phase === 'rendered') provider.handle?.refresh();
     this.panel?.syncProviderEnablement(providerId);
-    this.panel?.titleModel?.refreshOptions();
+    this.panel?.refreshTitleModels?.();
+    this.host.notifyProviderChatOptionsChanged(providerId);
   }
 
   private async restartServiceForPromptChange(): Promise<void> {

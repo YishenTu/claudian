@@ -7,6 +7,8 @@ import { createSettingsTextEdits } from '@test/helpers/ProviderSettingsHarness';
 import { settingChoice } from '@test/helpers/settingChoices';
 import { fireEvent, isInaccessible, waitFor, within } from '@testing-library/dom';
 
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
 import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
 
@@ -74,9 +76,8 @@ describe('CLI installation feedback', () => {
 
   it('keeps enablement available in the collapsed card without opening the path editor', async () => {
     let enabled = false;
-    render({ enablement: {
-      name: 'Enable Test', getValue: () => enabled,
-      onChange: value => { enabled = value; },
+    render({ renderEnablement: parent => {
+      addOffOn(new AccessibleSetting(parent).setName('Enable Test'), () => enabled, async value => { enabled = value; });
     } });
     const ui = within(container);
     await settingChoice(ui, 'Enable Test').choose('On');

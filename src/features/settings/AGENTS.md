@@ -5,7 +5,7 @@
 - For controls that commit immediately, reconcile their values and optimistic projections from the settings owner's committed state after the save settles. A post-commit publication failure must leave the committed value displayed.
 - Choose a control by how people decide, not only by the number of options:
   - On or off: the Off/On pair (`addOffOn`).
-  - 2–4 fixed options with labels that fit one line: side-by-side buttons (`addCommittedChoices`) when seeing or trying the alternatives helps the choice, and always when there are only two.
-  - A menu (`addCommittedMenu`, or `addDropdown` for lists that change) for a known answer, a value set once, a longer list, any list that depends on discovery or user content even if short today, and a choice that acts on existing data as soon as it is picked.
+  - 2–4 fixed options with labels that fit one line: side-by-side buttons (`addCommittedChoices`) when seeing or trying the alternatives helps the choice, and always when there are only two or when a value acts on existing data as soon as it is picked. Typing or arrow keys in a closed menu commit every option they pass.
+  - A menu (`addCommittedMenu`, or `addDropdown` for lists that change) for a known answer, a value set once, a longer list, and any list that depends on discovery or user content even if short today.
   - A slider for a number whose effect matters more than its exact value.
 - Keep the same setting in the same control across providers.

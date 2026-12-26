@@ -24,7 +24,6 @@
 
 .claudian-fields.claudian-fields :is(select.dropdown, button.claudian-field-button):is(*, :hover, :focus, :active) {
   box-sizing: border-box;
-  height: 32px;
   border: 1px solid var(--claudian-field-border);
   border-radius: 7px;
   outline: none;
@@ -37,9 +36,17 @@
 }
 
 .claudian-fields.claudian-fields select.dropdown {
-  padding: 0 28px 0 10px;
+  height: 32px;
+  padding-block: 0;
+  padding-inline: 10px 28px;
   text-align: start;
   text-align-last: start;
+}
+
+/* Obsidian fits a menu to its value by measuring it, which finds nothing while its tab is hidden. */
+.claudian-fields.claudian-fields select.dropdown:not(.is-measuring) {
+  width: auto;
+  field-sizing: content;
 }
 
 .claudian-fields.claudian-fields button.claudian-field-button {
@@ -47,11 +54,17 @@
   flex-shrink: 0;
   align-items: center;
   gap: 6px;
-  padding: 0 12px;
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 12px;
+  text-align: start;
+  white-space: normal;
 }
 
 .claudian-field-button svg {
   display: block;
+  flex-shrink: 0;
   width: 14px;
   height: 14px;
 }

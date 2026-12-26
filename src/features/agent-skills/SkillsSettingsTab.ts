@@ -120,26 +120,25 @@ export class SkillsSettingsTab {
   }
 
   #renderBeforeSync(): void {
-    const subTabs = this.bodyEl.createDiv({ cls: 'claudian-settings-provider-tabs claudian-skills-subtabs' });
+    const subTabs = this.bodyEl.createDiv({ cls: 'claudian-skills-subtabs' });
     const panelHost = this.bodyEl.createDiv({ cls: 'claudian-skills-subtab-content' });
     const buttons = new Map<SkillsSubTab, HTMLButtonElement>();
     const panels = new Map<SkillsSubTab, HTMLElement>();
     const select = (): void => {
       for (const [id, button] of buttons) {
         const active = id === this.activeSubTab;
-        button.toggleClass('claudian-settings-provider-tab--active', active);
         button.setAttribute('aria-pressed', String(active));
-        panels.get(id)?.toggleClass('claudian-settings-provider-content--active', active);
+        panels.get(id)!.hidden = !active;
       }
     };
     for (const id of ['claude', 'shared'] as const) {
       const button = subTabs.createEl('button', {
-        cls: 'claudian-settings-provider-tab',
+        cls: 'claudian-skills-subtab',
         text: t(`settings.skills.subTabs.${id}`),
         attr: { type: 'button' },
       });
       buttons.set(id, button);
-      panels.set(id, panelHost.createDiv({ cls: 'claudian-settings-provider-content' }));
+      panels.set(id, panelHost.createDiv());
       button.addEventListener('click', () => {
         this.activeSubTab = id;
         select();

@@ -58,7 +58,7 @@ export function createCodexSettingsTabRenderer(
         icon: OPENAI_PROVIDER_ICON,
         inspect: () => inspectCodexInstallation(context.plugin.getRuntimeHost('codex')),
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const config = getCodexProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';

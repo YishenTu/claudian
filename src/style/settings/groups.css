@@ -100,19 +100,6 @@
   cursor: default;
 }
 
-.claudian-settings button.claudian-settings-provider-tab {
-  border-radius: 0;
-  font-size: var(--font-ui-small);
-  box-shadow: none;
-}
-
-/* Mouse focus stays on a clicked tab, so the underline must hold in every interaction state. */
-.claudian-settings button.claudian-settings-provider-tab--active,
-.claudian-settings button.claudian-settings-provider-tab--active:is(:hover, :focus, :active) {
-  color: var(--text-normal);
-  box-shadow: inset 0 -2px var(--interactive-accent);
-}
-
 .claudian-settings .claudian-settings-group-body > :last-child {
   margin-bottom: 0;
 }
@@ -162,14 +149,4 @@
 /* Disabled providers keep the installation; their named groups collapse until enabled. */
 .claudian-settings .claudian-settings-provider-content--disabled > .claudian-settings-group {
   display: none;
-}
-
-.claudian-settings .claudian-settings-provider-tabs {
-  gap: 2px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  margin-bottom: var(--size-4-4);
-}
-
-.claudian-settings button.claudian-settings-provider-tab {
-  padding: 8px 14px;
 }

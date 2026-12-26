@@ -21,7 +21,7 @@
 
 .claudian-switchboard-robot {
   position: absolute;
-  right: -30px;
+  inset-inline-end: -30px;
   bottom: calc(100% + 11px);
   width: 40px;
   height: 34px;
@@ -32,9 +32,13 @@
 .claudian-switchboard-lead-drawing {
   position: absolute;
   top: -12px;
-  right: -36px;
+  inset-inline-end: -36px;
   width: 40px;
   height: 34px;
+}
+
+[dir="rtl"] .claudian-switchboard-lead-drawing {
+  transform: scaleX(-1);
 }
 
 .claudian-switchboard-lead {
@@ -246,7 +250,7 @@
   }
 
   .claudian-switchboard-robot {
-    right: calc(50% - 16px);
+    inset-inline-end: calc(50% - 16px);
     bottom: 100%;
     width: 32px;
     height: 27px;

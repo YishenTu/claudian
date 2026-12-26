@@ -59,7 +59,7 @@ export function createAntigravitySettingsTabRenderer(workspace: {
       const cliPathControl = renderCLIInstallationSetting({
         cliName: DISPLAY_NAME,
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const current = getAntigravityProviderSettings(settingsBag);
           return current.cliPathsByHost[hostnameKey] ?? '';

@@ -45,7 +45,7 @@
   gap: 14px;
   align-items: center;
   padding: 0;
-  text-align: left;
+  text-align: start;
   white-space: normal;
 }
 
@@ -75,7 +75,7 @@
 
 .claudian-cli-installation-dot {
   position: absolute;
-  right: -2px;
+  inset-inline-end: -2px;
   bottom: -2px;
   width: 11px;
   height: 11px;
@@ -133,19 +133,6 @@
   font-family: var(--font-monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.claudian-cli-installation-chevron {
-  flex-shrink: 0;
-  width: 7px;
-  height: 7px;
-  border: solid currentcolor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
-}
-
-[aria-expanded="true"] > .claudian-cli-installation-chevron {
-  transform: rotate(45deg);
 }
 
 .claudian-cli-installation-heading {

@@ -5,6 +5,8 @@
 
 .claudian-snippet-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   justify-content: space-between;
   align-items: center;
   min-height: 32px;
@@ -58,7 +60,7 @@
 .claudian-snippet-actions {
   display: flex;
   gap: 4px;
-  margin-left: 16px;
+  margin-inline-start: 16px;
   flex-shrink: 0;
 }
 

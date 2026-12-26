@@ -91,7 +91,7 @@
   cursor: pointer;
 }
 
-.claudian-settings button.claudian-provider-model-picker-selected-remove:hover {
+.setting-item.claudian-settings button.claudian-provider-model-picker-selected-remove:hover {
   background: var(--claudian-ink-wash);
 }
 

@@ -93,7 +93,7 @@ export function createGrokSettingsTabRenderer(workspace: {
           return installation;
         },
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         // Grok 1.x support ends once its overlap with the unified build does.
         renderDetails: container => {
           details = container;

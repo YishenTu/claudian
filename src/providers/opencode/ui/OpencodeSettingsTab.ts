@@ -67,7 +67,7 @@ export function createOpencodeSettingsTabRenderer(
           return installation;
         },
         container: installationContainer,
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
         getValue: () => {
           const config = getOpencodeProviderSettings(settingsBag);
           return config.cliPathsByHost[hostnameKey] ?? '';

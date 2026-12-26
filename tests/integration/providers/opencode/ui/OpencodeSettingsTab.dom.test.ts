@@ -116,7 +116,7 @@ it.each([false, true])('resynchronizes enablement to committed settings after tr
     await expect(enablement.choose('Off')).rejects.toThrow(committed ? 'publication failed' : 'storage failed');
     expect(getOpencodeProviderSettings(f.host.settings).enabled).toBe(!committed);
     expect(enablement.value).toBe(committed ? 'Off' : 'On');
-    expect(f.context.notifyProviderModelOptionsChanged).not.toHaveBeenCalled();
+    expect(f.context.notifyProviderModelOptionsChanged).toHaveBeenCalledTimes(committed ? 1 : 0);
   } finally { await f.dispose(); }
 });
 

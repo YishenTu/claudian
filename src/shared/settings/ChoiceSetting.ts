@@ -1,12 +1,12 @@
 import { t } from '@/i18n/i18n';
 import type { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
-import { bindCommittedControl } from '@/shared/settings/CommittedControl';
+import { bindCommittedControl, type CommittedControl } from '@/shared/settings/CommittedControl';
 
 let nextNameId = 0;
 
 /**
  * Shows a setting's few values side by side instead of in a menu. These are buttons rather than radios: arrow keys
- * would commit every value they pass, and some values restart a provider.
+ * would commit every value they pass, and some values act at once, such as archiving sessions.
  */
 export function addCommittedChoices<T extends string | boolean>(
   setting: AccessibleSetting,
@@ -14,7 +14,7 @@ export function addCommittedChoices<T extends string | boolean>(
   getValue: () => T,
   save: (value: T) => Promise<void>,
   onChanged?: () => void,
-): void {
+): CommittedControl {
   const { controlEl, nameEl, settingEl } = setting;
   settingEl.addClass('claudian-setting-choices');
   const fitsBesideName = options.length <= 2 && options.every(([, label]) => label.length <= 12);
@@ -42,7 +42,7 @@ export function addCommittedChoices<T extends string | boolean>(
       buttons.set(value, button.buttonEl);
     });
   }
-  bindCommittedControl<T>({
+  return bindCommittedControl<T>({
     setValue: show,
     onChange: (callback) => { change = callback; },
   }, getValue, save, onChanged);
@@ -68,6 +68,6 @@ export function addOffOn(
   getValue: () => boolean,
   save: (value: boolean) => Promise<void>,
   onChanged?: () => void,
-): void {
-  addCommittedChoices(setting, offOnChoices(), getValue, save, onChanged);
+): CommittedControl {
+  return addCommittedChoices(setting, offOnChoices(), getValue, save, onChanged);
 }

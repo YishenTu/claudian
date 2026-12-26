@@ -73,7 +73,7 @@ export function createDeepSeekSettingsTabRenderer(workspace: { cliResolver: Deep
           detailsText = details.createEl('p', { cls: 'setting-item-description' });
           refreshDetails();
         },
-        enablement: enablement.toggle,
+        renderEnablement: enablement.render,
       });
       const stopTarget = renderExecutionTargetSettings({
         providerId: 'deepseek', textEdits: context.textEdits,

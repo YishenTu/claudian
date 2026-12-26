@@ -160,3 +160,43 @@ it('retains a failed WSL draft across remount and saves a later return to the or
   expect(getClaudeProviderSettings(await fixture.settingsStorage.load()).wslDistroOverride).toBe('Ubuntu');
   expect(field().value).toBe('Ubuntu');
 });
+
+it('keeps a distro name whose save fails while the installation method changes', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  onTestFinished(() => { Object.defineProperty(process, 'platform', platform); });
+  vi.mocked(spawn).mockReset().mockImplementation(new WSLProcessFixture().spawn);
+  const key = getInstallationKey();
+  const started = deferred();
+  const gate = deferred();
+  const persist = vi.fn();
+  const fixture = await createProviderHostFixture({
+    settings: { providerConfigs: { claude: {
+      installationMethodsByHost: { [key]: 'wsl' }, wslDistroOverridesByHost: { [key]: 'Ubuntu' },
+    } } },
+    beforePersist: persist,
+    overrides: { workingDirectory: 'C:\\Vault' },
+  });
+  const services = await createClaudeWorkspaceServices(fixture.host, { catalogProbe: async () => ({ models: [], outputStyles: [] }) });
+  onTestFinished(() => services.dispose());
+  const panel = mountProviderSettings(services.settingsTabRenderer!, fixture.host);
+  await services.modelCatalog!.refresh();
+  persist.mockClear().mockImplementationOnce(async () => {
+    started.resolve();
+    await gate.promise;
+    throw new Error('Storage unavailable');
+  });
+  const distro = panel.ui.getByRole<HTMLInputElement>('textbox', { name: 'WSL distro override' });
+  fireEvent.input(distro, { target: { value: 'Debian' } });
+  fireEvent.blur(distro);
+  const method = settingChoice(panel.ui, 'Installation method');
+  const change = method.choose('Native Windows');
+  await started.promise;
+  gate.resolve();
+  await change;
+  const stored = async () => getClaudeProviderSettings(await fixture.settingsStorage.load());
+  expect(await stored()).toMatchObject({ installationMethod: 'native-windows', wslDistroOverride: 'Ubuntu' });
+  expect(distro.value).toBe('Debian');
+  await method.choose('WSL');
+  expect(await stored()).toMatchObject({ installationMethod: 'wsl', wslDistroOverride: 'Debian' });
+});

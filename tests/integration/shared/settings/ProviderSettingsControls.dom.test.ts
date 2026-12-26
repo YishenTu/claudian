@@ -1,67 +1,51 @@
 /** @vitest-environment jsdom */
 
+import { deferred } from '@test/helpers/async';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { settingChoice } from '@test/helpers/settingChoices';
 import { fireEvent, within } from '@testing-library/dom';
 
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
+import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import { renderHostnameCLIPathSetting } from '@/shared/settings/HostnameCLIPathSetting';
-import { renderProviderEnablementSetting } from '@/shared/settings/ProviderEnablementSetting';
 
 describe('provider settings controls', () => {
   afterEach(() => { document.body.replaceChildren(); });
 
-  it('renders enablement state and resynchronizes after callback side effects', async () => {
-    const events: string[] = [];
-    let persisted = true;
-    const container = document.body.createDiv();
-    renderProviderEnablementSetting({
-      container,
-      description: 'Provider-specific description',
-      getValue: () => {
-        events.push('read');
-        return persisted;
-      },
-      name: 'Enable Test Provider',
-      onChange: async (enabled) => {
-        events.push(`change:${enabled}`);
-        persisted = enabled;
-      },
-    });
-    const enablement = settingChoice(within(container), 'Enable Test Provider');
-
-    expect(enablement.value).toBe('On');
-    events.length = 0;
-
-    await enablement.choose('Off');
-
-    expect(events).toEqual(['change:false', 'read']);
-    expect(enablement.value).toBe('Off');
-  });
-
-  it('shows a choice at once, ignores the one already shown, and restores the committed one after a failed save', async () => {
+  it('shows a choice at once, ignores the one already shown, and settles on the committed one with the focus kept', async () => {
     const changes: boolean[] = [];
-    let fail!: (error: Error) => void;
+    let committed = true;
+    let save = deferred();
     const container = document.body.createDiv();
-    renderProviderEnablementSetting({
-      container,
-      description: '',
-      getValue: () => true,
-      name: 'Enable Test Provider',
-      onChange: (enabled) => {
-        changes.push(enabled);
-        return new Promise((_resolve, reject) => { fail = reject; });
-      },
+    addOffOn(new AccessibleSetting(container).setName('Example'), () => committed, async value => {
+      changes.push(value);
+      await save.promise;
+      committed = value;
     });
-    const enablement = settingChoice(within(container), 'Enable Test Provider');
+    const example = settingChoice(within(container), 'Example');
+    expect(example.value).toBe('On');
 
-    await enablement.choose('On');
-    const saving = enablement.choose('Off');
-    expect(enablement.value).toBe('Off');
-    void enablement.choose('Off');
+    await example.choose('On');
+    const off = within(example.group).getByRole('button', { name: 'Off' });
+    off.focus();
+    // Arrow keys must not commit the values they pass, as they would in radios.
+    fireEvent.keyDown(off, { key: 'ArrowRight' });
+    expect(changes).toEqual([]);
+    const refused = example.choose('Off');
+    expect(example.value).toBe('Off');
+    void example.choose('Off');
     expect(changes).toEqual([false]);
-    fail(new Error('Save failed'));
-    await expect(saving).rejects.toThrow('Save failed');
-    expect(enablement.value).toBe('On');
+    save.reject(new Error('Save failed'));
+    await expect(refused).rejects.toThrow('Save failed');
+    expect(example.value).toBe('On');
+    expect(document.activeElement).toBe(off);
+
+    save = deferred();
+    save.resolve();
+    await example.choose('Off');
+    expect(changes).toEqual([false, false]);
+    expect(example.value).toBe('Off');
+    expect(document.activeElement).toBe(off);
   });
 
   it('renders and edits the current-host CLI path, including clearing', async () => {

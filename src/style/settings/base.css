@@ -66,35 +66,6 @@
   display: block;
 }
 
-.claudian-settings-provider-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 16px;
-}
-
-.claudian-settings button.claudian-settings-provider-tab {
-  padding: 5px 10px;
-  border: none;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-  cursor: pointer;
-}
-
-.claudian-settings button.claudian-settings-provider-tab:hover,
-.claudian-settings button.claudian-settings-provider-tab:focus,
-.claudian-settings button.claudian-settings-provider-tab:active {
-  color: var(--text-normal);
-  background: transparent;
-}
-
-.claudian-settings button.claudian-settings-provider-tab--active {
-  color: var(--text-normal);
-  background: transparent;
-}
-
 .claudian-settings-provider-content {
   display: none;
 }

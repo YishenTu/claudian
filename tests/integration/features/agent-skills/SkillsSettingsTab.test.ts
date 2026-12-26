@@ -2,7 +2,7 @@
 import { axe } from '@test/helpers/accessibility';
 import type { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
-import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
+import { fireEvent, isInaccessible, screen, waitFor, within } from '@testing-library/dom';
 
 import type { ClaudianSettings } from '@/core/types';
 import { AGENT_SKILLS_ROOT, CLAUDE_COMMANDS_ROOT, CLAUDE_SKILLS_ROOT } from '@/features/agent-skills/AgentSkillRepository';
@@ -97,7 +97,8 @@ describe('SkillsSettingsTab', () => {
 
     fireEvent.click(sharedTab);
     expect(sharedTab.getAttribute('aria-pressed')).toBe('true');
-    expect(sharedTab.classList.contains('claudian-settings-provider-tab--active')).toBe(true);
+    expect(isInaccessible(screen.getByText('shared-one'))).toBe(false);
+    expect(isInaccessible(screen.getByText('claude-only'))).toBe(true);
     expect((await axe(container)).violations).toEqual([]);
   });
 

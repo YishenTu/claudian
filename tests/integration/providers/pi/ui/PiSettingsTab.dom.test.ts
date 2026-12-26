@@ -121,7 +121,7 @@ it.each(['before', 'after'] as const)('resynchronizes the choice to durable sett
   await expect(enablement().choose('On')).rejects.toThrow();
   expect(getPiProviderSettings(settings).enabled).toBe(phase === 'after');
   expect(enablement().value).toBe(phase === 'after' ? 'On' : 'Off');
-  expect(notify).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalledTimes(phase === 'after' ? 1 : 0);
   expect(spawn).not.toHaveBeenCalled();
 });
 

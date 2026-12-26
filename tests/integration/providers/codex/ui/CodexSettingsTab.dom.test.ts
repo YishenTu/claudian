@@ -216,7 +216,7 @@ it.each([false, true])('resynchronizes enablement after a failed transition (com
   await expect(enablement.choose('Off')).rejects.toThrow('enablement transition failed');
   expect(getCodexProviderSettings(h.settings).enabled).toBe(!committed);
   expect(enablement.value).toBe(committed ? 'Off' : 'On');
-  expect(h.notify).not.toHaveBeenCalled();
+  expect(h.notify).toHaveBeenCalledTimes(committed ? 1 : 0);
 });
 
 it('clears the no-model warning after a real model selection without notifying unrelated controls', async () => {

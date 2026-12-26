@@ -25,6 +25,8 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
   if (process.platform !== 'win32') return () => {};
   const { container, getValue, textEdits } = options;
   const key = `distro:${options.providerId}`;
+  // Only a save that includes the draft may settle it.
+  const methodKey = `installation-method:${options.providerId}`;
   let distroInput: HTMLInputElement;
   const refresh = () => {
     const settings = getValue();
@@ -49,7 +51,11 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
     }
     if (!installationMethod && updates.wslDistroOverride === undefined) return;
     try {
-      await textEdits.saveText([key], () => options.onChange(updates));
+      const keys = [
+        ...(installationMethod ? [methodKey] : []),
+        ...(updates.wslDistroOverride === undefined ? [] : [key]),
+      ];
+      await textEdits.saveText(keys, () => options.onChange(updates));
     } catch (error) {
       new Notice(t(error instanceof SettingsPostCommitError
         ? 'settings.executionTarget.refreshFailed'
@@ -60,7 +66,7 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
   const methodSetting = new AccessibleSetting(container)
     .setName(t('settings.executionTarget.installationMethod.name'))
     .setDesc(t('settings.executionTarget.installationMethod.desc', { provider: options.providerName }));
-  addCommittedChoices(methodSetting, [
+  const method = addCommittedChoices(methodSetting, [
     ['native-windows', t('settings.executionTarget.installationMethod.nativeWindows')],
     ['wsl', t('settings.executionTarget.installationMethod.wsl')],
   ], () => getValue().installationMethod, commit);
@@ -81,7 +87,8 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
   });
   refresh();
   return textEdits.onTextSettled(keys => {
-    if (!keys.includes(key)) return;
+    if (!keys.includes(key) && !keys.includes(methodKey)) return;
+    method.refresh();
     refresh();
     options.onRefresh();
   });

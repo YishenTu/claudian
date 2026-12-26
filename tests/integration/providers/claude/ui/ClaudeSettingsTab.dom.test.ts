@@ -30,15 +30,22 @@ let control: ProviderSettingsTabRenderHandle | void;
 let container: HTMLElement;
 let probe: ReturnType<typeof vi.fn<ClaudeCatalogProbe>>;
 let notify: ReturnType<typeof vi.fn<(providerId: string) => void>>;
+let fault: 'persist' | 'publish' | undefined;
 
 beforeEach(async () => {
   globalThis.structuredClone ??= value => deserialize(serialize(value));
   document.body.innerHTML = '<style>.claudian-hidden { display: none; }</style>';
   container = document.body.createEl('main');
-  fixture = await createProviderHostFixture({ settings: {
-    model: 'claude-opus-4-6',
-    providerConfigs: { claude: { enabled: true, discoveredModels: models, visibleModels: ['opus', 'claude-opus-4-6'] }, pi: { enabled: true } },
-  } });
+  fault = undefined;
+  const failAt = (step: typeof fault) => () => { if (fault === step) throw new Error(`${step} failed`); };
+  fixture = await createProviderHostFixture({
+    settings: {
+      model: 'claude-opus-4-6',
+      providerConfigs: { claude: { enabled: true, discoveredModels: models, visibleModels: ['opus', 'claude-opus-4-6'] }, pi: { enabled: true } },
+    },
+    beforePersist: failAt('persist'),
+    afterPublish: failAt('publish'),
+  });
   probe = vi.fn(async () => ({ models, outputStyles: [] }));
   notify = vi.fn();
   services = await createClaudeWorkspaceServices(fixture.host, { catalogProbe: probe });
@@ -125,6 +132,29 @@ it('rebuilds response-style choices after real catalog discovery publishes a new
   await services.modelCatalog!.refresh({ force: true });
   expect([...select.options].map(option => option.value)).toEqual(['', 'default', 'Proactive']);
   expect((await storedConfig()).discoveredOutputStyles).toEqual(['default', 'Proactive']);
+});
+
+it.each(['persist', 'publish'] as const)('shows the committed response style when the %s step fails', async step => {
+  updateClaudeProviderSettings(fixture.settings, { outputStyle: 'Retired Style', discoveredOutputStyles: ['Concise'] });
+  await render();
+  const select = within(container).getByRole<HTMLSelectElement>('combobox', { name: 'Response style' });
+  fault = step;
+  fireEvent.change(select, { target: { value: 'Concise' } });
+  await expect(controlChangeSettled(select)).rejects.toThrow();
+  fault = undefined;
+  expect(select.value).toBe(step === 'persist' ? 'Retired Style' : 'Concise');
+});
+
+it.each([
+  ['settings.loadUserSettings.name', 'loadUserSettings', 1],
+  ['settings.enableChrome.name', 'enableChrome', 0],
+] as const)('saves %s and restarts Claude only when its sessions read the setting at launch', async (name, key, restarts) => {
+  await render();
+  const before = (await storedConfig())[key];
+  const generation = fixture.lifecycle.getProviderGeneration('claude');
+  await toggle(t(name), !before);
+  expect((await storedConfig())[key]).toBe(!before);
+  expect(fixture.lifecycle.getProviderGeneration('claude') - generation).toBe(restarts);
 });
 
 it('persists enablement inside the real execution transition without starting discovery', async () => {

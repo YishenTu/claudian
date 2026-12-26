@@ -116,7 +116,9 @@
   display: none;
 }
 
-.claudian-settings-disclosure::after {
+/* The arrow of everything that opens in place. */
+:is(.claudian-settings-disclosure, .claudian-cli-installation-header)::after {
+  flex-shrink: 0;
   width: 7px;
   height: 7px;
   margin-inline: auto 3px;
@@ -126,7 +128,11 @@
   transform: rotate(-45deg);
 }
 
-[open] > .claudian-settings-disclosure::after {
+[dir="rtl"] :is(.claudian-settings-disclosure, .claudian-cli-installation-header)::after {
+  transform: rotate(135deg);
+}
+
+.claudian-settings :is([open] > .claudian-settings-disclosure, .claudian-cli-installation-header[aria-expanded="true"])::after {
   transform: translateY(-2px) rotate(45deg);
 }
 
