@@ -48,11 +48,11 @@ import {
   extractCodexExecCellId,
   isCodexFailedToolStatus,
   isCodexInternalToolCall,
+  isCodexMCPToolName,
   isCodexSilentWriteStdinCall,
   isCodexToolOutputError,
+  normalizeCodexMCPToolCall,
   normalizeCodexMCPToolCompletion,
-  normalizeCodexMCPToolInput,
-  normalizeCodexMCPToolName,
   normalizeCodexToolCall,
   normalizeCodexToolResult,
   normalizeCodexWebSearchInput,
@@ -598,7 +598,7 @@ function processPersistedToolCall(
   }
   const candidates = execEnvelopeCalls ?? [{ ...normalized, rawInput: parsedArgs }];
   candidates.forEach(({ name, input, rawInput }, index) => {
-    if (name !== 'Bash' && name !== 'WebSearch' && !name.startsWith('mcp__')) return;
+    if (name !== 'Bash' && name !== 'WebSearch' && !isCodexMCPToolName(name)) return;
     // Direct/single command outputs own their result, but omitting them would
     // make an identical request in another script appear uniquely correlated.
     const toolCallId = execEnvelopeCalls && !failedScript && (name !== 'Bash' || execEnvelopeCalls.length > 1)
@@ -825,7 +825,7 @@ function claimPersistedExecCall(
 ): ToolCallInfo | null {
   const matches = ctx.nativeCallCandidates.filter(candidate => {
     if (candidate.kind === 'request') return persistedRequestMatches(candidate.request, name, nativeInputs);
-    return !(candidate.kind === 'script' && candidate.finished && name.startsWith('mcp__'));
+    return !(candidate.kind === 'script' && candidate.finished && isCodexMCPToolName(name));
   });
   const [call] = matches;
   if (matches.length !== 1 || call.kind !== 'request') return null;
@@ -865,18 +865,17 @@ function applyPersistedNativeExecItem(
     return;
   }
   if (item.type === 'McpToolCall') {
-    const name = normalizeCodexMCPToolName(item.server, item.tool);
-    const input = normalizeCodexMCPToolInput(item.arguments);
+    const call = normalizeCodexMCPToolCall(item.server, item.tool, item.arguments);
+    const { name, input } = call;
     let toolCall = claimPersistedExecCall(name, [input], ctx);
-    if (toolCall) {
-      // A single-call script's output is the script's rendering of this result, not the result.
-      ctx.suppressedToolOutputIds.add(toolCall.id);
-    } else if (item.id) {
-      // Like live, an unclaimed call (opaque, ambiguous, or from a failed script) keeps its own card.
-      pushPersistedNormalizedToolCall(item.id, { name, input }, timestamp, ctx);
+    if (!toolCall && item.id) {
+      // Like live, an unclaimed call (direct, opaque, ambiguous, or from a failed script) keeps its own card.
+      pushPersistedNormalizedToolCall(item.id, call, timestamp, ctx);
       toolCall = findPersistedToolCallById(ctx, item.id);
     }
     if (!toolCall) return;
+    // The model's output wraps this result in a transport header or a script's own rendering of it.
+    ctx.suppressedToolOutputIds.add(toolCall.id);
     const { result, isError } = normalizeCodexMCPToolCompletion(item.status, item.result, item.error);
     Object.assign(toolCall, { name, input, status: isError ? 'error' : 'completed', result });
     return;

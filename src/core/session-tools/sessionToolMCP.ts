@@ -17,7 +17,6 @@ export const SESSION_TOOL_MCP_SERVER_NAME = 'claudian_sessions';
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07'];
 const SERVER_VERSION = '1.0.0';
-const TOOL_USE_ID_META_KEY = 'claudecode/toolUseId';
 /**
  * Loads the tools up front instead of deferring them behind native tool search (Claude) or `call_mcp_tool` with
  * schema-file reads (agy 1.5.26+).
@@ -85,8 +84,6 @@ export function createSessionToolMCPDispatcher(handler: SessionToolCallHandler):
     inFlight.set(id, controller);
     if (signal?.aborted) controller.abort();
     else signal?.addEventListener('abort', abort, { once: true });
-    const meta = isRecord(params._meta) ? params._meta : undefined;
-    const toolUseId = meta?.[TOOL_USE_ID_META_KEY];
 
     try {
       let result: SessionToolResult;
@@ -95,7 +92,7 @@ export function createSessionToolMCPDispatcher(handler: SessionToolCallHandler):
           name,
           args: params.arguments,
           signal: controller.signal,
-          ...(typeof toolUseId === 'string' ? { nativeToolUseId: toolUseId } : {}),
+          ...(isRecord(params._meta) ? { meta: params._meta } : {}),
         });
       } catch (error) {
         result = { isError: true, text: error instanceof Error ? error.message : String(error) };

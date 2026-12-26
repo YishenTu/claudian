@@ -5,9 +5,12 @@ import {
   type ProviderApprovalDecisionOption,
   type ProviderInteractionDismissReason,
   type ProviderInteractionPort,
+  type ProviderSessionToolPort,
   type ProviderToolPolicy,
   resolveApprovalChoice,
 } from '@/core/execution';
+import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
+import type { SessionToolCallRequest, SessionToolResult } from '@/core/session-tools/sessionToolSpecs';
 import { t } from '@/i18n/i18n';
 import { normalizeCodexToolName } from '@/providers/codex/normalization/codexToolNormalization';
 import type {
@@ -32,6 +35,7 @@ import type {
 } from '@/providers/codex/runtime/codexAppServerTypes';
 import type { CodexDynamicToolRegistry } from '@/providers/codex/runtime/CodexDynamicToolRegistry';
 import { isCodexSessionTool } from '@/providers/codex/runtime/CodexSessionTools';
+import { readCodexMCPCaller } from '@/providers/codex/runtime/CodexSessionToolServer';
 
 export interface ActiveInteractionTurn {
   readonly localTurnId: string;
@@ -108,6 +112,17 @@ export class CodexExecutionServerRequestRouter {
       default:
         throw new Error(`Unsupported server request: ${method}`);
     }
+  }
+
+  /** Runs a session tool called over MCP under the turn that made the call; any other caller has no policy. */
+  callSessionTool(call: SessionToolCallRequest, port: ProviderSessionToolPort): Promise<SessionToolResult> {
+    const caller = readCodexMCPCaller(call.meta);
+    const turn = caller && this.#findActiveTurn(caller.threadId, caller.turnId);
+    return invokeSessionTool(call.name, call.args, {
+      port,
+      toolPolicy: turn?.toolPolicy,
+      signal: turn ? AbortSignal.any([turn.cancellation.signal, call.signal]) : call.signal,
+    });
   }
 
   resolveNativeRequest(
@@ -365,19 +380,15 @@ export class CodexExecutionServerRequestRouter {
     threadId: string,
     nativeTurnId: string,
   ): ActiveInteractionTurn {
-    if (!this.observeNativeTurn(threadId, nativeTurnId)) {
-      throw new Error('Stale Codex server request');
-    }
-
-    const turn = this.#activeTurn;
-    if (
-      !turn
-      || turn.nativeThreadId !== threadId
-      || turn.nativeTurnId !== nativeTurnId
-    ) {
-      throw new Error('Stale Codex server request');
-    }
+    const turn = this.#findActiveTurn(threadId, nativeTurnId);
+    if (!turn) throw new Error('Stale Codex server request');
     return turn;
+  }
+
+  #findActiveTurn(threadId: string, nativeTurnId: string): ActiveInteractionTurn | null {
+    if (!this.observeNativeTurn(threadId, nativeTurnId)) return null;
+    const turn = this.#activeTurn;
+    return turn?.nativeThreadId === threadId && turn.nativeTurnId === nativeTurnId ? turn : null;
   }
 
   #createPending(

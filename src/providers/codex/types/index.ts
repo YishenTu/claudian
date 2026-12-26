@@ -28,7 +28,7 @@ export interface CodexProviderState {
   forkSource?: ForkSource;
   pendingForkTarget?: CodexPendingForkTarget;
   workspaceDependencyToolVersion?: number;
-  /** Absent on threads created before session dynamic tools were exposed. */
+  /** Set only on threads that carry session tools as dynamic tools; every other thread gets the MCP server. */
   sessionToolVersion?: number;
   /** Invalidated segments, oldest first. */
   previousSegments?: CodexPreviousSegment[];

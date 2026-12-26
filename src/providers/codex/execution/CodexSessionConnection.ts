@@ -78,8 +78,12 @@ export class CodexSessionConnection {
     return attachment.tools;
   }
 
+  get launchSpec(): TargetLaunchSpec | undefined {
+    return this.#attachment?.connection.launchSpec;
+  }
+
   get pathMapper(): TargetLaunchSpec['pathMapper'] | undefined {
-    return this.#attachment?.connection.launchSpec.pathMapper;
+    return this.launchSpec?.pathMapper;
   }
 
   get sessionsDirHost(): string | null | undefined {
@@ -152,7 +156,7 @@ export class CodexSessionConnection {
 
   /** The vault directory as the app-server sees it. */
   targetWorkingDirectory(): string {
-    const launchSpec = this.#attachment?.connection.launchSpec;
+    const launchSpec = this.launchSpec;
     if (!launchSpec) return this.host.workingDirectory;
     return launchSpec.pathMapper.toTargetPath(this.host.workingDirectory) ?? launchSpec.targetCwd;
   }

@@ -62,9 +62,9 @@ describe('session tool MCP server through the MCP SDK client', () => {
 
     expect(listed).toEqual({ content: [{ type: 'text', text: '[]' }], isError: false });
     expect(sent).toEqual({ content: [{ type: 'text', text: 'A session cannot message itself.' }], isError: true });
-    expect(requests.map(({ name, args, nativeToolUseId }) => ({ name, args, nativeToolUseId }))).toEqual([
-      { name: 'claudian_list_destinations', args: {}, nativeToolUseId: 'toolu_1' },
-      { name: 'claudian_send_message', args: { text: 'Hi' }, nativeToolUseId: undefined },
+    expect(requests.map(({ name, args, meta }) => ({ name, args, meta }))).toEqual([
+      { name: 'claudian_list_destinations', args: {}, meta: { 'claudecode/toolUseId': 'toolu_1' } },
+      { name: 'claudian_send_message', args: { text: 'Hi' }, meta: undefined },
     ]);
   });
 

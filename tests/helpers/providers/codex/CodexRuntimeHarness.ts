@@ -18,6 +18,7 @@ export interface CodexNativeRequest {
     baseInstructions?: string;
     input?: UserInput[];
     dynamicTools?: LegacyDynamicToolSpec[];
+    config?: { mcp_servers?: Record<string, { url?: string; http_headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> }> };
   };
 }
 interface CodexClientResponse { id: string; result?: unknown; error?: JSONRPCError }

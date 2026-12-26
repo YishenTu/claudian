@@ -876,7 +876,9 @@ ClaudeExecutionStrategySink {
 
   getSessionToolHandler(querySignal: AbortSignal): SessionToolCallHandler | undefined {
     if (!this.config.sessionTools) return undefined;
-    return async ({ name, args, signal, nativeToolUseId }) => {
+    return async ({ name, args, signal, meta }) => {
+      const toolUseId = meta?.['claudecode/toolUseId'];
+      const nativeToolUseId = typeof toolUseId === 'string' ? toolUseId : undefined;
       // Bridge manually: Obsidian and the SDK can supply different signal realms.
       const controller = new AbortController();
       const abort = () => controller.abort();

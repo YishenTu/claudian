@@ -1,4 +1,5 @@
 import type { ProviderToolPolicy } from '@/core/execution';
+import { isSessionToolPolicyAllowed } from '@/core/execution/ProviderSessionToolPort';
 import { t } from '@/i18n/i18n';
 import type {
   Thread,
@@ -9,7 +10,7 @@ import type {
   Turn,
 } from '@/providers/codex/runtime/codexAppServerTypes';
 import type { CodexRPCTransport } from '@/providers/codex/runtime/CodexRPCTransport';
-import { CODEX_SESSION_TOOL_VERSION, isCodexSessionTool } from '@/providers/codex/runtime/CodexSessionTools';
+import type { CodexSessionToolServer } from '@/providers/codex/runtime/CodexSessionToolServer';
 import type { CodexThreadScope } from '@/providers/codex/runtime/CodexThreadScope';
 import {
   CODEX_WORKSPACE_DEPENDENCY_TOOL_NAME,
@@ -43,6 +44,7 @@ export interface CodexThreadIdentity {
   readonly threadId: string | null;
   readonly sessionFilePath: string | null;
   readonly workspaceDependencyToolVersion: number | null;
+  readonly sessionToolVersion: number | null;
 }
 
 export interface CodexEnsuredThread {
@@ -54,7 +56,7 @@ export interface CodexThreadBinderHost {
   /** An existing thread was resumed into the current process. */
   threadResumed(thread: Thread): void;
   /** thread/start created the session's native thread. */
-  threadStarted(run: CodexActiveRun, identity: CodexThreadIdentity & { threadId: string; sessionToolVersion: number | null }): void;
+  threadStarted(run: CodexActiveRun, identity: CodexThreadIdentity & { threadId: string }): void;
   /** A fork child exists; its identity is durable before the child is resumed. */
   forkTargetAdopted(run: CodexActiveRun, target: CodexPendingForkTarget): void;
   /** The pending fork was materialized at its checkpoint. */
@@ -88,6 +90,7 @@ export class CodexThreadBinder {
     private readonly connection: CodexSessionConnection,
     pendingFork: CodexForkSource | undefined,
     pendingForkTarget: CodexPendingForkTarget | undefined,
+    private readonly sessionToolServer: CodexSessionToolServer | null = null,
   ) {
     if (pendingFork) {
       this.#fork = pendingForkTarget
@@ -178,7 +181,7 @@ export class CodexThreadBinder {
       this.pendingFork
       && (this.pendingForkTarget !== undefined || !identity.threadId)
     ) {
-      return this.#ensureForkThread(run, request, isCurrent);
+      return this.#ensureForkThread(run, request, identity, isCurrent);
     }
 
     if (
@@ -191,10 +194,11 @@ export class CodexThreadBinder {
       if (request.persistExtendedHistory === false) {
         throw new Error('This non-persistent Codex session cannot be restored after its configuration changes. Start a new side chat.');
       }
-      const result = await scope.open<ThreadResumeResult>(
-        'thread/resume',
-        this.#resumeParams(identity.threadId, request, identity.workspaceDependencyToolVersion === null),
-      );
+      const sessionToolConfig = await this.#sessionToolConfig(request, identity, isCurrent);
+      const result = await scope.open<ThreadResumeResult>('thread/resume', {
+        ...this.#resumeParams(identity.threadId, request, identity.workspaceDependencyToolVersion === null),
+        ...sessionToolConfig,
+      });
       this.host.threadResumed(result.thread);
       this.#recordLoadedThread(result, request);
       return {
@@ -210,7 +214,8 @@ export class CodexThreadBinder {
       };
     }
 
-    // Only provider-default threads get dynamic tools, session tools included.
+    const sessionToolConfig = await this.#sessionToolConfig(request, identity, isCurrent);
+    // Only provider-default threads get dynamic tools.
     const dynamicTools = shouldExposeDynamicTools(request.toolPolicy)
       ? this.connection.dynamicToolRegistry.getThreadStartSpecs()
       : [];
@@ -224,6 +229,7 @@ export class CodexThreadBinder {
           : {}),
         persistExtendedHistory: request.persistExtendedHistory,
         ...(dynamicTools.length > 0 ? { dynamicTools } : {}),
+        ...sessionToolConfig,
       },
     );
     this.#recordLoadedThread(result, request);
@@ -231,8 +237,7 @@ export class CodexThreadBinder {
     this.host.threadStarted(run, {
       threadId: result.thread.id,
       sessionFilePath,
-      sessionToolVersion: dynamicTools.some(spec => isCodexSessionTool(spec.namespace, spec.name))
-        ? CODEX_SESSION_TOOL_VERSION : null,
+      sessionToolVersion: null,
       workspaceDependencyToolVersion: dynamicTools.some(spec =>
         spec.namespace === CODEX_WORKSPACE_DEPENDENCY_TOOL_NAMESPACE
         && spec.name === CODEX_WORKSPACE_DEPENDENCY_TOOL_NAME
@@ -269,6 +274,7 @@ export class CodexThreadBinder {
   #ensureForkThread(
     run: CodexActiveRun,
     request: CodexThreadRequest,
+    identity: CodexThreadIdentity,
     isCurrent: () => boolean,
   ): Promise<CodexEnsuredThread> {
     if (this.#forkSetupPromise) return this.#forkSetupPromise;
@@ -278,7 +284,7 @@ export class CodexThreadBinder {
       return Promise.reject(new Error('Codex fork setup is not available.'));
     }
 
-    const setup = this.#materializeForkThread(run, request, isCurrent, transport, scope);
+    const setup = this.#materializeForkThread(run, request, identity, isCurrent, transport, scope);
     this.#forkSetupPromise = setup;
     const clear = () => {
       if (this.#forkSetupPromise === setup) this.#forkSetupPromise = null;
@@ -290,6 +296,7 @@ export class CodexThreadBinder {
   async #materializeForkThread(
     run: CodexActiveRun,
     request: CodexThreadRequest,
+    identity: CodexThreadIdentity,
     isCurrent: () => boolean,
     transport: CodexRPCTransport,
     scope: CodexThreadScope,
@@ -297,6 +304,7 @@ export class CodexThreadBinder {
     const fork = this.pendingFork;
     if (!fork) throw new Error('Codex fork source is not available.');
 
+    const sessionToolConfig = await this.#sessionToolConfig(request, identity, isCurrent);
     let target = this.pendingForkTarget;
     if (!target) {
       target = await this.#resolveForkIdentity(run, fork, scope, request, request.persistExtendedHistory === false ? {
@@ -305,6 +313,7 @@ export class CodexThreadBinder {
         lastTurnId: fork.resumeAt,
         ...this.#threadConfig(request, withLegacyToolInstructions(request.baseInstructions)),
         persistExtendedHistory: false,
+        ...sessionToolConfig,
       } : { lastTurnId: fork.resumeAt });
     }
 
@@ -323,7 +332,7 @@ export class CodexThreadBinder {
 
     const resumeResult = await scope.open<ThreadResumeResult>(
       'thread/resume',
-      this.#resumeParams(target.threadId, request, true),
+      { ...this.#resumeParams(target.threadId, request, true), ...sessionToolConfig },
     );
     if (!isCurrent()) {
       throw new Error('Codex fork setup was interrupted while resuming the child.');
@@ -403,6 +412,23 @@ export class CodexThreadBinder {
   #consumePendingFork(run: CodexActiveRun): void {
     this.#fork = undefined;
     this.host.forkConsumed(run);
+  }
+
+  /**
+   * Codex drops this configuration when it unloads a thread and never copies it to a fork, so every load sends it.
+   * A thread with its own session tool specs would offer the model a second copy.
+   */
+  async #sessionToolConfig(
+    request: CodexThreadRequest,
+    identity: CodexThreadIdentity,
+    isCurrent: () => boolean,
+  ): Promise<{ config?: Record<string, unknown> }> {
+    const launch = this.connection.launchSpec;
+    if (!this.sessionToolServer || !launch || identity.sessionToolVersion !== null
+      || !isSessionToolPolicyAllowed(request.toolPolicy)) return {};
+    const config = await this.sessionToolServer.threadConfig(launch);
+    if (!isCurrent()) throw new Error('Codex thread setup was interrupted.');
+    return { config };
   }
 
   /** Thread configuration shared by thread/start, thread/resume, and ephemeral thread/fork. */

@@ -4594,6 +4594,26 @@ describe('CodexNotificationRouter', () => {
     });
   });
 
+  describe('session tools over MCP', () => {
+    const item = { type: 'mcpToolCall', id: 'session-native', server: 'claudian_sessions', tool: 'claudian_list_destinations', arguments: {} };
+    const completed = { ...item, status: 'completed', result: { content: [{ type: 'text', text: '[]' }], structuredContent: null }, error: null };
+
+    it.each([
+      ['direct', undefined],
+      ['script', 'text((await tools.mcp__claudian_sessions__claudian_list_destinations({})).isError);'],
+    ])('shows a %s call once under the neutral name', (_kind, script) => {
+      if (script) router.handleNotification('rawResponseItem/completed', { item: { type: 'custom_tool_call', name: 'exec', call_id: 'session-script', input: script } });
+      router.handleNotification('item/started', { item: { ...item, status: 'inProgress' } });
+      router.handleNotification('item/completed', { item: completed });
+      if (script) router.handleNotification('rawResponseItem/completed', { item: { type: 'custom_tool_call_output', call_id: 'session-script', output: 'false' } });
+      router.handleNotification('turn/completed', { turn: { id: 'turn', status: 'completed' } });
+      expect(chunks.filter(chunk => chunk.type !== 'done')).toEqual([
+        expect.objectContaining({ type: 'tool_use', name: 'claudian_list_destinations', providerPayload: { rawName: 'mcp__claudian_sessions__claudian_list_destinations' } }),
+        expect.objectContaining({ type: 'tool_result', content: '[]', isError: false }),
+      ]);
+    });
+  });
+
   describe('dynamicToolCall', () => {
     it.each(['claudian_list_destinations', 'claudian_send_message', 'claudian_list_profiles', 'claudian_create_session'])('normalizes live session tool %s and retains its native name', tool => {
       router.handleNotification('item/started', { item: { type: 'dynamicToolCall', id: 'session-tool', namespace: 'claudian_sessions', tool, arguments: {}, status: 'inProgress' } });

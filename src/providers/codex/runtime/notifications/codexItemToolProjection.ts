@@ -6,9 +6,8 @@ import {
   CODEX_WEB_SEARCH_RESULT,
   isCodexFailedToolStatus,
   isCodexToolOutputError,
+  normalizeCodexMCPToolCall,
   normalizeCodexMCPToolCompletion,
-  normalizeCodexMCPToolInput,
-  normalizeCodexMCPToolName,
   normalizeCodexToolCall,
   normalizeCodexToolInput,
   normalizeCodexToolName,
@@ -437,10 +436,7 @@ function getCollabAgentInput(item: CollabAgentToolCallItem): Record<string, unkn
 // -- mcpToolCall --------------------------------------------------------------
 
 export function projectMCPToolUse(item: MCPToolCallItem): CodexToolUseProjection {
-  return {
-    name: normalizeCodexMCPToolName(item.server, item.tool),
-    input: normalizeCodexMCPToolInput(item.arguments),
-  };
+  return normalizeCodexMCPToolCall(item.server, item.tool, item.arguments);
 }
 
 export function projectMCPToolResult(item: MCPToolCallItem): CodexToolResultProjection {

@@ -143,13 +143,13 @@ The tools are available in main chat and side chat sessions on these providers:
 |---|---|
 | Antigravity | |
 | Claude Code | |
-| Codex | A thread keeps the tools it started with. Threads created before the session tools have none; older threads may lack the read tool, the send modes, project options, profiles, the create tool, the task tools or newer search filters. Start a new session to get the current tools. |
+| Codex | Sessions that got these tools in Claudian 2.3.65 or earlier, and their forks, keep the tools they started with and may lack newer ones. Start a new session to get the current tools. |
 | DeepSeek Harness | |
 | Grok Build | |
 | OpenCode | |
 | Pi | |
 
 - On providers or threads without the read tool, an @ mention still carries the session id, but the agent cannot read the session.
-- Calls that Claudian cannot tie to a running chat session are rejected with "Session tools are only available in Claudian main chat sessions with the default tool policy." For example, a Codex fork or a session on a shared OpenCode or DeepSeek Harness process may see the tools listed without being bound to a Claudian chat; its calls fail.
+- Calls that Claudian cannot tie to a running chat session are rejected with "Session tools are only available in Claudian main chat sessions with the default tool policy." For example, a Codex subagent or a session on a shared OpenCode or DeepSeek Harness process may see the tools listed without being bound to a Claudian chat; its calls fail.
 - A side chat acts as its parent session: its `self` entry and the sender of its messages are the parent, so it can message its own parent only at a set time. A side chat on a draft that hasn't been sent yet has no session tools.
-- Antigravity, OpenCode, DeepSeek Harness and Grok Build sessions reach the tools through a listener that accepts connections from 127.0.0.1 only.
+- Antigravity, Codex, OpenCode, DeepSeek Harness and Grok Build sessions reach the tools through a listener that accepts connections from 127.0.0.1 only.

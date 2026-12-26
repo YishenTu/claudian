@@ -1,8 +1,7 @@
 import {
   decodeCodexExecEnvelope,
   isCodexToolOutputError,
-  normalizeCodexMCPToolInput,
-  normalizeCodexMCPToolName,
+  normalizeCodexMCPToolCall,
   normalizeCodexMCPToolState,
   normalizeCodexToolCall,
   normalizeCodexToolInput,
@@ -374,13 +373,12 @@ describe('normalizeCodexToolCall', () => {
 });
 
 describe('Codex MCP normalization helpers', () => {
-  it('normalizes MCP tool names', () => {
-    expect(normalizeCodexMCPToolName('filesystem', 'read_file')).toBe('mcp__filesystem__read_file');
-  });
-
-  it('normalizes MCP arguments from string and object inputs', () => {
-    expect(normalizeCodexMCPToolInput('{"path":"README.md"}')).toEqual({ path: 'README.md' });
-    expect(normalizeCodexMCPToolInput({ path: 'README.md' })).toEqual({ path: 'README.md' });
+  it('names an MCP tool after its server and reads string or object arguments', () => {
+    const call = { name: 'mcp__filesystem__read_file', input: { path: 'README.md' } };
+    expect(normalizeCodexMCPToolCall('filesystem', 'read_file', '{"path":"README.md"}')).toEqual(call);
+    expect(normalizeCodexMCPToolCall('filesystem', 'read_file', { path: 'README.md' })).toEqual(call);
+    // Only Claudian's own server provides session tools.
+    expect(normalizeCodexMCPToolCall('other', 'claudian_send_message', {})).toEqual({ name: 'mcp__other__claudian_send_message', input: {} });
   });
 
   it('normalizes MCP completed state with structured text results', () => {
