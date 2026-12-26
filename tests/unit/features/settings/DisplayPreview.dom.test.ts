@@ -25,7 +25,7 @@ function setup(scrollTop: number) {
   const preview = new DisplayPreview(section, pane);
   const picturesEl = section.firstElementChild as HTMLElement;
   const height = () => picturesEl.hidden ? 0 : PICTURES;
-  Object.defineProperty(picturesEl, 'offsetHeight', { get: height });
+  Object.defineProperty(picturesEl, 'offsetHeight', { configurable: true, get: height });
   place(picturesEl, () => Math.max(PANE_TOP, PANE_TOP + HEADING - top));
   const rows = Array.from({ length: 10 }, (_, index) => {
     const rowEl = section.createDiv();
@@ -118,4 +118,28 @@ it('stays closed under a pointer at rest after focus leaves the options', () => 
   expect(pictured()).toBeNull();
   movePointer(rows[3]);
   expect(pictured()).toBe('Option 3');
+});
+
+it('gives way when the window becomes too short for the pictures, and returns with the room', () => {
+  const { pane, picturesEl, rows, pictured, leave } = setup(200);
+  fireEvent.mouseEnter(rows[3]);
+  const opened = pane.scrollTop;
+  expect(opened).not.toBe(200);
+  const tooShort = () => {
+    picturesEl.style.display = 'none';
+    Object.defineProperty(picturesEl, 'offsetHeight', { configurable: true, get: () => 0 });
+  };
+  tooShort();
+  // Leaving must not undo a move that made room for pictures no longer there.
+  leave(3, 600);
+  expect(pane.scrollTop).toBe(opened);
+
+  fireEvent.mouseEnter(rows[4]);
+  expect(pictured()).toBeNull();
+  picturesEl.style.display = '';
+  fireEvent.mouseEnter(rows[5]);
+  expect(pictured()).toBe('Option 5');
+  tooShort();
+  fireEvent.mouseEnter(rows[6]);
+  expect(pictured()).toBeNull();
 });

@@ -70,7 +70,11 @@ export class DisplayPreview {
 
   #show(tracked: TrackedDisplayOption): void {
     const previous = this.#shown;
-    if (previous?.tracked === tracked || (!previous && !this.#hasRoom())) return;
+    if (previous?.tracked === tracked) return;
+    if (!this.#hasRoom()) {
+      this.#hide(false);
+      return;
+    }
     previous?.tracked.rowEl.removeClass('claudian-display-option--active');
     tracked.rowEl.addClass('claudian-display-option--active');
     this.#draw(tracked);
@@ -80,9 +84,10 @@ export class DisplayPreview {
 
   /** The stylesheet leaves the pictures out of a pane too short for them. */
   #hasRoom(): boolean {
+    const { hidden } = this.#el;
     this.#el.hidden = false;
     const hasRoom = this.#el.ownerDocument.defaultView?.getComputedStyle(this.#el).display !== 'none';
-    this.#el.hidden = true;
+    this.#el.hidden = hidden;
     return hasRoom;
   }
 
@@ -107,7 +112,8 @@ export class DisplayPreview {
     const height = this.#el.offsetHeight;
     const { scrollTop } = this.paneEl;
     this.#el.hidden = true;
-    if (keepsBelow) this.paneEl.scrollTop = scrollTop === scroll.opened ? scroll.before : scrollTop - height;
+    // No height: the window has become too short for the pictures, and the options have already moved.
+    if (keepsBelow && height) this.paneEl.scrollTop = scrollTop === scroll.opened ? scroll.before : scrollTop - height;
   }
 
   #noticeMovement(event: MouseEvent): void {
