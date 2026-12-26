@@ -1,19 +1,20 @@
 /* Settings surfaces label their controls for assistive tech only; Obsidian would otherwise show every aria-label on hover. */
 .claudian-settings,
 .claudian-skill-sync-modal,
-.claudian-agent-skill-modal,
+.claudian-editor-modal,
 .claudian-env-snippet-modal {
   --no-tooltip: true;
 }
 
-/* Opaque, so the page stays readable over translucent themes. */
-.claudian-settings {
+/* Opaque, so pages and editors stay readable over translucent themes. */
+.claudian-settings,
+.claudian-editor-modal {
   --claudian-settings-surface: #232323;
   --claudian-settings-raised: #333;
   --claudian-settings-card: color-mix(in srgb, var(--text-normal) 5%, var(--claudian-settings-surface));
 }
 
-.theme-light .claudian-settings {
+.theme-light :is(.claudian-settings, .claudian-editor-modal) {
   --claudian-settings-surface: #fff;
   --claudian-settings-raised: #fff;
 }
@@ -162,78 +163,4 @@
 
 .claudian-setting-validation-warning {
   color: var(--claudian-warning-text, var(--text-warning));
-}
-
-/* ── Shared settings panel layout (used by command, skill, and provider agent settings) ── */
-
-.claudian-sp-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-  padding: 0 12px;
-}
-
-.claudian-sp-header-actions {
-  display: flex;
-  gap: 4px;
-}
-
-.claudian-sp-empty-state {
-  padding: 20px;
-  text-align: center;
-  color: var(--text-muted);
-  background: var(--background-secondary);
-  border-radius: 6px;
-  margin-top: 8px;
-}
-
-.claudian-sp-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.claudian-sp-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  padding: 12px;
-  background: var(--background-secondary);
-  border-radius: 6px;
-}
-
-.claudian-sp-item:hover {
-  background: var(--background-modifier-hover);
-}
-
-.claudian-sp-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.claudian-sp-item-header {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.claudian-sp-item-name {
-  font-weight: 600;
-  font-family: var(--font-monospace);
-  color: var(--text-normal);
-}
-
-.claudian-sp-item-desc {
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.claudian-sp-item-actions {
-  display: flex;
-  gap: 4px;
-  margin-left: 16px;
-  flex-shrink: 0;
 }

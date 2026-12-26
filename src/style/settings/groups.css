@@ -1,5 +1,5 @@
 /* Shared settings hierarchy; provider controls keep their existing behavior. */
-:is(.claudian-agent-skill-modal, .claudian-env-snippet-modal) .setting-item {
+.claudian-env-snippet-modal .setting-item {
   margin: 0;
   padding: var(--size-4-3) 0;
   border: 0;
@@ -7,20 +7,19 @@
   background: transparent;
 }
 
-.claudian-settings .claudian-settings-page .setting-item::before {
+.claudian-settings .claudian-settings-tab-content .setting-item::before {
   content: none;
 }
 
 .claudian-settings .setting-item-name,
-:is(.claudian-agent-skill-modal, .claudian-env-snippet-modal) .setting-item-name {
+.claudian-env-snippet-modal .setting-item-name {
   font-size: var(--font-ui-small);
   font-weight: var(--font-medium);
   color: var(--text-normal);
 }
 
 .claudian-settings .setting-item-description,
-.claudian-settings .claudian-sp-item-desc,
-:is(.claudian-agent-skill-modal, .claudian-env-snippet-modal) .setting-item-description {
+.claudian-env-snippet-modal .setting-item-description {
   margin-top: var(--size-4-1);
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-normal);
@@ -40,59 +39,35 @@
   color: var(--text-normal);
 }
 
-.claudian-settings .claudian-sp-header {
-  margin: 0 0 var(--size-4-3);
-  padding: 0;
-  gap: var(--size-4-3);
-}
-
-.claudian-settings :is(
-  .claudian-sp-item,
-  .claudian-sp-empty-state,
-  .claudian-snippet-item
-),
-.claudian-settings :is(
-  .claudian-sp-item,
-  .claudian-snippet-item
-):hover {
-  background: transparent;
-}
-
-.claudian-settings .claudian-sp-item {
-  padding: var(--size-4-3);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-}
-
 .claudian-settings .claudian-cli-installation-enablement .setting-item {
   padding: 0;
 }
 
 /* Native host button defaults must not restore filled chrome. */
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button,
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:hover,
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:focus-visible,
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:active {
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:hover,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:focus-visible,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:active {
   border: 0;
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
 }
 
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:hover,
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:focus-visible {
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:hover,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:focus-visible {
   color: var(--text-normal);
 }
 
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:focus-visible {
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
 
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:disabled,
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:disabled:hover,
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:disabled:focus-visible,
-:is(.setting-item.claudian-settings, .modal.claudian-agent-skill-modal, .modal.claudian-env-snippet-modal) button:disabled:active {
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled:hover,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled:focus-visible,
+:is(.setting-item.claudian-settings, .modal.claudian-env-snippet-modal) button:disabled:active {
   border: 0;
   background: transparent;
   box-shadow: none;

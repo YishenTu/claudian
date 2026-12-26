@@ -101,8 +101,6 @@ export class SkillsSettingsTab {
       new AgentSkillRepository(this.files, { frontmatterPolicy: policy }),
       new ClaudeCommandRepository(this.files, { frontmatterPolicy: policy }),
       {
-        title: t('settings.tabs.skills'),
-        help: null,
         // Leftover commands are the exception after sync, so show the section only when there are some.
         hideEmptyCommands: true,
         renderHeaderAccessory: actions => {
@@ -120,8 +118,8 @@ export class SkillsSettingsTab {
   }
 
   #renderBeforeSync(): void {
-    const subTabs = this.bodyEl.createDiv({ cls: 'claudian-skills-subtabs' });
-    const panelHost = this.bodyEl.createDiv({ cls: 'claudian-skills-subtab-content' });
+    const bar = this.bodyEl.createDiv({ cls: 'claudian-skills-bar' });
+    const subTabs = bar.createDiv({ cls: 'claudian-segments' });
     const buttons = new Map<SkillsSubTab, HTMLButtonElement>();
     const panels = new Map<SkillsSubTab, HTMLElement>();
     const select = (): void => {
@@ -133,18 +131,17 @@ export class SkillsSettingsTab {
     };
     for (const id of ['claude', 'shared'] as const) {
       const button = subTabs.createEl('button', {
-        cls: 'claudian-skills-subtab',
         text: t(`settings.skills.subTabs.${id}`),
         attr: { type: 'button' },
       });
       buttons.set(id, button);
-      panels.set(id, panelHost.createDiv());
+      panels.set(id, this.bodyEl.createDiv());
       button.addEventListener('click', () => {
         this.activeSubTab = id;
         select();
       });
     }
-    this.#renderSyncButton(subTabs.createDiv({ cls: 'claudian-skills-subtabs-actions' }), 'settings.skills.actions.sync');
+    this.#renderSyncButton(bar, 'settings.skills.actions.sync');
     select();
 
     this.#renderPanel(
@@ -163,7 +160,7 @@ export class SkillsSettingsTab {
 
   #renderSyncButton(container: HTMLElement, labelKey: TranslationKey): void {
     const button = container.createEl('button', {
-      cls: 'mod-cta',
+      cls: 'claudian-field-button',
       text: t(labelKey),
       attr: { type: 'button' },
     });

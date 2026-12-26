@@ -4,7 +4,7 @@ A profile is a named chat setup: a model, an effort level, a permission mode and
 
 ## Creating a profile
 
-Open **Settings → Profiles** and click `+`. The same tab edits, duplicates and deletes profiles. You can save the current setup only in a new chat, before sending the first message. Once you have at least one profile, open **Profile** in the model picker and click `+`.
+Open **Settings → Profiles** and click **Add profile**. The same tab edits, duplicates and deletes profiles. You can save the current setup only in a new chat, before sending the first message. Once you have at least one profile, open **Profile** in the model picker and click `+`.
 
 | Field | Notes |
 |---|---|

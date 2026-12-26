@@ -33,6 +33,10 @@ export class AgentSkillManagementCoordinator {
     return this.repository.frontmatterPolicy;
   }
 
+  get skillsRoot(): string {
+    return this.repository.root;
+  }
+
   get managesCommands(): boolean {
     return this.commands !== null;
   }

@@ -174,7 +174,7 @@
   display: none;
 }
 
-.claudian-settings .claudian-settings-page .claudian-cli-installation-body > .setting-item.setting-item {
+.claudian-settings .claudian-settings-tab-content .claudian-cli-installation-body > .setting-item.setting-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;

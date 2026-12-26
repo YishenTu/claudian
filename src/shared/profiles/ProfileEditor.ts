@@ -1,11 +1,11 @@
-import { type App, Notice } from 'obsidian';
+import { type App, Notice, setIcon } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
 import { type ProfileInput, ProfileNameError, type Profiles, type ProfileSetup } from '@/core/types/Profile';
 import { t } from '@/i18n/i18n';
-import { AccessibleModal } from '@/shared/modals/AccessibleModal';
+import { createProviderIconSvg } from '@/shared/icons';
+import { EditorModal, FieldError } from '@/shared/modals/EditorModal';
 import { describeProfile, profileChoices, profileModelLabel, profileModels } from '@/shared/profiles/profileOptions';
-import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 
 interface ProfileEditorHost {
   app: App;
@@ -13,38 +13,51 @@ interface ProfileEditorHost {
   profiles: Profiles;
 }
 
-export class ProfileEditor extends AccessibleModal {
+const recordOf = (initial?: ProfileInput | ProfileSetup) => initial && 'name' in initial ? initial : undefined;
+
+/** Laid out as the composer the profile sets up: its prompt is the message, over the model, effort and permission mode. */
+export class ProfileEditor extends EditorModal {
   constructor(
     private readonly host: ProfileEditorHost,
     private readonly initial?: ProfileInput | ProfileSetup,
     private readonly onSaved?: () => void,
   ) {
-    super(host.app);
+    super(host.app, t(recordOf(initial)?.id ? 'settings.profiles.title' : 'settings.profiles.add'), 'claudian-profile-modal');
   }
 
   onOpen(): void {
     const { initial, contentEl } = this;
-    const record = initial && 'name' in initial ? initial : undefined;
-    this.setTitle(record?.id ? t('settings.profiles.title') : t('settings.profiles.add'));
-    this.modalEl.addClass('claudian-profile-modal');
-    this.modalEl.addClass('claudian-fields');
-    const name = new AccessibleSetting(contentEl).setName(t('settings.profiles.name'));
-    const input = name.controlEl.createEl('input', { attr: { type: 'text', 'aria-label': t('settings.profiles.name') } });
+    const record = recordOf(initial);
+    const head = contentEl.createDiv({ cls: 'claudian-profile-head' });
+    const tile = head.createDiv({ cls: 'claudian-profile-tile', attr: { 'aria-hidden': 'true' } });
+    const about = head.createDiv({ cls: 'claudian-profile-about' });
+    const nameLabel = t('settings.profiles.name');
+    const input = about.createEl('input', {
+      cls: 'claudian-plain-field claudian-profile-name', attr: { type: 'text', 'aria-label': nameLabel, placeholder: nameLabel },
+    });
     input.value = record?.name ?? '';
-    const error = contentEl.createDiv({ cls: 'claudian-setting-validation claudian-setting-validation-error' });
-    input.addEventListener('input', () => { error.empty(); input.removeAttribute('aria-invalid'); });
-    const description = this.#field(t('settings.profiles.description'), record?.description ?? '', 2);
+    const nameError = new FieldError(input, about);
+    const description = this.#text(about, t('settings.profiles.description'), record?.description, 'claudian-profile-description');
+
+    const composer = contentEl.createDiv({ cls: 'claudian-profile-composer' });
+    const prompt = this.#text(composer, t('settings.profiles.prompt'), record?.prompt, 'claudian-profile-prompt');
+    prompt.setAttribute('aria-description', t('settings.profiles.hint'));
+    const bar = composer.createDiv({ cls: 'claudian-profile-bar' });
+    contentEl.createDiv({ cls: 'claudian-editor-note', text: t('settings.profiles.hint'), attr: { 'aria-hidden': 'true' } });
+
     const { settings } = this.host;
     const models = profileModels(settings);
     const current = initial && describeProfile(settings, initial, models);
-    const modelLabel = t('chat.modelPicker.model');
-    const model = new AccessibleSetting(contentEl).setName(modelLabel).controlEl.createEl('select', {
-      cls: 'dropdown', attr: { 'aria-label': modelLabel },
-    });
+    const { select: model, icon: modelIcon } = this.#picker(bar, t('chat.modelPicker.model'));
     if (current && !current.setup) model.createEl('option', { text: current.detail, value: '' });
+    const groups = new Map<string, HTMLOptGroupElement>();
     for (const [index, option] of models.entries()) {
-      const label = profileModelLabel(option, option.providerLabel);
-      const item = model.createEl('option', { text: `${option.providerLabel} · ${label}`, value: String(index) });
+      let group = groups.get(option.providerId);
+      if (!group) {
+        group = model.createEl('optgroup', { attr: { label: option.providerLabel ?? '' } });
+        groups.set(option.providerId, group);
+      }
+      const item = group.createEl('option', { text: profileModelLabel(option, option.providerLabel), value: String(index) });
       item.selected = option.providerId === current?.setup?.providerId && option.value === current?.setup?.model;
     }
     if (!model.options.length) {
@@ -52,8 +65,12 @@ export class ProfileEditor extends AccessibleModal {
       model.disabled = true;
     }
 
-    const effort = this.#choice(t('settings.profiles.effort'));
-    const permission = this.#choice(t('chat.permissionMode.label'));
+    const effort = this.#choice(bar, t('settings.profiles.effort'));
+    const permission = this.#choice(bar, t('chat.permissionMode.label'));
+    permission.el.addClass('claudian-profile-permission');
+    setIcon(permission.icon, 'shield-check');
+    const drawEffort = () => drawLevel(effort.icon, effort.select.selectedIndex, effort.select.options.length);
+    effort.select.addEventListener('change', drawEffort);
     const selectedModel = () => model.value ? models[Number(model.value)] : undefined;
     let previousProvider: string | undefined;
     const updateChoices = (initialSetup?: ReturnType<typeof profileChoices> | null) => {
@@ -66,15 +83,21 @@ export class ProfileEditor extends AccessibleModal {
       effort.update(setup?.efforts ?? [], keeps(setup?.efforts, effort.value()) ? effort.value() : next?.reasoning);
       permission.update(setup?.modes ?? [], keeps(setup?.modes, permission.value()) ? permission.value() : next?.permissionMode);
       previousProvider = next?.providerId;
+      drawEffort();
+      // A closed menu reads out only the option, not the group that names its provider.
+      model.setAttribute('aria-description', selected?.providerLabel ?? '');
+      const logo = selected ? selected.providerIcon : current?.icon;
+      for (const [parent, size] of [[tile, 26], [modelIcon, 14]] as const) {
+        parent.empty();
+        if (logo) {
+          createProviderIconSvg(logo, {
+            width: size, height: size, parent, className: 'claudian-profile-icon', dataProvider: selected?.providerId ?? initial?.providerId,
+          });
+        }
+      }
     };
     updateChoices(current?.setup);
     model.addEventListener('change', () => updateChoices());
-    const prompt = this.#field(t('settings.profiles.prompt'), record?.prompt ?? '', 5, t('settings.profiles.hint'));
-    const actions = contentEl.createDiv({ cls: 'claudian-profile-actions' });
-    const cancel = actions.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
-    cancel.addEventListener('click', () => this.close());
-    const save = actions.createEl('button', { text: t('common.save'), cls: 'mod-cta', attr: { type: 'button' } });
-    save.disabled = model.disabled;
     const submit = async () => {
       const selected = selectedModel();
       const selection = selected ? {
@@ -82,18 +105,15 @@ export class ProfileEditor extends AccessibleModal {
         reasoning: effort.value() || null, permissionMode: permission.value() || null,
       } : initial;
       if (!selection) return;
-      save.disabled = true;
+      saveButton.disabled = true;
       try {
         await this.host.profiles.save({
           ...selection, id: record?.id, name: input.value, description: description.value, prompt: prompt.value,
         });
       } catch (cause) {
-        save.disabled = false;
+        saveButton.disabled = false;
         if (cause instanceof ProfileNameError) {
-          input.setAttribute('aria-invalid', 'true');
-          error.setAttribute('role', 'alert');
-          error.setText(cause.reason === 'duplicate' ? t('settings.profiles.duplicateName') : t('settings.profiles.required'));
-          input.focus();
+          nameError.show(t(cause.reason === 'duplicate' ? 'settings.profiles.duplicateName' : 'settings.profiles.required'));
         } else {
           new Notice(t('settings.profiles.failure'));
         }
@@ -102,23 +122,31 @@ export class ProfileEditor extends AccessibleModal {
       this.close();
       this.onSaved?.();
     };
-    save.addEventListener('click', () => { void submit(); });
+    const { saveButton } = this.addFooter(() => { void submit(); });
+    saveButton.disabled = model.disabled;
     input.focus();
   }
 
-  #field(label: string, value: string, rows: number, hint?: string): HTMLTextAreaElement {
-    const setting = new AccessibleSetting(this.contentEl).setName(label);
-    if (hint) setting.setDesc(hint);
-    setting.settingEl.addClass('claudian-profile-field');
-    const field = setting.controlEl.createEl('textarea', { attr: { rows: String(rows), 'aria-label': label } });
-    field.value = value;
+  /** Grows with its text. */
+  #text(parent: HTMLElement, label: string, value: string | undefined, cls: string): HTMLTextAreaElement {
+    const field = parent.createEl('textarea', {
+      cls: `claudian-plain-field ${cls}`, attr: { rows: '1', 'aria-label': label, placeholder: label },
+    });
+    field.value = value ?? '';
     return field;
   }
 
-  #choice(label: string) {
-    const setting = new AccessibleSetting(this.contentEl).setName(label);
-    const select = setting.controlEl.createEl('select', { cls: 'dropdown', attr: { 'aria-label': label } });
+  #picker(parent: HTMLElement, label: string) {
+    const el = parent.createDiv({ cls: 'claudian-profile-picker' });
+    const icon = el.createSpan({ cls: 'claudian-profile-picker-icon', attr: { 'aria-hidden': 'true' } });
+    return { el, icon, select: el.createEl('select', { attr: { 'aria-label': label } }) };
+  }
+
+  #choice(parent: HTMLElement, label: string) {
+    const picker = this.#picker(parent, label);
+    const { el, select } = picker;
     return {
+      ...picker,
       update(options: readonly { value: string; label: string; ariaLabel?: string }[], value?: string | null) {
         select.empty();
         for (const option of options) {
@@ -127,9 +155,22 @@ export class ProfileEditor extends AccessibleModal {
         // Preserve a fixed provider value even when there is no control to show.
         if (!options.length && value) select.createEl('option', { value, text: value });
         select.value = value ?? '';
-        setting.settingEl.toggleClass('claudian-hidden', !options.length);
+        el.toggleClass('claudian-hidden', !options.length);
       },
       value: () => select.value,
     };
+  }
+}
+
+/** Rising bars, filled up to the chosen level. */
+function drawLevel(parent: HTMLElement, level: number, count: number): void {
+  parent.empty();
+  const svg = parent.createSvg('svg', { attr: { viewBox: '0 0 24 24', fill: 'currentColor' } });
+  const step = 20 / count;
+  for (let index = 0; index < count; index++) {
+    const height = 5 + 13 * (index + 1) / count;
+    svg.createSvg('rect', { attr: {
+      x: 2 + index * step, y: 20 - height, width: step * 0.7, height, rx: 1, opacity: index <= level ? 1 : 0.25,
+    } });
   }
 }

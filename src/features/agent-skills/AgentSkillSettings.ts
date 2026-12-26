@@ -1,185 +1,21 @@
 import { type App, Notice, setIcon } from 'obsidian';
 
 import { extractFirstParagraph } from '@/core/commands/slashCommand';
-import {
-  ManagedResourcePathError,
-} from '@/core/storage/VaultFileAdapter';
-import type { AgentSkillDiagnostic, AgentSkillDocument, AgentSkillInput } from '@/features/agent-skills/AgentSkill';
+import type { AgentSkillDiagnostic, AgentSkillDocument } from '@/features/agent-skills/AgentSkill';
 import { extraFrontmatterKeys } from '@/features/agent-skills/AgentSkillCodec';
+import { AgentSkillEditor, type AgentSkillEditorOptions, storageErrorMessage } from '@/features/agent-skills/AgentSkillEditor';
 import type {
   AgentSkillManagementCoordinator,
   AgentSkillMutationResult,
 } from '@/features/agent-skills/AgentSkillManagementCoordinator';
+import { AgentSkillRevisionConflictError, CLAUDE_COMMANDS_ROOT } from '@/features/agent-skills/AgentSkillRepository';
 import {
-  AgentSkillCollisionError,
-  AgentSkillRepositoryError,
-  AgentSkillRevisionConflictError,
-} from '@/features/agent-skills/AgentSkillRepository';
-import {
-  ClaudeCommandCollisionError,
   type ClaudeCommandDocument,
   ClaudeCommandRevisionConflictError,
   commandSkillName,
 } from '@/features/agent-skills/ClaudeCommandRepository';
-import { AgentSkillValidationError } from '@/features/agent-skills/validateAgentSkill';
 import { t } from '@/i18n/i18n';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
-import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
-
-function errorMessage(error: unknown): string {
-  if (
-    error instanceof AgentSkillRepositoryError
-    || error instanceof ManagedResourcePathError
-  ) {
-    return error.message;
-  }
-  return 'Unexpected storage error';
-}
-
-function showSaveError(error: unknown, name: string): void {
-  if (
-    error instanceof AgentSkillRevisionConflictError
-    || error instanceof ClaudeCommandRevisionConflictError
-  ) {
-    new Notice(t('settings.agentSkills.staleConflict'));
-    return;
-  }
-  if (error instanceof AgentSkillValidationError) {
-    new Notice(t('settings.agentSkills.validationFailed', { message: error.message }));
-    return;
-  }
-  if (error instanceof AgentSkillCollisionError) {
-    new Notice(t('settings.agentSkills.collisionFailed', { name }));
-    return;
-  }
-  if (error instanceof ClaudeCommandCollisionError) {
-    new Notice(t('settings.skills.commands.collisionFailed', { name }));
-    return;
-  }
-  new Notice(t('settings.agentSkills.saveFailed', { message: errorMessage(error) }));
-}
-
-interface AgentSkillEditorOptions {
-  title: string;
-  initial: AgentSkillInput | null;
-  nameDesc?: string;
-  descriptionDesc?: string;
-  /** Frontmatter keys the save will remove; shown as a warning before saving. */
-  droppedKeys?: readonly string[];
-  save(input: AgentSkillInput): Promise<AgentSkillMutationResult<{ name: string }>>;
-  successMessage(name: string): string;
-}
-
-class AgentSkillModal extends AccessibleModal {
-  private nameInput!: HTMLInputElement;
-  private descriptionInput!: HTMLInputElement;
-  private instructionsArea!: HTMLTextAreaElement;
-
-  constructor(app: App, private readonly options: AgentSkillEditorOptions) {
-    super(app);
-  }
-
-  onOpen(): void {
-    const { initial } = this.options;
-    this.setTitle(this.options.title);
-    this.modalEl.addClass('claudian-agent-skill-modal');
-    this.modalEl.addClass('claudian-fields');
-
-    if (this.options.droppedKeys && this.options.droppedKeys.length > 0) {
-      this.contentEl.createEl('p', {
-        cls: 'claudian-agent-skill-warning',
-        text: t('settings.skills.droppedFrontmatterWarning', {
-          keys: this.options.droppedKeys.join(', '),
-        }),
-      });
-    }
-
-    new AccessibleSetting(this.contentEl)
-      .setName(t('settings.agentSkills.modal.name'))
-      .setDesc(this.options.nameDesc ?? t('settings.agentSkills.modal.nameDesc'))
-      .addText(text => {
-        this.nameInput = text.inputEl;
-        text.inputEl.setAttribute('aria-label', t('settings.agentSkills.modal.name'));
-        text
-          .setValue(initial?.name ?? '')
-          .setPlaceholder(t('settings.agentSkills.modal.namePlaceholder'));
-      });
-
-    new AccessibleSetting(this.contentEl)
-      .setName(t('settings.agentSkills.modal.description'))
-      .setDesc(this.options.descriptionDesc ?? t('settings.agentSkills.modal.descriptionDesc'))
-      .addText(text => {
-        this.descriptionInput = text.inputEl;
-        text.inputEl.setAttribute('aria-label', t('settings.agentSkills.modal.description'));
-        text
-          .setValue(initial?.description ?? '')
-          .setPlaceholder(t('settings.agentSkills.modal.descriptionPlaceholder'));
-      });
-
-    new AccessibleSetting(this.contentEl)
-      .setName(t('settings.agentSkills.modal.instructions'))
-      .setDesc(t('settings.agentSkills.modal.instructionsDesc'));
-
-    this.instructionsArea = this.contentEl.createEl('textarea', {
-      cls: 'claudian-agent-skill-instructions',
-      attr: {
-        rows: '12',
-        'aria-label': t('settings.agentSkills.modal.instructions'),
-        placeholder: t('settings.agentSkills.modal.instructionsPlaceholder'),
-      },
-    });
-    this.instructionsArea.value = initial?.instructions ?? '';
-
-    let saving = false;
-    const setSaving = (value: boolean): void => {
-      saving = value;
-      this.nameInput.disabled = value;
-      this.descriptionInput.disabled = value;
-      this.instructionsArea.disabled = value;
-      saveButton.disabled = value;
-    };
-    const save = async (): Promise<void> => {
-      if (saving) return;
-      setSaving(true);
-      const input: AgentSkillInput = {
-        name: this.nameInput.value.trim(),
-        description: this.descriptionInput.value.trim(),
-        instructions: this.instructionsArea.value,
-      };
-      try {
-        const result = await this.options.save(input);
-        new Notice(result.refreshFailed
-          ? t('settings.agentSkills.savedRefreshFailed')
-          : this.options.successMessage(result.value.name));
-        this.close();
-      } catch (error) {
-        showSaveError(error, input.name);
-      } finally {
-        setSaving(false);
-      }
-    };
-
-    const actions = this.contentEl.createDiv({ cls: 'claudian-agent-skill-modal-actions' });
-    const cancelButton = actions.createEl('button', {
-      attr: { type: 'button' },
-      text: t('common.cancel'),
-      cls: 'claudian-cancel-btn',
-    });
-    cancelButton.addEventListener('click', () => this.close());
-    const saveButton = actions.createEl('button', {
-      attr: { type: 'button' },
-      text: t('common.save'),
-      cls: 'claudian-save-btn',
-    });
-    saveButton.addEventListener('click', () => {
-      void save();
-    });
-  }
-
-  onClose(): void {
-    this.contentEl.empty();
-  }
-}
 
 interface AgentSkillDeleteOptions {
   title: string;
@@ -221,7 +57,7 @@ class AgentSkillDeleteModal extends AccessibleModal {
           new Notice(t('settings.agentSkills.staleConflict'));
           return;
         }
-        new Notice(t('settings.agentSkills.deleteFailed', { message: errorMessage(error) }));
+        new Notice(t('settings.agentSkills.deleteFailed', { message: storageErrorMessage(error) }));
       } finally {
         removing = false;
         deleteButton.disabled = false;
@@ -251,10 +87,8 @@ class AgentSkillDeleteModal extends AccessibleModal {
 }
 
 export interface AgentSkillSettingsOptions {
-  /** Help text describing the managed folder; null shows none. */
-  help?: string | null;
-  /** Title shown at the left of the header row, before any help text. */
-  title?: string;
+  /** Describes the managed folder. */
+  help?: string;
   /** Renders extra controls before the refresh and add buttons. */
   renderHeaderAccessory?: (actions: HTMLElement) => void;
   /** Omits the command section entirely when there are no commands. */
@@ -344,12 +178,8 @@ export class AgentSkillSettings {
       cls: 'claudian-sp-header claudian-agent-skills-header',
     });
     const help = header.createDiv({ cls: 'claudian-agent-skills-help' });
-    if (this.options.title) {
-      help.createEl('h3', { cls: 'claudian-agent-skills-title', text: this.options.title });
-    }
-    if (this.options.help !== null) {
-      help.createEl('p', { text: this.options.help ?? t('settings.agentSkills.sharedExpectation') });
-    }
+    help.createEl('h3', { cls: 'claudian-agent-skills-title', text: t('settings.tabs.skills') });
+    if (this.options.help) help.createEl('p', { text: this.options.help });
 
     const actions = header.createDiv({ cls: 'claudian-sp-header-actions' });
     this.options.renderHeaderAccessory?.(actions);
@@ -374,18 +204,7 @@ export class AgentSkillSettings {
   }
 
   #renderSkill(list: HTMLElement, skill: AgentSkillDocument): void {
-    const item = list.createDiv({ cls: 'claudian-sp-item' });
-    const info = item.createDiv({ cls: 'claudian-sp-info' });
-    const itemHeader = info.createDiv({ cls: 'claudian-sp-item-header' });
-    itemHeader.createSpan({ text: skill.name, cls: 'claudian-sp-item-name' });
-    itemHeader.createSpan({
-      text: t('settings.agentSkills.skillBadge'),
-      cls: 'claudian-slash-item-badge',
-    });
-    info.createDiv({ text: skill.description, cls: 'claudian-sp-item-desc' });
-
-    const actions = item.createDiv({ cls: 'claudian-sp-item-actions' });
-    this.#actionButton(actions, t('common.edit'), 'pencil', () => this.#openSkillEditor(skill));
+    const actions = this.#renderRow(list, skill.name, skill.description, () => this.#openSkillEditor(skill));
     this.#actionButton(actions, t('common.delete'), 'trash-2', () => {
       this.#openDelete({
         title: t('settings.agentSkills.delete.title'),
@@ -397,33 +216,41 @@ export class AgentSkillSettings {
     }, 'claudian-settings-delete-btn');
   }
 
+  /** A click anywhere on the row outside the returned actions opens it. */
+  #renderRow(list: HTMLElement, name: string, description: string, open: () => void): HTMLElement {
+    const item = list.createDiv({ cls: 'claudian-sp-item' });
+    const info = item.createDiv({ cls: 'claudian-sp-info' });
+    // The keyboard and accessible control for opening the row; its click bubbles to the row's.
+    info.createEl('button', {
+      text: name,
+      cls: 'claudian-sp-item-name',
+      attr: { type: 'button', 'aria-label': t('settings.agentSkills.edit', { name }) },
+    });
+    if (description) info.createDiv({ text: description, cls: 'claudian-sp-item-desc' });
+    const actions = item.createDiv({ cls: 'claudian-sp-item-actions' });
+    item.addEventListener('click', (event) => {
+      if (!actions.contains(event.target as Node)) open();
+    });
+    return actions;
+  }
+
   #renderCommands(commands: ClaudeCommandDocument[]): void {
     const section = this.rootEl.createDiv({ cls: 'claudian-agent-skills-commands' });
-    section.createDiv({
-      cls: 'claudian-agent-skills-commands-title',
-      text: t('settings.skills.commands.title'),
-    });
-    section.createEl('p', {
-      cls: 'setting-item-description',
-      text: t('settings.skills.commands.hint'),
-    });
+    const help = section.createDiv({ cls: 'claudian-agent-skills-help' });
+    help.createEl('h3', { cls: 'claudian-agent-skills-title', text: t('settings.skills.commands.title') });
+    help.createEl('p', { text: t('settings.skills.commands.hint') });
     if (commands.length === 0) {
       section.createDiv({ cls: 'claudian-sp-empty-state', text: t('settings.skills.commands.empty') });
       return;
     }
     const list = section.createDiv({ cls: 'claudian-sp-list' });
     for (const command of commands) {
-      const item = list.createDiv({ cls: 'claudian-sp-item' });
-      const info = item.createDiv({ cls: 'claudian-sp-info' });
-      const itemHeader = info.createDiv({ cls: 'claudian-sp-item-header' });
-      itemHeader.createSpan({ text: `/${command.name}`, cls: 'claudian-sp-item-name' });
-      itemHeader.createSpan({ text: t('settings.skills.commands.badge'), cls: 'claudian-slash-item-badge' });
-      if (command.description) {
-        info.createDiv({ text: command.description, cls: 'claudian-sp-item-desc' });
-      }
-
-      const actions = item.createDiv({ cls: 'claudian-sp-item-actions' });
-      this.#actionButton(actions, t('common.edit'), 'pencil', () => this.#openCommandEditor(command));
+      const actions = this.#renderRow(
+        list,
+        `/${command.name}`,
+        command.description,
+        () => this.#openCommandEditor(command),
+      );
       this.#actionButton(
         actions,
         t('settings.skills.commands.convert'),
@@ -473,12 +300,13 @@ export class AgentSkillSettings {
     try {
       draft = await this.coordinator.readForRepair(name);
     } catch (error) {
-      new Notice(t('settings.agentSkills.saveFailed', { message: errorMessage(error) }));
+      new Notice(t('settings.agentSkills.saveFailed', { message: storageErrorMessage(error) }));
       return;
     }
     if (this.renderGeneration === null) return;
     this.#openEditor({
       title: t('settings.agentSkills.modal.titleFix'),
+      file: this.#skillFile,
       initial: draft.input,
       droppedKeys: this.#droppedKeys(draft.frontmatter),
       save: input => this.coordinator.repair(name, draft.revision, input),
@@ -487,7 +315,7 @@ export class AgentSkillSettings {
   }
 
   #openEditor(options: AgentSkillEditorOptions): void {
-    new AgentSkillModal(this.app, {
+    new AgentSkillEditor(this.app, {
       ...options,
       save: async input => this.#renderAfter(await options.save(input)),
     }).open();
@@ -520,6 +348,10 @@ export class AgentSkillSettings {
     button.addEventListener('click', onClick);
   }
 
+  get #skillFile(): AgentSkillEditorOptions['file'] {
+    return { before: `${this.coordinator.skillsRoot}/`, after: '/SKILL.md' };
+  }
+
   #droppedKeys(frontmatter: Record<string, unknown>): string[] {
     return this.coordinator.frontmatterPolicy === 'portable' ? extraFrontmatterKeys(frontmatter) : [];
   }
@@ -527,6 +359,7 @@ export class AgentSkillSettings {
   #openSkillEditor(existing: AgentSkillDocument | null): void {
     this.#openEditor({
       title: t(existing ? 'settings.agentSkills.modal.titleEdit' : 'settings.agentSkills.modal.titleAdd'),
+      file: this.#skillFile,
       initial: existing,
       droppedKeys: existing ? this.#droppedKeys(existing.frontmatter) : [],
       save: input => (
@@ -544,9 +377,11 @@ export class AgentSkillSettings {
   #openCommandEditor(command: ClaudeCommandDocument): void {
     this.#openEditor({
       title: t('settings.skills.commands.editTitle'),
+      file: { before: `${CLAUDE_COMMANDS_ROOT}/`, after: '.md' },
       initial: command,
       nameDesc: t('settings.skills.commands.nameDesc'),
       descriptionDesc: t('settings.skills.commands.descriptionDesc'),
+      instructionsDesc: t('settings.skills.commands.instructionsDesc'),
       droppedKeys: this.#droppedKeys(command.frontmatter),
       save: input => this.coordinator.updateCommand(command, input),
       successMessage: name => t('settings.skills.commands.updated', { name }),
@@ -556,6 +391,8 @@ export class AgentSkillSettings {
   #openConvertEditor(command: ClaudeCommandDocument): void {
     this.#openEditor({
       title: t('settings.skills.commands.convertTitle'),
+      file: this.#skillFile,
+      replaces: command.filePath,
       initial: {
         name: commandSkillName(command.name),
         description: command.description || extractFirstParagraph(command.instructions) || '',

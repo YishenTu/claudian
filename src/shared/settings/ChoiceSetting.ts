@@ -16,10 +16,10 @@ export function addCommittedChoices<T extends string | boolean>(
   onChanged?: () => void,
 ): CommittedControl {
   const { controlEl, nameEl, settingEl } = setting;
-  settingEl.addClass('claudian-setting-choices');
   const fitsBesideName = options.length <= 2 && options.every(([, label]) => label.length <= 12);
   settingEl.toggleClass('claudian-setting-choices--below', !fitsBesideName);
   nameEl.id ||= `claudian-choice-name-${++nextNameId}`;
+  controlEl.addClass('claudian-segments');
   controlEl.setAttribute('role', 'group');
   controlEl.setAttribute('aria-labelledby', nameEl.id);
   const buttons = new Map<T, HTMLButtonElement>();

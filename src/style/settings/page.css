@@ -1,5 +1,6 @@
-/* The General and Providers pages: a card per section, with ruled rows, in neutral colors. */
-.claudian-settings .claudian-settings-page {
+/* Settings pages, in neutral colors: a card per section, with ruled rows. The editors they open share the colors. */
+.claudian-settings .claudian-settings-tab-content,
+.claudian-editor-modal {
   --text-muted: color-mix(in srgb, var(--text-normal) 62%, var(--claudian-settings-surface));
   --claudian-ink-wash: color-mix(in srgb, var(--text-normal) 8%, transparent);
   --claudian-ink-line: color-mix(in srgb, var(--text-normal) 13%, transparent);
@@ -37,7 +38,7 @@
   margin: 0;
 }
 
-.claudian-settings .claudian-settings-page .setting-item:not(.setting-item-heading) {
+.claudian-settings .claudian-settings-tab-content .setting-item:not(.setting-item-heading) {
   align-items: center;
   min-height: 52px;
   margin: 0;
@@ -49,27 +50,27 @@
 }
 
 /* A setting outside the sections is a card of its own. */
-.claudian-settings .claudian-settings-page > .setting-item:not(.setting-item-heading) {
+.claudian-settings .claudian-settings-tab-content > .setting-item:not(.setting-item-heading) {
   padding-inline: 16px;
   border-bottom: 0;
   border-radius: 10px;
   background: var(--claudian-settings-card);
 }
 
-.claudian-settings .claudian-settings-page .setting-item:not(.setting-item-heading):last-child {
+.claudian-settings .claudian-settings-tab-content .setting-item:not(.setting-item-heading):last-child {
   border-bottom: 0;
 }
 
-.claudian-settings .claudian-settings-page .setting-item.claudian-settings-textarea {
+.claudian-settings .claudian-settings-tab-content .setting-item.claudian-settings-textarea {
   align-items: stretch;
 }
 
-.claudian-settings .claudian-settings-page .setting-item.claudian-setting-dependent:not(.setting-item-heading) {
+.claudian-settings .claudian-settings-tab-content .setting-item.claudian-setting-dependent:not(.setting-item-heading) {
   padding-inline-start: 16px;
 }
 
 /* Short fields beside their names; paths take the whole row. */
-.claudian-settings-page .setting-item-control > input[type="text"]:not(.claudian-settings-cli-path-input) {
+.claudian-settings-tab-content .setting-item-control > input[type="text"]:not(.claudian-settings-cli-path-input) {
   width: 200px;
 }
 
@@ -138,13 +139,13 @@
 
 /* ── Choices shown side by side ── */
 
-.claudian-settings .claudian-settings-page .setting-item.claudian-setting-choices--below:not(.setting-item-heading) {
+.claudian-settings .claudian-settings-tab-content .setting-item.claudian-setting-choices--below:not(.setting-item-heading) {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
 }
 
-.claudian-setting-choices > .setting-item-control {
+.claudian-segments {
   display: grid;
   flex: 0 0 auto;
   grid-auto-columns: minmax(0, 1fr);
@@ -156,8 +157,8 @@
   background: var(--claudian-ink-wash);
 }
 
-.setting-item.claudian-settings .claudian-setting-choices button,
-.setting-item.claudian-settings .claudian-setting-choices button:is(:hover, :focus, :focus-visible, :active) {
+.setting-item.claudian-settings .claudian-segments button,
+.setting-item.claudian-settings .claudian-segments button:is(:hover, :focus, :focus-visible, :active) {
   min-width: 44px;
   height: auto;
   min-height: 28px;
@@ -170,16 +171,16 @@
 }
 
 /* The value in effect is solid. */
-.setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"],
-.setting-item.claudian-settings .claudian-setting-choices button[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
+.setting-item.claudian-settings .claudian-segments button[aria-pressed="true"],
+.setting-item.claudian-settings .claudian-segments button[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
   background: var(--claudian-ink);
   color: var(--claudian-settings-surface);
   font-weight: var(--font-semibold);
 }
 
 /* Off stays quieter than On, so a column of settings shows at a glance which are on. */
-.setting-item.claudian-settings .claudian-setting-choices button.claudian-setting-choice--off[aria-pressed="true"],
-.setting-item.claudian-settings .claudian-setting-choices button.claudian-setting-choice--off[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
+.setting-item.claudian-settings .claudian-segments button.claudian-setting-choice--off[aria-pressed="true"],
+.setting-item.claudian-settings .claudian-segments button.claudian-setting-choice--off[aria-pressed="true"]:is(:hover, :focus, :focus-visible, :active) {
   background: color-mix(in srgb, var(--text-normal) 24%, var(--claudian-settings-surface));
   color: var(--text-normal);
 }
