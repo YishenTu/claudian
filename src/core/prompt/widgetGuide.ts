@@ -12,7 +12,9 @@ const README = `# Claudian widgets
 
 Use a widget when a visual comparison or changing an input helps answer the question. Give the takeaway in the reply. Use Markdown for a few exact values and Mermaid for a simple flow.
 
-Keep a blank line around each top-level fence. A short plain-text title without quotes or backticks names the frame for assistive technology. Keep data inline. Network requests fail and interactions stay local.
+Leave each fence unindented, with a blank line before and after the block. A short plain-text title without quotes or backticks names the frame for assistive technology. Keep data inline. Network requests fail and interactions stay local.
+
+In Obsidian notes, widgets run in Reading view and Live Preview. Keep widget blocks outside lists, blockquotes and callouts so they render in both views. The note stores the widget code and its default values. If the user wants to paste a widget themselves, suggest **Copy for note** in the chat widget toolbar.
 
 ## Choose the view by question
 
@@ -79,7 +81,7 @@ const HTML = `# Custom HTML widgets
 
 ## Write the fence
 
-- Put the fence at the top level, unindented, with a blank line before and after the block. Open with three backticks followed by \`claudian-widget title="Monthly revenue"\`. Close on its own line. Use four backticks at both ends if the body contains three.
+- Put the fence on its own, unindented, with a blank line before and after the block. Open with three backticks followed by \`claudian-widget title="Monthly revenue"\`. Close on its own line. Use four backticks at both ends if the body contains three.
 - Give every widget a short plain-text title without double quotes or backticks. It names the frame for assistive technology. Put any visible heading in the markup.
 - Add \`libs="chartjs"\` to the opening line only when using Chart.js 4 (global \`Chart\`). It is the only bundled library.
 - Write an HTML fragment. Skip \`<style>\` unless you need custom CSS. Put any styles first, then markup with useful starting values, then a plain inline \`<script>\` if needed. Omit page wrappers. The reader sees the markup as it streams. Scripts run in order once the fence closes.
@@ -337,6 +339,8 @@ export function getWidgetInstructions(vaultPath: string | undefined): string {
   return `## Interactive Widgets
 
 When a chart, diagram, interactive explainer or UI mockup clarifies the answer, use a \`claudian-widget\` fence. Before the first widget in a conversation, read \`${guide}\` for common charts, numbers, comparisons, tabs and sliders. For custom HTML, read html.md and the relevant example together (charts.md, diagrams.md, explainers.md or mockups.md) in the same folder.
+
+When asked to embed a widget in a note, insert the complete \`claudian-widget\` fence on its own, unindented, with a blank line before and after. Place it outside lists, blockquotes and callouts. Keep its \`title\` and any \`libs\` on the opening line.
 
 If the guide is unavailable, give the fence a \`title="…"\`, add \`libs="chartjs"\` for Chart.js and write an HTML fragment with styles first, markup then script. Widgets run in a sandbox without network access.`;
 }

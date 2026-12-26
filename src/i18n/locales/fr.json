@@ -132,6 +132,7 @@
     "widget": {
       "generating": "Création du visuel…",
       "frameTitle": "Widget interactif",
+      "copyForNote": "Copier pour une note",
       "showSource": "Afficher la source du widget",
       "reset": "Réinitialiser le widget",
       "expand": "Agrandir le widget",
@@ -1119,7 +1120,7 @@
     },
     "enableWidgets": {
       "name": "Widgets interactifs",
-      "desc": "Permet aux réponses d’afficher des graphiques, des schémas et des explications interactives. Les widgets s’exécutent dans un bac à sable sans accès à votre coffre ni au web, mais ne peuvent pas bloquer entièrement WebRTC ni les requêtes DNS. Désactivez pour afficher le code des widgets comme du code."
+      "desc": "Permet aux réponses et aux notes d’afficher des graphiques, des schémas et des explications interactives. Les widgets s’exécutent dans un bac à sable sans accès à votre coffre ni au web, mais ne peuvent pas bloquer entièrement WebRTC ni les requêtes DNS. Désactivez pour afficher le code des widgets comme du code."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Langages de blocs de code rendus par des plugins",

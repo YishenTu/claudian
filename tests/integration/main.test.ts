@@ -2,6 +2,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
+import { axe } from '@test/helpers/accessibility';
 import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import {
@@ -12,6 +13,7 @@ import {
   waitForCondition,
 } from '@test/helpers/ClaudianPluginFixture';
 import { DEFAULT_CLAUDIAN_SETTINGS as DEFAULT_SETTINGS } from '@test/helpers/defaultSettings';
+import { holdAnimationFrames } from '@test/helpers/dom/animationFrames';
 import {
   ControlledIntersectionObserver,
   resetIntersectionObservers,
@@ -281,6 +283,148 @@ describe('ClaudianPlugin', () => {
       expect(catalogProbe).toHaveBeenCalledTimes(1);
       expect(selected()).toMatchObject([{ value: 'sonnet', supportedEffortLevels: ['high'] }]);
       expect(await distros.invocations()).toBe(1);
+    });
+
+    function getNoteWidgetProcessor() {
+      const registration = vi.mocked(fixture.plugin.registerMarkdownCodeBlockProcessor).mock.calls
+        .find(([language]) => language === 'claudian-widget');
+      if (!registration) throw new Error('Missing widget code block processor');
+      return registration[1];
+    }
+
+    it('copies a standalone widget from chat and renders it through the note processor until the section unloads', async () => {
+      const events = new Events();
+      Object.assign(fixture.app.workspace, {
+        on: events.on.bind(events), offref: events.offref.bind(events), trigger: events.trigger.bind(events),
+      });
+      await fixture.plugin.onload();
+      const chat = document.body.createDiv();
+      const note = document.body.createDiv();
+      const section = new Component();
+      section.load();
+      const renderer = new MessageRenderer(fixture.host, new Component(), chat);
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      const writeText = vi.fn<Clipboard['writeText']>().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      onTestFinished(() => {
+        if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+        renderer.dispose();
+        section.unload();
+        chat.remove();
+        note.remove();
+      });
+      vi.spyOn(MarkdownRenderer, 'render').mockImplementation(async (_app, text, el) => renderFencesAsHost(text, el as HTMLElement));
+      const body = '<canvas></canvas>\n<script>draw()</script>\n<!--\n```\n-->';
+      await renderer.renderContent(chat, `~~~claudian-widget title="My chart" libs="chartjs"\n${body}\n~~~`, { widgets: true });
+      fireEvent.click(within(chat).getByRole('button', { name: 'Copy for note' }));
+      const [[markdown]] = writeText.mock.calls;
+      // Leaving the cursor on the closing fence keeps Live Preview in source mode.
+      expect(markdown.endsWith('\n')).toBe(true);
+      renderer.dispose();
+      renderFencesAsHost(markdown, note);
+      const code = note.querySelector('code.language-claudian-widget')!;
+      expect(code.textContent).toBe(body);
+      const processBlock = getNoteWidgetProcessor();
+      const el = note.createDiv();
+      code.closest('pre')!.remove();
+      await processBlock(code.textContent!, el, {
+        docId: 'test', sourcePath: 'Example.md', frontmatter: null,
+        getSectionInfo: () => ({
+          text: `Intro\n\n${markdown}\nAfter`, lineStart: 2, lineEnd: 2 + markdown.trimEnd().split('\n').length - 1,
+        }),
+        addChild: child => { section.addChild(child); },
+      });
+      const frame = within(el).getByTitle<HTMLIFrameElement>('My chart');
+      expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+      const controls = within(el).getAllByRole('button').map(button => button.getAttribute('aria-label'));
+      expect(controls).toEqual(['Reset widget', ...(typeof el.showPopover === 'function' ? ['Expand widget'] : [])]);
+      const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow, data: { claudianWidget: 1, type: 'ready' },
+      }));
+      expect(post).toHaveBeenCalledWith(expect.objectContaining({
+        html: body, final: true, libraries: [expect.stringContaining('Chart.js')],
+      }), '*');
+      expect((await axe(el)).violations).toEqual([]);
+      await fixture.host.mutateSettings(settings => { settings.enableWidgets = false; });
+      expect(el.querySelector('iframe')).toBeNull();
+      expect(el.querySelector('code')?.textContent).toBe(body);
+      const copy = within(el).getByRole('button', { name: 'Copy claudian-widget code' });
+      expect((await axe(el)).violations).toEqual([]);
+      fireEvent.click(copy);
+      expect(writeText).toHaveBeenLastCalledWith(body);
+      await fixture.host.mutateSettings(settings => { settings.enableWidgets = true; });
+      expect(within(el).getByTitle('My chart')).toBeDefined();
+      section.unload();
+      expect(el.querySelector('iframe')).toBeNull();
+    });
+
+    it('refreshes a reused note section when its fence changes and removes the widget on plugin unload', async () => {
+      const events = new Events();
+      Object.assign(fixture.app.workspace, { on: events.on.bind(events), offref: events.offref.bind(events) });
+      await fixture.plugin.onload();
+      const section = new Component();
+      section.load();
+      const el = document.body.createDiv();
+      onTestFinished(() => {
+        section.unload();
+        el.remove();
+      });
+      const file = Object.assign(new TFile(), { path: 'Example.md' });
+      const source = '<div>Example</div>';
+      const open = '```claudian-widget title="First"\n' + source;
+      const closed = open + '\n```';
+      const frames = holdAnimationFrames();
+      let text = open;
+      const change = (markdown: string) => {
+        // Reading view can update its section info after the metadata notification.
+        fixture.app.metadataCache.trigger('changed', file, markdown, {});
+        text = markdown;
+        frames.release();
+      };
+      await getNoteWidgetProcessor()(source, el, {
+        docId: 'test', sourcePath: file.path, frontmatter: null,
+        getSectionInfo: () => ({ text, lineStart: 0, lineEnd: text.split('\n').length - 1 }),
+        addChild: child => { section.addChild(child); },
+      });
+      expect(el.querySelector('code')?.textContent).toBe(source);
+      expect(el.querySelector('iframe')).toBeNull();
+      change(closed);
+      const first = within(el).getByTitle('First');
+      change(closed + '\n');
+      expect(within(el).getByTitle('First')).toBe(first);
+      change(closed.replace('First', 'Second'));
+      expect(within(el).getByTitle('Second')).toBeDefined();
+      change(open);
+      expect(el.querySelector('iframe')).toBeNull();
+      expect(within(el).getByRole('button', { name: 'Copy claudian-widget code' })).toBeDefined();
+      change(closed);
+      expect(within(el).getByTitle('First')).toBeDefined();
+      fixture.app.metadataCache.trigger('changed', file, open, {});
+      text = open;
+      fixture.plugin.onunload();
+      expect(el.querySelector('iframe')).toBeNull();
+      frames.release();
+      expect(el.querySelector('code')).toBeNull();
+      change(closed.replace('First', 'Third'));
+      expect(el.querySelector('iframe')).toBeNull();
+    });
+
+    it('keeps quoted widgets and Markdown without a note section as copyable code', async () => {
+      await fixture.plugin.onload();
+      const processBlock = getNoteWidgetProcessor();
+      for (const info of [null, { text: '> ```claudian-widget\n> <script>draw()</script>\n> ```', lineStart: 0, lineEnd: 2 }]) {
+        const el = document.createElement('div');
+        await processBlock('<script>draw()</script>', el, {
+          docId: 'test', sourcePath: 'Example.md', frontmatter: null,
+          getSectionInfo: () => info,
+          addChild: () => { throw new Error('Unexpected widget'); },
+        });
+        expect(el.querySelector('code')?.textContent).toBe('<script>draw()</script>');
+        expect(el.querySelector('iframe, script')).toBeNull();
+        expect(within(el).getByRole('button', { name: 'Copy claudian-widget code' })).toBeDefined();
+      }
     });
 
     it('applies the committed widget setting to running and off-screen frames without reopening chat', async () => {

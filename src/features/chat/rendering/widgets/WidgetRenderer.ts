@@ -1,6 +1,7 @@
 import { loadWidgetLibrary, widgetLibraryNames } from 'claudian:widget-libraries';
-import type { Component } from 'obsidian';
+import { type App, type Component, type MarkdownPostProcessorContext, MarkdownRenderChild } from 'obsidian';
 
+import { enhanceRenderedCodeFence } from '@/features/chat/rendering/markdown/CopyableCodeFence';
 import {
   type DisplayOnlyCodeFence,
   highlightCode,
@@ -8,14 +9,15 @@ import {
 } from '@/features/chat/rendering/markdown/DisplayOnlyCodeFences';
 import { WidgetActions } from '@/features/chat/rendering/widgets/WidgetActions';
 import { buildWidgetShell, WIDGET_FRAME_SANDBOX } from '@/features/chat/rendering/widgets/widgetDocument';
-import type { HostedWidget, WidgetFrameHost } from '@/features/chat/rendering/widgets/WidgetFrameHost';
+import { type HostedWidget, WidgetFrameHost } from '@/features/chat/rendering/widgets/WidgetFrameHost';
 import { decodeWidgetFrameMessage, widgetContentMessage, widgetExpandedMessage } from '@/features/chat/rendering/widgets/widgetProtocol';
 import type { WidgetTheme } from '@/features/chat/rendering/widgets/WidgetTheme';
+import { scheduleAnimationFrame, type ScheduledAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
 
 export { widgetLibraryNames as WIDGET_LIBRARIES };
 
-/** Fence language for model-written widgets; namespaced so it never matches a user's own code block processor. */
+/** Shared fence language for assistant replies and note embeds. */
 export const WIDGET_FENCE_LANGUAGE = 'claudian-widget';
 
 export function isWidgetFence(fence: DisplayOnlyCodeFence): boolean {
@@ -34,9 +36,19 @@ function widgetLibraries(attributes: string): string[] {
   return widgetLibraryNames.filter(name => declared.includes(name));
 }
 
+function widgetMarkdown(attributes: string, body: string): string {
+  // The source can contain Markdown examples, including a closing fence of its own.
+  const marker = attributes.includes('`') ? '~' : '`';
+  let fence = marker.repeat(3);
+  while (body.includes(fence)) fence += marker;
+  // Move the paste cursor past the closer so Live Preview renders the widget.
+  return `${fence}${WIDGET_FENCE_LANGUAGE}${attributes ? ' ' + attributes : ''}\n${body}\n${fence}\n`;
+}
+
 /** A widget fence at the start of a text: its opener line, its body so far, and where it ends. */
 export interface WidgetFenceBlock {
   opener: string;
+  attributes: string;
   body: string;
   closed: boolean;
   /** The offset after the closing fence and any complete blank lines, or the text's length while the fence is open. */
@@ -49,21 +61,23 @@ export interface WidgetFenceBlock {
  * keep a live widget current, so the body it returns matches the code text the host renders for the fence.
  */
 export function readWidgetFenceBlock(source: string, { complete = true } = {}): WidgetFenceBlock | null {
-  const opening = source.match(/^(`{3,}|~{3,})[ \t]*claudian-widget(?=[ \t\r\n])[^\n]*\n/i);
+  const opening = source.match(/^(`{3,}|~{3,})[ \t]*claudian-widget(?=[ \t\r\n])([^\n]*)\n/i);
   if (!opening) return null;
   const [line, marker] = opening;
   // A backtick fence's info string cannot hold a backtick; such a line opens no fence.
   if (marker[0] === '`' && line.slice(marker.length).includes('`')) return null;
   const opener = line.replace(/\r?\n$/, '');
+  const attributes = opening[2].trim();
   const rest = source.slice(line.length);
   const closing = new RegExp(`^ {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}[ \\t]*\\r?$`, 'm').exec(rest);
   const closerEnd = closing ? line.length + closing.index + closing[0].length : -1;
   // While text is still arriving, a closer whose line has not ended may yet grow into body text, as `~~~js`.
-  if (!closing || (!complete && closerEnd === source.length)) return { opener, body: rest, closed: false, end: source.length };
+  if (!closing || (!complete && closerEnd === source.length)) return { opener, attributes, body: rest, closed: false, end: source.length };
   // Keep blank lines with this fence, preserving indentation of the next block.
   const separator = source.slice(closerEnd).match(/^(?:[ \t]*\r?\n)*/)?.[0] ?? '';
   return {
     opener,
+    attributes,
     body: rest.slice(0, closing.index).replace(/\r?\n$/, ''),
     closed: true,
     end: closerEnd + separator.length,
@@ -98,17 +112,86 @@ export function renderWidgets(
     const wrapper = code.closest<HTMLElement>('.claudian-code-wrapper');
     if (!wrapper) continue;
     // A live fence's own reading decides its body and whether it closed; the host's may already see a closer.
-    const owner = host();
-    const widget = new WidgetFrame(wrapper, code, owner, {
+    const widget = mountWidget(wrapper, code, host(), {
+      surface: 'chat',
       body: live?.body ?? code.textContent ?? '',
       closed: live?.closed ?? fence.closed,
-      title: widgetAttribute(fence.attributes, 'title') ?? t('chat.widget.frameTitle'),
-      libraries: widgetLibraries(fence.attributes),
-    });
-    owner.add(widget);
-    scope.register(() => owner.remove(widget));
+      attributes: fence.attributes,
+    }, scope);
     if (live) return widget;
   }
+}
+
+/** Obsidian passes only the body to code block processors, even when there is no closing fence. */
+export function createNoteWidgetProcessor(app: App, enabled: () => boolean, lifetime: AbortSignal) {
+  return (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
+    const pre = el.createEl('pre');
+    const code = pre.createEl('code', { cls: `language-${WIDGET_FENCE_LANGUAGE}`, text: source });
+    const wrapper = enhanceRenderedCodeFence(pre);
+    const readFence = () => {
+      const section = ctx.getSectionInfo(el);
+      if (!section) return null;
+      const markdown = section.text.split('\n').slice(section.lineStart, section.lineEnd + 1).join('\n');
+      return readWidgetFenceBlock(markdown.trimStart());
+    };
+    const fence = readFence();
+    if (!fence || lifetime.aborted) return;
+
+    el.addClass('claudian-note-widget');
+    const scope = new MarkdownRenderChild(el);
+    ctx.addChild(scope);
+    const unload = () => scope.unload();
+    lifetime.addEventListener('abort', unload);
+    scope.register(() => lifetime.removeEventListener('abort', unload));
+
+    // Obsidian can reuse a section when only the opening or closing line changes.
+    // Preserve the running frame and its inputs across unrelated edits.
+    let mounted: { attributes: string; host: WidgetFrameHost } | undefined;
+    const refresh = (block: WidgetFenceBlock | null) => {
+      const attributes = block?.closed ? block.attributes : undefined;
+      if (attributes === mounted?.attributes) return;
+      if (mounted) {
+        scope.removeChild(mounted.host);
+        el.appendChild(wrapper);
+        mounted = undefined;
+      }
+      if (attributes === undefined) return;
+      const host = scope.addChild(new WidgetFrameHost(app, el, enabled));
+      mountWidget(wrapper, code, host, { surface: 'note', body: source, closed: true, attributes });
+      mounted = { attributes, host };
+    };
+    refresh(fence);
+    // Reading view can update section info after the metadata event, before the next paint.
+    let pending: ScheduledAnimationFrame | undefined;
+    scope.register(() => pending?.cancel());
+    scope.registerEvent(app.metadataCache.on('changed', file => {
+      if (file.path !== ctx.sourcePath || pending) return;
+      pending = scheduleAnimationFrame(() => {
+        pending = undefined;
+        refresh(readFence());
+      }, el.ownerDocument.defaultView);
+    }));
+  };
+}
+
+interface WidgetContent {
+  surface: 'chat' | 'note';
+  body: string;
+  closed: boolean;
+  attributes: string;
+}
+
+function mountWidget(
+  wrapper: HTMLElement,
+  code: HTMLElement,
+  host: WidgetFrameHost,
+  content: WidgetContent,
+  scope: Component = host,
+): LiveWidget {
+  const widget = new WidgetFrame(wrapper, code, host, content);
+  host.add(widget);
+  scope.register(() => host.remove(widget));
+  return widget;
 }
 
 // Runtime readiness is independent of whether the Markdown fence has closed.
@@ -136,15 +219,15 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     wrapper: HTMLElement,
     code: HTMLElement,
     host: WidgetFrameHost,
-    options: { body: string; closed: boolean; title: string; libraries: string[] },
+    options: WidgetContent,
   ) {
     this.#code = code;
     this.#host = host;
     if (code.textContent !== options.body) code.setText(options.body);
     this.#body = options.body;
     this.#closed = options.closed;
-    this.#title = options.title;
-    this.#libraries = options.libraries;
+    this.#title = widgetAttribute(options.attributes, 'title') ?? t('chat.widget.frameTitle');
+    this.#libraries = widgetLibraries(options.attributes);
     this.container = (wrapper.ownerDocument.win as typeof window).createDiv();
 
     const reset = () => {
@@ -155,13 +238,17 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#actions = new WidgetActions(this.container, {
       reset,
       expanded: open => this.#announceExpanded(open),
-      source: () => {
-        const showSource = this.#source.hidden;
-        this.#source.hidden = !showSource;
-        this.#runtime.element.hidden = showSource;
-        this.#actions.source.setAttribute('aria-pressed', String(showSource));
-      },
+      chat: options.surface === 'chat' ? {
+        markdown: () => widgetMarkdown(options.attributes, this.#body),
+        source: () => {
+          const showSource = this.#source.hidden;
+          this.#source.hidden = !showSource;
+          this.#runtime.element.hidden = showSource;
+          this.#actions.chat?.source.setAttribute('aria-pressed', String(showSource));
+        },
+      } : undefined,
     });
+    if (this.#actions.chat) this.#actions.chat.copy.disabled = !this.#closed;
     this.#actions.setReady(false);
     this.#runtime = { phase: 'dormant', element: this.container.createDiv({ cls: 'claudian-widget-frame' }) };
     this.#notice = this.container.createDiv({ cls: 'claudian-widget-error', attr: { role: 'alert' } });
@@ -190,7 +277,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#runtime.element.hidden = false;
     this.#notice.hidden = true;
     this.#actions.toolbar.hidden = false;
-    this.#actions.source.setAttribute('aria-pressed', 'false');
+    this.#actions.chat?.source.setAttribute('aria-pressed', 'false');
     if (!this.#closed) {
       this.container.setAttribute('aria-busy', 'true');
       this.container.createSpan({ cls: 'claudian-widget-generating', text: t('chat.widget.generating') });
@@ -215,6 +302,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     // The source view and its copy control show the fence as it is now.
     this.#code.setText(body);
     if (closed) {
+      if (this.#actions.chat) this.#actions.chat.copy.disabled = false;
       this.container.querySelector('.claudian-widget-generating')?.remove();
       this.container.removeAttribute('aria-busy');
       void highlightCode(this.#code);
@@ -296,7 +384,10 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#host.point(this, false);
     this.#runtime = next;
     previous.replaceWith(next.element);
-    if (focused) this.#actions.source.focus({ preventScroll: true });
+    if (focused) {
+      const target = this.#actions.chat?.source ?? this.#actions.toolbar.querySelector<HTMLButtonElement>('button:enabled');
+      target?.focus({ preventScroll: true });
+    }
   }
 
   #load(theme: WidgetTheme): void {

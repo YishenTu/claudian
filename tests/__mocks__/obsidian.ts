@@ -100,6 +100,10 @@ export class Component {
   }
 }
 
+export class MarkdownRenderChild extends Component {
+  constructor(readonly containerEl: HTMLElement) { super(); }
+}
+
 export class Plugin {
   app: import('obsidian').App;
   manifest: import('obsidian').PluginManifest;
@@ -113,6 +117,7 @@ export class Plugin {
   addCommand = vi.fn();
   addSettingTab = vi.fn();
   registerView = vi.fn();
+  registerMarkdownCodeBlockProcessor = vi.fn<import('obsidian').Plugin['registerMarkdownCodeBlockProcessor']>();
   registerEvent = vi.fn();
   loadData = vi.fn().mockResolvedValue({});
   saveData = vi.fn().mockResolvedValue(undefined);

@@ -132,6 +132,7 @@
     "widget": {
       "generating": "Visualisierung wird erstellt…",
       "frameTitle": "Interaktives Widget",
+      "copyForNote": "Für Notiz kopieren",
       "showSource": "Widget-Quelltext anzeigen",
       "reset": "Widget zurücksetzen",
       "expand": "Widget vergrößern",
@@ -1119,7 +1120,7 @@
     },
     "enableWidgets": {
       "name": "Interaktive Widgets",
-      "desc": "Antworten können Diagramme, Schaubilder und interaktive Erklärungen zeigen. Widgets laufen in einer Sandbox ohne Zugriff auf deinen Vault oder das Web, können WebRTC- oder DNS-Abfragen jedoch nicht vollständig blockieren. Deaktivieren, um Widget-Code als Code anzuzeigen."
+      "desc": "Antworten und Notizen können Diagramme, Schaubilder und interaktive Erklärungen zeigen. Widgets laufen in einer Sandbox ohne Zugriff auf deinen Vault oder das Web, können WebRTC- oder DNS-Abfragen jedoch nicht vollständig blockieren. Deaktivieren, um Widget-Code als Code anzuzeigen."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Von Plugins gerenderte Codeblock-Sprachen",

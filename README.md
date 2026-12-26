@@ -53,7 +53,7 @@ Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://
 - **Profiles**: save a model, effort, permission mode and prompt under a name, then switch a new chat to it or have an agent start a session with it.
 - **Side chat**: use `/side` or `/btw` to explore a tangent without touching the main chat.
 - **Commands, skills and mentions**: type `/` or `$` for commands and skills, `@` for files, folders, sessions and profiles.
-- **Interactive widgets**: get charts, diagrams and calculators you can adjust directly in chat.
+- **Interactive widgets**: charts, diagrams and calculators you can adjust in chat and in your notes. Each note stores its own copy of the widget, independent of the chat.
 - **Plugin API** (experimental): let other Obsidian plugins work with your sessions.
 
 ### Layouts

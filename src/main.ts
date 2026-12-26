@@ -34,6 +34,7 @@ import { ClaudianView } from './features/chat/ClaudianView';
 import { ConversationLifecycle } from './features/chat/conversation/ConversationLifecycle';
 import { InactiveSessionArchiver } from './features/chat/conversation/InactiveSessionArchiver';
 import { WIDGET_SETTING_CHANGE } from './features/chat/rendering/widgets/WidgetFrameHost';
+import { createNoteWidgetProcessor, WIDGET_FENCE_LANGUAGE } from './features/chat/rendering/widgets/WidgetRenderer';
 import {
   CLAUDIAN_TURN_ENDED_EVENT,
   type ClaudianAPI,
@@ -163,6 +164,10 @@ export default class ClaudianPlugin extends Plugin {
       this.registerView(
         VIEW_TYPE_CLAUDIAN,
         (leaf) => new ClaudianView(leaf, this.chatHost)
+      );
+      this.registerMarkdownCodeBlockProcessor(
+        WIDGET_FENCE_LANGUAGE,
+        createNoteWidgetProcessor(this.app, () => this.settings.enableWidgets, this.lifetime.signal),
       );
       registerFileMenu({
         app: this.app,

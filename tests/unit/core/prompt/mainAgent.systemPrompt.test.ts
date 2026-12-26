@@ -218,7 +218,9 @@ describe('widget instructions', () => {
     const prompt = buildSystemPrompt({ ...unix, vaultPath: '/vault/', customPrompt: 'Be brief.', widgets: true });
     expect(prompt).toContain('## Interactive Widgets');
     expect(prompt).toContain('`/vault/.claudian/widget-guide/README.md`');
-    expect(prompt).toContain('`claudian-widget`');
+    expect(prompt).toMatch(/embed a widget in a note.*complete `claudian-widget` fence.*`title`.*`libs`/);
+    expect(prompt).toContain('on its own, unindented, with a blank line before and after');
+    expect(prompt).toContain('outside lists, blockquotes and callouts');
     expect(prompt.indexOf('## Interactive Widgets')).toBeLessThan(prompt.indexOf('## Custom Instructions'));
   });
 

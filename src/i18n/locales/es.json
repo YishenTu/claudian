@@ -132,6 +132,7 @@
     "widget": {
       "generating": "Generando visualización…",
       "frameTitle": "Widget interactivo",
+      "copyForNote": "Copiar para una nota",
       "showSource": "Mostrar el código del widget",
       "reset": "Restablecer widget",
       "expand": "Ampliar widget",
@@ -1119,7 +1120,7 @@
     },
     "enableWidgets": {
       "name": "Widgets interactivos",
-      "desc": "Permite que las respuestas muestren gráficos, diagramas y explicaciones interactivas. Los widgets se ejecutan en un entorno aislado sin acceso a tu bóveda ni a la web, aunque no pueden bloquear por completo WebRTC ni las consultas DNS. Desactívalo para mostrar el código de los widgets como código."
+      "desc": "Permite que las respuestas y las notas muestren gráficos, diagramas y explicaciones interactivas. Los widgets se ejecutan en un entorno aislado sin acceso a tu bóveda ni a la web, aunque no pueden bloquear por completo WebRTC ni las consultas DNS. Desactívalo para mostrar el código de los widgets como código."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Lenguajes de bloques de código renderizados por plugins",
