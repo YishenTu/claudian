@@ -82,6 +82,15 @@
   gap: 6px;
 }
 
+/* Obsidian puts controls under their names here. */
+@container (max-width: 400px) {
+  .claudian-setting-stacked > .setting-item-control {
+    align-items: flex-start;
+    max-width: none;
+    text-align: start;
+  }
+}
+
 .claudian-setting-stacked .claudian-setting-validation {
   margin: 0;
 }

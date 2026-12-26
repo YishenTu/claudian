@@ -52,6 +52,13 @@
   text-overflow: ellipsis;
 }
 
+/* Obsidian puts controls under their names here. */
+@container (max-width: 400px) {
+  .claudian-fields.claudian-fields select.dropdown:not(.is-measuring) {
+    max-width: 100%;
+  }
+}
+
 .claudian-fields.claudian-fields button.claudian-field-button {
   display: inline-flex;
   flex-shrink: 0;

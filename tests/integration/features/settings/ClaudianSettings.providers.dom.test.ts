@@ -172,6 +172,45 @@ describe('a change that settles after settings reopened', () => {
     expect(h.choice(name).value).toBe(before);
   });
 
+  it('leaves a newer choice alone while that one is still saving', async () => {
+    const name = 'Auto-archive inactive sessions';
+    const gates = [deferred(), deferred()];
+    const entered = deferred();
+    let armed = false;
+    let saves = 0;
+    const h = await openCodex({
+      beforePersist: async () => {
+        if (!armed) return;
+        const gate = gates[saves++];
+        entered.resolve();
+        await gate.promise;
+      },
+    });
+    onTestFinished(() => gates.forEach(gate => gate.resolve()));
+    const archive = () => settingChoice(h.ui, name);
+    armed = true;
+    const first = archive().choose('After 30 days');
+    await entered.promise;
+    await h.reopen();
+    const second = archive().choose('After 7 days');
+    gates[0].resolve();
+    await first;
+    expect(archive().value).toBe('After 7 days');
+    gates[1].resolve();
+    await second;
+    expect(archive().value).toBe('After 7 days');
+    expect((await h.settingsStorage.load()).sessionAutoArchiveAfter).toBe('7d');
+  });
+
+  it('lets go of the controls of a closed panel', async () => {
+    const h = await openCodex();
+    const closed = settingChoice(h.ui, 'Enable zen mode');
+    await h.reopen();
+    await settingChoice(h.ui, 'Enable zen mode').choose('Off');
+    expect(settingChoice(h.ui, 'Enable zen mode').value).toBe('Off');
+    expect(closed.value).toBe('On');
+  });
+
   it('keeps an unrelated edit in the reopened panel', async () => {
     const h = await reopenDuringSave();
     const settle = await h.change('Enable zen mode', 'Off');

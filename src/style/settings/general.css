@@ -69,8 +69,8 @@
 
 .setting-item.claudian-settings .claudian-excluded-tag button,
 .setting-item.claudian-settings .claudian-excluded-tag button:is(:hover, :focus, :focus-visible, :active) {
-  flex-shrink: 0;
-  width: 20px;
+  /* Not the width, which Obsidian overrides in a narrow pane. */
+  flex: 0 0 20px;
   height: 20px;
   padding: 0;
   cursor: pointer;
