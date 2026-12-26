@@ -72,7 +72,7 @@
 .claudian-profile-item-name {
   display: -webkit-box;
   overflow: hidden;
-  font-size: var(--font-ui-medium);
+  font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
   line-height: var(--line-height-tight);
   color: var(--text-normal);
