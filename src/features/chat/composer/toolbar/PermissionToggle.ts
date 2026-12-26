@@ -5,15 +5,17 @@ import type { ToolbarCallbacks } from '@/features/chat/composer/toolbar/types';
 import { t } from '@/i18n/i18n';
 import { runToolbarAction, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
+type PermissionCallbacks = Pick<ToolbarCallbacks, 'getSettings' | 'getUIConfig' | 'onPermissionModeChange'>;
+
 /** Choice among the provider's permission modes. */
 export class PermissionToggle {
   private readonly menu: ToolbarMenu;
   private readonly iconEl: HTMLElement;
   private readonly labelEl: HTMLElement;
-  private callbacks: ToolbarCallbacks;
+  private callbacks: PermissionCallbacks;
   private visible = true;
 
-  constructor(parentEl: HTMLElement, callbacks: ToolbarCallbacks, menuGroup?: ToolbarMenuGroup) {
+  constructor(parentEl: HTMLElement, callbacks: PermissionCallbacks, menuGroup?: ToolbarMenuGroup) {
     this.callbacks = callbacks;
     this.menu = new ToolbarMenu(parentEl, {
       anchorCls: 'claudian-permission-toggle',

@@ -103,7 +103,7 @@ async function createHarness(options: HarnessOptions = {}) {
 
   return {
     conversations,
-    historyButton: navEl.querySelector<HTMLInputElement>('.claudian-input-nav-btn')!,
+    historyButton: navEl.querySelector<HTMLInputElement>('.claudian-history-btn')!,
     historyMenu: navEl.querySelector<HTMLElement>('.claudian-history-menu')!,
     navigation,
     notifyOtherViews,

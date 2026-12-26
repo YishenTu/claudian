@@ -14,7 +14,7 @@ describe('session tool specs', () => {
     expect(send.inputSchema.required).toEqual(['sessionId']);
     const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
     expect(create.inputSchema.required).toEqual(['text']);
-    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['at', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
+    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['at', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'text', 'title']);
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
@@ -61,8 +61,8 @@ describe('decodeSessionToolCall', () => {
     for (const value of [localTime(at), at.toISOString(), `${localTime(at)}:00`]) {
       expect(decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', at: value }))
         .toEqual({ ok: true, call: { tool: 'claudian_send_message', args: { sessionId: 'conv-1', text: 'Hi', at: at.toISOString() } } });
-      expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', provider: 'codex', model: 'gpt-5', at: value }))
-        .toEqual({ ok: true, call: { tool: 'claudian_create_session', args: { text: 'Hi', provider: 'codex', model: 'gpt-5', at: at.toISOString() } } });
+      expect(decodeSessionToolCall('claudian_create_session', { title: 'Greet', text: 'Hi', provider: 'codex', model: 'gpt-5', at: value }))
+        .toEqual({ ok: true, call: { tool: 'claudian_create_session', args: { title: 'Greet', text: 'Hi', provider: 'codex', model: 'gpt-5', at: at.toISOString() } } });
     }
   });
 
@@ -78,6 +78,14 @@ describe('decodeSessionToolCall', () => {
   ])('rejects a send time with %s', (_label, args, error) => {
     const result = decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', ...args });
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(error) });
+  });
+
+  it('needs a title exactly when a new session is scheduled', () => {
+    const at = localTime(testDate({ days: 1 }));
+    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', at })).toEqual({ ok: false, error: '"at" needs "title".' });
+    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', title: 'Greet' })).toEqual({ ok: false, error: '"title" needs "at".' });
+    expect(decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', at, title: 'Greet' }))
+      .toEqual({ ok: false, error: 'Unexpected argument "title".' });
   });
 
   it.each([

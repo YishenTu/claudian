@@ -84,16 +84,19 @@ export interface SessionToolProfile {
   readonly unavailable?: string;
 }
 
-export interface SessionToolCreateSessionArgs {
+export type SessionToolCreateSessionArgs = {
   readonly text: string;
   readonly profile?: string;
   readonly projectId?: string;
   readonly provider?: string;
   readonly model?: string;
   readonly reasoning?: string;
-  /** Start later: a UTC ISO 8601 time. */
-  readonly at?: string;
-}
+} & ({
+  /** Start later, as a task of the user's: a UTC ISO 8601 time. */
+  readonly at: string;
+  /** Describes the task in the user's list. */
+  readonly title: string;
+} | { readonly at?: undefined; readonly title?: undefined });
 
 export interface SessionToolSendMessageArgs {
   readonly sessionId: string;
@@ -215,7 +218,7 @@ const LIST_DESTINATIONS_PROPERTIES = {
   },
 } as const satisfies Record<string, SessionToolProperty>;
 
-const SEND_TIME_HINT = 'an ISO 8601 date and time such as "2030-01-31T09:00", local unless it has an offset. Check the current time first. It is sent only while Obsidian is open; if the time passes while it is closed, it is sent at the next launch.';
+const SEND_TIME_HINT = 'an ISO 8601 date and time such as "2030-01-31T09:00", local unless it has an offset. Check the current time first. It is sent only while Obsidian is open; if the time passes while it is closed, it is skipped.';
 
 const SEND_MESSAGE_PROPERTIES = {
   sessionId: {
@@ -244,7 +247,8 @@ const SEND_MESSAGE_PROPERTIES = {
 
 const CREATE_SESSION_PROPERTIES = {
   text: { type: 'string', description: 'Self-contained task for the new session. It cannot see this conversation.' },
-  at: { type: 'string', description: `Start the session later, at this future time: ${SEND_TIME_HINT}` },
+  at: { type: 'string', description: `Start the session later, at this future time: ${SEND_TIME_HINT} Requires title.` },
+  title: { type: 'string', description: 'Short description of the task for the user\'s Scheduled list. Only with at. The new session does not see it.' },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
   model: { type: 'string', description: `Model id for the specified or new-tab provider. ${LIST_OPTIONS_HINT}` },
@@ -329,7 +333,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     description: [
       'Start a Claudian session with a task, now or at a set time. Choose a profile by name or specify model options. Omitted options use new-tab defaults.',
       'Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
-      'With at, it returns {status: "scheduled", at} and the session is created then.',
+      'With at, it returns {status: "scheduled", at} and the session is created then, as a task in the user\'s Scheduled list. That session is not told who scheduled it.',
       `The result stays in the new session, so request a reply in the task or read it later with ${TOOL_CLAUDIAN_READ_SESSION}.`,
     ].join(' '),
     inputSchema: { type: 'object', properties: CREATE_SESSION_PROPERTIES, required: ['text'], additionalProperties: false },
@@ -437,7 +441,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   if (mode !== 'queue' && mode !== 'steer' && mode !== 'interrupt') {
     return { ok: false, error: '"mode" must be "queue", "steer" or "interrupt".' };
   }
-  const keys = ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile'] as const;
+  const keys = ['sessionId', 'text', 'provider', 'model', 'reasoning', 'projectId', 'profile', 'title'] as const;
   const fields: Partial<Record<typeof keys[number], string>> = {};
   for (const key of keys) {
     const value = record[key];
@@ -465,6 +469,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   }
   const conflict = sessionChoiceError(fields);
   if (conflict) return { ok: false, error: conflict };
+  const { title, ...rest } = fields;
   if (record.at !== undefined && record.at !== null) {
     const { sessionId } = fields;
     if (name === TOOL_CLAUDIAN_SEND_MESSAGE) {
@@ -473,15 +478,17 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
     }
     const time = decodeSendTime(record.at);
     if ('error' in time) return { ok: false, error: time.error };
-    const args = { ...fields, text: fields.text!, at: time.at };
-    return { ok: true, call: sessionId === undefined
-      ? { tool: TOOL_CLAUDIAN_CREATE_SESSION, args } : { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: { ...args, sessionId } } };
+    const args = { ...rest, text: fields.text!, at: time.at };
+    if (sessionId !== undefined) return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: { ...args, sessionId } } };
+    if (title === undefined) return { ok: false, error: '"at" needs "title".' };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...args, title } } };
   }
+  if (title !== undefined) return { ok: false, error: '"title" needs "at".' };
   // Older Codex threads start a session by sending without a recipient.
   if (fields.sessionId === undefined) {
-    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...fields, text: fields.text! } } };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...rest, text: fields.text! } } };
   }
   return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: {
-    ...fields, sessionId: fields.sessionId, ...(mode !== 'queue' ? { mode } : {}),
+    ...rest, sessionId: fields.sessionId, ...(mode !== 'queue' ? { mode } : {}),
   } } };
 }

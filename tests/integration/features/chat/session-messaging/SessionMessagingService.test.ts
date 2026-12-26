@@ -34,6 +34,7 @@ import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@
 import type { Profile } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
+import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledMessages';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
@@ -1219,7 +1220,7 @@ describe('outside-client API', () => {
     expect(prompt.sessionMessage).toBeUndefined();
   });
 
-  it('tells the user when a queued plugin message is dropped', async () => {
+  it('tells the user when a queued prompt of theirs is dropped', async () => {
     const h = await setup();
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
     await api.send('recipient', { text: 'Running' });
@@ -1228,7 +1229,7 @@ describe('outside-client API', () => {
     vi.mocked(Notice).mockClear();
     const runtime = h.pool.get('recipient')!;
     runtime.cancelTurn('user');
-    expect(vi.mocked(Notice).mock.calls).toEqual([['A message from another plugin could not be delivered.']]);
+    expect(vi.mocked(Notice).mock.calls).toEqual([['A prompt could not be delivered.']]);
     await runtime.turns.drain();
   });
 
@@ -1796,11 +1797,11 @@ describe('messages sent at a set time', () => {
     expect(await h.binding.port.listProfiles(signal())).toMatchObject({ undeliveredMessages: [{ sessionId: 'recipient', count: 1 }] });
   });
 
-  it('sends overdue messages after launch in the order they were due', async () => {
+  it('sends messages that are a few minutes late after launch, in the order they were due', async () => {
     const h = await setup();
     const message = (text: string) => ({ sender: { kind: 'user' as const }, text });
-    h.host.storage.mailbox.save({ id: 'ten', recipientId: 'recipient', at: testTime({ hours: -2 }), message: message('Ten') });
-    h.host.storage.mailbox.save({ id: 'nine', recipientId: 'recipient', at: testTime({ hours: -3 }), message: message('Nine') });
+    h.host.storage.mailbox.save({ id: 'ten', recipientId: 'recipient', at: testTime({ minutes: -2 }), message: message('Ten') });
+    h.host.storage.mailbox.save({ id: 'nine', recipientId: 'recipient', at: testTime({ minutes: -3 }), message: message('Nine') });
     const prompts = () => h.backend.sessions.flatMap(session => session.requests).map(requestText);
     const first = h.backend.nextRequest(() => true);
     await h.service.resumeDelivery();
@@ -1812,6 +1813,129 @@ describe('messages sent at a set time', () => {
     expect(prompts()).toEqual(['Nine', 'Ten']);
     h.backend.latest.complete();
     await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it('skips what came due while Obsidian was closed, telling the user or the sending agent, and sends the next on time', async () => {
+    const h = await setup();
+    const { mailbox } = h.host.storage;
+    setLocale('en');
+    const missedAt = testTime({ minutes: -11 });
+    const user = { kind: 'user' as const };
+    mailbox.save({ id: 'task', title: 'Missed task', recipientId: 'recipient', at: missedAt, message: { sender: user, text: 'Stale' } });
+    mailbox.save({
+      id: 'own', recipientId: 'recipient', at: missedAt,
+      message: { sender: { kind: 'session', session: { from: 'Research', sessionId: 'sender' } }, text: 'Stale follow-up' },
+    });
+    mailbox.save({ id: 'next', title: 'Next task', recipientId: 'recipient', at, message: { sender: user, text: 'On time' } });
+    await h.service.resumeDelivery();
+    expect(h.backend.sessions).toHaveLength(0);
+    expect(mailbox.scheduled.map(({ id }) => id)).toEqual(['next']);
+    expect(vi.mocked(Notice).mock.calls).toEqual([
+      ['Your scheduled prompt “Missed task” was skipped because Obsidian was not running at its time.'],
+      ['Messages from Research could not be delivered.'],
+    ]);
+    expect(await h.binding.port.listProfiles(signal())).toMatchObject({ undeliveredMessages: [{ sessionId: 'recipient', count: 1 }] });
+
+    const onTime = h.backend.nextRequest(() => true);
+    await vi.advanceTimersByTimeAsync(90 * 60_000);
+    await onTime;
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    expect(h.backend.sessions.flatMap(session => session.requests).map(requestText)).toEqual(['On time']);
+    expect(mailbox.scheduled).toEqual([]);
+  });
+
+  it('sends a changed message at its new time only, and a deleted one never', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'First draft', at });
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'Dropped', at });
+    const [draft, dropped] = scheduledPrompts.list();
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'Final', at: testTime({ minutes: 30 }) }, draft.id);
+    scheduledPrompts.remove(dropped.id);
+    const sent = h.backend.nextRequest(() => true);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await sent;
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+    expect(h.backend.sessions.flatMap(session => session.requests).map(requestText)).toEqual(['Final']);
+  });
+
+  it('lists the tasks an agent schedules, not its messages to itself or other sessions', async () => {
+    const h = await setup();
+    await h.binding.port.send({ sessionId: 'sender', text: 'Check again', at }, signal());
+    await h.binding.port.send({ sessionId: 'recipient', text: 'Look at this', at }, signal());
+    await h.binding.port.create({ title: 'Morning summary', text: 'Go through my notes', at }, signal());
+    expect(h.service.scheduledPrompts.list().map(({ title }) => title)).toEqual(['Morning summary']);
+    expect(h.host.storage.mailbox.scheduled).toHaveLength(3);
+  });
+
+  it('keeps the order of messages for the same time when one is changed', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    for (const text of ['One', 'Two']) await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text, at });
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'One, fixed', at }, scheduledPrompts.list()[0].id);
+    expect(scheduledPrompts.list().map(({ message }) => message.text)).toEqual(['One, fixed', 'Two']);
+  });
+
+  it('respects a change made while an earlier message is being sent, but refuses one to the message itself', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    await scheduledPrompts.save({ title: 'Task', newSession: { provider: 'claude', model: 'claude-sonnet-4-5' }, text: 'Sending', at });
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'Behind', at });
+    const [sending, behind] = scheduledPrompts.list();
+    const create = vi.mocked(h.host.createConversation).getMockImplementation()!;
+    const publishing = deferred<void>();
+    const reached = deferred<void>();
+    vi.mocked(h.host.createConversation).mockImplementationOnce(async options => {
+      reached.resolve();
+      await publishing.promise;
+      return create(options);
+    });
+    await vi.advanceTimersByTimeAsync(90 * 60_000);
+    await reached.promise;
+    expect(scheduledPrompts.list().map(({ id }) => id)).toEqual([behind.id]);
+    await expect(scheduledPrompts.save({ title: 'Task', newSession: { provider: 'claude', model: 'claude-sonnet-4-5' }, text: 'Too late', at }, sending.id)).rejects.toThrow('already sent');
+    expect(() => scheduledPrompts.remove(sending.id)).toThrow('already sent');
+    scheduledPrompts.remove(behind.id);
+
+    const sent = h.backend.nextRequest(() => true);
+    publishing.resolve();
+    await sent;
+    h.backend.latest.complete();
+    await h.pool.get('created')!.turns.drain();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(h.backend.sessions.flatMap(session => session.requests).map(requestText)).toEqual(['Sending']);
+    expect(h.host.storage.mailbox.recipientIds).toEqual([]);
+  });
+
+  it('sends right away on request, as the user\'s own prompt', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'No need to wait', at });
+    const sent = h.backend.nextRequest(() => true);
+    scheduledPrompts.sendNow(scheduledPrompts.list()[0].id);
+    await sent;
+    expect(requestText(h.backend.latest.requests[0])).toBe('No need to wait');
+    expect(scheduledPrompts.list()).toEqual([]);
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it.each([
+    ['its session', { recipientId: 'recipient' }],
+    ['its project', { newSession: { provider: 'claude', model: 'claude-sonnet-4-5', projectId: 'project-1' } }],
+  ])('names the user\'s own prompt when %s is gone by then', async (_case, to) => {
+    const projects = createProjectsFake([projectRecord({ id: 'project-1' })]);
+    const h = await setup({ projects });
+    setLocale('en');
+    await h.service.scheduledPrompts.save({ title: 'Weekly review', ...to, text: 'Go through everything', at } as ScheduledPromptDraft);
+    await h.repository.setArchived('recipient', true);
+    projects.put(projectRecord({ id: 'project-1', isArchived: true }));
+    await vi.advanceTimersByTimeAsync(90 * 60_000);
+    expect(h.host.storage.mailbox.scheduled).toEqual([]);
+    expect(vi.mocked(Notice).mock.calls).toEqual([[expect.stringContaining('Your scheduled prompt “Weekly review” could not be sent.')]]);
   });
 
   it('keeps a due message for the next launch when shutdown interrupts it', async () => {
@@ -1841,14 +1965,15 @@ describe('messages sent at a set time', () => {
     };
     const project = (id: string, isArchived = false) => projectRecord({ id, isArchived });
 
-    it('creates the session only when it is due, as one the sender started', async () => {
+    it('creates the session only when it is due, as a task of the user\'s with nothing about the sender', async () => {
       const h = await setup();
-      expect(await h.binding.port.create({ text: 'Summarize the day', at }, signal())).toEqual({ status: 'scheduled', at });
+      expect(await h.binding.port.create({ title: 'Task', text: 'Summarize the day', at }, signal())).toEqual({ status: 'scheduled', at });
       await vi.advanceTimersByTimeAsync(90 * 60_000 - 1);
       expect(created(h)).toEqual([]);
       await untilSent(h, 1);
-      expect(created(h)).toMatchObject([{ origin: { kind: 'session-tool', conversationId: 'sender' } }]);
-      expect(texts(h)).toEqual(['Summarize the day']);
+      expect(created(h)).toHaveLength(1);
+      expect(created(h)[0]).not.toHaveProperty('origin');
+      expect(h.backend.sessions.flatMap(session => session.requests).map(requestText)).toEqual(['Summarize the day']);
       expect(h.host.storage.mailbox.scheduled).toEqual([]);
       expect(h.host.storage.mailbox.recipientIds).toEqual([]);
     });
@@ -1861,7 +1986,7 @@ describe('messages sent at a set time', () => {
         projects: createProjectsFake([project('project-1'), project('project-2')]),
         members: before ? { sender: before } : {},
       });
-      await h.binding.port.create({ text: 'Later', at }, signal());
+      await h.binding.port.create({ title: 'Task', text: 'Later', at }, signal());
       h.records.set('sender', { ...h.records.get('sender')!, projectId: 'project-2' });
       h.repository.replaceAll([...h.records.values()]);
       expect(h.repository.getSummary('sender')?.projectId).toBe('project-2');
@@ -1869,16 +1994,32 @@ describe('messages sent at a set time', () => {
       expect(created(h)[0]?.projectId).toBe(expected);
     });
 
+    it('keeps the default model and permission mode from when it was scheduled', async () => {
+      const h = await setup();
+      await h.binding.port.create({ title: 'Task', text: 'Later', at }, signal());
+      expect(h.host.storage.mailbox.scheduled).toMatchObject([
+        { newSession: { provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual' } },
+      ]);
+      await h.host.mutateSettings(settings => {
+        settings.lastSelectedChatModel = { providerId: 'claude', model: 'claude-haiku-4-5' };
+        settings.savedProviderPermissionMode = { claude: 'yolo' };
+      });
+      await untilSent(h);
+      expect(created(h)).toMatchObject([{
+        selectedModel: 'claude-code/claude-sonnet-4-5', selectedReasoning: 'high', selectedPermissionMode: 'manual',
+      }]);
+    });
+
     it('refuses unknown options when scheduling', async () => {
       const h = await setup();
-      await expect(h.binding.port.create({ text: 'Later', at, model: 'gone' }, signal())).rejects.toThrow('Unknown model "gone"');
-      await expect(h.binding.port.create({ text: 'Later', at, projectId: 'gone' }, signal())).rejects.toThrow('No project is available');
+      await expect(h.binding.port.create({ title: 'Task', text: 'Later', at, model: 'gone' }, signal())).rejects.toThrow('Unknown model "gone"');
+      await expect(h.binding.port.create({ title: 'Task', text: 'Later', at, projectId: 'gone' }, signal())).rejects.toThrow('No project is available');
       expect(h.host.storage.mailbox.scheduled).toEqual([]);
     });
 
     it('follows the chosen profile through a rename and uses its settings at the time', async () => {
       const { h, profile, setupOptions } = await setupReviewer();
-      await h.binding.port.create({ text: 'Review', at, profile: 'Reviewer' }, signal());
+      await h.binding.port.create({ title: 'Task', text: 'Review', at, profile: 'Reviewer' }, signal());
       await h.host.profiles.save({ ...profile, name: 'Critic', reasoning: 'high' });
       await h.host.profiles.save({ ...profile, id: undefined, name: 'Reviewer', permissionMode: 'normal' });
       await untilSent(h);
@@ -1891,7 +2032,7 @@ describe('messages sent at a set time', () => {
       const projects = createProjectsFake([project('project-1'), project('project-2')]);
       const { h, profile } = await setupReviewer({ projects });
       setLocale('en');
-      await h.binding.port.create({ text: 'Later', at, ...(kind === 'profile' ? { profile: 'Reviewer' } : { projectId: 'project-1' }) }, signal());
+      await h.binding.port.create({ title: 'Task', text: 'Later', at, ...(kind === 'profile' ? { profile: 'Reviewer' } : { projectId: 'project-1' }) }, signal());
       if (kind === 'profile') await h.host.profiles.remove(profile.id);
       else projects.put(project('project-1', true));
       vi.mocked(Notice).mockClear();
@@ -1899,12 +2040,12 @@ describe('messages sent at a set time', () => {
       expect(created(h)).toEqual([]);
       expect(h.host.storage.mailbox.scheduled).toEqual([]);
       expect(Notice).toHaveBeenCalledTimes(1);
-      expect(Notice).toHaveBeenCalledWith(expect.stringMatching(/scheduled by Research could not be started/));
+      expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Task” could not be sent.'));
     });
 
     it('keeps the message for the next launch when shutdown comes before the new session has it', async () => {
       const h = await setup();
-      await h.binding.port.create({ text: 'Keep me', at }, signal());
+      await h.binding.port.create({ title: 'Task', text: 'Keep me', at }, signal());
       const create = vi.mocked(h.host.createConversation).getMockImplementation()!;
       const publishing = deferred<void>();
       const reached = deferred<void>();

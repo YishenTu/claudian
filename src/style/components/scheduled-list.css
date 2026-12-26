@@ -1,0 +1,134 @@
+/* Prompts waiting for their time, listed by day in the sidebar and the drop-up. */
+.claudian-scheduled-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.claudian-scheduled-header .claudian-history-section-label {
+  flex: 1 1 auto;
+}
+
+.claudian-history-menu .claudian-scheduled-header {
+  padding-inline: var(--claudian-session-inline-inset) 6px;
+}
+
+.claudian-scheduled-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.claudian-scheduled-day {
+  padding: 8px var(--claudian-session-inline-inset) 2px;
+  color: var(--text-faint);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-scheduled-item {
+  position: relative;
+  border-radius: 6px;
+}
+
+.claudian-scheduled-item:is(:hover, :focus-within) {
+  background: var(--background-modifier-hover);
+}
+
+/* The whole row opens the task: its stamp, then its title over its time. */
+.claudian-scheduled-item .claudian-scheduled-open,
+.claudian-scheduled-item .claudian-scheduled-open:is(:hover, :focus, :focus-visible, :active) {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 6px var(--claudian-session-inline-inset);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 400;
+  line-height: calc(17 * var(--claudian-font-px));
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.claudian-scheduled-item .claudian-scheduled-open:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-scheduled-stamp {
+  grid-row: 1 / 3;
+  transform: rotate(-2.5deg);
+  transition: transform 0.18s ease;
+}
+
+.claudian-scheduled-item:nth-child(even) .claudian-scheduled-stamp {
+  transform: rotate(2.5deg);
+}
+
+.claudian-scheduled-item:is(:hover, :focus-within) .claudian-scheduled-stamp {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .claudian-scheduled-stamp {
+    transition: none;
+  }
+}
+
+.claudian-scheduled-title {
+  align-self: end;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claudian-scheduled-time {
+  align-self: start;
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+  font-variant-numeric: tabular-nums;
+}
+
+/* The title makes room for the actions while the row is in use. */
+.claudian-scheduled-actions {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--claudian-session-inline-inset) - 5px);
+  display: flex;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.claudian-scheduled-item:is(:hover, :focus-within) .claudian-scheduled-actions {
+  opacity: 1;
+}
+
+.claudian-scheduled-item:is(:hover, :focus-within) .claudian-scheduled-title {
+  margin-inline-end: calc(2 * var(--claudian-session-action-size));
+}
+
+.claudian-scheduled-delete:is(:hover, :focus-visible) .claudian-session-header-icon {
+  color: var(--color-red);
+}
+
+.claudian-scheduled-empty {
+  padding: 22px 16px;
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+  text-align: center;
+}
+
+.claudian-scheduled-empty-hint {
+  margin-top: 6px;
+  color: var(--text-faint);
+  font-size: calc(12 * var(--claudian-font-px));
+  line-height: 1.45;
+}

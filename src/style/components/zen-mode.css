@@ -497,6 +497,11 @@
   transform: translateY(50%);
 }
 
+/* Zen keeps to the current work; scheduled prompts stay with the full chat view. */
+.claudian-zen-sessions-slot button.claudian-scheduled-btn {
+  display: none;
+}
+
 /* Only the glyph shows: muted at rest, normal while hovered or open. */
 .claudian-zen-sessions-slot button.claudian-history-btn[aria-expanded="true"] {
   color: var(--text-normal);

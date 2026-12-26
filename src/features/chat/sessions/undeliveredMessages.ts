@@ -20,7 +20,7 @@ export function reportUndeliveredMessages(app: App, sessionId: string | null, me
   if (sessionId) recordUndeliveredMessages(app, sessionId, messages);
   const senders = [...new Set(messages.flatMap(({ sender }) => sender.kind === 'session' ? sender.session.from : []))].join(', ');
   if (senders) new Notice(t('chat.sessionMessage.undelivered', { senders }));
-  if (messages.some(({ sender }) => sender.kind === 'user')) new Notice(t('chat.sessionMessage.undeliveredPlugin'));
+  if (messages.some(({ sender }) => sender.kind === 'user')) new Notice(t('chat.sessionMessage.undeliveredPrompt'));
 }
 
 /** Counts dropped messages by recipient, in this vault on this device. */

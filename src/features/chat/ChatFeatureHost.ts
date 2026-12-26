@@ -12,6 +12,7 @@ import type { Profiles } from '@/core/types/Profile';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import type { ChatExecutionPersistence } from '@/features/chat/execution/ChatExecutionCoordinator';
+import type { ScheduledPrompts } from '@/features/chat/session-messaging/ScheduledMessages';
 import type { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import type { ChatTab, TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -115,6 +116,7 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   openProfilesSettings(): void;
   /** Resolve a conversation's raw `projectId` through `projects.get`; null means no project. */
   readonly projects: ChatProjects;
+  readonly scheduledPrompts: ScheduledPrompts;
 
   /** Offers a view's presentation to the single zen workspace owner; returns its unregistration. */
   registerZenModeSource(source: ZenModeSource): () => void;

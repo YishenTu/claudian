@@ -1,9 +1,8 @@
-import { type EventRef, Menu, Notice, setIcon, TFile } from 'obsidian';
+import { type EventRef, Menu, Notice, setIcon } from 'obsidian';
 
-import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
-import type { ConversationMeta, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
+import type { SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { getObsidianLanguage } from '@/features/chat/session-manager/ProvisionalNoteNames';
+import { renderScheduledList } from '@/features/chat/session-manager/ScheduledList';
 import {
   createSessionHeaderAction,
   createSessionHeaderMenuAction,
@@ -12,6 +11,7 @@ import {
 } from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
 import { renderSessionGroupToggleIcon } from '@/features/chat/session-manager/SessionManagerIcons';
+import { sessionOrganization, sessionPanelOptions, sessionSort } from '@/features/chat/session-manager/sessionPanelOptions';
 import {
   archiveScopeOptions,
   beginInlineRenameNextFrame,
@@ -27,7 +27,7 @@ import {
   type ScheduledAnimationFrame,
   scheduleDelayedFrame,
 } from '@/features/chat/utils/animationFrame';
-import { getConversationModelLabel } from '@/features/chat/utils/conversationModelLabel';
+import { t } from '@/i18n/i18n';
 
 /** Typing pauses this long before the list filters; a committed IME composition filters at once. */
 const SEARCH_DEBOUNCE_MS = 75;
@@ -51,7 +51,7 @@ export interface SessionSidebarDeps {
 }
 
 /**
- * The wide layout's persistent session column: New/Search/Archive navigation,
+ * The wide layout's persistent session column: New/Search/Scheduled/Archive navigation,
  * IME-aware search with outside dismissal, the projects section with its sorting
  * and expansion, session organization, sorting, section and group collapse, pinned
  * Linked content, inline pins, session drag and drop, and the metadata popover.
@@ -76,6 +76,8 @@ interface SearchSession {
 interface SidebarNavigation {
   readonly newControl: HTMLElement;
   readonly searchControl: HTMLElement;
+  readonly scheduledIcon: HTMLElement;
+  readonly scheduledLabel: HTMLElement;
   readonly archiveIcon: HTMLElement;
   readonly archiveLabel: HTMLElement;
 }
@@ -157,7 +159,8 @@ export class SessionSidebar {
       return;
     }
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.refresh())) return;
-    if (this.deps.shared.browser.refreshStatus(listEl)) return;
+    // Session status does not show among scheduled prompts.
+    if (this.deps.shared.getView() === 'scheduled' || this.deps.shared.browser.refreshStatus(listEl)) return;
     this.list.invalidate();
     this.render();
   }
@@ -206,14 +209,16 @@ export class SessionSidebar {
 
   private renderList(container: HTMLElement, signal: AbortSignal): void {
     const { navigation, plugin, shared } = this.deps;
-    const isArchiveView = shared.isArchiveView();
-    const organization = this.getOrganization();
+    if (shared.getView() === 'scheduled') {
+      renderScheduledList(container, { host: plugin, signal });
+      return;
+    }
+    const isArchiveView = shared.getView() === 'archived';
     shared.browser.renderHistoryDropdown(container, {
+      ...sessionPanelOptions(plugin),
       onSelectConversation: (id) => navigation.openSessionConversation(id),
       getConversationStatus: (id) => navigation.getConversationStatus(id),
       onRerender: () => shared.rerender(),
-      showOpenStateLabels: false,
-      showOpenStateActions: false,
       preserveListState: true,
       // The sidebar stylesheet scrolls Pinned, Projects, and Sessions separately.
       scrollLayout: 'sections',
@@ -228,18 +233,10 @@ export class SessionSidebar {
       onAssignConversationToDevice: async (id: string) => {
         await plugin.assignConversationToCurrentDevice(id);
       },
-      organization,
-      groupByRecency: organization === 'list',
-      sort: this.getSort(),
-      language: getObsidianLanguage(plugin.settings.locale),
       contentExists: (contentPath: string) => navigation.contentExists(contentPath),
-      contentIsNote: (contentPath: string) => this.contentIsNote(contentPath),
       searchQuery: this.#search?.query,
-      showMetadataPopover: true,
-      showLineageFolds: true,
       showAttentionState: !isArchiveView,
       showPinnedSection: !isArchiveView,
-      pinnedLinkedContentPaths: new Set(plugin.settings.pinnedLinkedContentPaths ?? []),
       showArchivedSection: isArchiveView,
       renderSessionsHeaderActions: header => this.buildSessionsHeaderActions(header),
       isGroupCollapsed: (groupKey: string, defaultCollapsed?: boolean) => (
@@ -256,23 +253,13 @@ export class SessionSidebar {
         plugin.setLinkedContentPinned(contentPath, isPinned)
       ),
       onStartLinkedContentConversation: (contentPath: string) => {
-        shared.setArchiveView(false);
+        shared.setView('sessions');
         return navigation.startLinkedContentConversation(contentPath);
       },
       onStartProjectConversation: (projectId: string) => {
-        shared.setArchiveView(false);
+        shared.setView('sessions');
         return navigation.startProjectConversation(projectId);
       },
-      getProviderIcon: (conversation: ConversationMeta) => {
-        try {
-          return ProviderRegistry
-            .getChatUIConfig(conversation.providerId)
-            .getProviderIcon?.();
-        } catch {
-          return undefined;
-        }
-      },
-      getModelLabel: (conversation: ConversationMeta) => getConversationModelLabel(conversation, this.deps.plugin.settings),
       signal,
     });
   }
@@ -302,37 +289,54 @@ export class SessionSidebar {
     };
 
     const newControl = createNavControl('claudian-session-new-control', 'square-pen', 'New', () => {
-      shared.setArchiveView(false);
+      shared.setView('sessions');
       this.deps.requestNew();
     }, { icon: 'claudian-session-new-icon', label: 'claudian-session-new-label' });
     const searchControl = createNavControl(
       'claudian-session-search-control',
       'search',
       'Search',
-      () => this.activateSearch(),
+      () => {
+        // Search covers sessions, active or archived.
+        if (shared.getView() === 'scheduled') shared.setView('sessions');
+        this.activateSearch();
+      },
+    );
+    const scheduledControl = createNavControl(
+      'claudian-session-scheduled-control',
+      'calendar-clock',
+      t('chat.scheduled.title'),
+      () => shared.setView(shared.getView() === 'scheduled' ? 'sessions' : 'scheduled'),
     );
     const archiveControl = createNavControl(
       'claudian-session-archive-control',
       'archive',
       'Archive',
-      () => shared.setArchiveView(!shared.isArchiveView()),
+      () => shared.setView(shared.getView() === 'archived' ? 'sessions' : 'archived'),
     );
     return {
       newControl: newControl.control,
       searchControl: searchControl.control,
+      scheduledIcon: scheduledControl.iconEl,
+      scheduledLabel: scheduledControl.labelEl,
       archiveIcon: archiveControl.iconEl,
       archiveLabel: archiveControl.labelEl,
     };
   }
 
-  /** Labels the navigation for the archive view the list renders. */
+  /** Labels the navigation for the list on show: the control that opened it leads back to the sessions. */
   private syncNavigation(): void {
     const navigation = this.column?.navigation;
     if (!navigation) return;
-    const isArchiveView = this.deps.shared.isArchiveView();
+    const view = this.deps.shared.getView();
+    const isArchiveView = view === 'archived';
+    const isScheduledView = view === 'scheduled';
+    navigation.scheduledIcon.empty();
+    setIcon(navigation.scheduledIcon, isScheduledView ? 'arrow-left' : 'calendar-clock');
+    navigation.scheduledLabel.setText(isScheduledView ? t('chat.sessions.title') : t('chat.scheduled.title'));
     navigation.archiveIcon.empty();
     setIcon(navigation.archiveIcon, isArchiveView ? 'arrow-left' : 'archive');
-    navigation.archiveLabel.setText(isArchiveView ? 'Sessions' : 'Archive');
+    navigation.archiveLabel.setText(isArchiveView ? t('chat.sessions.title') : 'Archive');
     const search = this.#search;
     if (search) {
       const label = isArchiveView ? 'Search archived sessions' : 'Search sessions';
@@ -349,7 +353,7 @@ export class SessionSidebar {
       'Session options',
       (anchor, event) => this.showOptionsMenu(anchor, event),
     );
-    if (this.getOrganization() === 'linked-content' && this.groupKeys.size > 0) {
+    if (sessionOrganization(this.deps.plugin) === 'linked-content' && this.groupKeys.size > 0) {
       const allCollapsed = this.areAllGroupsCollapsed();
       this.groupToggleButtonEl = createSessionHeaderAction(
         actions,
@@ -543,22 +547,6 @@ export class SessionSidebar {
     return (this.#search?.query.trim().length ?? 0) > 0;
   }
 
-  private contentIsNote(contentPath: string): boolean {
-    const target = this.deps.plugin.app.vault.getAbstractFileByPath(contentPath);
-    return target instanceof TFile && target.extension.toLocaleLowerCase() === 'md';
-  }
-
-  private getOrganization(): SessionManagerOrganization {
-    return this.deps.plugin.settings.sessionManagerOrganization === 'linked-content'
-      ? 'linked-content'
-      : 'list';
-  }
-
-  private getSort(): SessionManagerSort {
-    const sort = this.deps.plugin.settings.sessionManagerSort;
-    return sort === 'created' ? sort : 'last-updated';
-  }
-
   private getDisplayedCollapse(): SessionGroupCollapse {
     const search = this.#search;
     return search && this.isSearchFiltering() ? search.collapse : this.collapse;
@@ -595,8 +583,8 @@ export class SessionSidebar {
 
   private showOptionsMenu(anchor: HTMLElement, event?: MouseEvent): Menu {
     const menu = new Menu().setUseNativeMenu(false);
-    const organization = this.getOrganization();
-    const sort = this.getSort();
+    const organization = sessionOrganization(this.deps.plugin);
+    const sort = sessionSort(this.deps.plugin);
 
     menu.addItem(item => item
       .setTitle('Organize sessions')

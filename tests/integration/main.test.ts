@@ -1843,7 +1843,7 @@ describe('ClaudianPlugin', () => {
       expect(requests()).toHaveLength(expected.length);
     });
 
-    it('sends a scheduled message once at the next launch when its time passed while Obsidian was closed', async () => {
+    it('sends a scheduled message once when Obsidian starts again within minutes of its time', async () => {
       fixture.installVaultFiles({});
       const backend = await setupClientBackend();
       const { host } = fixture;
@@ -1860,7 +1860,7 @@ describe('ClaudianPlugin', () => {
       expect(early.sessionRuntimes.get(recipient.id)).toBeNull();
       window.dispatchEvent(new Event('pagehide'));
 
-      vi.useFakeTimers({ toFake: ['Date'], now: testDate({ hours: 3 }) });
+      vi.useFakeTimers({ toFake: ['Date'], now: testDate({ minutes: 65 }) });
       onTestFinished(() => { vi.useRealTimers(); });
       const sent = backend.nextRequest(() => true);
       const resumed = await restart();
@@ -1875,24 +1875,24 @@ describe('ClaudianPlugin', () => {
       expect(backend.sessions.flatMap(session => session.requests)).toHaveLength(1);
     });
 
-    it('starts a scheduled session once at the next launch, linked to the session that scheduled it', async () => {
+    it('starts a scheduled session once when Obsidian starts again within minutes of its time', async () => {
       fixture.installVaultFiles({});
       const backend = await setupClientBackend();
       const { host } = fixture;
       const sender = await host.createConversation();
       const signal = new AbortController().signal;
-      await host.bindSessionTools(sender.id).port.create({ text: 'Plan the day', at: testTime({ hours: 1 }) }, signal);
+      await host.bindSessionTools(sender.id).port.create({ title: 'Plan', text: 'Plan the day', at: testTime({ hours: 1 }) }, signal);
       expect(await host.loadConversationList()).toHaveLength(1);
       window.dispatchEvent(new Event('pagehide'));
 
-      vi.useFakeTimers({ toFake: ['Date'], now: testDate({ hours: 3 }) });
+      vi.useFakeTimers({ toFake: ['Date'], now: testDate({ minutes: 65 }) });
       onTestFinished(() => { vi.useRealTimers(); });
       const sent = backend.nextRequest(() => true);
       const resumed = await restart();
       await sent;
       const started = (await resumed.loadConversationList()).filter(conversation => conversation.id !== sender.id);
       expect(started).toHaveLength(1);
-      expect(started[0]).toMatchObject({ origin: { kind: 'session-tool', conversationId: sender.id } });
+      expect(started[0].origin).toBeUndefined();
       backend.latest.complete();
       await resumed.sessionRuntimes.get(started[0].id)!.turns.drain();
       window.dispatchEvent(new Event('pagehide'));
@@ -1901,6 +1901,23 @@ describe('ClaudianPlugin', () => {
       await again.loadConversationList();
       expect(again.storage.mailbox.scheduled).toEqual([]);
       expect(backend.sessions.flatMap(session => session.requests)).toHaveLength(1);
+    });
+
+    it('saves and sends a scheduled prompt, updating other views, when one view fails to update', async () => {
+      const backend = await setupClientBackend();
+      const { host } = fixture;
+      const { id } = await host.createConversation({ providerId: 'claude', selectedModel: host.settings.model });
+      const healthy = { notifyConversationListChanged: vi.fn() };
+      const failing = { notifyConversationListChanged: vi.fn(() => { throw new Error('detached view'); }) };
+      vi.spyOn(fixture.views, 'getAllViews').mockReturnValue([fixture.createUnopenedView(failing), fixture.createUnopenedView(healthy)]);
+      await host.scheduledPrompts.save({ title: 'Task', recipientId: id, text: 'Later', at: testTime({ days: 1 }) });
+      expect(healthy.notifyConversationListChanged).toHaveBeenCalled();
+      const sent = backend.nextRequest(() => true);
+      host.scheduledPrompts.sendNow(host.scheduledPrompts.list()[0].id);
+      expect((await sent).input).toEqual([{ type: 'text', text: 'Later' }]);
+      expect(host.scheduledPrompts.list()).toEqual([]);
+      backend.latest.complete();
+      await host.sessionRuntimes.get(id)!.turns.drain();
     });
 
     async function setupDraftView(width: number) {
