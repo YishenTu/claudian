@@ -18,8 +18,8 @@ export const CODEX_MCP_STARTUP_METHOD = 'mcpServer/startupStatus/updated';
 /** One session's MCP route, described as the thread `config` that attaches it. The session disposes it. */
 export class CodexSessionToolServer {
   #route: Promise<SessionToolRoute> | null = null;
-  /** Aborts once Codex reports whether the relay of the latest thread load started. */
-  #relayStartup: AbortController | null = null;
+  /** The WSL relay in the app-server that `launch` identifies. `settled` aborts once Codex reports its startup. */
+  #relay: { phase: 'starting'; launch: TargetLaunchSpec; settled: AbortController } | { phase: 'ready'; launch: TargetLaunchSpec } | null = null;
 
   constructor(
     private readonly endpoint: SessionToolEndpoint,
@@ -36,7 +36,11 @@ export class CodexSessionToolServer {
       if (this.#route === registration) this.#route = null;
       throw error;
     }
-    this.#relayStartup = launch.target.method === 'wsl' ? new AbortController() : null;
+    if (launch.target.method !== 'wsl') this.#relay = null;
+    // Reloading a thread there declares the tools at once and can put off the relay, and its report, until the turn.
+    else if (this.#relay?.phase !== 'ready' || this.#relay.launch !== launch) {
+      this.#relay = { phase: 'starting', launch, settled: new AbortController() };
+    }
     // Linux cannot reach the host loopback under WSL's default NAT.
     const transport = launch.target.method === 'wsl'
       ? {
@@ -53,20 +57,26 @@ export class CodexSessionToolServer {
 
   observeStartup(params: unknown): void {
     const update = asRecord(params);
+    const relay = this.#relay;
     // Unloading an earlier load of the thread reports `cancelled`.
-    if (update?.name === SESSION_TOOL_MCP_SERVER_NAME && (update.status === 'ready' || update.status === 'failed')) this.#relayStartup?.abort();
+    if (relay?.phase !== 'starting' || update?.name !== SESSION_TOOL_MCP_SERVER_NAME
+      || (update.status !== 'ready' && update.status !== 'failed')) return;
+    this.#relay = update.status === 'ready' ? { phase: 'ready', launch: relay.launch } : null;
+    relay.settled.abort();
   }
 
   /**
    * Codex starts a turn without the tools of a server that needs more than about a second to connect. The loopback
-   * server is faster than that; the relay often is not. A failed or silent relay must not block the turn.
+   * server is faster than that; the relay often is not. A failed or silent relay must not block the turn. A cancelled
+   * turn leaves the relay starting, so the next one waits for it too.
    */
   async waitForRelay(signal: AbortSignal): Promise<void> {
-    const startup = this.#relayStartup;
-    if (!startup) return;
-    const settled = AbortSignal.any([startup.signal, signal, AbortSignal.timeout(RELAY_STARTUP_WAIT_MS)]);
-    if (!settled.aborted) await new Promise(resolve => settled.addEventListener('abort', resolve, { once: true }));
-    if (this.#relayStartup === startup) this.#relayStartup = null;
+    const relay = this.#relay;
+    if (relay?.phase !== 'starting') return;
+    const deadline = AbortSignal.timeout(RELAY_STARTUP_WAIT_MS);
+    const done = AbortSignal.any([relay.settled.signal, signal, deadline]);
+    if (!done.aborted) await new Promise(resolve => done.addEventListener('abort', resolve, { once: true }));
+    if (deadline.aborted && this.#relay === relay) this.#relay = null;
   }
 
   /** Revokes the route, also when its registration is still pending. */

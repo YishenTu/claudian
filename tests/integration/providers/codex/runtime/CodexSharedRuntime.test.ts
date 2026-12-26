@@ -301,6 +301,11 @@ describe('Codex shared runtime', () => {
       vi.mocked(spawn).mockImplementation(() => mockNative.createProcess());
     });
 
+    async function expectNoTurn(native: FakeProcess) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(native.requests.filter(call => call.method === 'turn/start')).toHaveLength(0);
+    }
+
     /** Runs a first turn up to its loaded thread, whose relay is still starting. */
     async function loadThread() {
       const session = createBackend(plugin, createRuntime()).createSession({ ...config, workingDirectory: 'C:\\vault', sessionTools: unconfiguredSessionTools });
@@ -310,8 +315,7 @@ describe('Codex shared runtime', () => {
       const report = (name: string, status: string) => native.notify('mcpServer/startupStatus/updated', { threadId: 'thread-1', name, status });
       report('claudian_sessions', 'starting');
       report('user_server', 'ready');
-      await new Promise(resolve => setTimeout(resolve, 50));
-      expect(native.requests.filter(call => call.method === 'turn/start')).toHaveLength(0);
+      await expectNoTurn(native);
       return { session, run, output, native, report };
     }
 
@@ -329,11 +333,34 @@ describe('Codex shared runtime', () => {
       await session.dispose();
     });
 
-    it('lets the user cancel while the relay starts', async () => {
-      const { session, run, output, native } = await loadThread();
+    it('lets the user cancel while the relay starts, and holds the retry on the same thread', async () => {
+      const { session, run, output, native, report } = await loadThread();
       run.cancel();
       expect((await output).at(-1)).toMatchObject({ type: 'cancelled' });
-      expect(native.requests.filter(call => call.method === 'turn/start')).toHaveLength(0);
+      const retry = collect(session.execute(request).events);
+      await expectNoTurn(native);
+      report('claudian_sessions', 'ready');
+      await waitForRequest('turn/start');
+      complete(native, 'thread-1');
+      expect((await retry).at(-1)).toMatchObject({ type: 'turn_completed' });
+      expect(native.requests.filter(call => ['thread/start', 'thread/resume'].includes(call.method))).toHaveLength(1);
+      await session.dispose();
+    });
+
+    // Codex 0.180 declares the tools it already listed and starts the relay once the turn needs it.
+    it('reloads a thread without waiting once the relay has been ready', async () => {
+      const { session, output, native, report } = await loadThread();
+      report('claudian_sessions', 'ready');
+      await waitForRequest('turn/start');
+      complete(native, 'thread-1');
+      await output;
+      const reloaded = collect(session.execute({ ...request, configuration: {
+        ...request.configuration, systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'Be thorough.' },
+      } }).events);
+      await waitForRequest('thread/resume');
+      await waitForRequest('turn/start', 0, 2);
+      complete(native, 'thread-1');
+      expect((await reloaded).at(-1)).toMatchObject({ type: 'turn_completed' });
       await session.dispose();
     });
   });
