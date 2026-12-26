@@ -715,6 +715,7 @@
       "turns": "Runden",
       "turnRange": "{from}–{to} von {total}",
       "noTurns": "Noch keine",
+      "sendAt": "Senden um",
       "mode": "Zustellung",
       "modeSteer": "In laufende Runde einsteuern",
       "modeInterrupt": "Aktuelle Arbeit unterbrechen"

@@ -267,7 +267,7 @@ export class InputController {
       origin: 'mailbox',
       ...(message.sender.kind === 'session' ? { sender: message.sender.session } : {}),
       displayContent: message.text,
-      request: { text: formatMessagePrompt(message), images: [], editorSelection: null, browserSelection: null, canvasSelection: null },
+      request: { text: formatMessagePrompt(message, this.deps.state.currentConversationId), images: [], editorSelection: null, browserSelection: null, canvasSelection: null },
       images: [],
       composerDraft: 'none',
       onUnsent: disposition => options.onUnsent(disposition),
@@ -283,7 +283,7 @@ export class InputController {
     // A turn waiting on the user's answer is not steered by another session; the message waits its turn.
     if (!this.steering.canSteer || this.deps.inlinePrompts.pendingCount > 0) return 'not-sent';
     const request: ChatTurnRequest = {
-      text: formatMessagePrompt(message), images: [], editorSelection: null, browserSelection: null, canvasSelection: null,
+      text: formatMessagePrompt(message, this.deps.state.currentConversationId), images: [], editorSelection: null, browserSelection: null, canvasSelection: null,
     };
     return this.steering.steerMessage(createQueuedMessage(message.text, request), 'drop', () => undefined, signal);
   }

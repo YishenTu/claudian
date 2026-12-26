@@ -715,6 +715,7 @@
       "turns": "ターン",
       "turnRange": "{from}–{to} / {total}",
       "noTurns": "まだありません",
+      "sendAt": "送信日時",
       "mode": "配信",
       "modeSteer": "実行中のターンに指示を追加",
       "modeInterrupt": "現在の作業を中断"

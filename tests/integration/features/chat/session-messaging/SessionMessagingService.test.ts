@@ -1725,3 +1725,104 @@ describe('outside-client API', () => {
     await h.pool.get('recipient')!.turns.drain();
   });
 });
+
+describe('messages sent at a set time', () => {
+  const at = testTime({ minutes: 90 });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: testDate() });
+    vi.mocked(Notice).mockClear();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const texts = (h: Awaited<ReturnType<typeof setup>>) => h.backend.sessions.flatMap(session => session.requests)
+    .map(request => decodeSessionMessage(requestText(request))?.text);
+
+  it('starts a turn at that time and not before, whatever Stop does meanwhile', async () => {
+    const h = await setup();
+    expect(await h.binding.port.send({ sessionId: 'recipient', text: 'Check the build', at }, signal()))
+      .toEqual({ sessionId: 'recipient', title: 'recipient', provider: 'claude', status: 'scheduled', at });
+    h.pool.ensure({ conversationId: 'recipient', providerId: 'claude', draftModel: null }).cancelTurn('user');
+
+    await vi.advanceTimersByTimeAsync(90 * 60_000 - 1);
+    expect(h.backend.sessions).toHaveLength(0);
+    const sent = h.backend.nextRequest(() => true);
+    await vi.advanceTimersByTimeAsync(1);
+    await sent;
+    expect(texts(h)).toEqual(['Check the build']);
+    expect(h.host.storage.mailbox.scheduled).toEqual([]);
+
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(texts(h)).toEqual(['Check the build']);
+  });
+
+  it('lets a session message itself later, though not right away', async () => {
+    const h = await setup();
+    await expect(h.binding.port.send({ sessionId: 'sender', text: 'Now' }, signal())).rejects.toThrow('cannot send a message to itself');
+    await h.binding.port.send({ sessionId: 'sender', text: 'Continue', at }, signal());
+    const sent = h.backend.nextRequest(() => true);
+    await vi.advanceTimersByTimeAsync(90 * 60_000);
+    await sent;
+    const prompt = requestText(h.backend.latest.requests[0]);
+    expect(decodeSessionMessage(prompt)).toEqual({ from: 'Research', sessionId: 'sender', text: 'Continue' });
+    expect(prompt).not.toContain('Replying');
+    h.backend.latest.complete();
+    await h.pool.get('sender')!.turns.drain();
+  });
+
+  it('refuses an archived recipient when scheduling', async () => {
+    const h = await setup();
+    await expect(h.binding.port.send({ sessionId: 'archived', text: 'Later', at }, signal())).rejects.toThrow('archived');
+    expect(h.host.storage.mailbox.scheduled).toEqual([]);
+  });
+
+  it.each(['archived', 'deleted'])('drops the message and tells the sender when the recipient is %s by then', async change => {
+    const h = await setup();
+    await h.binding.port.send({ sessionId: 'recipient', text: 'Too late', at }, signal());
+    if (change === 'archived') await h.repository.setArchived('recipient', true);
+    else {
+      h.records.delete('recipient');
+      await h.repository.delete('recipient');
+    }
+    await vi.advanceTimersByTimeAsync(90 * 60_000);
+    expect(h.backend.sessions).toHaveLength(0);
+    expect(h.host.storage.mailbox.scheduled).toEqual([]);
+    expect(Notice).toHaveBeenCalledTimes(1);
+    expect(Notice).toHaveBeenCalledWith('Messages from Research could not be delivered.');
+    expect(await h.binding.port.listProfiles(signal())).toMatchObject({ undeliveredMessages: [{ sessionId: 'recipient', count: 1 }] });
+  });
+
+  it('sends overdue messages after launch in the order they were due', async () => {
+    const h = await setup();
+    const message = (text: string) => ({ sender: { kind: 'user' as const }, text });
+    h.host.storage.mailbox.save({ id: 'ten', recipientId: 'recipient', at: testTime({ hours: -2 }), message: message('Ten') });
+    h.host.storage.mailbox.save({ id: 'nine', recipientId: 'recipient', at: testTime({ hours: -3 }), message: message('Nine') });
+    const prompts = () => h.backend.sessions.flatMap(session => session.requests).map(requestText);
+    const first = h.backend.nextRequest(() => true);
+    await h.service.resumeDelivery();
+    await first;
+    expect(prompts()).toEqual(['Nine']);
+    const second = h.backend.nextRequest(() => true);
+    h.backend.latest.complete();
+    await second;
+    expect(prompts()).toEqual(['Nine', 'Ten']);
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it('keeps a due message for the next launch when shutdown interrupts it', async () => {
+    const h = await setup();
+    await h.binding.port.send({ sessionId: 'recipient', text: 'Keep me', at }, signal());
+    const loading = deferred<void>();
+    const reached = deferred<void>();
+    h.host.ensureConversationMetadataLoaded = () => { reached.resolve(); return loading.promise; };
+    await vi.advanceTimersByTimeAsync(90 * 60_000);
+    await reached.promise;
+    h.service.beginShutdown();
+    loading.resolve();
+    await h.service.dispose();
+    expect(h.host.storage.mailbox.scheduled).toMatchObject([{ at, recipientId: 'recipient', message: { text: 'Keep me' } }]);
+    expect(Notice).not.toHaveBeenCalled();
+    expect(h.backend.sessions).toHaveLength(0);
+  });
+});

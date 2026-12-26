@@ -29,6 +29,8 @@ interface SendResult {
   sessionId: string;
   title?: string;
   provider?: string;
+  /** When a scheduled message will be sent. */
+  at?: string;
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -74,6 +76,7 @@ function parseSendResult(tool: ToolSnapshot): SendResult | null {
     sessionId,
     title: optionalString(result.title),
     provider: optionalString(result.provider),
+    at: optionalString(result.at),
   };
 }
 
@@ -170,6 +173,9 @@ export function renderSendMessageContent(container: HTMLElement, tool: ToolSnaps
       provider: result.provider,
       cls: 'claudian-session-tool-title',
     });
+    if (result.at) {
+      addField(t('chat.sessionTools.sendAt')).setText(new Date(result.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+    }
     // A plain send needs no delivery line; steering and interrupting are worth calling out.
     const mode = getInputText(tool.input, 'mode');
     if (mode === 'steer') addField(t('chat.sessionTools.mode')).setText(t('chat.sessionTools.modeSteer'));

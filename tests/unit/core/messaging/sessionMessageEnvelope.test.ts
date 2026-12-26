@@ -1,4 +1,4 @@
-import { decodeSessionMessage, encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
+import { decodeSessionMessage, encodeSessionMessage, formatMessagePrompt } from '@/core/messaging/sessionMessageEnvelope';
 
 describe('session message envelope', () => {
   it('encodes a sender-tagged envelope with an optional-reply hint', () => {
@@ -28,6 +28,15 @@ describe('session message envelope', () => {
     expect(decodeSessionMessage(withoutHint)).toEqual(envelope);
     expect(decodeSessionMessage(`${encoded}\n\n<editor_selection path="a.md">x</editor_selection>`)).toEqual(envelope);
     expect(decodeSessionMessage(`${encoded}\n[Current note: a.md]`)).toEqual(envelope);
+  });
+
+  it('does not invite a session to answer its own message', () => {
+    const session = { from: 'Planner', sessionId: 'conv-1' };
+    const message = { sender: { kind: 'session' as const, session }, text: 'Check the build' };
+    expect(formatMessagePrompt(message, 'conv-2')).toContain('Replying is optional.');
+    const own = formatMessagePrompt(message, 'conv-1');
+    expect(own).not.toContain('Replying');
+    expect(decodeSessionMessage(own)).toEqual({ ...session, text: 'Check the build' });
   });
 
   it.each([

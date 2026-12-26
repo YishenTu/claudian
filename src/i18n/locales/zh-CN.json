@@ -715,6 +715,7 @@
       "turns": "轮次",
       "turnRange": "{from}–{to}，共 {total}",
       "noTurns": "暂无",
+      "sendAt": "发送时间",
       "mode": "投递方式",
       "modeSteer": "插入正在进行的轮次",
       "modeInterrupt": "中断当前任务"

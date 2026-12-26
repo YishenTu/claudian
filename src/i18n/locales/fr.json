@@ -715,6 +715,7 @@
       "turns": "Tours",
       "turnRange": "{from}–{to} sur {total}",
       "noTurns": "Aucun pour l’instant",
+      "sendAt": "Envoi prévu",
       "mode": "Mode d’envoi",
       "modeSteer": "Orienter le tour en cours",
       "modeInterrupt": "Interrompre le travail en cours"

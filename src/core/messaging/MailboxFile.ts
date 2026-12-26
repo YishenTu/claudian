@@ -7,18 +7,29 @@ import type { InstallationKey } from '@/core/device/InstallationKey';
 import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { isRecord } from '@/utils/plainData';
 
-/** An accepted message that has not been handed to its recipient's provider. */
-export interface WaitingMessage {
+interface SavedMessage {
   readonly id: string;
   /** Recipient conversation id. */
   readonly recipientId: string;
-  /** Queue order: interrupts first, newest first, then ordinary entries in admission order. */
-  readonly rank: number;
   readonly message: MailboxMessage;
 }
 
+/** An accepted message in its recipient's queue that has not been handed to the provider. */
+export interface WaitingMessage extends SavedMessage {
+  /** Queue order: interrupts first, newest first, then ordinary entries in admission order. */
+  readonly rank: number;
+}
+
+/** A message for later. It joins its recipient's queue when due, by being saved again as waiting under the same id. */
+export interface TimedMessage extends SavedMessage {
+  /** ISO 8601 date and time. */
+  readonly at: string;
+}
+
+type StoredMessage = WaitingMessage | TimedMessage;
+
 /**
- * This device's waiting messages, in one vault file that no other device writes or delivers from.
+ * This device's undelivered messages, in one vault file that no other device writes or delivers from.
  * Writes reach the disk before they return: a sender hears "accepted" only for a saved message, and a
  * crash cannot bring back a message that was already handed over.
  */
@@ -29,17 +40,27 @@ export class MailboxFile {
     this.#file = vaultPath === null ? null : path.join(vaultPath, getDeviceMailboxPath(deviceKey));
   }
 
-  get recipientIds(): string[] { return [...new Set(this.#read().map(message => message.recipientId))]; }
+  /** Sessions with messages in their queue. */
+  get recipientIds(): string[] { return [...new Set(this.#read().filter(isWaiting).map(message => message.recipientId))]; }
+
+  /** Messages for later, the first due first. */
+  get scheduled(): TimedMessage[] {
+    return this.#read().filter((message): message is TimedMessage => !isWaiting(message))
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
 
   /** A recipient's waiting messages in delivery order; none while the file is unreadable, so its session still opens. */
   load(recipientId: string): WaitingMessage[] {
-    let messages: WaitingMessage[];
+    let messages: StoredMessage[];
     try { messages = this.#read(); } catch { return []; }
-    return messages.filter(message => message.recipientId === recipientId).sort((a, b) => a.rank - b.rank);
+    return messages.filter(isWaiting).filter(message => message.recipientId === recipientId).sort((a, b) => a.rank - b.rank);
   }
 
-  save({ id, recipientId, rank, message }: WaitingMessage): void {
-    this.#write([...this.#read().filter(stored => stored.id !== id), { id, recipientId, rank, message }]);
+  /** Adds a message, or replaces the one saved under its id. */
+  save(saved: StoredMessage): void {
+    const { id, recipientId, message } = saved;
+    const entry = { id, recipientId, ...(isWaiting(saved) ? { rank: saved.rank } : { at: saved.at }), message };
+    this.#write([...this.#read().filter(stored => stored.id !== id), entry]);
   }
 
   remove(ids: readonly string[]): void {
@@ -48,7 +69,7 @@ export class MailboxFile {
     if (kept.length !== messages.length) this.#write(kept);
   }
 
-  #read(): WaitingMessage[] {
+  #read(): StoredMessage[] {
     if (!this.#file) return [];
     let content: string;
     try {
@@ -61,10 +82,10 @@ export class MailboxFile {
     try { stored = JSON.parse(content); } catch { /* Refused below. */ }
     // Never treated as empty: the next write would erase messages that are still waiting.
     if (!Array.isArray(stored)) throw new Error(`The mailbox file is not a valid JSON list: ${this.#file}`);
-    return stored.filter(isWaitingMessage);
+    return stored.filter(isStoredMessage);
   }
 
-  #write(messages: readonly WaitingMessage[]): void {
+  #write(messages: readonly StoredMessage[]): void {
     if (!this.#file) throw new Error('The mailbox needs a vault on disk');
     if (!messages.length) {
       fs.rmSync(this.#file, { force: true });
@@ -87,9 +108,12 @@ export class MailboxFile {
   }
 }
 
-function isWaitingMessage(value: unknown): value is WaitingMessage {
+function isWaiting(message: StoredMessage): message is WaitingMessage { return 'rank' in message; }
+
+function isStoredMessage(value: unknown): value is StoredMessage {
   return isRecord(value) && typeof value.id === 'string' && typeof value.recipientId === 'string'
-    && typeof value.rank === 'number' && isRecord(value.message) && typeof value.message.text === 'string'
+    && ('rank' in value ? typeof value.rank === 'number' : typeof value.at === 'string' && !Number.isNaN(Date.parse(value.at)))
+    && isRecord(value.message) && typeof value.message.text === 'string'
     && isSender(value.message.sender);
 }
 

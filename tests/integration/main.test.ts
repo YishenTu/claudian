@@ -23,7 +23,7 @@ import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarn
 import { projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
-import { testClock } from '@test/helpers/testClock';
+import { testClock, testDate, testTime } from '@test/helpers/testClock';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, within } from '@testing-library/dom';
 import { Component, Events, MarkdownRenderer, Notice, TFile } from 'obsidian';
@@ -1784,6 +1784,18 @@ describe('ClaudianPlugin', () => {
       return backend;
     }
 
+    /** A reload destroys the old window without calling onunload or waiting for promises. */
+    async function restart() {
+      // Module state goes with the window.
+      await ProviderWorkspaceRegistry.disposeInitialized();
+      fixture.app.workspace.onLayoutReady.mockClear();
+      const restarted = fixture.createPlugin();
+      await restarted.onload();
+      onTestFinished(() => restarted.onunload());
+      for (const [ready] of fixture.app.workspace.onLayoutReady.mock.calls) ready();
+      return restarted['chatHost'];
+    }
+
     it.each(['preparing', 'running'])('delivers waiting messages once after a reload while %s without plugin unload', async phase => {
       fixture.installVaultFiles({});
       const backend = await setupClientBackend();
@@ -1812,17 +1824,6 @@ describe('ClaudianPlugin', () => {
       release.resolve();
       const sentBefore = backend.sessions.flatMap(session => session.requests).length;
 
-      // A reload destroys the old window without calling onunload or waiting for promises.
-      const restart = async () => {
-        // Module state goes with the window.
-        await ProviderWorkspaceRegistry.disposeInitialized();
-        fixture.app.workspace.onLayoutReady.mockClear();
-        const restarted = fixture.createPlugin();
-        await restarted.onload();
-        onTestFinished(() => restarted.onunload());
-        for (const [ready] of fixture.app.workspace.onLayoutReady.mock.calls) ready();
-        return restarted['chatHost'];
-      };
       const resumed = await restart();
       const expected = phase === 'preparing' ? ['First', 'Waiting one', 'Waiting two'] : ['Waiting one', 'Waiting two'];
       const requests = () => backend.sessions.flatMap(session => session.requests).slice(sentBefore)
@@ -1840,6 +1841,38 @@ describe('ClaudianPlugin', () => {
       await again.loadConversationList();
       expect(again.sessionRuntimes.get(recipient.id)).toBeNull();
       expect(requests()).toHaveLength(expected.length);
+    });
+
+    it('sends a scheduled message once at the next launch when its time passed while Obsidian was closed', async () => {
+      fixture.installVaultFiles({});
+      const backend = await setupClientBackend();
+      const { host } = fixture;
+      const sender = await host.createConversation();
+      const recipient = await host.createConversation();
+      const at = testTime({ hours: 1 });
+      const signal = new AbortController().signal;
+      expect(await host.bindSessionTools(sender.id).port.send({ sessionId: recipient.id, text: 'Morning check', at }, signal))
+        .toMatchObject({ status: 'scheduled', at });
+      window.dispatchEvent(new Event('pagehide'));
+
+      const early = await restart();
+      await early.loadConversationList();
+      expect(early.sessionRuntimes.get(recipient.id)).toBeNull();
+      window.dispatchEvent(new Event('pagehide'));
+
+      vi.useFakeTimers({ toFake: ['Date'], now: testDate({ hours: 3 }) });
+      onTestFinished(() => { vi.useRealTimers(); });
+      const sent = backend.nextRequest(() => true);
+      const resumed = await restart();
+      await sent;
+      backend.latest.complete();
+      await resumed.sessionRuntimes.get(recipient.id)!.turns.drain();
+      window.dispatchEvent(new Event('pagehide'));
+
+      const again = await restart();
+      await again.loadConversationList();
+      expect(again.sessionRuntimes.get(recipient.id)).toBeNull();
+      expect(backend.sessions.flatMap(session => session.requests)).toHaveLength(1);
     });
 
     async function setupDraftView(width: number) {

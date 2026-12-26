@@ -1,3 +1,5 @@
+import { testDate } from '@test/helpers/testClock';
+
 import { decodeSessionToolCall, SESSION_TOOL_SPECS } from '@/core/session-tools/sessionToolSpecs';
 import { SESSION_TOOLS } from '@/core/tools/toolNames';
 
@@ -16,7 +18,7 @@ describe('session tool specs', () => {
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
-    expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'mode', 'model', 'reasoning']);
+    expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'at', 'mode', 'model', 'reasoning']);
     expect(create.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);
     expect(send.description).toContain('<session_message');
@@ -50,7 +52,32 @@ describe('session tool specs', () => {
   });
 });
 
+/** A wall-clock time as an agent would write it, without an offset. */
+const localTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
 describe('decodeSessionToolCall', () => {
+  it('reads a send time as local unless it carries an offset', () => {
+    const at = new Date(testDate({ days: 1 }).setSeconds(0, 0));
+    for (const value of [localTime(at), at.toISOString(), `${localTime(at)}:00`]) {
+      expect(decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', at: value }))
+        .toEqual({ ok: true, call: { tool: 'claudian_send_message', args: { sessionId: 'conv-1', text: 'Hi', at: at.toISOString() } } });
+    }
+  });
+
+  it.each([
+    ['a date without a time', { at: localTime(testDate({ days: 1 })).slice(0, 10) }, /"at" must be/],
+    ['words', { at: 'tomorrow at 9' }, /"at" must be/],
+    ['an impossible time', { at: `${localTime(testDate({ days: 1 })).slice(0, 10)}T25:00` }, /"at" must be/],
+    ['a day the month does not have', { at: `${testDate().getFullYear() + 1}-02-30T09:00` }, /"at" must be/],
+    ['a past time', { at: localTime(testDate({ days: -1 })) }, /"at" is in the past.*now/],
+    ['a steer', { at: localTime(testDate({ days: 1 })), mode: 'steer' }, /"at" cannot be combined/],
+    ['a model switch', { at: localTime(testDate({ days: 1 })), model: 'm' }, /"at" cannot be combined/],
+    ['no recipient', { at: localTime(testDate({ days: 1 })), sessionId: null }, /"at" needs "sessionId"/],
+  ])('rejects a send time with %s', (_label, args, error) => {
+    const result = decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', ...args });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(error) });
+  });
+
   it.each([
     ['list with no arguments', 'claudian_list_destinations', undefined,
       { tool: 'claudian_list_destinations', args: { includeProviders: false, limit: 50 } }],

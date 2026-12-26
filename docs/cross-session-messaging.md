@@ -13,7 +13,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `claudian_list_destinations` | Finds sessions and optionally lists projects, enabled providers, available models and reasoning levels. |
 | `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, provider ids, models, effort and permission modes, with a reason for unavailable profiles. `permissionMode` is `null` for providers without permission modes. Profile prompts stay private. |
 | `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
-| `claudian_send_message` | Sends a message to an existing session. |
+| `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
 
 ### Listing sessions
@@ -26,7 +26,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `running` | Working on a turn or background work. |
 | `awaiting-user` | Waiting for you to answer a question or approval. |
 
-- The session you are viewing is marked `active`, and the calling session is marked `self`. A session cannot message itself.
+- The session you are viewing is marked `active`, and the calling session is marked `self`. A session can message itself only at a set time.
 - It returns 50 sessions by default. Set `limit` to any positive integer. `truncated` is set when more matches exist.
 - `query` matches part of a title, ignoring case. With `includeArchived: true`, archived sessions appear with `archived: true`. Agents can read them but cannot message them.
 - With `includeProviders: true`, it also lists the enabled providers with their models and reasoning levels, and marks the provider, model and reasoning level a new tab would use.
@@ -47,6 +47,16 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 - An interrupt without text only stops the recipient: `interrupted`, or `idle` when nothing was running. An interrupt stops the recipient's main work only; a running side chat continues.
 - After an interrupt, messages other agents had already queued are kept, and your own queued input returns to the composer.
 - `steer` and `interrupt` need an existing session.
+
+#### Sending at a set time
+
+With `at`, the message is saved and sent at that time, for example to check on a build in an hour. `at` is a future date and time such as `2030-01-31T09:00`, in local time unless it has an offset. The result has `status: "scheduled"` and the time in UTC. A session can schedule a message to itself.
+
+- When its time comes, the message joins the recipient's queue like any other. Until then, stopping the recipient leaves it in place.
+- It is sent only while Obsidian is open, from the device that scheduled it. If the time passes while Obsidian is closed, it is sent once at the next launch.
+- If the recipient is archived or deleted by then, the message is dropped and reported like other undelivered messages.
+- `at` cannot be combined with `steer`, `interrupt`, `model` or `reasoning`.
+- To cancel one, close Obsidian and remove its entry from `.claudian/mailbox/<device>.json`.
 
 #### Starting a new session
 
@@ -107,7 +117,7 @@ Waiting messages survive a reload or quit. Claudian saves them, with their text,
 
 A received message shows a **From session:** line with the sender's title, linking to the sender. The line survives history reload.
 
-The agent sees the message wrapped in `<session_message from="…" session_id="…">`, with a note that replying is optional. It replies only when a response is needed, by sending a message back to that `session_id`.
+The agent sees the message wrapped in `<session_message from="…" session_id="…">`, with a note that replying is optional unless it sent the message to itself. It replies only when a response is needed, by sending a message back to that `session_id`.
 
 ## Tool cards
 
@@ -116,7 +126,7 @@ The agent sees the message wrapped in `<session_message from="…" session_id="�
 | List destinations | The returned sessions, linking to each, with the calling session marked **This session**. |
 | List profiles | Profile names, descriptions and any reasons they are unavailable. |
 | Create session | A link to the new session, the requested profile or model options and the task. |
-| Message session | The recipient, any requested model and reasoning, the delivery mode and the full message. A stop without a message is titled **Stop session**. |
+| Message session | The recipient, any send time, requested model and reasoning, the delivery mode and the full message. A stop without a message is titled **Stop session**. |
 | Read session | The session and the returned turn range. The transcript itself stays with the agent. |
 
 ## Pointing an agent at a session or profile

@@ -715,6 +715,7 @@
       "turns": "Turns",
       "turnRange": "{from}–{to} of {total}",
       "noTurns": "None yet",
+      "sendAt": "Send at",
       "mode": "Delivery",
       "modeSteer": "Steer into running turn",
       "modeInterrupt": "Interrupt current work"
