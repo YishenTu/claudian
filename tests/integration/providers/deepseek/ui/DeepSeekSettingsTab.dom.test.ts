@@ -29,6 +29,7 @@ import { DeepSeekCLIResolver } from '@/providers/deepseek/runtime/DeepSeekCLIRes
 import { createDeepSeekModels } from '@/providers/deepseek/runtime/DeepSeekModels';
 import { getDeepSeekProviderSettings, updateDeepSeekProviderSettings } from '@/providers/deepseek/settings';
 import { createDeepSeekSettingsTabRenderer } from '@/providers/deepseek/ui/DeepSeekSettingsTab';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 registerProviderModules([claudeProviderRegistration, deepseekProviderRegistration]);
 
@@ -80,7 +81,7 @@ async function render(deepseekEnabled = true, resolvedPath: string | null = null
   vi.spyOn(cliResolver, 'reset');
   const modelCatalog = createDeepSeekModels(fixture.host.getRuntimeHost('deepseek'), async () => []);
   const container = document.body.createDiv();
-  const context = { plugin: fixture.host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: vi.fn() };
+  const context = { plugin: fixture.host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged: vi.fn() };
   const view = createDeepSeekSettingsTabRenderer({ cliResolver, modelCatalog }).render(container, context);
   await modelCatalog.refresh();
   fixture.persist.mockClear(); fixture.mutationsInsideTransition.length = 0;

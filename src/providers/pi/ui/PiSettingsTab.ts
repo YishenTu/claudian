@@ -74,7 +74,7 @@ export function createPiSettingsTabRenderer(
       });
 
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'pi', textEdits: context.textEdits,
+        providerId: 'pi', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'Pi', getValue: () => getPiProviderSettings(settingsBag),
         onChange: async updates => {
           await context.plugin.applyProviderRuntimeSettings(['pi'], settings => {

@@ -4,7 +4,7 @@ import * as path from 'path';
 
 import { isWindowsStyleCLIReference, normalizeConfiguredCLIPath } from '@/core/process/cliPath';
 import type { InstallationSettings } from '@/core/providers/settings/InstallationSettings';
-import type { ProviderId, SettingsTextEdits } from '@/core/providers/types';
+import type { ProviderId, SettingsControls, SettingsTextEdits } from '@/core/providers/types';
 import { SettingsPostCommitError } from '@/core/types/settings';
 import { t } from '@/i18n/i18n';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
@@ -16,6 +16,7 @@ interface ExecutionTargetSettingsOptions {
   providerName: string;
   providerId: ProviderId;
   textEdits: SettingsTextEdits;
+  controls: SettingsControls;
   getValue: () => InstallationSettings;
   onChange: (updates: Partial<InstallationSettings>) => Promise<void>;
   onRefresh: () => void;
@@ -66,7 +67,7 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
   const methodSetting = new AccessibleSetting(container)
     .setName(t('settings.executionTarget.installationMethod.name'))
     .setDesc(t('settings.executionTarget.installationMethod.desc', { provider: options.providerName }));
-  const method = addCommittedChoices(methodSetting, [
+  addCommittedChoices(options.controls, methodSetting, [
     ['native-windows', t('settings.executionTarget.installationMethod.nativeWindows')],
     ['wsl', t('settings.executionTarget.installationMethod.wsl')],
   ], () => getValue().installationMethod, commit);
@@ -88,7 +89,6 @@ export function renderExecutionTargetSettings(options: ExecutionTargetSettingsOp
   refresh();
   return textEdits.onTextSettled(keys => {
     if (!keys.includes(key) && !keys.includes(methodKey)) return;
-    method.refresh();
     refresh();
     options.onRefresh();
   });

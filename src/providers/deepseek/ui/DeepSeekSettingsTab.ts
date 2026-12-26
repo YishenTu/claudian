@@ -76,7 +76,7 @@ export function createDeepSeekSettingsTabRenderer(workspace: { cliResolver: Deep
         renderEnablement: enablement.render,
       });
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'deepseek', textEdits: context.textEdits,
+        providerId: 'deepseek', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'DeepSeek Harness', getValue: settings,
         onChange: async updates => {
           await host.applyProviderRuntimeSettings(['deepseek'], settings => { updateDeepSeekProviderSettings(settings, updates); }, () => workspace.cliResolver.reset());
@@ -89,7 +89,7 @@ export function createDeepSeekSettingsTabRenderer(workspace: { cliResolver: Deep
       const codeModeSetting = new AccessibleSetting(container)
         .setName(t('settings.deepseek.codeMode.name'))
         .setDesc(t('settings.deepseek.codeMode.desc'));
-      addOffOn(codeModeSetting, () => settings().codeMode, async codeMode => {
+      addOffOn(context.controls, codeModeSetting, () => settings().codeMode, async codeMode => {
         await host.mutateSettings(next => { updateDeepSeekProviderSettings(next, { codeMode }); });
       });
       const refreshPreset = renderPresetPlugins(container, host, settings);

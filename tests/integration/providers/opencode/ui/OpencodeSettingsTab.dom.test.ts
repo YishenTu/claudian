@@ -24,6 +24,7 @@ import { OpencodeCLIResolver } from '@/providers/opencode/runtime/OpencodeCLIRes
 import { createOpencodeModels } from '@/providers/opencode/runtime/OpencodeModels';
 import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from '@/providers/opencode/settings';
 import { createOpencodeSettingsTabRenderer } from '@/providers/opencode/ui/OpencodeSettingsTab';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 import { createOpencodeHTTPMetadataFixture } from '../metadata/OpencodeHTTPMetadataFixture';
 
@@ -53,7 +54,7 @@ async function setup(config: Record<string, unknown> = {}) {
     afterTransition: async () => { transitioning = false; },
   });
   const cliResolver = { reset: () => { resets.push({ paths: { ...getOpencodeProviderSettings(host.settings).cliPathsByHost }, transitioning }); } };
-  const context = { plugin: host, textEdits: createSettingsTextEdits(), notifyProviderModelOptionsChanged: vi.fn() };
+  const context = { plugin: host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(), notifyProviderModelOptionsChanged: vi.fn() };
   const container = document.body.createDiv();
   const view = createOpencodeSettingsTabRenderer({ cliResolver, metadataService: service, modelCatalog: catalog }).render(container, context);
   await catalog.refresh();

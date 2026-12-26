@@ -129,7 +129,7 @@ export function createGrokSettingsTabRenderer(workspace: {
       });
 
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'grok', textEdits: context.textEdits,
+        providerId: 'grok', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'Grok Build',
         getValue: () => getGrokProviderSettings(settingsBag),
         onChange: async updates => {

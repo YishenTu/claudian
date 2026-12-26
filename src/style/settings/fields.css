@@ -46,7 +46,10 @@
 /* Obsidian fits a menu to its value by measuring it, which finds nothing while its tab is hidden. */
 .claudian-fields.claudian-fields select.dropdown:not(.is-measuring) {
   width: auto;
+  /* Of the card, so a long value leaves room for the setting's name. */
+  max-width: 55cqi;
   field-sizing: content;
+  text-overflow: ellipsis;
 }
 
 .claudian-fields.claudian-fields button.claudian-field-button {

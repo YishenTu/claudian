@@ -1,11 +1,10 @@
 import { type DropdownComponent } from 'obsidian';
 
-import type { ProviderCLIResolver } from '@/core/providers/types';
+import type { CommittedControl, ProviderCLIResolver } from '@/core/providers/types';
 import { CLAUDE_PROVIDER_ICON } from '@/shared/icons';
 import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { addOffOn } from '@/shared/settings/ChoiceSetting';
 import { renderCLIInstallationSetting } from '@/shared/settings/CLIInstallationSetting';
-import { bindCommittedControl, type CommittedControl } from '@/shared/settings/CommittedControl';
 import { renderExecutionTargetSettings, validateExecutionTargetCLIPath } from '@/shared/settings/ExecutionTargetSettings';
 import { createProviderEnablement } from '@/shared/settings/ProviderEnablementSetting';
 
@@ -83,7 +82,7 @@ export function createClaudeSettingsTabRenderer(
         validate: value => validateExecutionTargetCLIPath(value, getClaudeProviderSettings(settingsBag)),
       });
       const stopTarget = renderExecutionTargetSettings({
-        providerId: 'claude', textEdits: context.textEdits,
+        providerId: 'claude', textEdits: context.textEdits, controls: context.controls,
         container, providerName: 'Claude Code',
         getValue: () => getClaudeProviderSettings(settingsBag),
         onChange: async updates => {
@@ -130,7 +129,7 @@ export function createClaudeSettingsTabRenderer(
       const suggestionsSetting = new AccessibleSetting(container)
         .setName(t('settings.claude.promptSuggestions.name'))
         .setDesc(t('settings.claude.promptSuggestions.desc'));
-      addOffOn(suggestionsSetting, () => getClaudeProviderSettings(settingsBag).promptSuggestions, async promptSuggestions => {
+      addOffOn(context.controls, suggestionsSetting, () => getClaudeProviderSettings(settingsBag).promptSuggestions, async promptSuggestions => {
         await context.plugin.mutateSettings(settings => { updateClaudeProviderSettings(settings, { promptSuggestions }); });
       });
 
@@ -139,7 +138,7 @@ export function createClaudeSettingsTabRenderer(
         .setDesc(t('settings.claude.responseStyle.desc'))
         .addDropdown((dropdown) => {
           dropdown.selectEl.setAttribute('aria-label', t('settings.claude.responseStyle.name'));
-          responseStyle = bindCommittedControl<string>({
+          responseStyle = context.controls.bind<string>({
             setValue: value => showOutputStyle(dropdown, value),
             onChange: callback => dropdown.onChange(callback),
           }, () => getClaudeProviderSettings(settingsBag).outputStyle ?? INHERITED_OUTPUT_STYLE, async value => {
@@ -156,7 +155,7 @@ export function createClaudeSettingsTabRenderer(
       const userSettingsSetting = new AccessibleSetting(container)
         .setName(t('settings.loadUserSettings.name'))
         .setDesc(t('settings.loadUserSettings.desc'));
-      addOffOn(userSettingsSetting, () => getClaudeProviderSettings(settingsBag).loadUserSettings, async loadUserSettings => {
+      addOffOn(context.controls, userSettingsSetting, () => getClaudeProviderSettings(settingsBag).loadUserSettings, async loadUserSettings => {
         await context.plugin.applyProviderRuntimeSettings(['claude'], settings => {
           updateClaudeProviderSettings(settings, { loadUserSettings });
         });
@@ -182,7 +181,7 @@ export function createClaudeSettingsTabRenderer(
       const chromeSetting = new AccessibleSetting(container)
         .setName(t('settings.enableChrome.name'))
         .setDesc(t('settings.enableChrome.desc'));
-      addOffOn(chromeSetting, () => getClaudeProviderSettings(settingsBag).enableChrome, async enableChrome => {
+      addOffOn(context.controls, chromeSetting, () => getClaudeProviderSettings(settingsBag).enableChrome, async enableChrome => {
         await context.plugin.mutateSettings(settings => { updateClaudeProviderSettings(settings, { enableChrome }); });
       });
 

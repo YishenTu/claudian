@@ -2,6 +2,7 @@ import { within } from '@testing-library/dom';
 
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderSettingsTabRenderer, ProviderSettingsTabRendererContext, SettingsTextEdits } from '@/core/providers/types';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
 
 export function createSettingsTextEdits(): SettingsTextEdits {
@@ -22,6 +23,7 @@ export function mountProviderSettings(
   const handle = renderer.render(container, {
     plugin: host,
     textEdits,
+    controls: new CommittedControls(),
     notifyProviderModelOptionsChanged() {},
     ...context,
   });

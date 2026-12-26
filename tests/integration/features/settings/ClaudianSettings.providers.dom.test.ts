@@ -29,7 +29,7 @@ async function openCodex(
 ) {
   const fixture = await createFeatureHostFixture({
     settings: {
-      settingsProvider: 'codex', model: TEST_CODEX_MODEL,
+      settingsProvider: 'codex', model: TEST_CODEX_MODEL, enableAutoTitleGeneration: true,
       providerConfigs: {
         codex: { enabled: true, discoveredModels: structuredClone(TEST_CODEX_CATALOG), ...codex },
         claude: { enabled: true, ...claudeCatalogFixture(['sonnet']) },
@@ -50,10 +50,11 @@ async function openCodex(
     enable: () => settingChoice(ui, 'Enable Codex'),
     method: () => settingChoice(ui, 'Installation method'),
     stored: async () => getCodexProviderSettings(await fixture.settingsStorage.load()),
-    /** What the panel says about Codex: its choice, its socket, and whether its sections are folded away. */
+    /** What the panel says about Codex: its choice, its socket and cord, and whether its sections are folded away. */
     shown: () => ({
       choice: settingChoice(ui, 'Enable Codex').value,
       socket: ui.getByRole('button', { name: 'Codex' }).getAttribute('aria-description'),
+      plugged: ui.getByRole('button', { name: 'Codex' }).classList.contains('claudian-switchboard-port--enabled'),
       folded: ui.getByRole('group', { name: 'Enable Codex' })
         .closest('.claudian-settings-provider-content')!.classList.contains('claudian-settings-provider-content--disabled'),
     }),
@@ -65,8 +66,8 @@ async function openCodex(
   };
 }
 
-const ON = { choice: 'On', socket: 'On', folded: false };
-const OFF = { choice: 'Off', socket: 'Off', folded: true };
+const ON = { choice: 'On', socket: 'On', plugged: true, folded: false };
+const OFF = { choice: 'Off', socket: 'Off', plugged: false, folded: true };
 
 it('plugs a provider in and out with its enablement', async () => {
   const h = await openCodex();
@@ -131,4 +132,67 @@ it('shows an installation method that settles after settings reopened', async ()
   await change;
   expect((await h.stored()).installationMethod).toBe('wsl');
   expect(h.method().value).toBe('WSL');
+});
+
+describe('a change that settles after settings reopened', () => {
+  /** Holds the save of one change across a reopened panel. */
+  async function reopenDuringSave() {
+    const entered = deferred();
+    const gate = deferred();
+    let held = false;
+    const h = await openCodex({
+      beforePersist: async () => { if (held) { held = false; entered.resolve(); await gate.promise; } },
+    });
+    return {
+      ...h,
+      choice: (name: string) => settingChoice(h.ui, name),
+      async change(name: string, label: string) {
+        held = true;
+        const change = settingChoice(h.ui, name).choose(label);
+        await entered.promise;
+        await h.reopen();
+        return async () => { gate.resolve(); await change; };
+      },
+    };
+  }
+
+  it.each([
+    ['Allow other plugins to use the plugin API', 'On', 'Off'],
+    ['Require Command/Ctrl+Enter to send', 'On', 'Off'],
+    ['Auto-archive inactive sessions', 'After 30 days', 'Off'],
+    ['Enable zen mode', 'Off', 'On'],
+    ['Sandbox', 'Read only', 'Workspace write'],
+  ])('shows the committed %s and accepts the next choice', async (name, chosen, before) => {
+    const h = await reopenDuringSave();
+    const settle = await h.change(name, chosen);
+    expect(h.choice(name).value).toBe(before);
+    await settle();
+    expect(h.choice(name).value).toBe(chosen);
+    await h.choice(name).choose(before);
+    expect(h.choice(name).value).toBe(before);
+  });
+
+  it('keeps an unrelated edit in the reopened panel', async () => {
+    const h = await reopenDuringSave();
+    const settle = await h.change('Enable zen mode', 'Off');
+    fireEvent.click(h.ui.getByRole('button', { name: 'Codex CLI installation' }));
+    const path = h.ui.getByRole<HTMLInputElement>('textbox', { name: 'Codex CLI path' });
+    path.focus();
+    fireEvent.input(path, { target: { value: '/Users/me/custom' } });
+    await settle();
+    expect(h.choice('Enable zen mode').value).toBe('Off');
+    expect(path.isConnected).toBe(true);
+    expect(path.value).toBe('/Users/me/custom');
+    expect(document.activeElement).toBe(path);
+  });
+
+  it('shows what depends on the change as well', async () => {
+    const h = await reopenDuringSave();
+    const settle = await h.change('Auto-generate conversation titles', 'Off');
+    expect(h.ui.queryByRole('combobox', { name: 'Title generation model' })).not.toBeNull();
+    await settle();
+    expect(h.ui.queryByRole('combobox', { name: 'Title generation model' })).toBeNull();
+    await h.choice('Auto-generate conversation titles').choose('On');
+    expect(h.ui.queryByRole('combobox', { name: 'Title generation model' })).not.toBeNull();
+  });
 });

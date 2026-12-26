@@ -32,7 +32,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  /* The robot is cream, as light paper is. */
+  /* The robot is cream, too close to a light page. */
   filter: drop-shadow(0 0 0.8px rgb(0 0 0 / 45%));
 }
 

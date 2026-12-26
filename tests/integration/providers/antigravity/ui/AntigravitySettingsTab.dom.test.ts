@@ -18,6 +18,7 @@ import {
 import { antigravityProviderRegistration } from '@/providers/antigravity/registration';
 import { getAntigravityProviderSettings, updateAntigravityProviderSettings } from '@/providers/antigravity/settings';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
+import { CommittedControls } from '@/shared/settings/CommittedControls';
 
 registerProviderModules([claudeProviderRegistration, antigravityProviderRegistration]);
 
@@ -57,7 +58,7 @@ afterEach(async () => {
 
 function render(): void {
   const rendered = workspace.settingsTabRenderer?.render(container, {
-    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host, textEdits: createSettingsTextEdits(),
+    notifyProviderModelOptionsChanged: () => undefined, plugin: fixture.host, textEdits: createSettingsTextEdits(), controls: new CommittedControls(),
   });
   if (!rendered) throw new Error('Antigravity settings must expose cleanup');
   renderer = rendered;
