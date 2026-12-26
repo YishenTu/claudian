@@ -48,6 +48,7 @@ interface ServerEntry {
 
 /** Request metadata in which OpenCode names the session, or subagent child, making an MCP call. */
 const CALLER_SESSION_META = 'ai.opencode/sessionID';
+const SESSION_TOOLS_WAIT_MS = 10_000;
 
 async function describeSessionToolServer(route: SessionToolRoute, cwd: string, environment: NodeJS.ProcessEnv, target?: ExecutionTarget): Promise<Record<string, unknown>> {
   // Code Mode would hide the tools behind its own search.
@@ -372,21 +373,28 @@ export class OpencodeServerLease {
    */
   async waitForSessionTools(): Promise<void> {
     if (!this.server.sessionToolRoute || this.server.sessionToolsSettled) return;
-    const signal = this.signal();
+    // Bounds a status request that never answers as well as the polling.
+    const deadline = AbortSignal.timeout(SESSION_TOOLS_WAIT_MS);
+    const signal = this.signal(deadline);
     let registeredBy: number | undefined;
     try {
       await pollOpencodeUntil(
         () => this.request<{ data: Array<{ name: string; status: { status: string } }> }>('/api/mcp', { signal }),
         // Servers are unlisted until OpenCode has loaded its configuration.
         ({ data }) => {
-          if (!data.some(server => server.name === SESSION_TOOL_MCP_SERVER_NAME && server.status.status !== 'pending')) return false;
+          const status = data.find(server => server.name === SESSION_TOOL_MCP_SERVER_NAME)?.status.status ?? 'pending';
+          if (status !== 'connected') return status !== 'pending';
           // Tools register 100 ms after the server connects, and older v2 releases do not wait for that either.
           registeredBy ??= Date.now() + 250;
           return Date.now() >= registeredBy;
         },
-        10_000, signal, 100,
+        SESSION_TOOLS_WAIT_MS, signal, 100,
       );
-    } catch { signal.throwIfAborted(); }
+    } catch {
+      this.controller.signal.throwIfAborted();
+      // A failed request says nothing about the tools, so the next session asks again.
+      if (!deadline.aborted) return;
+    }
     this.server.sessionToolsSettled = true;
   }
 

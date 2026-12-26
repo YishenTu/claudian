@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { ASYNC_WAIT_TIMEOUT_MS, collect } from '@test/helpers/async';
-import { createFixture, turn, waitFor } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
+import { createFixture, turn } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 
 import { type ProviderExecutionEvent, type ProviderExecutionRequest } from '@/core/execution';
@@ -366,7 +366,11 @@ it('executes commands added after an existing session connected through the nati
 });
 
 // OpenCode's first model request leaves out a server that is still starting, which is common under WSL.
-it.each(['connected', 'failed'])('holds the first prompt until the session tool server has %s', async outcome => {
+it.each([
+  // Native registers the tools 100 ms after it reports the server connected.
+  { outcome: 'connected', marginMs: 100 },
+  { outcome: 'failed', marginMs: 0 },
+])('holds the first prompt until the session tool server has $outcome', async ({ outcome, marginMs }) => {
   const f = await createFixture();
   await f.workspace.metadataService.loadCatalog();
   const hold = `${f.log}.mcp-hold`;
@@ -384,9 +388,27 @@ it.each(['connected', 'failed'])('holds the first prompt until the session tool 
     const settledAt = performance.now();
     writeFileSync(hold, outcome);
     await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta' })), ASYNC_WAIT_TIMEOUT_MS);
-    // Native registers the tools 100 ms after it reports the server.
-    expect(performance.now() - settledAt).toBeGreaterThan(100);
+    expect(performance.now() - settledAt).toBeGreaterThan(marginMs);
   } finally { await session.dispose(); await run; await f.dispose(); }
+});
+
+it('sends the first prompt once its wait is over even when the status request never answers', async () => {
+  const f = await createFixture();
+  await f.workspace.metadataService.loadCatalog();
+  const control = await f.workspace.serverService.acquire(f.cli, f.root, f.environment);
+  await control.request('/fixture/hold-route', { method: 'POST', body: { route: '/api/mcp' } });
+  const { timeout } = AbortSignal;
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => timeout.call(AbortSignal, ms === 10_000 ? 100 : ms));
+  const session = f.createSession({ sessionTools: unconfiguredSessionTools });
+  const events: ProviderExecutionEvent[] = [];
+  const run = (async () => { for await (const e of session.execute(turn('hold')).events) events.push(e); })();
+  try {
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta' })), ASYNC_WAIT_TIMEOUT_MS);
+  } finally {
+    deadline.mockRestore();
+    await control.request('/fixture/release-route', { method: 'POST', body: { route: '/api/mcp' } });
+    await session.dispose(); await run; await control.dispose(); await f.dispose();
+  }
 });
 
 it('attaches one session tool server per shared process and answers its caller through that caller\'s port', async () => {
@@ -395,11 +417,18 @@ it('attaches one session tool server per shared process and answers its caller t
   const list = vi.fn().mockResolvedValue({ sessions: [{ sessionId: 'target' }] });
   const send = vi.fn().mockResolvedValue({ sessionId: 'target', title: 'Review', provider: 'codex', status: 'queued' });
   const session = f.createSession({ sessionTools: { ...unconfiguredSessionTools, list, send } });
+  const otherList = vi.fn().mockResolvedValue({ sessions: [{ sessionId: 'other' }] });
+  const otherSession = f.createSession({ sessionTools: { ...unconfiguredSessionTools, list: otherList } });
   const control = await f.workspace.serverService.acquire(f.cli, f.root, f.environment);
-  const events: ProviderExecutionEvent[] = [];
-  const run = (async () => { for await (const e of session.execute(turn('hold')).events) events.push(e); })();
+  const start = async (target: typeof session) => {
+    const events: ProviderExecutionEvent[] = [];
+    const done = (async () => { for await (const e of target.execute(turn('hold')).events) events.push(e); })();
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'text_delta' })), ASYNC_WAIT_TIMEOUT_MS);
+    return { done };
+  };
+  const { done: run } = await start(session);
+  const { done: otherRun } = await start(otherSession);
   try {
-    await waitFor(() => events.some(e => e.type === 'text_delta'));
     const { data } = await control.request<{ data: { config: NativeConfig; path: string } }>('/fixture/config');
     const { url, headers, ...server } = data.config.mcp.servers.claudian_sessions;
     // Outside Code Mode the model sees the tools directly.
@@ -413,8 +442,14 @@ it('attaches one session tool server per shared process and answers its caller t
     expect(list).toHaveBeenCalledTimes(1);
     expect((await call('unknown')).isError).toBe(true);
     expect((await call()).isError).toBe(true);
-    expect((await call('ses_1', { aborted: true })).isError).toBe(true);
+    expect(await call('ses_2')).toEqual({ isError: false, text: '{"sessions":[{"sessionId":"other"}]}' });
     expect(list).toHaveBeenCalledTimes(1);
+    // OpenCode cancels an admitted call by closing its request.
+    otherList.mockImplementationOnce((_args: unknown, signal: AbortSignal) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+    }));
+    expect((await call('ses_2', { cancelAfterMs: 200 })).isError).toBe(true);
+    await vi.waitFor(() => expect((otherList.mock.calls[1][1] as AbortSignal).aborted).toBe(true));
     expect((await native({ tool: 'claudian_send_message', args: { sessionId: 'target', text: 'Hello' }, sessionID: 'ses_1' })).text)
       .toBe('{"sessionId":"target","title":"Review","provider":"codex","status":"queued"}');
     expect(send).toHaveBeenCalledWith({ sessionId: 'target', text: 'Hello' }, expect.any(AbortSignal));
@@ -431,7 +466,7 @@ it('attaches one session tool server per shared process and answers its caller t
     expect(existsSync(path.dirname(data.path))).toBe(false);
     const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: '{}' });
     expect(response.status).toBe(404);
-  } finally { await session.dispose(); await run; await control.dispose(); await f.dispose(); }
+  } finally { await Promise.all([session.dispose(), otherSession.dispose()]); await run; await otherRun; await control.dispose(); await f.dispose(); }
 });
 
 it('answers a running-server lookup only after a lease has started its server', async () => {

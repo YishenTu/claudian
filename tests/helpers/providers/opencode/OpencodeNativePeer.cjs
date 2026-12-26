@@ -817,7 +817,7 @@ const handle = async (req, res, url, body, route) => {
        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: body.list ? 'tools/list' : 'tools/call', params: body.list ? {} : {
          name: body.tool, arguments: body.args, ...(body.sessionID ? { _meta: { 'ai.opencode/sessionID': body.sessionID } } : {}),
        } }),
-       ...(body.aborted ? { signal: AbortSignal.abort() } : {}),
+       ...(body.cancelAfterMs ? { signal: AbortSignal.timeout(body.cancelAfterMs) } : {}),
      });
      if (!response.ok) return reply({ isError: true, text: 'HTTP ' + response.status });
      const { result } = /** @type {WireObject} */ (await response.json());
