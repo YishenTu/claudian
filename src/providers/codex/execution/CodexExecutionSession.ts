@@ -46,7 +46,7 @@ import type {
 import { assertCodexModelAvailable } from '@/providers/codex/runtime/CodexModelAvailability';
 import { CodexNotificationRouter } from '@/providers/codex/runtime/CodexNotificationRouter';
 import { CodexRPCResponseError } from '@/providers/codex/runtime/CodexRPCTransport';
-import { CodexSessionToolServer } from '@/providers/codex/runtime/CodexSessionToolServer';
+import { CODEX_MCP_STARTUP_METHOD, CodexSessionToolServer } from '@/providers/codex/runtime/CodexSessionToolServer';
 import { describeAutoReview, describeReviewAction, isReportedReview, reviewActionSummary } from '@/providers/codex/runtime/notifications/codexAutoReview';
 import {
   clearCodexResumeState,
@@ -484,6 +484,8 @@ export class CodexExecutionSession
         this.state.setStatus('executing');
         this.#emitSnapshot(active);
       }
+      await this.sessionToolServer?.waitForRelay(active.cancellation.signal);
+      if (!this.#isRunCurrent(active, generation)) return;
 
       if (policy.approvalsReviewer === 'auto_review' && !this.threads.supportsApprovalReviewer) {
         throw new Error('Codex did not enable automatic approval review. Update Codex or choose Ask for approval.');
@@ -650,6 +652,10 @@ export class CodexExecutionSession
       }
     }
     if (this.disposal.started) return;
+    if (method === CODEX_MCP_STARTUP_METHOD) {
+      this.sessionToolServer?.observeStartup(params);
+      return;
+    }
     if (method === 'thread/closed') {
       const closed = params as { threadId: string };
       if (closed.threadId !== this.threadId) {

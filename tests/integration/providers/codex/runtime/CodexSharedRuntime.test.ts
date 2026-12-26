@@ -10,6 +10,7 @@ import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { type CodexNativeRequest, type CodexNativeTestProcess as FakeProcess,CodexRuntimeHarness } from '@test/helpers/providers/codex/CodexRuntimeHarness';
 import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testClock } from '@test/helpers/testClock';
+import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
 
 import type { ProviderExecutionRequest, ProviderInteractionPort, ProviderSessionConfig, ProviderSessionToolPort, ProviderToolPolicy } from '@/core/execution';
@@ -279,6 +280,63 @@ describe('Codex shared runtime', () => {
     return { result: { success: !result.isError } };
   }
   const transports = { mcp: mcpToolCall, dynamic: sessionToolCall };
+
+  // Codex starts a turn without the tools of a server that needs more than about a second to connect.
+  describe('session tool relay in WSL', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    beforeEach(() => {
+      Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+      vi.stubEnv('SystemRoot', 'C:\\Windows');
+      Object.defineProperty(plugin, 'workingDirectory', { value: 'C:\\vault', configurable: true });
+      updateCodexProviderSettings(plugin.settings, { installationMethod: 'wsl', wslDistroOverride: 'Ubuntu' });
+      const relay = new WSLProcessFixture();
+      vi.mocked(spawn).mockImplementation((command, args, options) => args?.some(arg => arg.includes('powershell.exe'))
+        ? relay.spawn(command, args, options)
+        : mockNative.createProcess({ platformFamily: 'unix', platformOs: 'linux' }));
+      mockNative.autoReconcile = true;
+    });
+    afterEach(() => {
+      Object.defineProperty(process, 'platform', platform);
+      vi.unstubAllEnvs();
+      vi.mocked(spawn).mockImplementation(() => mockNative.createProcess());
+    });
+
+    /** Runs a first turn up to its loaded thread, whose relay is still starting. */
+    async function loadThread() {
+      const session = createBackend(plugin, createRuntime()).createSession({ ...config, workingDirectory: 'C:\\vault', sessionTools: unconfiguredSessionTools });
+      const run = session.execute(request);
+      const output = collect(run.events);
+      const native = await waitForRequest('thread/start');
+      const report = (name: string, status: string) => native.notify('mcpServer/startupStatus/updated', { threadId: 'thread-1', name, status });
+      report('claudian_sessions', 'starting');
+      report('user_server', 'ready');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(native.requests.filter(call => call.method === 'turn/start')).toHaveLength(0);
+      return { session, run, output, native, report };
+    }
+
+    it.each(['ready', 'failed'])('holds the first turn until the relay is %s', async status => {
+      const { session, output, native, report } = await loadThread();
+      report('claudian_sessions', status);
+      await waitForRequest('turn/start');
+      complete(native, 'thread-1');
+      await output;
+      // The loaded thread keeps its server, so later turns start at once.
+      const second = collect(session.execute(request).events);
+      await waitForRequest('turn/start', 0, 2);
+      complete(native, 'thread-1');
+      expect((await second).at(-1)).toMatchObject({ type: 'turn_completed' });
+      await session.dispose();
+    });
+
+    it('lets the user cancel while the relay starts', async () => {
+      const { session, run, output, native } = await loadThread();
+      run.cancel();
+      expect((await output).at(-1)).toMatchObject({ type: 'cancelled' });
+      expect(native.requests.filter(call => call.method === 'turn/start')).toHaveLength(0);
+      await session.dispose();
+    });
+  });
 
   it('attaches the session tool server to a new thread and answers only its own turn', async () => {
     mockNative.autoReconcile = true;
