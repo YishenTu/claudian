@@ -529,7 +529,8 @@
         "almostThere": "Ya casi está…",
         "giveMeAMoment": "Dame un momento…"
       },
-      "hint": " (pulsa Esc para interrumpir · {duration})"
+      "hint": " (pulsa Esc para interrumpir · {duration})",
+      "stop": "Detener"
     },
     "contextUsage": {
       "label": "Uso del contexto",

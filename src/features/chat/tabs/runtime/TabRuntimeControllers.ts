@@ -1,4 +1,4 @@
-import type { Component } from 'obsidian';
+import { type Component, setIcon } from 'obsidian';
 
 import { detectSideChatCommand, isSideChatCommandSupported } from '@/core/commands/builtInCommands';
 import { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
@@ -19,7 +19,7 @@ import { getSessionCapabilities } from '@/features/chat/sessions/sessionSettings
 import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import type { TabManagerViewHost } from '@/features/chat/tabs/ChatTab';
 import type { PublishedTabRuntimeRef, TabRuntimeConstructionContext, TabRuntimeControllerBundle, TabRuntimeCore } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
-import { hasCancellableSelectedWork } from '@/features/chat/tabs/TabInputEvents';
+import { cancelSelectedDestinationTurn, hasCancellableSelectedWork } from '@/features/chat/tabs/TabInputEvents';
 import { applyProviderUIGating, invalidateTabProviderCommands, refreshTabContextUsage, refreshTabProviderUI, syncComposerDropdownForProvider, toggleTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
 import type { TabUIComponents } from '@/features/chat/tabs/types';
 import { bindToOwnerDocument } from '@/features/chat/utils/ownerDocument';
@@ -191,6 +191,25 @@ export function buildTabRuntimeControllers(
   };
   const unsubscribeAttention = core.session.runtime.subscribe(publishAttention);
   options.registerCleanup('tab session attention listener', () => { unsubscribeAttention(); });
+
+  // A visible counterpart to Escape: it stops the same work Escape would.
+  const toolbarEl = dom.inputWrapper.querySelector<HTMLElement>(':scope > .claudian-input-toolbar') ?? dom.inputWrapper;
+  const stopButton = toolbarEl.createEl('button', {
+    cls: 'claudian-composer-stop',
+    attr: { type: 'button', 'aria-label': t('chat.busyIndicator.stop') },
+  });
+  setIcon(stopButton, 'square');
+  stopButton.hidden = true;
+  stopButton.addEventListener('click', () => {
+    const tab = runtimeRef.current();
+    if (tab && isRuntimeLive(tab)) cancelSelectedDestinationTurn(tab);
+  });
+  const refreshStopButton = (): void => {
+    const tab = runtimeRef.current();
+    stopButton.hidden = !tab || !hasCancellableSelectedWork(tab);
+  };
+  const unsubscribeStop = core.session.runtime.subscribe(refreshStopButton);
+  options.registerCleanup('tab composer stop listener', () => { unsubscribeStop(); });
 
   const onChanged = (change: SessionChange): void => {
     const tab = runtimeRef.current();

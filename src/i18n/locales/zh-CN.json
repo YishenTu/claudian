@@ -529,7 +529,8 @@
         "almostThere": "快好了…",
         "giveMeAMoment": "给我一点时间…"
       },
-      "hint": "（按 Esc 中断 · {duration}）"
+      "hint": "（按 Esc 中断 · {duration}）",
+      "stop": "停止"
     },
     "contextUsage": {
       "label": "上下文用量",

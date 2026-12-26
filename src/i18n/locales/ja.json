@@ -529,7 +529,8 @@
         "almostThere": "もうすぐです…",
         "giveMeAMoment": "少しだけ時間をください…"
       },
-      "hint": "（Esc で中断 · {duration}）"
+      "hint": "（Esc で中断 · {duration}）",
+      "stop": "停止"
     },
     "contextUsage": {
       "label": "コンテキスト使用量",
