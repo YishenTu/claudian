@@ -47,15 +47,15 @@ Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://
 
 ## Features
 
-- **Inline edit**: rewrite a selection or insert at the cursor, with a word-level diff preview.
-- **Projects**: group sessions around one goal, with shared instructions and memory.
-- **Cross-session messaging**: let agents read, message and start other sessions on any provider.
-- **Profiles**: save a model, effort, permission mode and prompt under a name, then switch a new chat to it or have an agent start a session with it.
-- **Scheduled tasks**: have agents work at a set time, once or on a weekly rhythm, in new or ongoing sessions.
-- **Side chat**: use `/side` or `/btw` to explore a tangent without touching the main chat.
 - **Commands, skills and mentions**: type `/` or `$` for commands and skills, `@` for files, folders, sessions and profiles.
+- **Inline edit**: rewrite a selection or insert at the cursor, with a word-level diff preview.
+- **Projects**: group sessions around one goal, with a shared working environment and memory.
+- **Scheduled tasks**: have agents work at a set time, once or on a set interval rhythm, in new or ongoing sessions.
+- **Cross-session messaging**: let agents read, message and start other sessions.
+- **Profiles**: custom agent setups you can switch between quickly, each with its own model, effort, permission mode and instructions.
+- **Side chat**: use `/side` or `/btw` to explore a tangent without touching the main chat.
 - **Interactive widgets**: charts, diagrams and calculators you can adjust in chat and in your notes. Each note stores its own copy of the widget, independent of the chat.
-- **Plugin API** (experimental): let other Obsidian plugins work with your sessions.
+- **Plugin API** (experimental): let other Obsidian plugins work with Claudian.
 
 ### Layouts
 

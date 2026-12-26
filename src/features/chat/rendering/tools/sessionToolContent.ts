@@ -1,8 +1,8 @@
-import { isWeekday } from '@/core/messaging/RepeatRule';
+import { isRepeatMinutes, isWeekday } from '@/core/messaging/RepeatRule';
 import type { ToolCallInfo } from '@/core/types';
 import { createSessionLink } from '@/features/chat/rendering/sessionLinks';
 import { getInputText, renderLinesExpanded } from '@/features/chat/rendering/tools/toolContentPrimitives';
-import { formatRepeatDays } from '@/features/chat/utils/repeatDays';
+import { formatRepeatDays, formatRepeatInterval } from '@/features/chat/utils/repeatText';
 import { getLocale, t } from '@/i18n/i18n';
 import { asRecord } from '@/utils/plainData';
 
@@ -241,7 +241,8 @@ export function renderManageTaskContent(container: HTMLElement, tool: ToolSnapsh
   if (task.state === 'paused') addField(t('chat.sessionTools.sendAt')).setText(t('chat.scheduled.paused'));
   else if (at) addField(t('chat.sessionTools.sendAt')).setText(formatRunTime(at));
   const days = optionalString(task.repeatDays)?.split(',').filter(isWeekday);
-  if (days?.length) addField(t('chat.scheduled.repeat')).setText(formatRepeatDays(days));
+  const repeat = days?.length ? formatRepeatDays(days) : isRepeatMinutes(task.repeatMinutes) ? formatRepeatInterval(task.repeatMinutes) : undefined;
+  if (repeat) addField(t('chat.scheduled.repeat')).setText(repeat);
   for (const key of ['profile', 'model', 'reasoning'] as const) {
     const value = optionalString(task[key]);
     if (value) addField(t(`chat.sessionTools.${key}`)).setText(value);

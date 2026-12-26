@@ -1,5 +1,5 @@
 import type { RepeatRule } from '@/core/messaging/RepeatRule';
-import { formatRepeatDays } from '@/features/chat/utils/repeatDays';
+import { formatRepeatDays, formatRepeatInterval } from '@/features/chat/utils/repeatText';
 import { getLocale, t } from '@/i18n/i18n';
 
 const MINUTE = 60_000;
@@ -49,8 +49,10 @@ export function formatSendTime(date: Date): string {
   return t('chat.scheduled.when', { day, time: formatTime(date) });
 }
 
-/** "Weekdays at 09:00", "Mon, Wed, and Fri at 09:00". */
-export function formatRepeat({ days, time }: RepeatRule): string {
+/** "Weekdays at 09:00", "Mon, Wed, and Fri at 09:00", "Every 2 hours". */
+export function formatRepeat(rule: RepeatRule): string {
+  if ('everyMinutes' in rule) return formatRepeatInterval(rule.everyMinutes);
+  const { days, time } = rule;
   return t('chat.scheduled.when', { day: formatRepeatDays(days), time });
 }
 

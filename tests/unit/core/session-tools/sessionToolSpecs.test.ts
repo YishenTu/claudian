@@ -83,8 +83,9 @@ describe('decodeSessionToolCall', () => {
   const newTask = { title: 'Greet', text: 'Hi', at: testDate({ days: 1 }).toISOString() };
 
   it.each([
-    ['days in any order and case', { ...newTask, repeatDays: 'Fri, mon,fri' }, { ...newTask, repeatDays: ['fri', 'mon'] }],
-    ['days taken off', { taskId: 'task', repeatDays: 'none' }, { taskId: 'task', repeatDays: [] }],
+    ['days in any order and case', { ...newTask, repeatDays: 'Fri, mon,fri' }, { ...newTask, repeat: { days: ['fri', 'mon'] } }],
+    ['an interval', { ...newTask, repeatMinutes: 90 }, { ...newTask, repeat: { everyMinutes: 90 } }],
+    ['days taken off', { taskId: 'task', repeatDays: 'none' }, { taskId: 'task', repeat: null }],
     ['its project taken off', { taskId: 'task', projectId: 'none' }, { taskId: 'task', projectId: null }],
     ['a state, with omitted fields sent as null', { taskId: 'task', state: 'paused', title: null, at: null }, { taskId: 'task', state: 'paused' }],
   ])('accepts a task with %s', (_label, args, expected) => {
@@ -98,6 +99,8 @@ describe('decodeSessionToolCall', () => {
     ['a change to a deleted task', { taskId: 'task', state: 'deleted', title: 'Bye' }, /"deleted" cannot be combined/],
     ['nothing to change', { taskId: 'task' }, /needs something to change/],
     ['an unknown day', { ...newTask, repeatDays: 'mon,weekend' }, /sun, mon, tue.*"none"/],
+    ['part of a minute', { ...newTask, repeatMinutes: 0.5 }, /"repeatMinutes" must be a whole number/],
+    ['both days and an interval', { ...newTask, repeatDays: 'mon', repeatMinutes: 60 }, /"repeatDays" cannot be combined/],
     ['a session and options for a new one', { ...newTask, sessionId: 'conv-1', permissionMode: 'yolo' }, /"sessionId" cannot be combined/],
     ['a profile and a permission mode', { ...newTask, profile: 'Reviewer', permissionMode: 'yolo' }, /"profile" cannot be combined/],
     ['a provider alone', { ...newTask, provider: 'codex' }, /"provider" requires "model"/],

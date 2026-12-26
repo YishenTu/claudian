@@ -1,5 +1,5 @@
 import type { MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
-import { isWeekday, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
+import { isRepeatMinutes, isWeekday, MAX_REPEAT_MINUTES, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
 import {
   type SessionToolName,
   TOOL_CLAUDIAN_CREATE_SESSION,
@@ -119,10 +119,10 @@ export interface SessionToolManageTaskArgs {
   /** Describes the task to the user. */
   readonly title?: string;
   readonly text?: string;
-  /** When it runs: a UTC ISO 8601 time. A repeating task keeps its local time of day, and does not run before its day. */
+  /** When it runs: a UTC ISO 8601 time. A repeating task does not run before its day, and an interval is counted from it. */
   readonly at?: string;
-  /** Empty when it runs once. */
-  readonly repeatDays?: readonly Weekday[];
+  /** Null when it runs once. Days keep the local time of day. */
+  readonly repeat?: { readonly days: readonly Weekday[] } | { readonly everyMinutes: number } | null;
   /** The session it continues. Otherwise it starts a new one, which the remaining options describe. */
   readonly sessionId?: string;
   readonly profile?: string;
@@ -143,7 +143,9 @@ export type SessionToolTask = {
   readonly state: 'active' | 'paused';
   /** Its next run, or for a paused one when that would be. */
   readonly at: string;
+  /** At most one of these. */
   readonly repeatDays?: string;
+  readonly repeatMinutes?: number;
 } & ({ readonly sessionId: string } | {
   readonly projectId?: string;
   /** Null when it was deleted. */
@@ -304,8 +306,9 @@ const MANAGE_TASK_PROPERTIES = {
   taskId: { type: 'string', description: `Task to change, from ${TOOL_CLAUDIAN_LIST_TASKS}. Omit to create one, which needs title, text and at.` },
   title: { type: 'string', description: 'Short description for the user\'s Scheduled list. It is never sent.' },
   text: { type: 'string', description: 'Self-contained prompt to send. It arrives as the user\'s own, and its recipient cannot see this conversation.' },
-  at: { type: 'string', description: `When to run, or for a repeating task its time of day, to the minute, and the first day it may run: ${SEND_TIME_HINT}` },
-  repeatDays: { type: 'string', description: `Weekdays to repeat on, comma-separated, such as "mon,wed,fri", or "${WEEKDAYS.join(',')}" for every day. "none" makes a repeating task run once.` },
+  at: { type: 'string', description: `When to run. For a task that repeats on weekdays, its time of day, to the minute, and the first day it may run; for one that repeats at an interval, its next run: ${SEND_TIME_HINT}` },
+  repeatDays: { type: 'string', description: `Weekdays to repeat on, comma-separated, such as "mon,wed,fri", or "${WEEKDAYS.join(',')}" for every day. "none" makes a repeating task run once. Cannot be combined with repeatMinutes.` },
+  repeatMinutes: { type: 'integer', description: `Repeat every this many minutes, such as 120 for every 2 hours, day and night, counted from at: a whole number from 1 to ${MAX_REPEAT_MINUTES}. A task repeats either by weekday or at an interval, so this replaces its weekdays and repeatDays replaces this.` },
   sessionId: { type: 'string', description: `Existing session to continue, from ${TOOL_CLAUDIAN_LIST_DESTINATIONS}; self marks this one. A new task without it starts a new session for every run, which the options below describe. Cannot be combined with them.` },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model, reasoning or permissionMode.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
@@ -402,7 +405,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     name: TOOL_CLAUDIAN_LIST_TASKS,
     description: [
       'List the tasks in the user\'s Scheduled list on this device, whoever set them up. Messages sessions send at a set time are not tasks.',
-      `Returns {tasks: [{taskId, title, text, state, at, repeatDays?, …}]} in the fields of ${TOOL_CLAUDIAN_MANAGE_TASK}.`,
+      `Returns {tasks: [{taskId, title, text, state, at, repeatDays? or repeatMinutes?, …}]} in the fields of ${TOOL_CLAUDIAN_MANAGE_TASK}.`,
       'at is the next run in UTC; for a paused task, when it would run next. A task has sessionId when it continues a session, and otherwise profile (null when it was deleted) or provider and model options.',
     ].join(' '),
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -410,7 +413,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_MANAGE_TASK,
     description: [
-      'Create, change, pause, resume or delete a task in the user\'s Scheduled list: a prompt sent for the user at a set time, once or on chosen weekdays.',
+      'Create, change, pause, resume or delete a task in the user\'s Scheduled list: a prompt sent for the user at a set time, once, on chosen weekdays or at an interval.',
       `Use it whenever the user asks for something at a set time or repeatedly, such as "summarize yesterday's notes every morning" or "in an hour, sort my inbox note". For a wait you decided on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
       'With taskId, only the given fields change, with three exceptions: options for a new session make a task that continues a session start new ones instead; another provider brings the user\'s own reasoning and permission mode for it, unless given; and provider, model, reasoning or permissionMode take a task off its profile, whose prompt no longer applies.',
       'The result is the task as it is now, or {taskId, title, state: "deleted"}.',
@@ -570,7 +573,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
 const TASK_STATES = ['active', 'paused', 'deleted'] as const;
 
 function decodeManageTask(record: Record<string, unknown>): SessionToolCallDecodeResult {
-  const fields: { -readonly [K in Exclude<keyof SessionToolManageTaskArgs, 'at' | 'repeatDays' | 'state'>]?: string } = {};
+  const fields: { -readonly [K in Exclude<keyof SessionToolManageTaskArgs, 'at' | 'repeat' | 'state'>]?: string } = {};
   const given = Object.keys(record).filter(key => record[key] !== undefined && record[key] !== null);
   for (const key of ['taskId', 'title', 'text', 'sessionId', 'profile', 'provider', 'model', 'reasoning', 'permissionMode', 'projectId'] as const) {
     if (!given.includes(key)) continue;
@@ -596,16 +599,24 @@ function decodeManageTask(record: Record<string, unknown>): SessionToolCallDecod
   if (conflict) return { ok: false, error: conflict };
   const time = given.includes('at') ? decodeSendTime(record.at) : undefined;
   if (time && 'error' in time) return { ok: false, error: time.error };
-  const days = given.includes('repeatDays') ? decodeRepeatDays(record.repeatDays) : undefined;
-  if (days && 'error' in days) return { ok: false, error: days.error };
+  if (given.includes('repeatDays') && given.includes('repeatMinutes')) return { ok: false, error: '"repeatDays" cannot be combined with "repeatMinutes".' };
+  const repeat = given.includes('repeatDays') ? decodeRepeatDays(record.repeatDays)
+    : given.includes('repeatMinutes') ? decodeRepeatMinutes(record.repeatMinutes) : undefined;
+  if (repeat && 'error' in repeat) return { ok: false, error: repeat.error };
   return { ok: true, call: { tool: TOOL_CLAUDIAN_MANAGE_TASK, args: {
-    ...fields, ...(fields.projectId === 'none' ? { projectId: null } : {}), ...time, ...days, ...(state ? { state } : {}),
+    ...fields, ...(fields.projectId === 'none' ? { projectId: null } : {}), ...time, ...repeat, ...(state ? { state } : {}),
   } } };
 }
 
-function decodeRepeatDays(value: unknown): { repeatDays: Weekday[] } | { error: string } {
+type DecodedRepeat = Required<Pick<SessionToolManageTaskArgs, 'repeat'>> | { error: string };
+
+function decodeRepeatMinutes(value: unknown): DecodedRepeat {
+  return isRepeatMinutes(value) ? { repeat: { everyMinutes: value } } : { error: `"repeatMinutes" must be a whole number from 1 to ${MAX_REPEAT_MINUTES}.` };
+}
+
+function decodeRepeatDays(value: unknown): DecodedRepeat {
   const days = typeof value === 'string' ? value.split(',').map(day => day.trim().toLowerCase()) : [];
-  if (days.length === 1 && days[0] === 'none') return { repeatDays: [] };
-  if (days.length && days.every(isWeekday)) return { repeatDays: [...new Set(days)] };
+  if (days.length === 1 && days[0] === 'none') return { repeat: null };
+  if (days.length && days.every(isWeekday)) return { repeat: { days: [...new Set(days)] } };
   return { error: `"repeatDays" must be a comma-separated list of ${WEEKDAYS.join(', ')}, or "none".` };
 }

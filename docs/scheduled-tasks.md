@@ -1,6 +1,6 @@
 # Scheduled tasks
 
-A scheduled task is a prompt that Claudian sends for you at a set time, once or on chosen weekdays. It goes to a new session or continues an existing one. You can write tasks yourself or ask an agent to set them up.
+A scheduled task is a prompt that Claudian sends for you at a set time, once or again and again. It goes to a new session or continues an existing one. You can write tasks yourself or ask an agent to set them up.
 
 Tasks run only while Obsidian is open, on the device where they were scheduled.
 
@@ -24,7 +24,7 @@ Click **+** in the list and fill in the letter.
 | Model | For a new session: a [profile](profiles.md), or a model with its effort. |
 | Permission mode | For a new session, beside the model. In a mode that asks, the task can wait for your approval, so pick one that suits a task that runs while you are away. |
 | Project | For a new session. Shown when you have [projects](projects.md). |
-| Send | The day and time. Pick **Repeat** for a time on one or more weekdays. |
+| Send | The day and time to send it **Once**. Pick **Interval** or **Daily** to [repeat](#repeating) it. |
 
 The prompt arrives as if you had typed it at that time. If the session is busy, it waits for its turn like any other message.
 
@@ -32,18 +32,22 @@ A new session uses the model, effort and permission mode saved with the task, so
 
 ### Repeating
 
-To an existing session, a repeating task continues that conversation each time. Otherwise, every run starts a new session. The list shows the task on the day of its next run, with a repeat symbol.
+- **Interval** runs every so many minutes or hours, day and night. Click the unit to change it. The time you set is the next run, and the others are counted from it.
+- **Daily** runs at one time on every day of the week. Take days off to run only on some, such as weekdays or every Monday.
+
+To an existing session, a repeating task continues that conversation each time. Otherwise, every run starts a new session, which adds up quickly at a short interval. If a run takes longer than the time to the next one, the next prompt waits in the same session, or starts another new one. Only one waits: further runs are skipped until it is sent. The list shows the task on the day of its next run, with a repeat symbol.
 
 ## When a task does not run
 
 | What happened | One-time task | Repeating task |
 |---|---|---|
 | Obsidian was closed or the computer was asleep | Removed, with a notice | This run is skipped, without a notice |
+| Its session is busy, and the same prompt already waits there | Waits as well | This run is skipped, without a notice |
 | Its session is archived or deleted, or its profile, model or project is no longer available | Removed, with a notice | This run is skipped, with a notice |
 
 A repeating task always tries again at its next time. A task can still go out up to 10 minutes late, for example after a restart.
 
-After you travel to another time zone, the next run of a repeating task can come at the old local time. Later runs follow the new one.
+After you travel to another time zone, the next run of a daily task can come at the old local time. Later runs follow the new one. Tasks at an interval keep their distance.
 
 ## Letting an agent manage tasks
 
@@ -55,14 +59,15 @@ When you ask for a time or a repetition, the agent should create a task. When it
 
 ### The tools
 
-`claudian_list_tasks` returns each task's id, title, prompt, state, next run in UTC and repeat days, with the session it continues or the options its new sessions start with.
+`claudian_list_tasks` returns each task's id, title, prompt, state, next run in UTC and repeat days or interval, with the session it continues or the options its new sessions start with.
 
 `claudian_manage_task` creates a task from a `title`, a `text` and an `at`. With a `taskId`, it changes only the fields it is given, with the exceptions below. The result is the task as it is now.
 
 | Field | Meaning |
 |---|---|
-| `at` | A future date and time such as `2030-01-31T09:00`, in local time unless it has an offset. A repeating task keeps its local time of day, to the minute, and does not run before that day. |
+| `at` | A future date and time such as `2030-01-31T09:00`, in local time unless it has an offset. A task that repeats on weekdays keeps its local time of day, to the minute, and does not run before that day. One that repeats at an interval runs next at this time. |
 | `repeatDays` | Weekdays such as `mon,wed,fri`. `none` makes a repeating task run once. |
+| `repeatMinutes` | Every this many minutes, such as `120` for every 2 hours, counted from `at`: a whole number from 1 to 525600. It takes the place of `repeatDays`, and the other way round. |
 | `sessionId` | The session to continue, which can be the agent's own. A new task without it starts a new session for every run. |
 | `profile`, or `provider`, `model`, `reasoning` and `permissionMode` | What a new session starts with. Without a choice, a new task uses your defaults. |
 | `projectId` | The project a new session joins, or `none`. A new task defaults to the agent's own project. |

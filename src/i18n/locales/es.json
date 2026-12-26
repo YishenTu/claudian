@@ -689,6 +689,24 @@
       "tomorrowDate": "Mañana, {date}",
       "when": "{day} a las {time}",
       "once": "Una vez",
+      "interval": "Intervalo",
+      "daily": "A diario",
+      "everyHour": "Cada hora",
+      "everyHours": {
+        "one": "Cada {count} hora",
+        "few": "Cada {count} horas",
+        "other": "Cada {count} horas"
+      },
+      "everyMinute": "Cada minuto",
+      "everyMinutes": {
+        "one": "Cada {count} minuto",
+        "few": "Cada {count} minutos",
+        "other": "Cada {count} minutos"
+      },
+      "timeBetween": "Tiempo entre ejecuciones",
+      "shorterInterval": "Intervalo más corto",
+      "longerInterval": "Intervalo más largo",
+      "changeUnit": "{unit}, cambiar unidad",
       "repeat": "Repetir",
       "everyDay": "Todos los días",
       "weekdays": "De lunes a viernes",

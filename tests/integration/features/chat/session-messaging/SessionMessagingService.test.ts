@@ -2107,10 +2107,71 @@ describe('repeating tasks', () => {
     expect(Notice).not.toHaveBeenCalled();
   });
 
+  it('runs at an interval, day and night, and keeps its rhythm after a run it missed', async () => {
+    const h = await setup();
+    const first = onDay(0, 13);
+    // By the clock, a run can shift by an hour overnight when daylight saving changes.
+    const hoursLater = (hours: number) => new Date(Date.parse(first) + hours * 3_600_000).toISOString();
+    await h.service.scheduledPrompts.save({ ...daily, repeat: { everyMinutes: 300, start: first } });
+    await sendUntil(h, first);
+    expect(runs(h)).toEqual([hoursLater(5)]);
+    // The computer sleeps through two runs and wakes well after the second.
+    vi.setSystemTime(hoursLater(12));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runs(h)).toEqual([hoursLater(15)]);
+    expect(prompts(h)).toEqual(['Review today']);
+    await sendUntil(h, hoursLater(15));
+    expect(prompts(h)).toEqual(['Review today', 'Review today']);
+  });
+
+  it('skips a run while the one before still waits for a busy session', async () => {
+    const h = await setup();
+    const minutesLater = (minutes: number) => new Date(Date.parse(onDay(0, 13)) + minutes * 60_000).toISOString();
+    const repeat = { everyMinutes: 10, start: minutesLater(0) };
+    await h.service.scheduledPrompts.save({ ...daily, repeat });
+    await h.service.scheduledPrompts.save({ ...daily, title: 'Inbox', text: 'Sort my inbox', repeat });
+    const first = h.backend.nextRequest(() => true);
+    await until(minutesLater(0));
+    await first;
+    // The first run keeps the session busy past the next four of each task.
+    await until(minutesLater(45));
+    expect(h.host.storage.mailbox.load('recipient').map(({ message }) => message.text)).toEqual(['Sort my inbox', 'Review today']);
+    expect(runs(h)).toEqual([minutesLater(50), minutesLater(50)]);
+    for (let waiting = 0; waiting < 2; waiting++) {
+      const next = h.backend.nextRequest(() => true);
+      h.backend.latest.complete();
+      await next;
+    }
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    expect(prompts(h)).toEqual(['Review today', 'Sort my inbox', 'Review today']);
+    h.service.scheduledPrompts.remove(h.service.scheduledPrompts.list().find(({ title }) => title === 'Inbox')!.id);
+    await sendUntil(h, minutesLater(50));
+    expect(prompts(h)).toHaveLength(4);
+    expect(Notice).not.toHaveBeenCalled();
+  });
+
+  it('sends the run that still waits from before a restart once its session can be found, and reports it until then', async () => {
+    const h = await setup();
+    await h.service.scheduledPrompts.save(daily);
+    h.host.storage.mailbox.save({ id: 'waiting', recipientId: 'recipient', rank: 1, message: { sender: { kind: 'user' }, text: 'Review today' } });
+    const lookup = vi.spyOn(h.host, 'getConversationSummary').mockReturnValue(null);
+    await h.service.resumeDelivery();
+    await until(onDay(0, 13));
+    expect(Notice).toHaveBeenCalledTimes(1);
+    expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Daily review” could not be sent.'));
+
+    lookup.mockRestore();
+    await sendUntil(h, onDay(1, 13));
+    expect(prompts(h)).toEqual(['Review today']);
+    expect(h.host.storage.mailbox.recipientIds).toEqual([]);
+    expect(runs(h)).toEqual([onDay(2, 13)]);
+  });
+
   it('starts a new session each time when an agent sets it up, first on a day it repeats on', async () => {
     const h = await setup();
     const tomorrow = WEEKDAYS[new Date(onDay(1, 13)).getDay()];
-    expect(await h.binding.port.manageTask({ title: 'Digest', text: 'Sum up my notes', at: onDay(0, 13), repeatDays: [tomorrow] }, signal()))
+    expect(await h.binding.port.manageTask({ title: 'Digest', text: 'Sum up my notes', at: onDay(0, 13), repeat: { days: [tomorrow] } }, signal()))
       .toMatchObject({ state: 'active', at: onDay(1, 13), repeatDays: tomorrow });
     await sendUntil(h, onDay(1, 13), 'created');
     const second = h.backend.nextRequest(() => true);
@@ -2127,7 +2188,7 @@ describe('repeating tasks', () => {
   it('keeps the first day an agent chose when the task is changed or paused before it', async () => {
     const h = await setup();
     const { scheduledPrompts } = h.service;
-    expect(await h.binding.port.manageTask({ title: 'Report', text: 'Write the report', at: onDay(14, 13), repeatDays: WEEKDAYS }, signal()))
+    expect(await h.binding.port.manageTask({ title: 'Report', text: 'Write the report', at: onDay(14, 13), repeat: { days: WEEKDAYS } }, signal()))
       .toMatchObject({ state: 'active', at: onDay(14, 13) });
     const [{ id, repeat }] = scheduledPrompts.list();
     scheduledPrompts.setPaused(id, true);
@@ -2297,8 +2358,13 @@ describe('tasks an agent manages', () => {
     expect(await manage({ taskId, title: 'Digest', repeatDays: `${weekday(1)},${weekday(3)}` })).toEqual({ ...expected, repeatDays: `${weekday(1)},${weekday(3)}` });
     expect(await manage({ taskId, at: onDay(2, 7) })).toMatchObject({ at: onDay(3, 7), repeatDays: `${weekday(1)},${weekday(3)}` });
     expect(await manage({ taskId, repeatDays: weekday(4) })).toMatchObject({ at: onDay(4, 7), repeatDays: weekday(4) });
+    // An interval takes the place of days, from the run that was next.
+    expect(await manage({ taskId, repeatMinutes: 90 })).toEqual({ ...expected, at: onDay(4, 7), repeatMinutes: 90 });
+    expect(await manage({ taskId, title: 'Digest' })).toEqual({ ...expected, at: onDay(4, 7), repeatMinutes: 90 });
+    expect(await manage({ taskId, at: onDay(5, 8) })).toEqual({ ...expected, at: onDay(5, 8), repeatMinutes: 90 });
+    expect(await manage({ taskId, repeatDays: weekday(6) })).toEqual({ ...expected, at: onDay(6, 8), repeatDays: weekday(6) });
     const once = await manage({ taskId, repeatDays: 'none' });
-    expect(once).toEqual({ ...expected, at: onDay(4, 7) });
+    expect(once).toEqual({ ...expected, at: onDay(6, 8) });
     expect(await list()).toEqual([once]);
   });
 

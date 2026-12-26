@@ -182,6 +182,7 @@ it('shows a managed task as it is now, whether it starts or continues a session'
     h.renderer.renderMessages([assistant([
       call('new', { title: 'Morning digest', text: MESSAGE, at: 'as the agent wrote it', profile: 'reviewer' }, { ...task, state: 'active', profile: 'Reviewer' }),
       call('repeat', { taskId: 'task', repeatDays: 'mon,wed', permissionMode: 'yolo' }, { ...task, state: 'active', repeatDays: 'mon,wed', model: 'sonnet', permissionMode: 'yolo' }),
+      call('interval', { taskId: 'task', repeatMinutes: 360 }, { ...task, state: 'active', repeatMinutes: 360, sessionId: RECIPIENT }),
       call('change', { taskId: 'task', state: 'paused' }, { ...task, state: 'paused', repeatDays: 'mon', sessionId: RECIPIENT }),
       call('delete', { taskId: 'task', state: 'deleted' }, { taskId: 'task', title: 'Morning digest', state: 'deleted' }),
     ])], () => '');
@@ -191,11 +192,12 @@ it('shows a managed task as it is now, whether it starts or continues a session'
     expect(value(created, 'Recipient')).toBe('New session');
     expect(value(created, 'Send at')).toBe(at.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }));
     expect(value(created, 'Profile')).toBe('Reviewer');
-    const [repeating, paused] = within(h.messagesEl).getAllByRole('button', { name: /Update task/ }).map(header => {
+    const [repeating, interval, paused] = within(h.messagesEl).getAllByRole('button', { name: /Update task/ }).map(header => {
       fireEvent.click(header);
       return header.closest<HTMLElement>('.claudian-tool-call')!;
     });
     expect(value(repeating, 'Repeat')).toBe('Mon and Wed');
+    expect(value(interval, 'Repeat')).toBe('Every 6 hours');
     expect(value(repeating, 'Permission mode')).toBe('yolo');
     expect(value(paused, 'Send at')).toBe('Paused');
     expect(within(paused).getByRole('button', { name: 'hi' })).toBeTruthy();

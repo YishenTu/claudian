@@ -1,5 +1,5 @@
 import { type NewSessionRecipient, newSessionSetup } from '@/core/messaging/MailboxFile';
-import { dayOf, nextRun, timeOfDay } from '@/core/messaging/RepeatRule';
+import { dayOf, nextRun, type RepeatRule, timeOfDay } from '@/core/messaging/RepeatRule';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -12,7 +12,7 @@ import { resolveNewSessionOptions } from '@/features/chat/session-messaging/sess
 export function describeTask(host: ChatFeatureHost, task: ListedTask): SessionToolTask {
   const base = {
     taskId: task.id, title: task.title, text: task.message.text, state: task.at === null ? 'paused' as const : 'active' as const,
-    at: taskTime(task), ...(task.repeat ? { repeatDays: task.repeat.days.join(',') } : {}),
+    at: taskTime(task), ...(task.repeat && describeRepeat(task.repeat)),
   };
   if ('recipientId' in task) return { ...base, sessionId: task.recipientId };
   const { newSession } = task;
@@ -30,17 +30,26 @@ export function draftTask(
   return { title, text, ...resolveTime(args, task), ...resolveRecipient(host, args, task, callerProjectId) };
 }
 
+function describeRepeat(rule: RepeatRule) {
+  return 'days' in rule ? { repeatDays: rule.days.join(',') } : { repeatMinutes: rule.everyMinutes };
+}
+
 /** When a task runs next, or would if it were not paused. */
 function taskTime(task: ListedTask): string { return task.at ?? nextRun(task.repeat).toISOString(); }
 
 function resolveTime(args: SessionToolManageTaskArgs, task: ListedTask | undefined) {
-  const days = args.repeatDays ?? task?.repeat?.days ?? [];
-  // Other days alone keep the time and the first day.
-  if (days.length && args.at === undefined && task?.repeat) return { repeat: { ...task.repeat, days } };
   const at = args.at ?? (task && taskTime(task));
   if (at === undefined) throw new Error('A new task needs "at".');
+  const saved = task?.repeat;
+  const repeat = args.repeat === undefined ? saved : args.repeat;
+  if (!repeat) return { at };
+  // Counted from the run that is next, so another interval does not move it.
+  if ('everyMinutes' in repeat) return { repeat: { everyMinutes: repeat.everyMinutes, start: at } };
+  const { days } = repeat;
+  // Other days alone keep the time and the first day.
+  if (args.at === undefined && saved && 'days' in saved) return { repeat: { ...saved, days } };
   const start = new Date(at);
-  return days.length ? { repeat: { days, time: timeOfDay(start), from: dayOf(start) } } : { at };
+  return { repeat: { days, time: timeOfDay(start), from: dayOf(start) } };
 }
 
 function resolveRecipient(

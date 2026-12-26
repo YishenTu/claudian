@@ -689,6 +689,24 @@
       "tomorrowDate": "내일, {date}",
       "when": "{day} {time}",
       "once": "한 번",
+      "interval": "간격",
+      "daily": "매일",
+      "everyHour": "매시간",
+      "everyHours": {
+        "one": "{count}시간마다",
+        "few": "{count}시간마다",
+        "other": "{count}시간마다"
+      },
+      "everyMinute": "매분",
+      "everyMinutes": {
+        "one": "{count}분마다",
+        "few": "{count}분마다",
+        "other": "{count}분마다"
+      },
+      "timeBetween": "실행 간격",
+      "shorterInterval": "간격 줄이기",
+      "longerInterval": "간격 늘리기",
+      "changeUnit": "{unit}, 단위 변경",
       "repeat": "반복",
       "everyDay": "매일",
       "weekdays": "평일",

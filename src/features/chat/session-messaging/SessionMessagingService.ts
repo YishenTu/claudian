@@ -284,26 +284,37 @@ export class SessionMessagingService {
     return project?.isArchived ? undefined : project?.id;
   }
 
-  /** Sends a due message or skips a missed one, then plans the run that follows it. */
+  /** Sends a due message or skips it, then plans the run that follows it. */
   private async sendTimed(timed: TimedMessage, signal: AbortSignal): Promise<void> {
     const isRun = timed.taskId !== undefined;
-    let after: Date | undefined;
-    if (isMissed(timed)) {
-      // The run after a missed one may itself be due and not yet too late.
-      after = missedBefore();
-      // A repeating task only skips this run, so it needs no notice.
-      if (isRun) this.deps.getHost().storage.mailbox.remove([timed.id]);
-      else this.dropTimed(timed, 'chat.scheduled.skipped');
-    } else await this.deliverTimed(timed, signal);
+    const missed = isMissed(timed);
+    // The run after a missed one may itself be due and not yet too late.
+    const after = missed ? missedBefore() : undefined;
+    // A repeating task only skips this run, so it needs no notice.
+    if (isRun && missed) this.deps.getHost().storage.mailbox.remove([timed.id]);
+    else if (missed) this.dropTimed(timed, 'chat.scheduled.skipped');
+    else await this.deliverTimed(timed, signal);
     // After shutdown the message may still be saved, so the next launch plans what follows it.
     if (isRun && !signal.aborted) this.tasks.planMissingRuns(after);
+  }
+
+  /** A busy session needs the same prompt only once, so runs at a short interval do not pile up in its queue. */
+  private isAlreadyWaiting(timed: Extract<TimedMessage, { recipientId: string }>): boolean {
+    return timed.taskId !== undefined && this.deps.getHost().storage.mailbox.load(timed.recipientId)
+      .some(({ message }) => message.sender.kind === 'user' && message.text === timed.message.text);
   }
 
   private async deliverTimed(timed: TimedMessage, signal: AbortSignal): Promise<void> {
     const { id: savedId, message } = timed;
     try {
-      if ('recipientId' in timed) await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
-      else {
+      if ('recipientId' in timed) {
+        if (this.isAlreadyWaiting(timed)) {
+          // Its queue may not have started since the launch, which would hold back every later run too.
+          const mailbox = await this.ensureRecipient(await this.resolveRecipient(timed.recipientId, signal), signal);
+          this.deps.getHost().storage.mailbox.remove([savedId]);
+          mailbox.wake();
+        } else await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
+      } else {
         await this.startSession({
           sender: message.sender, options: { ...timed.newSession, text: message.text }, requireProject: true, savedId,
           permissionMode: 'permissionMode' in timed.newSession ? timed.newSession.permissionMode : undefined,

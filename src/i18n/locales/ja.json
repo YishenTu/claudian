@@ -689,6 +689,24 @@
       "tomorrowDate": "明日、{date}",
       "when": "{day} {time}",
       "once": "1 回",
+      "interval": "間隔",
+      "daily": "毎日",
+      "everyHour": "1 時間ごと",
+      "everyHours": {
+        "one": "{count} 時間ごと",
+        "few": "{count} 時間ごと",
+        "other": "{count} 時間ごと"
+      },
+      "everyMinute": "1 分ごと",
+      "everyMinutes": {
+        "one": "{count} 分ごと",
+        "few": "{count} 分ごと",
+        "other": "{count} 分ごと"
+      },
+      "timeBetween": "実行の間隔",
+      "shorterInterval": "間隔を短くする",
+      "longerInterval": "間隔を長くする",
+      "changeUnit": "{unit}、単位を変更",
       "repeat": "繰り返し",
       "everyDay": "毎日",
       "weekdays": "平日",
