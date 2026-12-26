@@ -19,7 +19,7 @@ import {
 } from '@/features/agent-skills/AgentSkillRepository';
 import { AgentSkillSettings } from '@/features/agent-skills/AgentSkillSettings';
 import { ClaudeCommandRepository } from '@/features/agent-skills/ClaudeCommandRepository';
-import { t } from '@/i18n/i18n';
+import { setLocale, t } from '@/i18n/i18n';
 
 vi.mock('node:fs/promises', async () => {
   const actual = (await vi.importActual<typeof fs>('node:fs/promises'));
@@ -125,21 +125,76 @@ describe('AgentSkillSettings', () => {
     expect((await repository.list()).skills.map(skill => skill.name)).toEqual(['shared-skill']);
   });
 
-  it('keeps invalid input open with a validation notice', async () => {
+  it.each([
+    ['name', 'Shared_Skill', /lowercase/],
+    ['description', '  ', /description is required/],
+    ['instructions', '', /Instructions are required/],
+  ] as const)('explains an invalid %s beside the field until it is edited', async (field, value, message) => {
     const { repository } = await setup();
+    const dialog = await openAdd();
+    fill(dialog);
+    const input = within(dialog).getByRole('textbox', { name: t(`settings.agentSkills.modal.${field}`) });
+    fireEvent.input(input, { target: { value } });
+    save(dialog);
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toMatch(message);
+    expect(alert.previousElementSibling).toBe(input);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(input);
+    expect((await axe(dialog)).violations).toEqual([]);
+    expect(Notice).not.toHaveBeenCalled();
+    fireEvent.input(input, { target: { value: 'fixed' } });
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await repository.list()).skills).toHaveLength(1);
+  });
+
+  it('explains an invalid field in the language of the interface', async () => {
+    await setup();
+    setLocale('de');
+    onTestFinished(() => { setLocale('en'); });
     const dialog = await openAdd();
     fill(dialog, 'Shared_Skill');
     save(dialog);
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('lowercase')));
-    expect(screen.getByRole('dialog')).toBe(dialog);
-    expect((await repository.list()).skills).toEqual([]);
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Der Name darf nur Kleinbuchstaben und Zahlen enthalten, getrennt durch einzelne Bindestriche');
+  });
+
+  it('shows the file a name saves to and keeps the description on one line', async () => {
+    const { repository } = await setup();
+    const dialog = await openAdd();
+    fill(dialog, 'meeting-notes');
+    expect(within(dialog).getByText('.agents/skills/meeting-notes')).toBeTruthy();
+    expect(within(dialog).getByText('SKILL.md')).toBeTruthy();
+    const description = within(dialog).getByRole('textbox', { name: t('settings.agentSkills.modal.description') });
+    expect(fireEvent.keyDown(description, { key: 'Enter' })).toBe(false);
+    expect(fireEvent.keyDown(description, { key: 'Enter', isComposing: true })).toBe(true);
+    fireEvent.input(description, { target: { value: 'Turns a transcript\n  into notes' } });
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await repository.list()).skills[0].description).toBe('Turns a transcript into notes');
+  });
+
+  it('reports a taken name in a notice when the editor was closed before the save failed', async () => {
+    const { coordinator, repository } = await setup();
+    await repository.create({ name: 'shared-skill', description: 'Existing', instructions: 'Original' });
+    const create = coordinator.create.bind(coordinator);
+    let resume!: () => void;
+    const gate = new Promise<void>(resolve => { resume = resolve; });
+    vi.spyOn(coordinator, 'create').mockImplementationOnce(async input => { await gate; return create(input); });
+    const dialog = await openAdd(); fill(dialog); save(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: t('common.cancel') }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    resume();
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith('A skill named "shared-skill" already exists.'));
   });
 
   it('preserves the draft if a loaded skill changes elsewhere', async () => {
     const { repository, settings } = await setup();
     const skill = await repository.create({ name: 'shared-skill', description: 'Shared description', instructions: 'Original' });
     await settings.render();
-    fireEvent.click(screen.getByRole('button', { name: t('common.edit') }));
+    fireEvent.click(screen.getByRole('button', { name: t('settings.agentSkills.edit', { name: 'shared-skill' }) }));
     const dialog = screen.getByRole('dialog');
     fill(dialog);
     await repository.update(skill.name, skill.revision, { ...skill, instructions: 'External change' });
@@ -161,7 +216,7 @@ describe('AgentSkillSettings', () => {
     const { repository } = await setup();
     await repository.create({ name: 'shared-skill', description: 'Existing', instructions: 'Original' });
     const dialog = await openAdd(); fill(dialog); save(dialog);
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith('A skill named "shared-skill" already exists.'));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('A skill named "shared-skill" already exists.');
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect((await repository.list()).skills[0].instructions).toBe('Original');
   });
@@ -378,7 +433,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     await vault.mkdir(CLAUDE_COMMANDS_ROOT);
     const container = document.body.appendChild(document.createElement('main'));
     const settings = new AgentSkillSettings(container, coordinator, vault.app);
-    return { vault, repository, commands, settings };
+    return { vault, container, repository, commands, settings };
   }
 
   function addSkillWithTools(vault: DesktopVault) {
@@ -395,7 +450,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     await addSkillWithTools(vault);
     await settings.render();
 
-    fireEvent.click(screen.getByRole('button', { name: t('common.edit') }));
+    fireEvent.click(screen.getByRole('button', { name: t('settings.agentSkills.edit', { name: 'reviewer' }) }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByText(/will be removed/)).toBeNull();
     save(dialog);
@@ -409,7 +464,7 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     await addSkillWithTools(vault);
     await settings.render();
 
-    fireEvent.click(screen.getByRole('button', { name: t('common.edit') }));
+    fireEvent.click(screen.getByRole('button', { name: t('settings.agentSkills.edit', { name: 'reviewer' }) }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/allowed-tools/)).toBeTruthy();
     expect((await axe(dialog)).violations).toEqual([]);
@@ -430,6 +485,8 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     const dialog = screen.getByRole('dialog');
     const name = within(dialog).getByRole('textbox', { name: t('settings.agentSkills.modal.name') }) as HTMLInputElement;
     expect(name.value).toBe('ops-deploy');
+    expect(within(dialog).getByText('.claude/commands/ops/Deploy.md')).toBeTruthy();
+    expect(within(dialog).getByText('.claude/skills/ops-deploy')).toBeTruthy();
     save(dialog);
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -466,9 +523,51 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     const dialog = screen.getByRole('dialog');
     save(dialog);
 
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith('A skill named "reviewer" already exists.'));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('A skill named "reviewer" already exists.');
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect((await commands.list()).commands.map(command => command.name)).toEqual(['reviewer']);
+  });
+
+  it('opens the editor from anywhere on a skill or command row except its actions', async () => {
+    const { vault, container, settings } = await setupClaude('preserve');
+    await addSkillWithTools(vault);
+    await vault.write(`${CLAUDE_COMMANDS_ROOT}/ship.md`, '---\ndescription: Ships it\n---\nShip\n');
+    await settings.render();
+    expect((await axe(container)).violations).toEqual([]);
+
+    const row = (text: string) => screen.getByText(text).closest<HTMLElement>('.claudian-sp-item')!;
+    for (const [target, name] of [
+      [screen.getByText('Reviews'), 'reviewer'], [row('Reviews'), 'reviewer'],
+      [screen.getByText('Ships it'), 'ship'], [row('Ships it'), 'ship'],
+    ] as const) {
+      fireEvent.click(target);
+      const dialogs = screen.getAllByRole('dialog');
+      expect(dialogs).toHaveLength(1);
+      expect((within(dialogs[0]).getByRole('textbox', { name: t('settings.agentSkills.modal.name') }) as HTMLInputElement).value).toBe(name);
+      fireEvent.click(within(dialogs[0]).getByRole('button', { name: t('common.cancel') }));
+    }
+
+    fireEvent.click(screen.getAllByRole('button', { name: t('common.delete') })[0]);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('shows where a nested command is, and where a new name moves it', async () => {
+    const { vault, commands, settings } = await setupClaude('preserve');
+    await vault.write(`${CLAUDE_COMMANDS_ROOT}/ops/deploy.md`, commandSource);
+    await settings.render();
+    fireEvent.click(screen.getByRole('button', { name: t('settings.agentSkills.edit', { name: '/ops/deploy' }) }));
+    const dialog = screen.getByRole('dialog');
+    const file = () => [within(dialog).queryByText('.claude/commands/ops'), within(dialog).queryByText('deploy.md')].map(Boolean);
+    expect(file()).toEqual([true, true]);
+    const name = within(dialog).getByRole('textbox', { name: t('settings.agentSkills.modal.name') });
+    fireEvent.input(name, { target: { value: 'team/web/ship' } });
+    expect(file()).toEqual([false, false]);
+    expect(within(dialog).getByText('.claude/commands/team/web')).toBeTruthy();
+    expect(within(dialog).getByText('ship.md')).toBeTruthy();
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await commands.list()).commands.map(command => command.filePath)).toEqual(['.claude/commands/team/web/ship.md']);
   });
 
   it('edits a command description without touching its other frontmatter before sync', async () => {
@@ -476,8 +575,13 @@ describe('AgentSkillSettings with Claude commands and frontmatter policies', () 
     await vault.write(`${CLAUDE_COMMANDS_ROOT}/deploy.md`, commandSource);
     await settings.render();
 
-    fireEvent.click(screen.getAllByRole('button', { name: t('common.edit') })[0]);
+    fireEvent.click(screen.getByRole('button', { name: t('settings.agentSkills.edit', { name: '/deploy' }) }));
     const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('deploy.md')).toBeTruthy();
+    const instructions = within(dialog).getByRole('textbox', { name: t('settings.agentSkills.modal.instructions') });
+    fireEvent.focus(instructions);
+    expect(instructions.getAttribute('aria-description')).toBe('Required instructions for this command');
+    expect(within(dialog).getByText('Required instructions for this command')).toBeTruthy();
     fireEvent.input(
       within(dialog).getByRole('textbox', { name: t('settings.agentSkills.modal.description') }),
       { target: { value: 'Ship it' } },

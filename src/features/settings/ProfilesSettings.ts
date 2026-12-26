@@ -48,9 +48,7 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
     const profileId = active?.closest('[data-profile-id]')?.getAttribute('data-profile-id');
     sorter.beginRender();
     container.empty();
-    const header = container.createDiv({ cls: 'claudian-sp-header' });
-    header.createDiv({ cls: 'claudian-profile-help', text: t('settings.profiles.help') });
-    action(header, 'plus', t('settings.profiles.add'), () => new ProfileEditor(host, undefined, render).open());
+    container.createDiv({ cls: 'claudian-profile-help', text: t('settings.profiles.help') });
     const list = container.createDiv({ cls: 'claudian-profile-list' });
     const models = profileModels(host.settings);
     for (const profile of host.profiles.list()) {
@@ -99,6 +97,10 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
         render();
       });
     }
+    const add = list.createEl('button', { cls: 'claudian-profile-add', attr: { type: 'button' } });
+    setIcon(add.createSpan({ attr: { 'aria-hidden': 'true' } }), 'plus');
+    add.createSpan({ text: t('settings.profiles.add') });
+    add.addEventListener('click', () => new ProfileEditor(host, undefined, render).open());
     if (!label || !profileId) return;
     [...container.querySelectorAll<HTMLElement>('[data-profile-id] button')].find(button => (
       button.getAttribute('aria-label') === label

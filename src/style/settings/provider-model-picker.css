@@ -1,7 +1,7 @@
 /* Provider model picker: the models in use, then every model there is. */
 
 /* The list follows its description without a rule between them. */
-.claudian-settings .claudian-settings-page .setting-item.claudian-provider-model-picker-setting:not(.setting-item-heading) {
+.claudian-settings .claudian-settings-tab-content .setting-item.claudian-provider-model-picker-setting:not(.setting-item-heading) {
   border-bottom: 0;
 }
 

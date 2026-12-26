@@ -1033,8 +1033,9 @@ it('distinguishes upstreams in profile details and editor options without repeat
     const dialog = within(document.body).getByRole('dialog', { name: 'Add profile' });
     const model = within(dialog).getByRole('combobox', { name: 'Model' });
     try {
-      for (const label of ['Anthropic/Sonnet', 'OpenRouter/Sonnet', 'OpenAI Mini']) {
-        expect(within(model).getByRole('option', { name: `OpenCode · ${label}` })).toBeDefined();
+      const group = within(model).getByRole('group', { name: 'OpenCode' });
+      for (const name of ['Anthropic/Sonnet', 'OpenRouter/Sonnet', 'OpenAI Mini']) {
+        expect(within(group).getByRole('option', { name })).toBeDefined();
       }
       expect((await axe(dialog)).violations).toEqual([]);
     } finally {

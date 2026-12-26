@@ -38,7 +38,7 @@ describe('validateAgentSkill', () => {
       name: 'portable-skill',
       description: 'Portable skill',
       instructions: '\n\t ',
-    })).toThrow('instructions');
+    })).toThrow('Instructions');
   });
 
   it('accepts trimmed boundary values', () => {

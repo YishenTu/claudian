@@ -18,7 +18,7 @@ describe('Settings styles', () => {
     expect(suppressed).toEqual(expect.arrayContaining([
       '.claudian-settings',
       '.claudian-skill-sync-modal',
-      '.claudian-agent-skill-modal',
+      '.claudian-editor-modal',
       '.claudian-env-snippet-modal',
     ]));
   });

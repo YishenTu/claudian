@@ -118,7 +118,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     const tabButtons = new Map<SettingsTabId, HTMLButtonElement>();
     const tabContents = new Map<SettingsTabId, HTMLDivElement>();
     const providersContent = containerEl.createDiv({
-      cls: `claudian-settings-tab-content claudian-settings-page${this.activeTab === 'providers' ? ' claudian-settings-tab-content--active' : ''}`,
+      cls: `claudian-settings-tab-content${this.activeTab === 'providers' ? ' claudian-settings-tab-content--active' : ''}`,
     });
     tabContents.set('providers', providersContent);
     const showProvider = (selected: ProviderId | null): void => {
@@ -221,7 +221,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     for (const id of tabIds.filter(id => id !== 'providers')) {
       const content = containerEl.createDiv({
-        cls: `claudian-settings-tab-content claudian-settings-${id}${id === 'general' ? ' claudian-settings-page' : ''}${id === this.activeTab ? ' claudian-settings-tab-content--active' : ''}`,
+        cls: `claudian-settings-tab-content claudian-settings-${id}${id === this.activeTab ? ' claudian-settings-tab-content--active' : ''}`,
       });
       tabContents.set(id, content);
     }

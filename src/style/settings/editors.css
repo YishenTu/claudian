@@ -1,0 +1,325 @@
+/* The profile and skill editors: each looks like what it makes, a chat composer or a note. */
+.modal.claudian-editor-modal {
+  width: min(600px, 95vw);
+  padding: 20px 24px;
+  background: var(--claudian-settings-surface);
+}
+
+.claudian-editor-modal > .modal-header {
+  display: none;
+}
+
+/* Reads as text on its surface, and is washed while it is pointed at or edited. */
+.claudian-fields.claudian-fields :is(input[type="text"], textarea).claudian-plain-field:is(*, :hover, :focus, :active) {
+  height: auto;
+  min-height: 0;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+}
+
+.claudian-fields.claudian-fields.claudian-fields input[type="text"].claudian-plain-field:is(:hover, :focus),
+.claudian-fields.claudian-fields.claudian-fields textarea.claudian-plain-field:is(:hover, :focus) {
+  background: var(--claudian-ink-wash);
+}
+
+.claudian-plain-field {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+}
+
+.claudian-editor-error {
+  color: var(--text-error);
+  font-size: var(--font-ui-smaller);
+}
+
+.claudian-editor-error:not(:empty) {
+  padding: 2px 8px;
+}
+
+.claudian-editor-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.claudian-editor-note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.45;
+}
+
+.claudian-editor-footer > .claudian-editor-note {
+  flex: 1;
+}
+
+.modal.claudian-editor-modal button.claudian-editor-button:is(*, :hover, :focus, :focus-visible, :active, :disabled) {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--claudian-ink-wash);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.modal.claudian-editor-modal button.claudian-editor-button.claudian-editor-button--primary:is(*, :hover, :focus, :focus-visible, :active, :disabled) {
+  background: var(--claudian-ink);
+  color: var(--claudian-settings-surface);
+  font-weight: var(--font-semibold);
+}
+
+.modal.claudian-editor-modal button.claudian-editor-button:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.modal.claudian-editor-modal button.claudian-editor-button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.modal.claudian-editor-modal button.claudian-editor-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ── A profile, as the composer it sets up ── */
+
+.claudian-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  margin-inline: 0 28px;
+}
+
+.claudian-profile-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
+  background: var(--claudian-settings-card);
+  box-shadow: inset 0 0 0 1px var(--claudian-ink-line);
+}
+
+.claudian-profile-about {
+  flex: 1;
+  min-width: 0;
+}
+
+.claudian-fields.claudian-fields.claudian-fields input[type="text"].claudian-profile-name:is(*, :hover, :focus, :active) {
+  padding-block: 1px;
+  font-size: 21px;
+  font-weight: var(--font-semibold);
+}
+
+.claudian-fields.claudian-fields.claudian-fields textarea.claudian-profile-description:is(*, :hover, :focus, :active) {
+  max-height: 96px;
+  padding-block: 2px;
+  color: var(--text-muted);
+}
+
+.claudian-profile-composer {
+  margin-bottom: 8px;
+  border: 1px solid var(--claudian-field-border);
+  border-radius: 12px;
+  background: var(--claudian-settings-card);
+}
+
+.claudian-profile-composer:focus-within {
+  border-color: color-mix(in srgb, var(--text-normal) 34%, transparent);
+}
+
+.claudian-fields.claudian-fields.claudian-fields textarea.claudian-profile-prompt:is(*, :hover, :focus, :active) {
+  min-height: 210px;
+  max-height: 42vh;
+  padding: 14px;
+  background: transparent;
+  font-size: var(--font-ui-medium);
+}
+
+.claudian-profile-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+}
+
+.claudian-profile-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-inline: 8px;
+  border-radius: 7px;
+  color: var(--text-muted);
+}
+
+.claudian-profile-picker:hover {
+  background: var(--claudian-ink-wash);
+}
+
+.claudian-profile-picker:focus-within {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-profile-permission {
+  margin-inline-start: auto;
+}
+
+.claudian-profile-picker-icon,
+.claudian-profile-picker-icon svg {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.modal.claudian-profile-modal .claudian-profile-picker select:is(*, :hover, :focus, :focus-visible, :active, :disabled) {
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  field-sizing: content;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: start;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.claudian-profile-picker option {
+  background-color: var(--claudian-settings-surface);
+}
+
+/* ── A skill or command, as the note it is ── */
+
+.modal.claudian-agent-skill-modal {
+  padding-top: 14px;
+  background: var(--claudian-settings-card);
+}
+
+/* Clear of the close button. Grows with a long path, while the tab stays on the page. */
+.claudian-note-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  margin-inline: 12px 24px;
+}
+
+.claudian-note-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  max-width: 60%;
+  height: 32px;
+  padding: 0 16px;
+  overflow: hidden;
+  border-radius: 8px 8px 0 0;
+  background: var(--claudian-settings-surface);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  white-space: nowrap;
+}
+
+.claudian-note-tab svg,
+.claudian-note-key svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+}
+
+.claudian-note-page {
+  padding: 16px 22px 18px;
+  border-radius: 12px;
+  background: var(--claudian-settings-surface);
+}
+
+.claudian-note-folder {
+  align-self: center;
+  min-width: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 16px;
+}
+
+.claudian-note-properties {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 20px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--claudian-ink-line);
+}
+
+.claudian-note-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.claudian-note-value {
+  min-width: 0;
+}
+
+.claudian-fields.claudian-fields.claudian-fields input[type="text"].claudian-note-name:is(*, :hover, :focus, :active) {
+  height: 30px;
+  font-family: var(--font-monospace);
+}
+
+.claudian-fields.claudian-fields.claudian-fields .claudian-note-value textarea:is(*, :hover, :focus, :active) {
+  max-height: 120px;
+}
+
+.claudian-fields.claudian-fields.claudian-fields textarea.claudian-agent-skill-instructions:is(*, :hover, :focus, :active) {
+  min-height: 280px;
+  max-height: 46vh;
+  width: calc(100% + 12px);
+  margin-inline-start: -12px;
+  padding: 4px 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--font-ui-small);
+  line-height: 1.6;
+}
+
+/* The page is the field, so a line in its margin marks the focus. */
+.claudian-fields.claudian-fields.claudian-fields textarea.claudian-agent-skill-instructions:focus {
+  border-inline-start-color: color-mix(in srgb, var(--text-normal) 45%, transparent);
+}
+
+.claudian-agent-skill-warning {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.claudian-agent-skill-warning svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}

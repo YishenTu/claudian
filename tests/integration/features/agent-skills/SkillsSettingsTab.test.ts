@@ -84,7 +84,7 @@ describe('SkillsSettingsTab', () => {
     const container = render();
 
     const claudeTab = await screen.findByRole('button', { name: t('settings.skills.subTabs.claude') });
-    const subTabBar = claudeTab.parentElement!;
+    const subTabBar = claudeTab.closest<HTMLElement>('.claudian-skills-bar')!;
     expect(subTabBar.contains(screen.getByRole('button', { name: t('settings.skills.actions.sync') }))).toBe(true);
     expect(subTabBar.querySelector('.claudian-skills-status-text')).toBeNull();
     const sharedTab = screen.getByRole('button', { name: t('settings.skills.subTabs.shared') });

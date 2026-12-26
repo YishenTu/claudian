@@ -1,29 +1,121 @@
+/* ── Lists of skills and commands ── */
+
+.claudian-skills-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
 .claudian-agent-skills-header {
+  display: flex;
+  align-items: flex-end;
   gap: 12px;
 }
 
 .claudian-agent-skills-help {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  justify-content: center;
   min-width: 0;
+}
+
+/* Scoped to beat Obsidian's settings heading spacing. */
+.claudian-settings .claudian-agent-skills-help .claudian-agent-skills-title {
+  margin: 0;
+  padding: 0;
+  line-height: var(--line-height-tight);
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-agent-skills-help p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.claudian-sp-header-actions,
+.claudian-sp-item-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Icons end at the card's inner edge; their hover area reaches past it. */
+.claudian-sp-header-actions > .claudian-settings-action-btn:last-child,
+.claudian-sp-item-actions > :last-child {
+  margin-inline-end: -7px;
+}
+
+.claudian-sp-list,
+.claudian-sp-empty-state {
+  margin-top: 8px;
+  overflow: clip;
+  border-radius: 10px;
+  background: var(--claudian-settings-card);
+}
+
+.claudian-sp-empty-state {
+  padding: 16px;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
 
-.claudian-agent-skills-help p {
-  margin: 0;
+.claudian-sp-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  cursor: pointer;
 }
 
-.claudian-agent-skills-header .claudian-sp-header-actions {
-  flex-shrink: 0;
+.claudian-sp-item + .claudian-sp-item {
+  border-top: 1px solid var(--claudian-ink-line);
 }
 
-.claudian-fields .claudian-agent-skill-instructions {
-  width: 100%;
-  min-height: 220px;
-  margin-top: 8px;
+.claudian-sp-info {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Reads as plain text; the padding only gives the focus ring room. */
+.setting-item.claudian-settings button.claudian-sp-item-name:is(*, :active) {
+  justify-content: flex-start;
+  max-width: 100%;
+  height: auto;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: inherit;
+  color: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.claudian-sp-item-desc {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+/* Transparent rather than hidden, so the actions stay in the tab order and show when focused. */
+@media (hover: hover) {
+  .claudian-sp-item:hover {
+    background: var(--claudian-ink-wash);
+  }
+
+  .claudian-sp-item:not(:hover) > .claudian-sp-item-actions:not(:focus-within) {
+    opacity: 0;
+  }
 }
 
 .claudian-agent-skill-modal-actions {
@@ -67,10 +159,6 @@
   min-width: 0;
 }
 
-.claudian-agent-skills-diagnostic .claudian-sp-item-actions {
-  flex-shrink: 0;
-}
-
 .claudian-agent-skills-error {
   padding: 12px;
   color: var(--text-error);
@@ -92,15 +180,7 @@
 }
 
 .claudian-agent-skills-commands {
-  margin-top: 16px;
-}
-
-.claudian-agent-skills-commands-title {
-  font-weight: var(--font-semibold);
-}
-
-.claudian-agent-skills-commands .setting-item-description {
-  margin: 4px 0 8px;
+  margin-top: 28px;
 }
 
 .claudian-agent-skill-warning {
@@ -191,30 +271,8 @@
   font-size: var(--font-ui-small);
 }
 
-/* Keeps the next setting's divider from landing on the last box's bottom border. */
 .claudian-skills-tab {
-  margin-bottom: var(--size-4-6);
-}
-
-.claudian-skills-subtabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  margin-bottom: var(--size-4-4);
-  border-bottom: 1px solid var(--background-modifier-border);
-}
-
-.setting-item.claudian-settings button.claudian-skills-subtab {
-  padding: 8px 14px;
-  border-radius: 0;
-  font-size: var(--font-ui-small);
-  cursor: pointer;
-}
-
-.setting-item.claudian-settings button.claudian-skills-subtab[aria-pressed="true"] {
-  box-shadow: inset 0 -2px var(--interactive-accent);
-  color: var(--text-normal);
+  margin-bottom: 28px;
 }
 
 .claudian-skills-synced-dot {
@@ -223,33 +281,4 @@
   margin: 0 6px;
   border-radius: 50%;
   background: var(--claudian-success, var(--color-green));
-}
-
-.claudian-skills-subtabs-actions {
-  margin-inline-start: auto;
-  padding-bottom: 4px;
-}
-
-.claudian-agent-skills-header .claudian-sp-header-actions {
-  align-items: center;
-}
-
-/* Spans the same width as the skill list above it, with a full-width divider. */
-.claudian-settings .setting-item.claudian-skills-hidden-setting {
-  padding-inline: 0;
-  padding-top: var(--size-4-4);
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-.claudian-settings .setting-item.claudian-skills-hidden-setting::before {
-  content: none;
-}
-
-/* Scoped to beat Obsidian's settings heading margins, which pushed the title off center. */
-.claudian-settings .claudian-agent-skills-header .claudian-agent-skills-title {
-  margin: 0;
-  line-height: var(--line-height-tight);
-  color: var(--text-normal);
-  font-size: var(--font-ui-medium);
-  font-weight: var(--font-semibold);
 }

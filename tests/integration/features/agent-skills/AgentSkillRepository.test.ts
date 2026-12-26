@@ -503,7 +503,7 @@ describe('AgentSkillRepository', () => {
         '---\nname: example\ndescription: Example\n--- \t',
         '',
         [],
-        [[`${AGENT_SKILLS_ROOT}/example`, 'Skill instructions are required', 'example']],
+        [[`${AGENT_SKILLS_ROOT}/example`, 'Instructions are required', 'example']],
       ],
     ])('reads skills through a padded closing delimiter (%s)', async (
       _label,
