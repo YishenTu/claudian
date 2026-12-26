@@ -40,7 +40,7 @@
 .claudian-scheduled-item .claudian-scheduled-open:is(:hover, :focus, :focus-visible, :active) {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr);
-  column-gap: 10px;
+  gap: 0 10px;
   align-items: center;
   width: 100%;
   height: auto;
