@@ -8,6 +8,7 @@ import { parse, type ParseError } from 'jsonc-parser';
 
 import { probeTargetEnvironment } from '@/core/process/execution-target/TargetEnvironmentProbe';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
+import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMCP';
 import { isRecord } from '@/utils/plainData';
 
 import { CLAUDIAN_STORAGE_PATH } from '../../../core/bootstrap/storagePaths';
@@ -27,7 +28,8 @@ const DEFAULT_OPENCODE_MANAGED_AGENT_CONFIGS: readonly OpencodeManagedAgentConfi
 
 export interface PrepareOpencodeLaunchArtifactsParams {
   target?: ExecutionTarget;
-  sessionToolsPluginPath?: string;
+  /** Native config entry for the session-tool MCP server. */
+  sessionToolServer?: Record<string, unknown>;
   runtimeEnv: NodeJS.ProcessEnv;
   workspaceRoot: string;
 }
@@ -41,11 +43,12 @@ export async function prepareOpencodeLaunchArtifacts(
     ? await parseOpencodeConfig(inlineConfig, 'OPENCODE_CONFIG_CONTENT', params.runtimeEnv, params.workspaceRoot, params.target)
     : {};
   resolveOpencodePluginReferences(managedBase, params.workspaceRoot, params.target);
-  if (params.sessionToolsPluginPath) {
-    managedBase.plugins = [
-      ...(Array.isArray(managedBase.plugins) ? managedBase.plugins as unknown[] : []),
-      { package: opencodeFileURL(params.sessionToolsPluginPath, params.target) },
-    ];
+  if (params.sessionToolServer) {
+    const mcp = isRecord(managedBase.mcp) ? managedBase.mcp : {};
+    managedBase.mcp = {
+      ...mcp,
+      servers: { ...(isRecord(mcp.servers) ? mcp.servers : {}), [SESSION_TOOL_MCP_SERVER_NAME]: params.sessionToolServer },
+    };
   }
   // Protect substituted user text from native expansion a second time.
   const configContent = `${JSON.stringify(buildOpencodeManagedConfig(

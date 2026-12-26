@@ -49,7 +49,7 @@ async function createColdFixture(version = '2.0.14') {
     overrides: { workingDirectory: root, getResolvedProviderCliPath: async () => cli },
   });
   const plugin = hostFixture.host;
-  const register = vi.spyOn(plugin.sessionToolEndpoint, 'registerCallRoute');
+  const register = vi.spyOn(plugin.sessionToolEndpoint, 'registerMCPRoute');
   const runtimeHost = plugin.getRuntimeHost('opencode');
   ProviderWorkspaceRegistry.register('opencode', opencodeProviderRegistration.workspace);
   return { root, cli, log, plugin, register,

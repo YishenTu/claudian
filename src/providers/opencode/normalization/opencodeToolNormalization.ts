@@ -1,9 +1,11 @@
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
+import { SESSION_TOOL_MCP_SERVER_NAME } from '@/core/session-tools/sessionToolMCP';
 import { diffFromUnifiedText } from '@/core/tools/toolDiff';
 import { firstString, isRecord } from '@/utils/plainData';
 
 import {
+  isSessionTool,
   TOOL_APPLY_PATCH,
   TOOL_ASK_USER_QUESTION,
   TOOL_BASH,
@@ -26,6 +28,9 @@ import type {
   ToolResultDetails,
   WebSearchResultItem,
 } from '../../../core/types';
+
+/** OpenCode names an MCP tool, and the permission for it, `<server>_<tool>`. */
+const SESSION_TOOL_PREFIX = `${SESSION_TOOL_MCP_SERVER_NAME}_`;
 
 const TOOL_NAME_MAP: Record<string, string> = {
   apply_patch: TOOL_APPLY_PATCH,
@@ -288,11 +293,11 @@ function normalizeWebSearchInput(input: Record<string, unknown>): Record<string,
 
 export function normalizeOpencodeToolName(rawName: string | undefined): string {
   const knownName = toKnownToolName(rawName);
-  if (!knownName) {
-    return rawName?.trim() || 'tool';
-  }
+  if (knownName) return TOOL_NAME_MAP[knownName];
 
-  return TOOL_NAME_MAP[knownName];
+  const name = rawName?.trim() || 'tool';
+  const sessionTool = name.startsWith(SESSION_TOOL_PREFIX) ? name.slice(SESSION_TOOL_PREFIX.length) : '';
+  return isSessionTool(sessionTool) ? sessionTool : name;
 }
 
 /** Native paths become host paths only at the normalized UI/I/O boundary. */

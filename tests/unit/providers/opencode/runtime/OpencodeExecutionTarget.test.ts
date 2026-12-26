@@ -18,12 +18,11 @@ it('forwards only owned keys and explicit user values, translating Windows-path 
     ...Object.fromEntries(configured.split('\n').map(line => line.split('=') as [string, string])),
     HOME: 'C:\\Users\\Alice', PATH: 'C:\\bin', UNRELATED: 'host', NOT_OPENCODE_KEY: 'host',
     OPENCODE_DB: 'C:\\Data\\opencode.db', OPENCODE_CONFIG: 'C:\\Data\\opencode.json', OPENCODE_PASSWORD: 'secret',
-    OPENCODE_CONFIG_CONTENT: '{"prompt":"C:\\\\keep"}', CLAUDIAN_SESSION_TOOLS_RELAY: '{}',
+    OPENCODE_CONFIG_CONTENT: '{"prompt":"C:\\\\keep"}',
     // A drive letter after the start is not a Windows path.
     XDG_DATA_HOME: '/home/alice/C:/data',
   };
   expect(byKey(getOpencodeWSLForwardedEnvironment(env, configured))).toEqual([
-    { key: 'CLAUDIAN_SESSION_TOOLS_RELAY', hostPath: false, pathList: false },
     { key: 'CUSTOM', hostPath: false, pathList: false },
     { key: 'NODE_EXTRA_CA_CERTS', hostPath: true, pathList: false },
     { key: 'OPENCODE_CONFIG', hostPath: true, pathList: false },

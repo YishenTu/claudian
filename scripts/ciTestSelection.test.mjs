@@ -550,7 +550,7 @@ test('WSL suites run only for changes to WSL-related code or WSL test infrastruc
   assert.deepEqual(selectRelatedCiTests({ changes: [{ status: 'M', path: 'src/core/process/execution-target/WSLEnvironment.ts' }] }).wslSuites.includes(wsl), true);
   // Relay launchers and path owners reach WSL suites through the real dependency graph without naming WSL.
   for (const [file, suite] of [
-    ['src/providers/opencode/runtime/OpencodeSessionToolsPlugin.ts', opencode],
+    ['src/providers/opencode/runtime/OpencodeLaunchArtifacts.ts', opencode],
     ['src/core/storage/pathContainment.ts', null],
     ['src/utils/path.ts', null],
   ]) {

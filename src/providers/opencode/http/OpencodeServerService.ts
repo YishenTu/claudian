@@ -19,7 +19,7 @@ import { createOpencodeServerConfig, type OpencodeServerConfig } from './Opencod
 
 type Subscriber = { event: (event: OpencodeHTTPEvent) => void; error: (error: Error) => void; interactive: () => boolean; sessionTools?: (nativeId: string) => SessionToolInvocation | undefined };
 interface Server {
-  callRoute?: SessionToolRoute;
+  sessionToolRoute?: SessionToolRoute;
   client: OpencodeHTTPClient;
   config: OpencodeServerConfig;
   databasePath: string | null;
@@ -41,6 +41,17 @@ interface ServerEntry {
   state: { phase: 'admitting' | 'draining' } | { phase: 'closing'; completion: Promise<void> };
   readonly retirementListeners: Set<() => void>;
   readonly supersessionListeners: Set<() => void>;
+}
+
+/** Request metadata in which OpenCode names the session, or subagent child, making an MCP call. */
+const CALLER_SESSION_META = 'ai.opencode/sessionID';
+
+async function describeSessionToolServer(route: SessionToolRoute, cwd: string, environment: NodeJS.ProcessEnv, target?: ExecutionTarget): Promise<Record<string, unknown>> {
+  // Code Mode would hide the tools behind its own search.
+  if (target?.method !== 'wsl') return { type: 'remote', url: route.url, headers: { ...route.headers }, oauth: false, codemode: false };
+  // Linux cannot reach the host loopback under WSL's default NAT.
+  const { command, args, env } = await createWSLSessionToolRelay({ target, hostCwd: cwd, env: opencodeEnvironment(environment), route, mode: 'mcp' });
+  return { type: 'local', command: [command, ...args], environment: env, codemode: false };
 }
 
 /** Provider-owned native processes. Persistent consumers share by environment and database. */
@@ -251,13 +262,14 @@ export class OpencodeServerService {
     await verifyOpencodeNativeVersion(cliPath, environment, target, cwd);
     signal.throwIfAborted();
     const subscribers = new Set<Subscriber>();
-    const config = await createOpencodeServerConfig(cwd, environment, !!this.sessionToolEndpoint, target);
-    let callRoute: SessionToolRoute | undefined;
+    const config = await createOpencodeServerConfig(cwd, environment, target);
+    let sessionToolRoute: SessionToolRoute | undefined;
     let client: OpencodeHTTPClient | undefined;
     try {
-      callRoute = await this.sessionToolEndpoint?.registerCallRoute(request => {
+      sessionToolRoute = await this.sessionToolEndpoint?.registerMCPRoute(request => {
+        const callerId = request.meta?.[CALLER_SESSION_META];
         const owners = [...subscribers].flatMap(subscriber => {
-          const owner = subscriber.sessionTools?.(request.callerNativeId);
+          const owner = typeof callerId === 'string' ? subscriber.sessionTools?.(callerId) : undefined;
           return owner ? [owner] : [];
         });
         const owner = owners.length === 1 ? owners[0] : undefined;
@@ -267,21 +279,18 @@ export class OpencodeServerService {
         });
       });
       // Session instructions and the per-process route never enter the sharing key.
-      const artifacts = await prepareOpencodeLaunchArtifacts({ workspaceRoot: cwd, runtimeEnv: environment, target, sessionToolsPluginPath: config.sessionToolsPluginPath });
-      const relay = callRoute && target?.method === 'wsl'
-        ? await createWSLSessionToolRelay({ target, hostCwd: cwd, env: opencodeEnvironment(environment), route: callRoute, mode: 'call' }) : undefined;
+      const sessionToolServer = sessionToolRoute && await describeSessionToolServer(sessionToolRoute, cwd, environment, target);
+      const artifacts = await prepareOpencodeLaunchArtifacts({ workspaceRoot: cwd, runtimeEnv: environment, target, sessionToolServer });
       signal.throwIfAborted();
       client = new OpencodeHTTPClient(cliPath, cwd, {
         ...environment, OPENCODE_CONFIG: opencodeTargetPath(config.file, target), OPENCODE_CONFIG_CONTENT: artifacts.configContent,
-        ...(relay ? { CLAUDIAN_SESSION_TOOLS_RELAY: JSON.stringify(relay) } : {}),
-        ...(callRoute && !relay ? { CLAUDIAN_SESSION_TOOLS_URL: callRoute.url, CLAUDIAN_SESSION_TOOLS_ROUTE_ID: callRoute.routeId } : {}),
       }, target);
-      const server: Server = { client, config, callRoute, disposal: new AsyncDisposal(), databasePath: artifacts.databasePath, subscribers, forms: new Map() };
+      const server: Server = { client, config, sessionToolRoute, disposal: new AsyncDisposal(), databasePath: artifacts.databasePath, subscribers, forms: new Map() };
       await config.initialize(error => { void this.close(server, error); });
       signal.throwIfAborted();
       return server;
     } catch (error) {
-      callRoute?.dispose();
+      sessionToolRoute?.dispose();
       try { await client?.dispose(); } finally { await config.dispose(); }
       throw error;
     }
@@ -289,7 +298,7 @@ export class OpencodeServerService {
 
   private close(server: Server, error?: Error): Promise<void> {
     return server.disposal.run(async () => {
-      server.callRoute?.dispose();
+      server.sessionToolRoute?.dispose();
       if (error) await Promise.allSettled([...server.subscribers].map(async subscriber => subscriber.error(error)));
       server.subscribers.clear();
       server.forms.clear();

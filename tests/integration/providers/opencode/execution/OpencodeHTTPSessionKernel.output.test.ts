@@ -393,10 +393,11 @@ it('denies an unbound caller and pins child calls to the original run through se
   expect((await callSessionTool()).isError).toBe(true);
   event('session.execution.interrupted'); await second.completion;
 });
-it('normalizes native session tools in live output without losing the raw name', () => {
-  event('session.tool.input.started',{name:'claudian_send_message'});
+// Sessions saved before the tools moved to MCP hold the bare name.
+it.each(['claudian_sessions_claudian_send_message', 'claudian_send_message'])('normalizes the native session tool %s in live output without losing the raw name', rawName => {
+  event('session.tool.input.started',{name:rawName});
   event('session.tool.called',{input:{text:'hello'}});
-  expect(output.at(-1)?.event).toMatchObject({type:'tool_started',name:'claudian_send_message',providerPayload:{rawName:'claudian_send_message'}});
+  expect(output.at(-1)?.event).toMatchObject({type:'tool_started',name:'claudian_send_message',providerPayload:{rawName}});
 });
 
 it.each(['cancel', 'completion', 'failure'])('aborts an in-flight child session-tool call on child %s without cancelling the parent', async ending => {
@@ -419,7 +420,7 @@ it.each(['cancel', 'completion', 'failure'])('aborts an in-flight child session-
 
 it('auto-approves native session-tool permission requests without opening approval UI', async () => {
   sessionConfig.interactionPort.requestApproval = vi.fn().mockResolvedValue({ interactionId: 'tool_shell', value: 'Deny' });
-  event('permission.asked', { action: 'claudian_send_message', resources: ['*'] });
+  event('permission.asked', { action: 'claudian_sessions_claudian_send_message', resources: ['*'] });
   await vi.advanceTimersByTimeAsync(0);
   expect(sessionConfig.interactionPort.requestApproval).not.toHaveBeenCalled();
   expect(requests).toContain('/api/session/ses_main/permission/tool_shell/reply');

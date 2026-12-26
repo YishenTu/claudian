@@ -29,7 +29,7 @@ describe.skipIf(path.sep === '\\')('WSL launch artifacts', () => {
     await host.write(host.fromLinux('/home/alice/instructions.txt'), 'User file instructions');
     await host.write('C:\\Vault\\.claudian\\opencode\\prompts\\old.md', 'retired');
     const result = await prepareOpencodeLaunchArtifacts({
-      target, workspaceRoot: 'C:\\Vault', sessionToolsPluginPath: 'C:\\Temp\\private #1\\session-tools',
+      target, workspaceRoot: 'C:\\Vault',
       runtimeEnv: { HOME: '/home/alice', OPENCODE_CONFIG_CONTENT: JSON.stringify({
         plugins: [{ package: './user-plugin', options: { literal: 'C:\\keep' } }],
         agent: { build: { prompt: '{file:~/instructions.txt}' } }, userText: 'C:\\keep',
@@ -44,7 +44,6 @@ describe.skipIf(path.sep === '\\')('WSL launch artifacts', () => {
     expect(config.agent.build.prompt).toBe('User file instructions');
     expect(config.plugins).toEqual([
       { package: 'file:///mnt/c/Vault/user-plugin', options: { literal: 'C:\\keep' } },
-      { package: 'file:///mnt/c/Temp/private%20%231/session-tools' },
     ]);
     // No `{env:}` reference, so no Linux environment probe.
     expect(native.requests).toEqual([]);
