@@ -78,14 +78,17 @@
 
 /* The note toolbar has a row of its own, aligned with Obsidian's embed actions. */
 .claudian-note-widget .claudian-widget:not(:popover-open) {
-  padding-top: calc(var(--icon-size) + 4 * var(--size-2-2));
+  --claudian-widget-toolbar-height: calc(var(--icon-size) + 4 * var(--size-2-2));
+  padding-top: var(--claudian-widget-toolbar-height);
 }
 
 .claudian-note-widget .claudian-widget:not(:popover-open) .claudian-widget-toolbar {
-  top: var(--size-2-2);
+  top: 0;
   right: auto;
   bottom: auto;
   inset-inline-end: var(--size-2-2);
+  height: var(--claudian-widget-toolbar-height);
+  align-items: center;
   gap: var(--size-2-1);
   padding: 0;
   background: none;
@@ -159,11 +162,6 @@
   padding: var(--size-2-2) var(--size-2-3);
   border-radius: var(--embed-action-radius);
   color: var(--embed-action-color);
-}
-
-.claudian-note-widget .claudian-widget-toolbar svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
 }
 
 :is(.claudian-container, .claudian-note-widget) .claudian-widget:popover-open {
