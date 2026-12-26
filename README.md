@@ -30,18 +30,14 @@ Claudian embeds AI coding agents in Obsidian and makes your vault their working 
 
 ## Supported agents
 
-<p align="center">
-  <a href="https://antigravity.google/product/antigravity-cli"><img src="assets/agents/antigravity.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://antigravity.google/product/antigravity-cli">Antigravity&nbsp;CLI</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://code.claude.com/docs/en/overview"><img src="assets/agents/claude-code.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://code.claude.com/docs/en/overview">Claude&nbsp;Code</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/openai/codex"><img src="assets/agents/codex.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/openai/codex">Codex</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="assets/agents/deepseek.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek&nbsp;Harness</a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/xai-org/grok-build"><img src="assets/agents/grok.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/xai-org/grok-build">Grok&nbsp;Build</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/anomalyco/opencode"><img src="assets/agents/opencode.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/anomalyco/opencode">OpenCode</a> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/earendil-works/pi"><img src="assets/agents/pi.svg" alt="" width="32" height="32" align="absmiddle"></a>&nbsp;&nbsp;<a href="https://github.com/earendil-works/pi">Pi</a>
-</p>
+<!-- The links touch, with no space between them, so the pieces join into one board. -->
+<p align="center"><a href="https://antigravity.google/product/antigravity-cli"><picture><source media="(prefers-color-scheme: light)" srcset="assets/switchboard/antigravity-light.svg"><img src="assets/switchboard/antigravity-dark.svg" alt="Antigravity CLI" width="14.28%"></picture></a
+><a href="https://code.claude.com/docs/en/overview"><picture><source media="(prefers-color-scheme: light)" srcset="assets/switchboard/claude-code-light.svg"><img src="assets/switchboard/claude-code-dark.svg" alt="Claude Code" width="14.28%"></picture></a
+><a href="https://github.com/openai/codex"><picture><source media="(prefers-color-scheme: light)" srcset="assets/switchboard/codex-light.svg"><img src="assets/switchboard/codex-dark.svg" alt="Codex" width="14.28%"></picture></a
+><a href="https://github.com/deepseek-ai/deepseek-harness"><picture><source media="(prefers-color-scheme: light)" srcset="assets/switchboard/deepseek-light.svg"><img src="assets/switchboard/deepseek-dark.svg" alt="DeepSeek Harness" width="14.28%"></picture></a
+><a href="https://github.com/xai-org/grok-build"><picture><source media="(prefers-color-scheme: light)" srcset="assets/switchboard/grok-light.svg"><img src="assets/switchboard/grok-dark.svg" alt="Grok Build" width="14.28%"></picture></a
+><a href="https://github.com/anomalyco/opencode"><picture><source media="(prefers-color-scheme: light)" srcset="assets/switchboard/opencode-light.svg"><img src="assets/switchboard/opencode-dark.svg" alt="OpenCode" width="14.28%"></picture></a
+><a href="https://github.com/earendil-works/pi"><picture><source media="(prefers-color-scheme: light)" srcset="assets/switchboard/pi-light.svg"><img src="assets/switchboard/pi-dark.svg" alt="Pi" width="14.28%"></picture></a></p>
 
 Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://docs.grok.com/build/whats-new).
 
