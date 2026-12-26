@@ -1868,7 +1868,7 @@ describe('messages sent at a set time', () => {
     const h = await setup();
     await h.binding.port.send({ sessionId: 'sender', text: 'Check again', at }, signal());
     await h.binding.port.send({ sessionId: 'recipient', text: 'Look at this', at }, signal());
-    await h.binding.port.create({ title: 'Morning summary', text: 'Go through my notes', at }, signal());
+    await h.binding.port.manageTask({ title: 'Morning summary', text: 'Go through my notes', at }, signal());
     expect(h.service.scheduledPrompts.list().map(({ title }) => title)).toEqual(['Morning summary']);
     expect(h.host.storage.mailbox.scheduled).toHaveLength(3);
   });
@@ -1969,7 +1969,7 @@ describe('messages sent at a set time', () => {
 
     it('creates the session only when it is due, as a task of the user\'s with nothing about the sender', async () => {
       const h = await setup();
-      expect(await h.binding.port.create({ title: 'Task', text: 'Summarize the day', at }, signal())).toEqual({ status: 'scheduled', at });
+      expect(await h.binding.port.manageTask({ title: 'Task', text: 'Summarize the day', at }, signal())).toMatchObject({ state: 'active', at });
       await vi.advanceTimersByTimeAsync(90 * 60_000 - 1);
       expect(created(h)).toEqual([]);
       await untilSent(h, 1);
@@ -1988,7 +1988,7 @@ describe('messages sent at a set time', () => {
         projects: createProjectsFake([project('project-1'), project('project-2')]),
         members: before ? { sender: before } : {},
       });
-      await h.binding.port.create({ title: 'Task', text: 'Later', at }, signal());
+      await h.binding.port.manageTask({ title: 'Task', text: 'Later', at }, signal());
       h.records.set('sender', { ...h.records.get('sender')!, projectId: 'project-2' });
       h.repository.replaceAll([...h.records.values()]);
       expect(h.repository.getSummary('sender')?.projectId).toBe('project-2');
@@ -1998,7 +1998,7 @@ describe('messages sent at a set time', () => {
 
     it('keeps the default model and permission mode from when it was scheduled', async () => {
       const h = await setup();
-      await h.binding.port.create({ title: 'Task', text: 'Later', at }, signal());
+      await h.binding.port.manageTask({ title: 'Task', text: 'Later', at }, signal());
       expect(h.host.storage.mailbox.scheduled).toMatchObject([
         { newSession: { provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual' } },
       ]);
@@ -2014,14 +2014,14 @@ describe('messages sent at a set time', () => {
 
     it('refuses unknown options when scheduling', async () => {
       const h = await setup();
-      await expect(h.binding.port.create({ title: 'Task', text: 'Later', at, model: 'gone' }, signal())).rejects.toThrow('Unknown model "gone"');
-      await expect(h.binding.port.create({ title: 'Task', text: 'Later', at, projectId: 'gone' }, signal())).rejects.toThrow('No project is available');
+      await expect(h.binding.port.manageTask({ title: 'Task', text: 'Later', at, model: 'gone' }, signal())).rejects.toThrow('Unknown model "gone"');
+      await expect(h.binding.port.manageTask({ title: 'Task', text: 'Later', at, projectId: 'gone' }, signal())).rejects.toThrow('No project is available');
       expect(h.host.storage.mailbox.scheduled).toEqual([]);
     });
 
     it('follows the chosen profile through a rename and uses its settings at the time', async () => {
       const { h, profile, setupOptions } = await setupReviewer();
-      await h.binding.port.create({ title: 'Task', text: 'Review', at, profile: 'Reviewer' }, signal());
+      await h.binding.port.manageTask({ title: 'Task', text: 'Review', at, profile: 'Reviewer' }, signal());
       await h.host.profiles.save({ ...profile, name: 'Critic', reasoning: 'high' });
       await h.host.profiles.save({ ...profile, id: undefined, name: 'Reviewer', permissionMode: 'normal' });
       await untilSent(h);
@@ -2034,7 +2034,7 @@ describe('messages sent at a set time', () => {
       const projects = createProjectsFake([project('project-1'), project('project-2')]);
       const { h, profile } = await setupReviewer({ projects });
       setLocale('en');
-      await h.binding.port.create({ title: 'Task', text: 'Later', at, ...(kind === 'profile' ? { profile: 'Reviewer' } : { projectId: 'project-1' }) }, signal());
+      await h.binding.port.manageTask({ title: 'Task', text: 'Later', at, ...(kind === 'profile' ? { profile: 'Reviewer' } : { projectId: 'project-1' }) }, signal());
       if (kind === 'profile') await h.host.profiles.remove(profile.id);
       else projects.put(project('project-1', true));
       vi.mocked(Notice).mockClear();
@@ -2047,7 +2047,7 @@ describe('messages sent at a set time', () => {
 
     it('keeps the message for the next launch when shutdown comes before the new session has it', async () => {
       const h = await setup();
-      await h.binding.port.create({ title: 'Task', text: 'Keep me', at }, signal());
+      await h.binding.port.manageTask({ title: 'Task', text: 'Keep me', at }, signal());
       const create = vi.mocked(h.host.createConversation).getMockImplementation()!;
       const publishing = deferred<void>();
       const reached = deferred<void>();
@@ -2110,8 +2110,8 @@ describe('repeating tasks', () => {
   it('starts a new session each time when an agent sets it up, first on a day it repeats on', async () => {
     const h = await setup();
     const tomorrow = WEEKDAYS[new Date(onDay(1, 13)).getDay()];
-    expect(await h.binding.port.create({ title: 'Digest', text: 'Sum up my notes', at: onDay(0, 13), repeatDays: [tomorrow] }, signal()))
-      .toEqual({ status: 'scheduled', at: onDay(1, 13) });
+    expect(await h.binding.port.manageTask({ title: 'Digest', text: 'Sum up my notes', at: onDay(0, 13), repeatDays: [tomorrow] }, signal()))
+      .toMatchObject({ state: 'active', at: onDay(1, 13), repeatDays: tomorrow });
     await sendUntil(h, onDay(1, 13), 'created');
     const second = h.backend.nextRequest(() => true);
     await until(onDay(8, 13));
@@ -2127,8 +2127,8 @@ describe('repeating tasks', () => {
   it('keeps the first day an agent chose when the task is changed or paused before it', async () => {
     const h = await setup();
     const { scheduledPrompts } = h.service;
-    expect(await h.binding.port.create({ title: 'Report', text: 'Write the report', at: onDay(14, 13), repeatDays: WEEKDAYS }, signal()))
-      .toEqual({ status: 'scheduled', at: onDay(14, 13) });
+    expect(await h.binding.port.manageTask({ title: 'Report', text: 'Write the report', at: onDay(14, 13), repeatDays: WEEKDAYS }, signal()))
+      .toMatchObject({ state: 'active', at: onDay(14, 13) });
     const [{ id, repeat }] = scheduledPrompts.list();
     scheduledPrompts.setPaused(id, true);
     scheduledPrompts.setPaused(id, false);
@@ -2232,5 +2232,135 @@ describe('repeating tasks', () => {
     await until(onDay(2, 15));
     expect(runs(h)).toEqual([]);
     expect(h.backend.sessions).toHaveLength(0);
+  });
+});
+
+describe('tasks an agent manages', () => {
+  const start = testDate();
+  start.setHours(12, 0, 0, 0);
+  const onDay = (days: number, hours: number) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + days, hours).toISOString();
+  const weekday = (days: number) => WEEKDAYS[new Date(onDay(days, 12)).getDay()];
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: start });
+    setLocale('en');
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const setupTools = async (options: Parameters<typeof setup>[0] = {}) => {
+    const h = await setup(options);
+    const invoke = async (name: string, args: object = {}) => {
+      const { isError, text } = await invokeSessionTool(name, args, {
+        port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' },
+      });
+      return isError ? { error: text } : JSON.parse(text);
+    };
+    return {
+      h, manage: (args: object) => invoke('claudian_manage_task', args),
+      list: async () => (await invoke('claudian_list_tasks')).tasks,
+    };
+  };
+  const sonnet = { provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual' };
+  const digest = { title: 'Digest', text: 'Sum up my notes', at: onDay(1, 9) };
+
+  it('lists the user\'s tasks in the fields that change them, without messages between sessions', async () => {
+    const { h, manage, list } = await setupTools();
+    expect(await list()).toEqual([]);
+    const paused = await h.service.scheduledPrompts.save({
+      title: 'Backup', recipientId: 'recipient', text: 'Did it run?', repeat: { days: [weekday(2), weekday(3)], time: '10:00' },
+    }).then(() => h.service.scheduledPrompts.list()[0].id);
+    h.service.scheduledPrompts.setPaused(paused, true);
+    await h.binding.port.send({ sessionId: 'recipient', text: 'My own follow-up', at: onDay(0, 17) }, signal());
+    const created = await manage(digest);
+    expect(created).toEqual({ taskId: expect.any(String), ...digest, state: 'active', ...sonnet });
+    expect(await list()).toEqual([created, {
+      taskId: paused, title: 'Backup', text: 'Did it run?', state: 'paused', at: onDay(2, 10), repeatDays: `${weekday(2)},${weekday(3)}`, sessionId: 'recipient',
+    }]);
+  });
+
+  it('continues an existing session, its own too, and refuses one that is archived', async () => {
+    const { h, manage } = await setupTools();
+    expect(await manage({ ...digest, sessionId: 'sender' })).toMatchObject({ sessionId: 'sender' });
+    expect(await manage({ ...digest, sessionId: 'archived' })).toEqual({ error: expect.stringContaining('archived') });
+    const sent = h.backend.nextRequest(() => true);
+    await vi.advanceTimersByTimeAsync(Date.parse(digest.at) - Date.now());
+    await sent;
+    expect(h.backend.sessions.flatMap(session => session.requests).map(requestText)).toEqual(['Sum up my notes']);
+    h.backend.latest.complete();
+    await h.pool.get('sender')!.turns.drain();
+  });
+
+  it('changes only what it is given, under the same id', async () => {
+    const { manage, list } = await setupTools();
+    const { taskId } = await manage({ ...digest, sessionId: 'recipient' });
+    const expected = { taskId, ...digest, state: 'active', sessionId: 'recipient' };
+    expect(await manage({ taskId, title: 'Morning digest' })).toEqual({ ...expected, title: 'Morning digest' });
+    // Repeats from its own day and time.
+    expect(await manage({ taskId, title: 'Digest', repeatDays: `${weekday(1)},${weekday(3)}` })).toEqual({ ...expected, repeatDays: `${weekday(1)},${weekday(3)}` });
+    expect(await manage({ taskId, at: onDay(2, 7) })).toMatchObject({ at: onDay(3, 7), repeatDays: `${weekday(1)},${weekday(3)}` });
+    expect(await manage({ taskId, repeatDays: weekday(4) })).toMatchObject({ at: onDay(4, 7), repeatDays: weekday(4) });
+    const once = await manage({ taskId, repeatDays: 'none' });
+    expect(once).toEqual({ ...expected, at: onDay(4, 7) });
+    expect(await list()).toEqual([once]);
+  });
+
+  it('pauses, resumes and deletes, but pauses only what repeats', async () => {
+    const { h, manage, list } = await setupTools();
+    const { taskId } = await manage(digest);
+    expect(await manage({ taskId, state: 'paused', title: 'Lost' })).toEqual({ error: 'Only a repeating task can be paused.' });
+    expect(await list()).toMatchObject([{ title: 'Digest', state: 'active' }]);
+    expect(await manage({ taskId, repeatDays: weekday(1), state: 'paused' })).toMatchObject({ state: 'paused', repeatDays: weekday(1) });
+    expect(h.host.storage.mailbox.scheduled).toEqual([]);
+    // A change alone keeps it paused.
+    expect(await manage({ taskId, text: 'Sum up everything' })).toMatchObject({ state: 'paused' });
+    expect(await manage({ taskId, state: 'active' })).toMatchObject({ state: 'active', at: onDay(1, 9), text: 'Sum up everything' });
+    expect(await manage({ taskId, state: 'deleted' })).toEqual({ taskId, title: 'Digest', state: 'deleted' });
+    expect(await list()).toEqual([]);
+    expect(h.host.storage.mailbox.scheduled).toEqual([]);
+    expect(await manage({ taskId, title: 'Again' })).toEqual({ error: expect.stringContaining('may have run or been deleted') });
+  });
+
+  it('keeps effort and permission mode when only the model changes, leaving a profile too', async () => {
+    const { h, manage } = await setupTools();
+    await h.host.profiles.save({
+      name: 'Careful', description: '', prompt: 'Be strict', providerId: 'claude', model: sonnet.model, reasoning: 'low', permissionMode: 'yolo',
+    });
+    const kept = { ...sonnet, reasoning: 'low', permissionMode: 'yolo' };
+    const { taskId } = await manage({ ...digest, profile: 'Careful' });
+    expect(await manage({ taskId, provider: 'claude', model: sonnet.model })).toMatchObject(kept);
+    expect(await manage({ taskId, model: sonnet.model })).toMatchObject(kept);
+    // Haiku has no effort levels.
+    const haiku = await manage({ taskId, model: 'claude-haiku-4-5' });
+    expect(haiku).toMatchObject({ model: 'claude-code/claude-haiku-4-5', permissionMode: 'yolo' });
+    expect(haiku).not.toHaveProperty('reasoning');
+  });
+
+  it('keeps both changes when two are made at once', async () => {
+    const { manage, list } = await setupTools();
+    const { taskId } = await manage({ ...digest, sessionId: 'recipient' });
+    await Promise.all([manage({ taskId, at: onDay(3, 9) }), manage({ taskId, title: 'Renamed' })]);
+    expect(await list()).toMatchObject([{ taskId, title: 'Renamed', at: onDay(3, 9) }]);
+  });
+
+  it('starts a new session with the options chosen, keeping the others', async () => {
+    const { h, manage } = await setupTools({ projects: createProjectsFake([projectRecord({ id: 'project-1' })]) });
+    const { taskId } = await manage({ ...digest, permissionMode: 'yolo', projectId: 'project-1' });
+    expect(await manage({ taskId, reasoning: 'low' })).toMatchObject({ ...sonnet, reasoning: 'low', permissionMode: 'yolo', projectId: 'project-1' });
+    expect(await manage({ taskId, permissionMode: 'unheard-of' })).toEqual({ error: expect.stringMatching(/Unknown permissionMode .*manual.*yolo/) });
+    const reviewer = await h.host.profiles.save({
+      name: 'Reviewer', description: '', prompt: 'Be strict', providerId: 'claude', model: sonnet.model, reasoning: 'low', permissionMode: 'yolo',
+    });
+    const { provider: _provider, model: _model, reasoning: _reasoning, permissionMode: _mode, ...rest } = await manage({ taskId, profile: 'reviewer' });
+    expect(rest).toEqual({ taskId, ...digest, state: 'active', profile: 'Reviewer', projectId: 'project-1' });
+    // Leaving the profile starts from what it held.
+    expect(await manage({ taskId, permissionMode: 'manual' })).toEqual({ taskId, ...digest, state: 'active', ...sonnet, reasoning: 'low', projectId: 'project-1' });
+    await manage({ taskId, profile: 'Reviewer' });
+    await h.host.profiles.remove(reviewer.id);
+    expect(await manage({ taskId, title: 'Later' })).toEqual({ error: 'The profile no longer exists.' });
+    expect(await manage({ taskId, provider: 'claude', model: sonnet.model })).toMatchObject(sonnet);
+    const outside = await manage({ taskId, projectId: 'none' });
+    expect(outside).toMatchObject({ taskId, ...sonnet });
+    expect(outside).not.toHaveProperty('projectId');
+    // From a new session to an existing one and back.
+    expect(await manage({ taskId, sessionId: 'recipient' })).toEqual({ taskId, ...digest, state: 'active', sessionId: 'recipient' });
+    expect(await manage({ taskId, model: 'claude-haiku-4-5' })).toMatchObject({ provider: 'claude', model: 'claude-code/claude-haiku-4-5' });
   });
 });

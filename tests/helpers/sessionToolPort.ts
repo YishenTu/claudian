@@ -7,4 +7,5 @@ function unexpected(): never {
 /** Override just the operations the native peer should reach. */
 export const unconfiguredSessionTools: ProviderSessionToolPort = {
   list: unexpected, listProfiles: unexpected, read: unexpected, send: unexpected, create: unexpected,
+  listTasks: unexpected, manageTask: unexpected,
 };

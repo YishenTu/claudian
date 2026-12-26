@@ -54,6 +54,8 @@ export const TOOL_CLAUDIAN_LIST_PROFILES = 'claudian_list_profiles' as const;
 export const TOOL_CLAUDIAN_LIST_DESTINATIONS = 'claudian_list_destinations' as const;
 export const TOOL_CLAUDIAN_SEND_MESSAGE = 'claudian_send_message' as const;
 export const TOOL_CLAUDIAN_READ_SESSION = 'claudian_read_session' as const;
+export const TOOL_CLAUDIAN_LIST_TASKS = 'claudian_list_tasks' as const;
+export const TOOL_CLAUDIAN_MANAGE_TASK = 'claudian_manage_task' as const;
 
 const SCRIPT_TOOLS: readonly string[] = [TOOL_EXEC, 'js', 'mcp__cua_repl__js', TOOL_WORKFLOW];
 
@@ -80,7 +82,7 @@ export function isAgentLifecycleTool(name: string): boolean {
 
 export const SESSION_TOOLS = [
   TOOL_CLAUDIAN_LIST_DESTINATIONS, TOOL_CLAUDIAN_SEND_MESSAGE, TOOL_CLAUDIAN_READ_SESSION,
-  TOOL_CLAUDIAN_LIST_PROFILES, TOOL_CLAUDIAN_CREATE_SESSION,
+  TOOL_CLAUDIAN_LIST_PROFILES, TOOL_CLAUDIAN_CREATE_SESSION, TOOL_CLAUDIAN_LIST_TASKS, TOOL_CLAUDIAN_MANAGE_TASK,
 ] as const;
 export type SessionToolName = (typeof SESSION_TOOLS)[number];
 

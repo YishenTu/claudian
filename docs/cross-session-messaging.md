@@ -4,7 +4,7 @@ Agents in one Claudian session can find other sessions, read them, send them mes
 
 Agents use five tools for this. You don't call them yourself: ask the agent, for example "ask the Review session what it found" or "start a Codex session to write the tests".
 
-For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md).
+For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md). To have prompts sent for you at a set time, see [Scheduled tasks](scheduled-tasks.md).
 
 ## The tools
 
@@ -12,7 +12,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 |---|---|
 | `claudian_list_destinations` | Finds sessions and optionally lists projects, enabled providers, available models and reasoning levels. |
 | `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, provider ids, models, effort and permission modes, with a reason for unavailable profiles. `permissionMode` is `null` for providers without permission modes. Profile prompts stay private. |
-| `claudian_create_session` | Starts a session with a task, now or at a set time, using a profile, explicit model options or new-tab defaults. |
+| `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
 
@@ -50,13 +50,13 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 
 #### Sending at a set time
 
-With `at`, the message is saved and sent at that time, for example to check on a build in an hour. `at` is a future date and time such as `2030-01-31T09:00`, in local time unless it has an offset. The result has `status: "scheduled"` and the time in UTC. A session can schedule a message to itself.
+With `at`, the message is saved and sent at that time, for example when an agent waits for new notes to finish syncing. `at` is a future date and time such as `2030-01-31T09:00`, in local time unless it has an offset. The result has `status: "scheduled"` and the time in UTC. A session can schedule a message to itself.
 
 - When its time comes, the message joins the recipient's queue like any other. Until then, stopping the recipient leaves it in place.
 - It is sent only while Obsidian is open, from the device that scheduled it. If the time passes while Obsidian is closed or the computer sleeps, it is skipped and reported like other undelivered messages. It may still go out up to 10 minutes late, for example after a restart.
 - If the recipient is archived or deleted by then, the message is dropped and reported like other undelivered messages.
 - `at` cannot be combined with `steer`, `interrupt`, `model` or `reasoning`.
-- It is part of the sending agent's own work, so it is not in your [Scheduled](#scheduled-tasks) list. To cancel one, close Obsidian and remove its entry from `.claudian/mailbox/<device>.json`.
+- It is part of the sending agent's own work, so it is not one of your [scheduled tasks](scheduled-tasks.md). Agents are told to use it only for a wait they decide on themselves, and to create a task when you ask for a time or a repetition. To cancel one, close Obsidian and remove its entry from `.claudian/mailbox/<device>.json`.
 
 #### Starting a new session
 
@@ -75,24 +75,6 @@ The new session records the session that started it, and the session list shows 
 - **Archive** and **Restore** on a session also move the sessions folded under it, except running ones, and say how many. A group's **Archive all sessions** includes the sessions folded in it. Deleting a session never deletes the sessions it started.
 
 The link is stored as `origin` (`{ "kind": "session-tool" | "fork", "conversationId": "…" }`) in the session's `.meta.json`. It is written once, when the session is created. Sessions created before this version have no link and keep their own rows.
-
-#### Starting a session at a set time
-
-With `at`, the session is created at that time instead of now, and its task is sent then. The time works as for [messages](#sending-at-a-set-time). It needs a `title`, a short description of the task for your list, which the new session does not see. The result has `status: "scheduled"` and the time, but no session id yet.
-
-With `repeatDays` too, such as `mon,wed,fri`, the task repeats on those days at the local time of `at`, in a new session each time. The result has the time of the first run.
-
-- The profile, model options and project are checked when scheduling. The project the session would join now is saved with it. A profile applies with the settings it has when the session starts, even if you rename it. Without one, the model, effort and your default permission mode are saved too, so later changes to your defaults do not affect the task.
-- The agent only sets the task up. From then on it is yours, in your [Scheduled](#scheduled-tasks) list, as if you had created it: the new session gets it as a plain prompt, without a sender or a link to the session that scheduled it.
-- If the profile, model or project is no longer available by then, no session is created and Claudian shows you a notice. The session that scheduled it is not told.
-
-#### Scheduled tasks
-
-**Scheduled**, in the session sidebar or behind the calendar button above the composer, lists the tasks waiting for their time on this device: prompts you scheduled, and new sessions an agent scheduled. Point at one to send it now or delete it, or click it to change its title, text, recipient, model or profile, permission mode, project or time. Every task has a title, which is only for you and is never sent. A task whose time passed while Obsidian was closed is removed without being sent, and Claudian shows you a notice with its title.
-
-A task can also repeat at one time on the weekdays you choose: open its send time and pick **Repeat**. The list shows it on the day of its next run, with a repeat symbol. To an existing session, it continues that conversation each time; otherwise it starts a new session for every run. A run that cannot be sent is reported with a notice, and one missed while Obsidian was closed is skipped silently. Either way the task runs again the next time. **Send now** runs it once more without changing its schedule, **Pause** stops it until you resume it, and **Delete** ends it. Repeating tasks are saved in `.claudian/schedules/<device>.json`, and only the next run of each is in the mailbox.
-
-Use **+** to schedule a prompt of your own, for a new session or an existing one. It arrives as if you had typed it then. If its session, profile or project is no longer available by then, it is not sent and Claudian shows you a notice. A new session in a permission mode that asks can wait for your approval, so choose one that suits a task that runs while you are away.
 
 #### Switching an existing session's model
 
@@ -143,7 +125,7 @@ The agent sees the message wrapped in `<session_message from="…" session_id="�
 |---|---|
 | List destinations | The returned sessions, linking to each, with the calling session marked **This session**. |
 | List profiles | Profile names, descriptions and any reasons they are unavailable. |
-| Create session | A link to the new session, or its send time when it is scheduled, the requested profile or model options and the task. |
+| Create session | A link to the new session, the requested profile or model options and the task. |
 | Message session | The recipient, any send time, requested model and reasoning, the delivery mode and the full message. A stop without a message is titled **Stop session**. |
 | Read session | The session and the returned turn range. The transcript itself stays with the agent. |
 
@@ -161,7 +143,7 @@ The tools are available in main chat and side chat sessions on these providers:
 |---|---|
 | Antigravity | |
 | Claude Code | |
-| Codex | A thread keeps the tools it started with. Threads created before the session tools have none; older threads may lack the read tool, the send modes, project options, profiles, the create tool or newer search filters. Start a new session to get the current tools. |
+| Codex | A thread keeps the tools it started with. Threads created before the session tools have none; older threads may lack the read tool, the send modes, project options, profiles, the create tool, the task tools or newer search filters. Start a new session to get the current tools. |
 | DeepSeek Harness | |
 | Grok Build | |
 | OpenCode | |
@@ -169,5 +151,5 @@ The tools are available in main chat and side chat sessions on these providers:
 
 - On providers or threads without the read tool, an @ mention still carries the session id, but the agent cannot read the session.
 - Calls that Claudian cannot tie to a running chat session are rejected with "Session tools are only available in Claudian main chat sessions with the default tool policy." For example, a Codex fork or a session on a shared OpenCode or DeepSeek Harness process may see the tools listed without being bound to a Claudian chat; its calls fail.
-- A side chat acts as its parent session: its `self` entry and the sender of its messages are the parent, so it cannot message its own parent. A side chat on a draft that hasn't been sent yet has no session tools.
+- A side chat acts as its parent session: its `self` entry and the sender of its messages are the parent, so it can message its own parent only at a set time. A side chat on a draft that hasn't been sent yet has no session tools.
 - Antigravity, OpenCode, DeepSeek Harness and Grok Build sessions reach the tools through a listener that accepts connections from 127.0.0.1 only.

@@ -1,4 +1,5 @@
-import { type RepeatRule, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
+import type { RepeatRule } from '@/core/messaging/RepeatRule';
+import { formatRepeatDays } from '@/features/chat/utils/repeatDays';
 import { getLocale, t } from '@/i18n/i18n';
 
 const MINUTE = 60_000;
@@ -48,24 +49,9 @@ export function formatSendTime(date: Date): string {
   return t('chat.scheduled.when', { day, time: formatTime(date) });
 }
 
-/** The days as the editor lists them. */
-export const WEEK: readonly Weekday[] = [...WEEKDAYS.slice(1), 'sun'];
-
-export function formatWeekday(day: Weekday, weekday: 'long' | 'short'): string {
-  // January 7, 2024 was a Sunday.
-  return formatDate(new Date(2024, 0, 7 + WEEKDAYS.indexOf(day)), { weekday });
-}
-
 /** "Weekdays at 09:00", "Mon, Wed, and Fri at 09:00". */
 export function formatRepeat({ days, time }: RepeatRule): string {
-  const chosen = WEEK.filter(day => days.includes(day));
-  const isAllOf = (group: readonly Weekday[]) => chosen.length === group.length && group.every(day => chosen.includes(day));
-  const day = isAllOf(WEEK) ? t('chat.scheduled.everyDay')
-    : isAllOf(WEEK.slice(0, 5)) ? t('chat.scheduled.weekdays')
-      : isAllOf(WEEK.slice(5)) ? t('chat.scheduled.weekends')
-        : chosen.length === 1 ? t('chat.scheduled.weekly', { day: formatWeekday(chosen[0], 'long') })
-          : new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(chosen.map(item => formatWeekday(item, 'short')));
-  return t('chat.scheduled.when', { day, time });
+  return t('chat.scheduled.when', { day: formatRepeatDays(days), time });
 }
 
 /** "in 21 hours", in the largest unit that stays informative. */

@@ -14,7 +14,7 @@ describe('session tool specs', () => {
     expect(send.inputSchema.required).toEqual(['sessionId']);
     const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
     expect(create.inputSchema.required).toEqual(['text']);
-    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['at', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'repeatDays', 'text', 'title']);
+    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
@@ -61,8 +61,8 @@ describe('decodeSessionToolCall', () => {
     for (const value of [localTime(at), at.toISOString(), `${localTime(at)}:00`]) {
       expect(decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', at: value }))
         .toEqual({ ok: true, call: { tool: 'claudian_send_message', args: { sessionId: 'conv-1', text: 'Hi', at: at.toISOString() } } });
-      expect(decodeSessionToolCall('claudian_create_session', { title: 'Greet', text: 'Hi', provider: 'codex', model: 'gpt-5', at: value }))
-        .toEqual({ ok: true, call: { tool: 'claudian_create_session', args: { title: 'Greet', text: 'Hi', provider: 'codex', model: 'gpt-5', at: at.toISOString() } } });
+      expect(decodeSessionToolCall('claudian_manage_task', { taskId: 'task', at: value }))
+        .toEqual({ ok: true, call: { tool: 'claudian_manage_task', args: { taskId: 'task', at: at.toISOString() } } });
     }
   });
 
@@ -80,20 +80,35 @@ describe('decodeSessionToolCall', () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(error) });
   });
 
-  it('needs a title exactly when a new session is scheduled', () => {
-    const at = localTime(testDate({ days: 1 }));
-    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', at })).toEqual({ ok: false, error: '"at" needs "title".' });
-    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', title: 'Greet' })).toEqual({ ok: false, error: '"title" and "repeatDays" need "at".' });
-    expect(decodeSessionToolCall('claudian_create_session', { text: 'Hi', repeatDays: 'mon' })).toMatchObject({ ok: false, error: expect.stringContaining('need "at"') });
+  const newTask = { title: 'Greet', text: 'Hi', at: testDate({ days: 1 }).toISOString() };
+
+  it.each([
+    ['days in any order and case', { ...newTask, repeatDays: 'Fri, mon,fri' }, { ...newTask, repeatDays: ['fri', 'mon'] }],
+    ['days taken off', { taskId: 'task', repeatDays: 'none' }, { taskId: 'task', repeatDays: [] }],
+    ['its project taken off', { taskId: 'task', projectId: 'none' }, { taskId: 'task', projectId: null }],
+    ['a state, with omitted fields sent as null', { taskId: 'task', state: 'paused', title: null, at: null }, { taskId: 'task', state: 'paused' }],
+  ])('accepts a task with %s', (_label, args, expected) => {
+    expect(decodeSessionToolCall('claudian_manage_task', args)).toEqual({ ok: true, call: { tool: 'claudian_manage_task', args: expected } });
   });
 
-  it('repeats a later session on the weekdays listed', () => {
-    const at = testDate({ days: 1 }).toISOString();
-    const decode = (repeatDays: string) => decodeSessionToolCall('claudian_create_session', { text: 'Hi', title: 'Greet', at, repeatDays });
-    expect(decode('Fri, mon,fri')).toMatchObject({ ok: true, call: { args: { at, repeatDays: ['fri', 'mon'] } } });
-    expect(decode('mon,weekend')).toMatchObject({ ok: false, error: expect.stringContaining('sun, mon, tue') });
-    expect(decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', text: 'Hi', at, title: 'Greet' }))
-      .toEqual({ ok: false, error: 'Unexpected argument "title".' });
+  it.each([
+    ['no prompt or time', { title: 'Greet' }, /needs "text", "at".*"taskId"/],
+    ['a state', { ...newTask, state: 'paused' }, /"state" needs "taskId"/],
+    ['an unknown state', { taskId: 'task', state: 'done' }, /"active", "paused", "deleted"/],
+    ['a change to a deleted task', { taskId: 'task', state: 'deleted', title: 'Bye' }, /"deleted" cannot be combined/],
+    ['nothing to change', { taskId: 'task' }, /needs something to change/],
+    ['an unknown day', { ...newTask, repeatDays: 'mon,weekend' }, /sun, mon, tue.*"none"/],
+    ['a session and options for a new one', { ...newTask, sessionId: 'conv-1', permissionMode: 'yolo' }, /"sessionId" cannot be combined/],
+    ['a profile and a permission mode', { ...newTask, profile: 'Reviewer', permissionMode: 'yolo' }, /"profile" cannot be combined/],
+    ['a provider alone', { ...newTask, provider: 'codex' }, /"provider" requires "model"/],
+  ])('rejects a task with %s', (_label, args, error) => {
+    expect(decodeSessionToolCall('claudian_manage_task', args)).toEqual({ ok: false, error: expect.stringMatching(error) });
+  });
+
+  it('schedules only messages and tasks', () => {
+    const { title: _title, ...later } = newTask;
+    expect(decodeSessionToolCall('claudian_create_session', later)).toEqual({ ok: false, error: 'Unexpected argument "at".' });
+    expect(decodeSessionToolCall('claudian_send_message', { sessionId: 'conv-1', ...newTask })).toEqual({ ok: false, error: 'Unexpected argument "title".' });
   });
 
   it.each([

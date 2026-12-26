@@ -7,6 +7,8 @@ import {
   TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
+  TOOL_CLAUDIAN_LIST_TASKS,
+  TOOL_CLAUDIAN_MANAGE_TASK,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
 
@@ -54,6 +56,8 @@ function dispatch(call: SessionToolCall, port: ProviderSessionToolPort, signal: 
     case TOOL_CLAUDIAN_LIST_DESTINATIONS: return port.list(call.args, signal);
     case TOOL_CLAUDIAN_LIST_PROFILES: return port.listProfiles(signal);
     case TOOL_CLAUDIAN_CREATE_SESSION: return port.create(call.args, signal);
+    case TOOL_CLAUDIAN_LIST_TASKS: return port.listTasks(signal);
+    case TOOL_CLAUDIAN_MANAGE_TASK: return port.manageTask(call.args, signal);
     case TOOL_CLAUDIAN_SEND_MESSAGE: return port.send(call.args, signal);
     default: return port.read(call.args, signal);
   }

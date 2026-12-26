@@ -2,30 +2,29 @@ import { randomUUID } from 'node:crypto';
 
 import { Notice } from 'obsidian';
 
-import { isScheduledTask, newSessionSetup, type TimedMessage } from '@/core/messaging/MailboxFile';
+import { isScheduledTask, type TimedMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
-import { dayOf, timeOfDay } from '@/core/messaging/RepeatRule';
 import type { MessageSender } from '@/core/messaging/sessionMessageEnvelope';
-import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
-import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
 import type { ProviderId } from '@/core/providers/types';
 import {
   decodeSessionListOptions,
   type SessionListFilters,
   type SessionToolCreateSessionArgs,
+  type SessionToolDeletedTask,
   type SessionToolDestinations,
   type SessionToolListDestinationsArgs,
+  type SessionToolManageTaskArgs,
   type SessionToolProfile,
   type SessionToolProjectDestination,
   type SessionToolProviderDestination,
   type SessionToolReadSessionArgs,
   type SessionToolReadSessionResult,
   type SessionToolScheduledMessageResult,
-  type SessionToolScheduledSessionResult,
   type SessionToolSendMessageArgs,
   type SessionToolSendMessageResult,
   type SessionToolSessionStatus,
   type SessionToolSessionSummary,
+  type SessionToolTask,
 } from '@/core/session-tools/sessionToolSpecs';
 import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
@@ -47,6 +46,7 @@ import {
   type SessionChoice,
   type SessionOptions,
 } from '@/features/chat/session-messaging/sessionOptionResolution';
+import { describeTask, draftTask } from '@/features/chat/session-messaging/sessionTaskTools';
 import { reportUndeliveredMessages, takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
 import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
@@ -75,7 +75,7 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
 interface StartRequest {
   readonly sender: MessageSender;
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
-  /** Outside `options`, since session tools and the plugin API cannot choose one except through a profile. */
+  /** Outside `options`, since starting a session right away can choose one only through a profile. */
   readonly permissionMode?: string;
   /** The session this one is recorded as started by. */
   readonly originId?: string;
@@ -129,7 +129,10 @@ export class SessionMessagingService {
   );
   readonly scheduledPrompts: ScheduledPrompts = {
     list: () => this.tasks.list(),
-    save: (draft, id) => this.saveScheduledPrompt(draft, id),
+    save: (draft, id) => this.track(this.shutdown.signal, async signal => {
+      await this.checkTaskRecipient(draft, signal);
+      this.tasks.save(draft, id);
+    }),
     sendNow: id => this.tasks.sendNow(id),
     setPaused: (id, paused) => this.tasks.setPaused(id, paused),
     remove: id => this.tasks.remove(id),
@@ -159,6 +162,8 @@ export class SessionMessagingService {
         create: (args, signal) => invoke(signal, current => this.create(conversationId, args, current)),
         list: (args, signal) => invoke(signal, current => this.list(conversationId, args, current)),
         send: (args, signal) => invoke(signal, current => this.send(conversationId, args, current)),
+        listTasks: signal => invoke(signal, async () => ({ tasks: this.tasks.list().map(task => describeTask(this.deps.getHost(), task)) })),
+        manageTask: (args, signal) => invoke(signal, current => this.manageTask(conversationId, args, current)),
         read: (args, signal) => invoke(signal, current => this.read(args, current)),
       },
       dispose: () => binding.abort(new Error('The caller session binding was released')),
@@ -233,12 +238,50 @@ export class SessionMessagingService {
     });
   }
 
-  private saveScheduledPrompt(draft: ScheduledPromptDraft, id?: string): Promise<void> {
-    return this.track(this.shutdown.signal, async signal => {
-      if ('recipientId' in draft) await this.resolveRecipient(draft.recipientId, signal);
-      else resolveNewSessionOptions(this.deps.getHost(), draft.newSession);
-      this.tasks.save(draft, id);
-    });
+  /** Refuses a recipient that is unavailable now, whoever saves the task. */
+  private async checkTaskRecipient(draft: ScheduledPromptDraft, signal: AbortSignal): Promise<void> {
+    if ('recipientId' in draft) await this.resolveRecipient(draft.recipientId, signal);
+    else resolveNewSessionOptions(this.deps.getHost(), draft.newSession);
+  }
+
+  /** The caller only helps with a task, which is the user's and carries nothing about the caller. */
+  private async manageTask(
+    callerId: string, { state, ...args }: SessionToolManageTaskArgs, signal: AbortSignal,
+  ): Promise<SessionToolTask | SessionToolDeletedTask> {
+    const host = this.deps.getHost();
+    const caller = await this.resolve(callerId, signal);
+    const find = (id: string) => {
+      const task = this.tasks.list().find(item => item.id === id);
+      if (!task) throw new Error(`No task has the id "${id}". It may have run or been deleted.`);
+      return task;
+    };
+    const { taskId, ...changes } = args;
+    const projectId = this.liveProjectId(caller);
+    if (taskId === undefined) {
+      const draft = draftTask(host, args, undefined, projectId);
+      await this.checkTaskRecipient(draft, signal);
+      return describeTask(host, find(this.tasks.save(draft)));
+    }
+    if (state === 'deleted') {
+      const { title } = find(taskId);
+      this.tasks.remove(taskId);
+      return { taskId, title, state };
+    }
+    const draft = () => draftTask(host, args, find(taskId), projectId);
+    const isChanged = Object.keys(changes).length > 0;
+    if (isChanged) await this.checkTaskRecipient(draft(), signal);
+    // Another call may have changed the task meanwhile, so the changes apply to what it is now.
+    const next = isChanged ? draft() : undefined;
+    if (state === 'paused' && !(next ?? find(taskId)).repeat) throw new Error('Only a repeating task can be paused.');
+    if (next) this.tasks.save(next, taskId);
+    if (state && (state === 'paused') !== (find(taskId).at === null)) this.tasks.setPaused(taskId, state === 'paused');
+    return describeTask(host, find(taskId));
+  }
+
+  /** An archived project is not passed on. */
+  private liveProjectId({ projectId }: ConversationSummary): string | undefined {
+    const project = this.deps.getHost().projects.get(projectId);
+    return project?.isArchived ? undefined : project?.id;
   }
 
   /** Sends a due message or skips a missed one, then plans the run that follows it. */
@@ -552,30 +595,8 @@ export class SessionMessagingService {
     try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
   }
 
-  private async create(
-    callerId: string, { at, title, repeatDays, ...options }: SessionToolCreateSessionArgs, signal: AbortSignal,
-  ): Promise<SessionToolSendMessageResult | SessionToolScheduledSessionResult> {
+  private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
     const caller = await this.resolve(callerId, signal);
-    if (at !== undefined) {
-      const host = this.deps.getHost();
-      const resolved = resolveNewSessionOptions(host, options);
-      // Saved now, so what the caller does later does not change it. As with an immediate start, an archived project is not inherited.
-      const inherited = host.projects.get(caller.projectId);
-      const projectId = options.projectId ?? (inherited?.isArchived ? undefined : inherited?.id);
-      // The caller only helped set up a task, which is the user's from here on and carries nothing about the caller.
-      const start = new Date(at);
-      const firstRun = this.tasks.save({
-        title, text: options.text, ...(repeatDays ? { repeat: { days: repeatDays, time: timeOfDay(start), from: dayOf(start) } } : { at }),
-        newSession: {
-          ...('profileId' in resolved ? { profileId: resolved.profileId } : newSessionSetup(profileSetupFromChat(
-            resolved.providerId,
-            getChatSettingsSnapshot(host.settings, resolved.providerId, resolved.selectedModel, { selectedReasoning: resolved.selectedReasoning }),
-          ))),
-          ...(projectId ? { projectId } : {}),
-        },
-      });
-      return { status: 'scheduled', at: firstRun ?? at };
-    }
     const { target, status } = await this.startSession({
       sender: fromSession(caller), options, originId: caller.id, inheritedProjectId: caller.projectId,
     }, signal);

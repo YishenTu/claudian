@@ -8,6 +8,8 @@ import {
   TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
+  TOOL_CLAUDIAN_LIST_TASKS,
+  TOOL_CLAUDIAN_MANAGE_TASK,
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
   TOOL_CLOSE_AGENT,
@@ -46,6 +48,8 @@ import { getScriptLanguage, getScriptSummary, renderScriptContent } from '@/feat
 import {
   renderListDestinationsContent,
   renderListProfilesContent,
+  renderListTasksContent,
+  renderManageTaskContent,
   renderReadSessionContent,
   renderSendMessageContent,
 } from '@/features/chat/rendering/tools/sessionToolContent';
@@ -271,6 +275,15 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
   [TOOL_CLAUDIAN_CREATE_SESSION, {
     name: () => t('chat.tools.createSession'),
     body: renderSendMessageContent,
+  }],
+  [TOOL_CLAUDIAN_LIST_TASKS, {
+    name: () => t('chat.tools.listTasks'),
+    body: renderListTasksContent,
+  }],
+  [TOOL_CLAUDIAN_MANAGE_TASK, {
+    name: input => t(!getInputText(input, 'taskId') ? 'chat.tools.scheduleTask'
+      : getInputText(input, 'state') === 'deleted' ? 'chat.tools.deleteTask' : 'chat.tools.updateTask'),
+    body: renderManageTaskContent,
   }],
   [TOOL_CLAUDIAN_LIST_DESTINATIONS, {
     name: () => t('chat.tools.listDestinations'),

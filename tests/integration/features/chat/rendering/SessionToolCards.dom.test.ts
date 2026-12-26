@@ -11,6 +11,7 @@ import type { ChatMessage, Conversation, ToolCallInfo } from '@/core/types';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { ChatState } from '@/features/chat/state/ChatState';
 import { ToolCallStream } from '@/features/chat/turns/ToolCallStream';
+import { setLocale } from '@/i18n/i18n';
 
 // Shapes follow a captured DeepSeek round trip (.context/local/e2e-deepseek), trimmed to three rows.
 const CALLER = 'conv-1791947029595-tl6xjrbsd';
@@ -166,24 +167,75 @@ it('shows when a scheduled message will be sent', () => {
     const card = expand(h.messagesEl, /Message session/);
     expect(within(card).getByRole('button', { name: 'hi' })).toBeTruthy();
     expect(within(card).getByText('Send at').nextElementSibling?.textContent)
-      .toBe(at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+      .toBe(at.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }));
   } finally { h.renderer.dispose(); }
 });
 
-it('shows a scheduled new session without a link, since it does not exist yet', () => {
+it('shows a managed task as it is now, whether it starts or continues a session', async () => {
+  const h = setup();
+  h.records.set(RECIPIENT, { id: RECIPIENT, providerId: 'deepseek', title: 'hi' } as Conversation);
+  const at = testDate({ days: 1 });
+  const task = { taskId: 'task', title: 'Morning digest', text: MESSAGE, at: at.toISOString() };
+  const call = (id: string, input: Record<string, unknown>, result: object): ToolCallInfo =>
+    ({ id, name: 'claudian_manage_task', status: 'completed', input, result: JSON.stringify(result) });
+  try {
+    h.renderer.renderMessages([assistant([
+      call('new', { title: 'Morning digest', text: MESSAGE, at: 'as the agent wrote it', profile: 'reviewer' }, { ...task, state: 'active', profile: 'Reviewer' }),
+      call('repeat', { taskId: 'task', repeatDays: 'mon,wed', permissionMode: 'yolo' }, { ...task, state: 'active', repeatDays: 'mon,wed', model: 'sonnet', permissionMode: 'yolo' }),
+      call('change', { taskId: 'task', state: 'paused' }, { ...task, state: 'paused', repeatDays: 'mon', sessionId: RECIPIENT }),
+      call('delete', { taskId: 'task', state: 'deleted' }, { taskId: 'task', title: 'Morning digest', state: 'deleted' }),
+    ])], () => '');
+    const value = (card: HTMLElement, label: string) => within(card).getByText(label).nextElementSibling?.textContent;
+    const created = expand(h.messagesEl, /Schedule task/);
+    expect(value(created, 'Title')).toBe('Morning digest');
+    expect(value(created, 'Recipient')).toBe('New session');
+    expect(value(created, 'Send at')).toBe(at.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(value(created, 'Profile')).toBe('Reviewer');
+    const [repeating, paused] = within(h.messagesEl).getAllByRole('button', { name: /Update task/ }).map(header => {
+      fireEvent.click(header);
+      return header.closest<HTMLElement>('.claudian-tool-call')!;
+    });
+    expect(value(repeating, 'Repeat')).toBe('Mon and Wed');
+    expect(value(repeating, 'Permission mode')).toBe('yolo');
+    expect(value(paused, 'Send at')).toBe('Paused');
+    expect(within(paused).getByRole('button', { name: 'hi' })).toBeTruthy();
+    const deleted = expand(h.messagesEl, /Delete task/);
+    expect(value(deleted, 'Title')).toBe('Morning digest');
+    expect(within(deleted).queryByText('Recipient')).toBeNull();
+    expect((await axe(h.messagesEl)).violations).toEqual([]);
+  } finally { h.renderer.dispose(); }
+});
+
+it('writes when a task runs in the language of the card', () => {
   const h = setup();
   const at = testDate({ days: 1 });
+  setLocale('de');
   try {
     h.renderer.renderMessages([assistant([{
-      id: 'later', name: 'claudian_create_session', status: 'completed', input: { profile: 'Reviewer', text: MESSAGE, at: 'as the agent wrote it' },
-      result: JSON.stringify({ status: 'scheduled', at: at.toISOString() }),
+      id: 'list', name: 'claudian_list_tasks', status: 'completed', input: {},
+      result: JSON.stringify({ tasks: [{ taskId: 'a', title: 'Digest', state: 'active', at: at.toISOString() }] }),
     }])], () => '');
-    const card = expand(h.messagesEl, /Create session/);
-    expect(within(card).getByText('Recipient').nextElementSibling?.textContent).toBe('New session');
-    expect(within(card).queryByRole('button', { name: 'New session' })).toBeNull();
-    expect(within(card).getByText('Send at').nextElementSibling?.textContent)
-      .toBe(at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
-    expect(within(card).getByText('Reviewer')).toBeTruthy();
+    fireEvent.click(h.messagesEl.querySelector('.claudian-tool-header')!);
+    expect(within(h.messagesEl).getByRole('listitem').lastElementChild?.textContent)
+      .toBe(at.toLocaleString('de', { dateStyle: 'medium', timeStyle: 'short' }));
+  } finally {
+    setLocale('en');
+    h.renderer.dispose();
+  }
+});
+
+it('lists tasks with their next run, or as paused', () => {
+  const h = setup();
+  const at = testDate({ days: 1 });
+  const list = (id: string, tasks: object[]): ToolCallInfo =>
+    ({ id, name: 'claudian_list_tasks', status: 'completed', input: {}, result: JSON.stringify({ tasks }) });
+  try {
+    h.renderer.renderMessages([assistant([list('list', [
+      { taskId: 'a', title: 'Digest', state: 'active', at: at.toISOString() }, { taskId: 'b', title: 'Backup', state: 'paused', at: at.toISOString() },
+    ])])], () => '');
+    const card = expand(h.messagesEl, /List tasks/);
+    expect(within(card).getAllByRole('listitem').map(row => [...row.children].map(part => part.textContent)))
+      .toEqual([['Digest', at.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })], ['Backup', 'Paused']]);
   } finally { h.renderer.dispose(); }
 });
 
