@@ -11,6 +11,43 @@ describe('markdownHtml', () => {
       );
     });
 
+    it.each([
+      ['every spelling, in header and body cells', '| I<br>J | D |\n| --- | --- |\n| A | 1<br>2<br/>3<br />4<BR><br>5 |'],
+      ['rows without outer pipes', 'I | D\n--- | ---\n<br>A | 1<br>2'],
+      ['a blockquoted table', '> | I | D |\n> | --- | --- |\n> | A | 1<br>2 |'],
+      ['a list-nested table', '- item\n\n  | I | D |\n  | --- | --- |\n  | A | 1<br>2 |'],
+      ['a table with CRLF line endings', '| I | D |\r\n| --- | --- |\r\n| A | 1<br>2 |\r\n'],
+      ['a table with trailing spaces', '| I | D | \n| --- | --- |  \n| A | 1<br>2 | '],
+      ['a table with a wikilink alias in its header', '| [[Note|I]] | D |\n| --- | --- |\n| A | 1<br>2 |'],
+      ['a link label', '| I | D |\n| --- | --- |\n| A | [1<br>2](https://example.com) |'],
+    ])('keeps table cell line breaks in %s', (_case, markdown) => {
+      expect(escapeRawHTMLTags(markdown)).toBe(markdown);
+    });
+
+    it('escapes other HTML beside table cell line breaks', () => {
+      const table = '| I | D |\n| --- | --- |\n';
+      expect(escapeRawHTMLTags(`${table}| <b>A</b><br><i>B</i> | 1<br class="x">2<break>3</br> |`)).toBe(
+        `${table}| &lt;b&gt;A&lt;/b&gt;<br>&lt;i&gt;B&lt;/i&gt; | 1&lt;br class=&quot;x&quot;&gt;2&lt;break&gt;3&lt;/br&gt; |`
+      );
+      expect(escapeRawHTMLTags(`${table}| A | <span title="1<br>2">3</span> |`)).toBe(
+        `${table}| A | &lt;span title=&quot;1&lt;br&gt;2&quot;&gt;3&lt;/span&gt; |`
+      );
+    });
+
+    it('escapes line break tags outside table cells', () => {
+      // A line holding only the tag would open an HTML block and leave the Markdown after it unparsed.
+      expect(escapeRawHTMLTags('Use <br> | here\n\n<br>\n**bold**\n\n| I |\n| --- |\n| A<br>B |\n\nafter<br>')).toBe(
+        'Use &lt;br&gt; | here\n\n&lt;br&gt;\n**bold**\n\n| I |\n| --- |\n| A<br>B |\n\nafter&lt;br&gt;'
+      );
+      // GFM lets any line continue a table, but Obsidian ends it at a line without a pipe.
+      expect(escapeRawHTMLTags('| I |\n| --- |\n| A<br>B |\n<br>\n**bold**')).toBe(
+        '| I |\n| --- |\n| A<br>B |\n&lt;br&gt;\n**bold**'
+      );
+      expect(escapeRawHTMLTags('| I | D |\n| --- | --- |\n| A | 1<br>2 |\nLegend:\n<br> | line break')).toBe(
+        '| I | D |\n| --- | --- |\n| A | 1<br>2 |\nLegend:\n&lt;br&gt; | line break'
+      );
+    });
+
     it('escapes an HTML block opening tag that spans lines', () => {
       // A line starting with `>` inside the tag would start a blockquote only in a paragraph.
       expect(escapeRawHTMLTags('<div\n class="box"\n>\nhello\n</div>'))
