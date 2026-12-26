@@ -1875,6 +1875,34 @@ describe('ClaudianPlugin', () => {
       expect(backend.sessions.flatMap(session => session.requests)).toHaveLength(1);
     });
 
+    it('starts a scheduled session once at the next launch, linked to the session that scheduled it', async () => {
+      fixture.installVaultFiles({});
+      const backend = await setupClientBackend();
+      const { host } = fixture;
+      const sender = await host.createConversation();
+      const signal = new AbortController().signal;
+      await host.bindSessionTools(sender.id).port.create({ text: 'Plan the day', at: testTime({ hours: 1 }) }, signal);
+      expect(await host.loadConversationList()).toHaveLength(1);
+      window.dispatchEvent(new Event('pagehide'));
+
+      vi.useFakeTimers({ toFake: ['Date'], now: testDate({ hours: 3 }) });
+      onTestFinished(() => { vi.useRealTimers(); });
+      const sent = backend.nextRequest(() => true);
+      const resumed = await restart();
+      await sent;
+      const started = (await resumed.loadConversationList()).filter(conversation => conversation.id !== sender.id);
+      expect(started).toHaveLength(1);
+      expect(started[0]).toMatchObject({ origin: { kind: 'session-tool', conversationId: sender.id } });
+      backend.latest.complete();
+      await resumed.sessionRuntimes.get(started[0].id)!.turns.drain();
+      window.dispatchEvent(new Event('pagehide'));
+
+      const again = await restart();
+      await again.loadConversationList();
+      expect(again.storage.mailbox.scheduled).toEqual([]);
+      expect(backend.sessions.flatMap(session => session.requests)).toHaveLength(1);
+    });
+
     async function setupDraftView(width: number) {
       const project = projectRecord({ id: 'research', instructions: 'Use footnotes.' });
       vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });

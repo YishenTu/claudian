@@ -675,6 +675,7 @@
     "sessionMessage": {
       "undelivered": "無法傳遞來自 {senders} 的訊息。",
       "undeliveredPlugin": "無法傳遞來自其他外掛的訊息。",
+      "scheduledSessionFailed": "無法啟動由 {sender} 排定的工作階段。其設定檔、模型或專案可能已無法使用。",
       "fromLabel": "來自工作階段："
     },
     "lifecycleFeedback": {

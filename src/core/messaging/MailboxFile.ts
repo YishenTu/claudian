@@ -9,22 +9,34 @@ import { isRecord } from '@/utils/plainData';
 
 interface SavedMessage {
   readonly id: string;
-  /** Recipient conversation id. */
-  readonly recipientId: string;
   readonly message: MailboxMessage;
 }
 
+interface ToSession {
+  /** Recipient conversation id. */
+  readonly recipientId: string;
+}
+
+/** The session a timed message starts. Options left out use the defaults at that time. */
+export interface NewSessionRecipient {
+  readonly profileId?: string;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: string;
+  readonly projectId?: string;
+}
+
 /** An accepted message in its recipient's queue that has not been handed to the provider. */
-export interface WaitingMessage extends SavedMessage {
+export interface WaitingMessage extends SavedMessage, ToSession {
   /** Queue order: interrupts first, newest first, then ordinary entries in admission order. */
   readonly rank: number;
 }
 
 /** A message for later. It joins its recipient's queue when due, by being saved again as waiting under the same id. */
-export interface TimedMessage extends SavedMessage {
+export type TimedMessage = SavedMessage & (ToSession | { readonly newSession: NewSessionRecipient }) & {
   /** ISO 8601 date and time. */
   readonly at: string;
-}
+};
 
 type StoredMessage = WaitingMessage | TimedMessage;
 
@@ -58,8 +70,9 @@ export class MailboxFile {
 
   /** Adds a message, or replaces the one saved under its id. */
   save(saved: StoredMessage): void {
-    const { id, recipientId, message } = saved;
-    const entry = { id, recipientId, ...(isWaiting(saved) ? { rank: saved.rank } : { at: saved.at }), message };
+    const { id, message } = saved;
+    const entry: StoredMessage = isWaiting(saved)
+      ? { id, recipientId: saved.recipientId, rank: saved.rank, message } : saved;
     this.#write([...this.#read().filter(stored => stored.id !== id), entry]);
   }
 
@@ -111,8 +124,10 @@ export class MailboxFile {
 function isWaiting(message: StoredMessage): message is WaitingMessage { return 'rank' in message; }
 
 function isStoredMessage(value: unknown): value is StoredMessage {
-  return isRecord(value) && typeof value.id === 'string' && typeof value.recipientId === 'string'
-    && ('rank' in value ? typeof value.rank === 'number' : typeof value.at === 'string' && !Number.isNaN(Date.parse(value.at)))
+  return isRecord(value) && typeof value.id === 'string'
+    && ('rank' in value ? typeof value.rank === 'number' && typeof value.recipientId === 'string'
+      : typeof value.at === 'string' && !Number.isNaN(Date.parse(value.at))
+        && (typeof value.recipientId === 'string' || isRecord(value.newSession)))
     && isRecord(value.message) && typeof value.message.text === 'string'
     && isSender(value.message.sender);
 }

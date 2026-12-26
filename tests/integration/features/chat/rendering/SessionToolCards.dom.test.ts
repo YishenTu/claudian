@@ -170,6 +170,23 @@ it('shows when a scheduled message will be sent', () => {
   } finally { h.renderer.dispose(); }
 });
 
+it('shows a scheduled new session without a link, since it does not exist yet', () => {
+  const h = setup();
+  const at = testDate({ days: 1 });
+  try {
+    h.renderer.renderMessages([assistant([{
+      id: 'later', name: 'claudian_create_session', status: 'completed', input: { profile: 'Reviewer', text: MESSAGE, at: 'as the agent wrote it' },
+      result: JSON.stringify({ status: 'scheduled', at: at.toISOString() }),
+    }])], () => '');
+    const card = expand(h.messagesEl, /Create session/);
+    expect(within(card).getByText('Recipient').nextElementSibling?.textContent).toBe('New session');
+    expect(within(card).queryByRole('button', { name: 'New session' })).toBeNull();
+    expect(within(card).getByText('Send at').nextElementSibling?.textContent)
+      .toBe(at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(within(card).getByText('Reviewer')).toBeTruthy();
+  } finally { h.renderer.dispose(); }
+});
+
 it('names the recipient by its current title when an older send result lacks one, and by id when unknown', () => {
   const h = setup();
   h.records.set(RECIPIENT, { id: RECIPIENT, providerId: 'deepseek', title: 'hi' } as Conversation);

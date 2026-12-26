@@ -675,6 +675,7 @@
     "sessionMessage": {
       "undelivered": "Les messages de {senders} n’ont pas pu être remis.",
       "undeliveredPlugin": "Un message d’un autre plugin n’a pas pu être remis.",
+      "scheduledSessionFailed": "Une session planifiée par {sender} n’a pas pu démarrer. Son profil, son modèle ou son projet n’est peut-être plus disponible.",
       "fromLabel": "De la session :"
     },
     "lifecycleFeedback": {

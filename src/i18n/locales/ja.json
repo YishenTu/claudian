@@ -675,6 +675,7 @@
     "sessionMessage": {
       "undelivered": "{senders} からのメッセージを配信できませんでした。",
       "undeliveredPlugin": "別のプラグインからのメッセージを配信できませんでした。",
+      "scheduledSessionFailed": "{sender} が予約したセッションを開始できませんでした。プロファイル、モデル、またはプロジェクトが利用できなくなった可能性があります。",
       "fromLabel": "送信元セッション："
     },
     "lifecycleFeedback": {

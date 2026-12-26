@@ -16,7 +16,7 @@ import {
   type SessionToolReasoningDestination,
 } from '@/core/session-tools/sessionToolSpecs';
 import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
-import type { ProfileSelection } from '@/core/types/Profile';
+import type { Profile, ProfileSelection } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 
 export interface SessionChoice {
@@ -35,6 +35,11 @@ export interface SessionOptions {
   readonly linkedContentPath?: string;
 }
 
+export interface NewSessionOptions extends SessionOptions {
+  /** A profile saved earlier by id, which survives a rename; used instead of `profile`. */
+  readonly profileId?: string;
+}
+
 export interface OpenDraftOptions extends SessionOptions {
   readonly text?: string;
 }
@@ -49,7 +54,10 @@ function resolveSessionProfile(host: ChatFeatureHost, name: string) {
   if (match.status === 'ambiguous') {
     return { unavailable: `Several profiles share the name "${name}". Ask the user to rename one.` };
   }
-  const { profile } = match;
+  return resolveProfileSetup(host, match.profile);
+}
+
+function resolveProfileSetup(host: ChatFeatureHost, profile: Profile) {
   const result = resolveProfile(host.settings, profile);
   if (result.status === 'unavailable') {
     return { unavailable: result.reason === 'provider-disabled'
@@ -79,10 +87,19 @@ function requireSessionProfile(host: ChatFeatureHost, name: string): ProfileSele
   return { ...match.setup, id: match.profile.id };
 }
 
-export function resolveNewSessionOptions(host: ChatFeatureHost, args: SessionOptions) {
+function requireSavedProfile(host: ChatFeatureHost, id: string): ProfileSelection {
+  const profile = host.profiles.get(id);
+  const { setup, unavailable } = profile ? resolveProfileSetup(host, profile) : { unavailable: 'The profile no longer exists.' };
+  if (!setup) throw new Error(unavailable);
+  return { ...setup, id };
+}
+
+export function resolveNewSessionOptions(host: ChatFeatureHost, args: NewSessionOptions) {
   validateSessionOptions(args);
-  if (args.profile !== undefined) {
-    const { providerId, model, reasoning, permissionMode, id } = requireSessionProfile(host, args.profile);
+  const profile = args.profileId !== undefined ? requireSavedProfile(host, args.profileId)
+    : args.profile !== undefined ? requireSessionProfile(host, args.profile) : undefined;
+  if (profile) {
+    const { providerId, model, reasoning, permissionMode, id } = profile;
     return {
       providerId, selectedModel: model, selectedReasoning: reasoning ?? undefined, profileId: id,
       selectedPermissionMode: permissionMode ?? undefined, ...resolveContext(host, args),

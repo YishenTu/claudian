@@ -26,7 +26,8 @@ interface Destinations {
 }
 
 interface SendResult {
-  sessionId: string;
+  /** Missing for a new session that is only scheduled. */
+  sessionId?: string;
   title?: string;
   provider?: string;
   /** When a scheduled message will be sent. */
@@ -71,13 +72,9 @@ function parseDestinations(tool: ToolSnapshot): Destinations | null {
 function parseSendResult(tool: ToolSnapshot): SendResult | null {
   const result = parseResult(tool);
   const sessionId = optionalString(result?.sessionId);
-  if (!result || !sessionId) return null;
-  return {
-    sessionId,
-    title: optionalString(result.title),
-    provider: optionalString(result.provider),
-    at: optionalString(result.at),
-  };
+  const at = optionalString(result?.at);
+  if (!result || !(sessionId ?? at)) return null;
+  return { sessionId, title: optionalString(result.title), provider: optionalString(result.provider), at };
 }
 
 function renderRawResult(container: HTMLElement, tool: ToolSnapshot): void {
@@ -167,12 +164,15 @@ export function renderSendMessageContent(container: HTMLElement, tool: ToolSnaps
     };
     // A send that created its recipient names it as a new session; its first title is a placeholder.
     const createdSession = !getInputText(tool.input, 'sessionId');
-    createSessionLink(addField(t('chat.sessionTools.recipient')), {
-      sessionId: result.sessionId,
-      text: createdSession ? t('chat.sessionTools.newSession') : result.title,
-      provider: result.provider,
-      cls: 'claudian-session-tool-title',
-    });
+    const recipient = addField(t('chat.sessionTools.recipient'));
+    if (result.sessionId) {
+      createSessionLink(recipient, {
+        sessionId: result.sessionId,
+        text: createdSession ? t('chat.sessionTools.newSession') : result.title,
+        provider: result.provider,
+        cls: 'claudian-session-tool-title',
+      });
+    } else recipient.setText(t('chat.sessionTools.newSession'));
     if (result.at) {
       addField(t('chat.sessionTools.sendAt')).setText(new Date(result.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
     }

@@ -675,6 +675,7 @@
     "sessionMessage": {
       "undelivered": "Не удалось доставить сообщения от {senders}.",
       "undeliveredPlugin": "Не удалось доставить сообщение от другого плагина.",
+      "scheduledSessionFailed": "Не удалось запустить сессию, запланированную из {sender}. Возможно, профиль, модель или проект больше недоступны.",
       "fromLabel": "Из сессии:"
     },
     "lifecycleFeedback": {
