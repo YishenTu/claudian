@@ -66,35 +66,26 @@ Keep the session list beside the chat, as shown above, or switch to a single pan
 
 ## Installation
 
-### Requirements
+You need:
 
 - Obsidian v1.13.0+ on desktop (macOS, Linux or Windows)
-- At least one supported agent harness, with a compatible subscription or API provider
+- At least one supported agent, with a compatible subscription or API provider
 
-### Community plugins
-
-1. In Obsidian, open **Settings → Community plugins → Browse**.
-2. Search for **Claudian**, then install and enable it.
-3. Open Claudian from the ribbon icon or the command palette.
-
-You can also install it from the [official community plugin page](https://community.obsidian.md/plugins/realclaudian).
+In Obsidian, open **Settings → Community plugins → Browse**, then install and enable [**Claudian**](https://community.obsidian.md/plugins/realclaudian). Open it from the ribbon icon or the command palette.
 
 <details>
 <summary><b>Build from source</b></summary>
 
 <br>
 
-Use the Node.js version in `.node-version` and the Bun version in the `packageManager` field of `package.json`.
+Use the Node.js version in `.node-version` and the Bun version in `package.json`. Run this in your vault's `.obsidian/plugins` folder, then enable Claudian in **Community plugins**:
 
 ```bash
-cd /path/to/vault/.obsidian/plugins
 git clone https://github.com/YishenTu/claudian.git realclaudian
 cd realclaudian
 bun ci
-bun run build   # or `bun run dev` to rebuild on changes
+bun run build
 ```
-
-Then enable Claudian in **Settings → Community plugins**.
 
 </details>
 
