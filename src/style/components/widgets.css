@@ -59,6 +59,7 @@
   transition: opacity 120ms ease 150ms;
 }
 
+.cm-embed-block:hover > .claudian-note-widget .claudian-widget-toolbar,
 :is(.claudian-container, .claudian-note-widget) .claudian-widget:is(:hover, :focus-within, :popover-open, .claudian-widget--hovered) .claudian-widget-toolbar {
   opacity: 1;
   pointer-events: auto;
@@ -75,15 +76,28 @@
   bottom: auto;
 }
 
-/* Reserve space for the toolbar beside Obsidian's Live Preview edit button. */
+/* The note toolbar has a row of its own, aligned with Obsidian's embed actions. */
 .claudian-note-widget .claudian-widget:not(:popover-open) {
-  padding-top: 32px;
+  padding-top: calc(var(--icon-size) + 4 * var(--size-2-2));
 }
 
 .claudian-note-widget .claudian-widget:not(:popover-open) .claudian-widget-toolbar {
-  top: 0;
-  right: 36px;
+  top: var(--size-2-2);
+  right: auto;
   bottom: auto;
+  inset-inline-end: var(--size-2-2);
+  gap: var(--size-2-1);
+  padding: 0;
+  background: none;
+}
+
+/* Live Preview positions its edit button relative to the block, outside the widget. */
+.cm-embed-block > .claudian-note-widget .claudian-widget:not(:popover-open) {
+  margin-top: 0;
+}
+
+.cm-embed-block > .claudian-note-widget .claudian-widget:not(:popover-open) .claudian-widget-toolbar {
+  inset-inline-end: calc(var(--size-2-2) + var(--icon-size) + 2 * var(--size-2-3) + var(--size-2-1));
 }
 
 /* Without hover the controls stay visible in a row of their own. */
@@ -137,6 +151,19 @@
 :is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar svg {
   width: 16px;
   height: 16px;
+}
+
+.claudian-note-widget .claudian-widget .claudian-widget-toolbar button {
+  width: auto;
+  height: auto;
+  padding: var(--size-2-2) var(--size-2-3);
+  border-radius: var(--embed-action-radius);
+  color: var(--embed-action-color);
+}
+
+.claudian-note-widget .claudian-widget-toolbar svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
 }
 
 :is(.claudian-container, .claudian-note-widget) .claudian-widget:popover-open {
