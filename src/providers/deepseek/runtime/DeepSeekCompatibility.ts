@@ -359,8 +359,16 @@ export function apply(ctx, config) {
       options?.signal?.throwIfAborted();
       if (memory.has(header.id)) throw new Error('Ephemeral session "' + header.id + '" already exists.');
       const entry = new MemoryEntry(structuredClone(header), options?.inheritedEventCount ?? 0);
-      // With parentSource, dsh treats the complete seed (including the end marker) as stored at creation.
-      if (options?.parentSource) entry.add(options.parentSource.events);
+      // dsh 0.3 supplies the entire seed. In 0.4 only the marker and any synthetic closers follow the parent cut.
+      const source = options?.parentSource;
+      if (source?.events) entry.add(source.events);
+      else if (source) {
+        // Observe live or cold history without taking the parent's writer. A running parent may already be ahead.
+        const parent = await ctx.get('sessionQuery').observeSession(source.sessionId, { projectionMode: 'none', signal: options.signal });
+        try { entry.add(await parent.data.readEvents(0, source.endSeq)); }
+        finally { parent[Symbol.dispose](); }
+        entry.add(source.continuation);
+      }
       memory.set(header.id, entry);
       return entry.writer = new MemoryHandle(entry, 'write');
     },

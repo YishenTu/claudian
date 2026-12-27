@@ -10,11 +10,12 @@ let sockets: WebSocketServer;
 let client: DeepSeekRemoteClient | undefined;
 let url: string;
 let catalogStatus: number | undefined;
+let eventsStatus: number | undefined;
 const requests: Array<{ method: string; payload: unknown }> = [];
 const held: Array<() => void> = [];
 
 beforeEach(async () => {
-  requests.length = 0; held.length = 0; catalogStatus = undefined;
+  requests.length = 0; held.length = 0; catalogStatus = undefined; eventsStatus = undefined;
   server = createServer((req, res) => {
     if (req.url === '/?token=private-token') {
       res.writeHead(302, { 'Set-Cookie': 'dsh-session=private-cookie; HttpOnly', Location: '/' });
@@ -26,6 +27,7 @@ beforeEach(async () => {
     req.on('end', () => {
       const frame = JSON.parse(body);
       requests.push(frame);
+      if (frame.method === 'session/events' && eventsStatus) { res.writeHead(eventsStatus).end(); return; }
       if (frame.method === 'models/catalog' && catalogStatus) { res.writeHead(catalogStatus).end(); return; }
       if (frame.method === 'session/modelCatalog') { res.end(JSON.stringify({ rpcId: frame.rpcId, result: { ok: true, value: { groups: [] } } })); return; }
       if (frame.method === 'fixture/stall') return;
@@ -96,6 +98,16 @@ it('falls back to the legacy catalog only for a missing route', async () => {
   catalogStatus = 404;
   expect(await client.call('models/catalog')).toEqual({ groups: [] });
   expect(requests.map(request => request.method)).toEqual(['models/catalog', 'models/catalog', 'session/modelCatalog']);
+});
+
+it('preserves the history address and cut on legacy hosts only when session/events is missing', async () => {
+  client = await DeepSeekRemoteClient.open(url);
+  const args = { request: { address: { kind: 'session', sessionId: 'saved' }, throughSeq: 9, beforeSeq: 5, maxMessages: 2 } };
+  eventsStatus = 503;
+  await expect(client.call('session/events', args)).rejects.toThrow(/HTTP 503/);
+  eventsStatus = 404;
+  expect(await client.call('session/events', args)).toEqual(args);
+  expect(requests.map(request => request.method)).toEqual(['session/events', 'session/events', 'session/page']);
 });
 
 it('rejects untrusted launch origins before authenticating and fences disposed calls', async () => {

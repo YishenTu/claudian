@@ -213,7 +213,7 @@ function journalChecks() {
   const append = (type: string, data: unknown = {}) => records.push({ type: 'event', event: { seq: ++seq, type, time, data } });
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
-    if (method !== 'session/page') return ordinary(method, args);
+    if (method !== 'session/events') return ordinary(method, args);
     const through = nativeRequest(args).throughSeq!;
     return { records: records.filter(row => row.event.seq <= through), hasMore: false };
   };
@@ -977,7 +977,7 @@ it('reads missed durable records beyond a reconnect snapshot without replaying i
   ];
   const end = { type: 'event', event: { seq: 8, time, type: 'turn/end', data: { turn: nativeTurn, reason: { kind: 'completed' } } } };
   const ordinaryCall = peer.onCall; const ordinaryOpen = peer.onOpen;
-  peer.onCall = (method, args) => method === 'session/page' && nativeRequest(args).throughSeq === 7
+  peer.onCall = (method, args) => method === 'session/events' && nativeRequest(args).throughSeq === 7
     ? { records: [commit], hasMore: false } : ordinaryCall(method, args);
   peer.onOpen = (endpoint, args, send) => {
     if (endpoint !== 'session/follow') return ordinaryOpen(endpoint, args, send);
@@ -1040,7 +1040,7 @@ it('fails a conversation whose reconnect replay read fails without stopping the 
   begin(run.executionId);
   const ordinaryCall = peer.onCall; const ordinaryOpen = peer.onOpen;
   const cursor = seq + 5;
-  peer.onCall = (method, args) => method === 'session/page' && nativeRequest(args).throughSeq === cursor ? NATIVE_RESET : ordinaryCall(method, args);
+  peer.onCall = (method, args) => method === 'session/events' && nativeRequest(args).throughSeq === cursor ? NATIVE_RESET : ordinaryCall(method, args);
   peer.onOpen = (endpoint, args, send) => endpoint === 'session/follow' ? send({ type: 'snapshot', cursor, records: [] })
     : endpoint === 'job/list' ? send({ type: 'rows', jobs }) : ordinaryOpen(endpoint, args, send);
   for (const stream of peer.streams.values()) stream.socket.terminate();
@@ -1833,18 +1833,18 @@ it('verifies permission once per binding and after mode changes rather than read
     return events;
   };
   await execute('normal');
-  const initialPages = peer.calls.filter(c => c.method === 'session/page').length;
+  const initialPages = peer.calls.filter(c => c.method === 'session/events').length;
   expect(initialPages).toBeGreaterThan(0);
   await execute('normal');
-  expect(peer.calls.filter(c => c.method === 'session/page')).toHaveLength(initialPages);
+  expect(peer.calls.filter(c => c.method === 'session/events')).toHaveLength(initialPages);
   const applied = await execute('yolo');
   // The mode Claudian applied is not a native change: reporting it could overwrite a newer pick made meanwhile.
   expect(applied).not.toContainEqual(expect.objectContaining({ type: 'permission_mode_changed' }));
-  const changedPages = peer.calls.filter(c => c.method === 'session/page').length;
+  const changedPages = peer.calls.filter(c => c.method === 'session/events').length;
   expect(changedPages).toBeGreaterThan(initialPages);
   expect(peer.calls.filter(c => c.method === 'commands/execute')).toMatchObject([{ args: { line: '/permission danger-full-access' } }]);
   await execute('yolo');
-  expect(peer.calls.filter(c => c.method === 'session/page')).toHaveLength(changedPages);
+  expect(peer.calls.filter(c => c.method === 'session/events')).toHaveLength(changedPages);
   // Native policy changes invalidate the cached proof even within this binding.
   permission = 'workspace-write';
   event('sandbox/mode', { mode: permission }); event('approval/policy', { policy: 'ask' });
@@ -1854,7 +1854,7 @@ it('verifies permission once per binding and after mode changes rather than read
   await until(() => sessionEvents.some(e => e.type === 'background_turn_completed'));
   await execute('yolo');
   expect(peer.calls.filter(c => c.method === 'commands/execute')).toHaveLength(2);
-  expect(peer.calls.filter(c => c.method === 'session/page').some(c => nativeRequest(c.args).throughSeq! >= policySeq)).toBe(true);
+  expect(peer.calls.filter(c => c.method === 'session/events').some(c => nativeRequest(c.args).throughSeq! >= policySeq)).toBe(true);
 });
 
 const nativeError = (code: string, message: string): Error => Object.assign(new Error(message), { code });

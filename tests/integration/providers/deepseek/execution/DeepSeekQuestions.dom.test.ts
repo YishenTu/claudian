@@ -195,7 +195,7 @@ it('restores an answered native question from history as its answered review, no
   ].map(event => ({ type: 'event', event }));
   const native = peer.onCall;
   peer.onCall = (method, args) => method === 'session/projections' ? { asOfSeq: 4, values: { agentPreset: 'claudian' } }
-    : method === 'session/page' ? { records, hasMore: false } : native(method, args);
+    : method === 'session/events' ? { records, hasMore: false } : native(method, args);
   const providerState = { schemaVersion: 1, home: getDeepSeekHome(process.env, process.cwd()), profile: 'web', preset: 'claudian' };
   const { messages } = await new DeepSeekConversationHistoryService(async () => deepseek).hydrateConversationHistory({ sessionId: 'root', providerState, messages: [] }, '/vault');
   const tool = messages!.flatMap(message => message.toolCalls ?? [])[0];
@@ -220,7 +220,7 @@ it('keeps own __proto__ answers through history hydration as a visible answered 
   ].map(event => ({ type: 'event', event }));
   const native = peer.onCall;
   peer.onCall = (method, args) => method === 'session/projections' ? { asOfSeq: 4, values: { agentPreset: 'claudian' } }
-    : method === 'session/page' ? { records, hasMore: false } : native(method, args);
+    : method === 'session/events' ? { records, hasMore: false } : native(method, args);
   const providerState = { schemaVersion: 1, home: getDeepSeekHome(process.env, process.cwd()), profile: 'web', preset: 'claudian' };
   const { messages } = await new DeepSeekConversationHistoryService(async () => deepseek).hydrateConversationHistory({ sessionId: 'root', providerState, messages: [] }, '/vault');
   const tool = messages!.flatMap(message => message.toolCalls ?? [])[0];
