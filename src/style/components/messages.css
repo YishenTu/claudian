@@ -326,7 +326,6 @@
 .claudian-message-content {
   font-size: calc(16 * var(--claudian-font-px));
   line-height: 1.5;
-  overflow-x: auto;
   user-select: text;
   -webkit-user-select: text;
   unicode-bidi: plaintext; /* Proper BiDi text handling for mixed RTL/LTR */
@@ -421,6 +420,13 @@
 .claudian-message-content ol {
   margin: 8px 0;
   padding-inline-start: 20px;
+}
+
+/* Scrolling the whole message also makes small glyph and inline-code overhangs scrollable. */
+.claudian-table-wrapper,
+.claudian-message-content .math-block {
+  display: block;
+  overflow-x: auto;
 }
 
 /* Full-width tables */
@@ -565,15 +571,6 @@ button.claudian-work-header:disabled {
 
 .claudian-message-user.claudian-message-branched {
   max-width: min(95%, calc(100% - 26px));
-}
-
-/* Keep the marker outside the bubble visible while long prompt content scrolls. */
-.claudian-message-branched > .claudian-message-content {
-  overflow: visible;
-}
-
-.claudian-message-branched > .claudian-message-content > .claudian-text-block {
-  overflow-x: auto;
 }
 
 .claudian-branch-marker {

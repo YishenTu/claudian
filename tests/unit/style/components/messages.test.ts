@@ -71,8 +71,37 @@ describe('User message list containment', () => {
   });
 });
 
-describe('Message table overflow', () => {
-  it('allows long table cells to wrap and keeps wider content scrollable', () => {
+describe('Message overflow', () => {
+  it.each(['claudian-message-assistant', 'claudian-message-user claudian-message-branched'])(
+    'keeps prose and inline math visible and lets display math scroll in %s',
+    role => {
+      const style = document.createElement('style');
+      style.textContent = readFileSync(path.resolve('src/style/components/messages.css'), 'utf8');
+      document.head.appendChild(style);
+      const message = document.body.createDiv({ cls: `claudian-message ${role}` });
+      const content = message.createDiv({ cls: 'claudian-message-content' });
+      const text = content.createDiv({ cls: 'claudian-text-block' });
+      const inline = text.createSpan({ cls: 'math math-inline', text: 'x' });
+      // Obsidian also emits a span for display math inside a paragraph.
+      const display = text.createSpan({ cls: 'math math-block', text: 'x = 1' });
+
+      try {
+        for (const element of [content, text, inline]) {
+          const computed = getComputedStyle(element);
+          // jsdom leaves initial overflow values empty.
+          expect(computed.overflowX || computed.overflow || 'visible').toBe('visible');
+          expect(computed.overflowY || computed.overflow || 'visible').toBe('visible');
+        }
+        expect(getComputedStyle(display).display).toBe('block');
+        expect(getComputedStyle(display).overflowX).toBe('auto');
+      } finally {
+        message.remove();
+        style.remove();
+      }
+    },
+  );
+
+  it('allows long table cells to wrap even under a nowrap theme', () => {
     const style = document.createElement('style');
     // A host theme may disable wrapping in table cells.
     style.textContent = 'th, td { white-space: nowrap; }'
@@ -89,7 +118,6 @@ describe('Message table overflow', () => {
         expect(computed.overflowWrap).toBe('anywhere');
         expect(computed.whiteSpace).toBe('normal');
       }
-      expect(window.getComputedStyle(message).overflowX).toBe('auto');
     } finally {
       message.remove();
       style.remove();

@@ -1,4 +1,7 @@
+// @test-ci {"inputs":["src/style/components/messages.css"]}
 /** @vitest-environment jsdom */
+import { readFileSync } from 'node:fs';
+
 import { parser, Table } from '@lezer/markdown';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { Component, MarkdownRenderer } from 'obsidian';
@@ -178,7 +181,10 @@ describe('a streamed reply finishes as its whole render', () => {
         continue;
       }
       const cell = el.createEl('table').createEl('tr').createEl('td', { text });
-      if (blocks.length === 1) cell.setAttribute('dir', 'auto');
+      if (blocks.length === 1) {
+        el.style.overflowX = 'auto';
+        cell.setAttribute('dir', 'auto');
+      }
     }
     const notes = markdown.split('^[').length - 1;
     if (notes > 0) {
@@ -186,6 +192,29 @@ describe('a streamed reply finishes as its whole render', () => {
       for (let note = 1; note <= notes; note++) list.createEl('li', { text: String(note) });
     }
   };
+
+  it.each(['whole', 'streamed'])('keeps wide tables independently scrollable in a %s reply', async mode => {
+    vi.mocked(MarkdownRenderer.render).mockImplementation(renderBlocks);
+    const style = document.head.appendChild(document.createElement('style'));
+    style.textContent = readFileSync('src/style/components/messages.css', 'utf8');
+    const content = host.createDiv({ cls: 'claudian-message-content' });
+    const target = content.createDiv({ cls: 'claudian-text-block' });
+    const table = '| a | b |\n|---|---|\n| 1 | 2 |\n\n';
+    try {
+      if (mode === 'streamed') {
+        await renderer.renderStreamingContent(target, table, {});
+        await renderer.finishStreamingContent(target, table + 'After');
+      } else {
+        await renderer.renderContent(target, table);
+        await renderer.renderContent(target, table + 'After');
+      }
+      const parent = target.querySelector('table')!.parentElement!;
+      expect(getComputedStyle(parent).overflowX).toBe('auto');
+      expect(getComputedStyle(target).overflowX).not.toBe('auto');
+    } finally {
+      style.remove();
+    }
+  });
 
   it.each([
     ['a fence that escaping an HTML block exposes', '<div>\n```\nalpha\n\nbeta\n```\n\nend\n'],
