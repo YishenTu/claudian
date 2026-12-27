@@ -321,7 +321,7 @@
   position: absolute;
   inset: 0;
   background: var(--text-normal);
-  clip-path: polygon(0 0, 100% 68%, 58% 70%, 80% 96%, 60% 100%, 40% 74%, 0 92%);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0 0L100 68 58 70 80 96 60 100 40 74 0 92Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
   content: "";
 }
 
@@ -427,7 +427,11 @@
   .claudian-display-picture-view { animation-name: claudian-display-widens; }
   .claudian-display-picture-sessions--joins { animation-name: claudian-display-joins; }
 
-  .claudian-display-picture-reply { animation: claudian-display-reply var(--claudian-picture-loop) linear infinite; }
+  .claudian-display-picture-reply {
+    mask: linear-gradient(#000, #000) no-repeat;
+    animation: claudian-display-reply var(--claudian-picture-loop) linear infinite;
+  }
+
   .claudian-display-picture-track--prompt { animation: claudian-display-track-prompt var(--claudian-picture-loop) linear infinite; }
   .claudian-display-picture-track--always { animation: claudian-display-track-always var(--claudian-picture-loop) linear infinite; }
 
@@ -543,8 +547,8 @@
 
 /* The reply arrives at one speed; the view starts to follow when it fills up, at 12%. */
 @keyframes claudian-display-reply {
-  0%, 5% { clip-path: inset(0 0 100%); }
-  70%, 100% { clip-path: inset(0); }
+  0%, 5% { mask-size: 100% 0%; }
+  70%, 100% { mask-size: 100% 100%; }
 }
 
 @keyframes claudian-display-track-prompt {
