@@ -48,7 +48,7 @@ export function renderProviderModelPicker(
   const aliasPrefix = `alias:${options.modifier}:`;
   const aliasKey = (modelId: string) => aliasPrefix + modelId;
   const sorter = new LiveListSorter({
-    ignoreSelector: '.claudian-provider-model-picker-selected-controls',
+    ignoreSelector: '.claudian-provider-model-picker-selected-alias-field, .claudian-provider-model-picker-selected-remove',
     onDrop: (modelId, target, placement) => persistSelection({ type: 'move', modelId, target, placement }),
   });
 
@@ -226,8 +226,7 @@ export function renderProviderModelPicker(
         text: model.id,
       });
 
-      const rowControlsEl = rowEl.createDiv({ cls: 'claudian-provider-model-picker-selected-controls' });
-      const aliasFieldEl = rowControlsEl.createEl('label', {
+      const aliasFieldEl = rowEl.createEl('label', {
         cls: 'claudian-provider-model-picker-selected-alias-field',
       });
       aliasFieldEl.createSpan({
@@ -263,7 +262,7 @@ export function renderProviderModelPicker(
         }
       });
 
-      const removeButton = rowControlsEl.createEl('button', {
+      const removeButton = rowEl.createEl('button', {
         cls: 'claudian-provider-model-picker-selected-remove',
       });
       setIcon(removeButton, 'x');

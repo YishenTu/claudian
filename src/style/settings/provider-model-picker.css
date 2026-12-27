@@ -21,7 +21,7 @@
   display: grid;
   grid-template-columns: var(--claudian-model-lead) minmax(0, 1fr) 180px var(--claudian-model-end);
   align-items: center;
-  column-gap: var(--claudian-model-gap);
+  gap: 0 var(--claudian-model-gap);
 }
 
 .claudian-provider-model-picker-selected-header {
@@ -158,11 +158,6 @@
   font-size: var(--font-ui-smaller);
 }
 
-/* The drag handler needs one element around the controls; the row's columns place them. */
-.claudian-provider-model-picker-selected-controls {
-  display: contents;
-}
-
 .claudian-provider-model-picker-selected-alias-label {
   display: none;
 }
@@ -242,7 +237,7 @@
 .claudian-provider-model-picker-row {
   display: grid;
   grid-template-columns: var(--claudian-model-lead) minmax(0, 1fr);
-  column-gap: var(--claudian-model-gap);
+  gap: 0 var(--claudian-model-gap);
   padding: 8px 16px;
   cursor: pointer;
 }
