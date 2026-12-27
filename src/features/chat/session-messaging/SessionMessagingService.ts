@@ -22,7 +22,6 @@ import {
   type SessionToolScheduledMessageResult,
   type SessionToolSendMessageArgs,
   type SessionToolSendMessageResult,
-  type SessionToolSessionStatus,
   type SessionToolSessionSummary,
   type SessionToolTask,
 } from '@/core/session-tools/sessionToolSpecs';
@@ -48,6 +47,7 @@ import {
 } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { describeTask, draftTask } from '@/features/chat/session-messaging/sessionTaskTools';
 import { reportUndeliveredMessages, takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
+import { sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
 
@@ -57,6 +57,7 @@ export interface ClientSessionOptions {
 }
 
 export interface ClientCreateSessionOptions extends SessionOptions {
+  readonly title?: string;
   readonly text: string;
 }
 
@@ -74,6 +75,8 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
 /** A new session and its first message. */
 interface StartRequest {
   readonly sender: MessageSender;
+  /** Only a plugin can supply a session title. A scheduled task's title names the task alone. */
+  readonly title?: string;
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
   /** Outside `options`, since starting a session right away can choose one only through a profile. */
   readonly permissionMode?: string;
@@ -105,7 +108,12 @@ export interface ClientSendOptions {
 }
 
 export type ClientSessionListOptions = Partial<SessionListFilters>;
-export type ClientSessionSummary = Omit<SessionToolSessionSummary, 'self'>;
+
+type ClientSessionState =
+  | { readonly status: 'idle'; readonly review?: 'unread' | 'error' }
+  | { readonly status: 'running' | 'awaiting-user'; readonly review?: never };
+
+export type ClientSessionSummary = Omit<SessionToolSessionSummary, 'self' | 'status'> & ClientSessionState;
 
 export interface ClientSessionList {
   readonly sessions: readonly ClientSessionSummary[];
@@ -186,12 +194,15 @@ export class SessionMessagingService {
   }
 
   createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession> {
-    const captured = { ...options };
+    const { title, ...captured } = options;
+    if (title !== undefined && (typeof title !== 'string' || !title.trim())) {
+      return Promise.reject(new Error('"title" must be a non-empty string.'));
+    }
     return this.track(this.shutdown.signal, async signal => {
       let created: string | undefined;
       try {
         const { target, status } = await this.startSession({
-          sender: USER, options: captured, requireProject: true, onCreated: id => { created = id; },
+          sender: USER, title: title?.trim(), options: captured, requireProject: true, onCreated: id => { created = id; },
         }, signal);
         return { sessionId: target.id, status };
       } catch (cause) {
@@ -352,6 +363,13 @@ export class SessionMessagingService {
     return this.track(this.shutdown.signal, async signal => { await this.resolve(sessionId, signal); });
   }
 
+  markRead(sessionId: string): Promise<void> {
+    return this.track(this.shutdown.signal, async signal => {
+      await this.resolve(sessionId, signal);
+      this.deps.getHost().sessionRuntimes.get(sessionId)?.attention.acknowledgeReview();
+    });
+  }
+
   /** Requests awaiting the user in the session's main transcript; empty when none or not loaded. */
   getPendingInteractions(sessionId: string): PendingInteractionSnapshot[] {
     return this.liveModel(sessionId)?.inlinePrompts.listPending() ?? [];
@@ -413,7 +431,7 @@ export class SessionMessagingService {
     callerId: string | null,
     args: SessionToolListDestinationsArgs,
     signal: AbortSignal,
-  ): Promise<SessionToolDestinations> {
+  ) {
     const host = this.deps.getHost();
     if (callerId !== null) {
       await host.ensureConversationMetadataLoaded([callerId]);
@@ -434,11 +452,11 @@ export class SessionMessagingService {
     if (projectId) candidates = candidates.filter(record => record.projectId === projectId);
     if (query) candidates = candidates.filter(record => record.title.toLowerCase().includes(query));
     const { records, truncated } = this.recentSessions(candidates, args.limit, args.includeArchived);
-    const sessions = records.map((record): SessionToolSessionSummary => ({
+    const sessions = records.map(record => ({
       sessionId: record.id,
       title: record.title,
       provider: record.providerId,
-      status: this.status(record.id),
+      ...this.status(record.id, callerId === null),
       active: record.id === this.deps.getActiveConversationId(),
       lastActivityAt: new Date(record.lastActivityAt).toISOString(),
       ...(record.isArchived ? { archived: true as const } : {}),
@@ -449,7 +467,7 @@ export class SessionMessagingService {
       ...(truncated ? { truncated } : {}),
       ...(args.includeProviders ? { providers: listProviderDestinations(host.settings) } : {}),
       ...(args.includeProjects ? { projects: listProjectDestinations(host, caller?.projectId) } : {}),
-    };
+    } satisfies SessionToolDestinations;
   }
 
   /** Archived sessions and the caller itself are readable: reading changes nothing. */
@@ -461,7 +479,7 @@ export class SessionMessagingService {
       sessionId: conversation.id,
       title: conversation.title,
       provider: conversation.providerId,
-      status: this.status(conversation.id),
+      ...this.status(conversation.id),
       ...page,
     };
   }
@@ -493,10 +511,12 @@ export class SessionMessagingService {
     return { records: records.slice(0, limit), ...(records.length > limit ? { truncated: true as const } : {}) };
   }
 
-  private status(id: string): SessionToolSessionStatus {
+  private status(id: string, includeReview = false): ClientSessionState {
     const runtime = this.deps.getHost().sessionRuntimes.get(id);
-    return runtime?.statusAttention?.kind === 'action-required' ? 'awaiting-user'
-      : runtime?.isWorking ? 'running' : 'idle';
+    const kind = sessionStatusKind(runtime?.isWorking ?? false, runtime?.statusAttention);
+    if (kind === 'action-required') return { status: 'awaiting-user' };
+    if (kind === 'running') return { status: 'running' };
+    return includeReview && kind ? { status: 'idle', review: kind } : { status: 'idle' };
   }
 
   /** A published first-turn shell may still be adopting its original runtime. */
@@ -547,6 +567,7 @@ export class SessionMessagingService {
     const created = await host.createConversation({
       onIdAllocated,
       ...choice,
+      ...(request.title ? { title: request.title } : {}),
       ...(permissionMode ? { selectedPermissionMode: permissionMode } : {}),
       ...(destination ? { projectId: destination } : {}),
       ...(originId ? { origin: { kind: 'session-tool', conversationId: originId } } : {}),

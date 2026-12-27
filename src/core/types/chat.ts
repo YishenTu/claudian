@@ -169,6 +169,8 @@ export interface ConversationSelections {
 export interface ConversationCreateInput extends Readonly<ConversationSelections> {
   /** Synchronous reservation before the new id becomes visible, even to in-memory readers. */
   readonly onIdAllocated?: (id: string) => void;
+  /** A supplied title replaces first-turn naming. */
+  readonly title?: string;
   readonly providerId?: ProviderId;
   readonly selectedModel?: string;
   readonly linkedContentPath?: string;
@@ -206,8 +208,8 @@ export interface Conversation extends ConversationSelections {
   isArchived?: boolean;
   /** Context window usage information. */
   usage?: UsageInfo;
-  /** Status of AI title generation. */
-  titleGenerationStatus?: 'pending' | 'success' | 'failed';
+  /** A manual title supplied at creation skips automatic first-turn naming. */
+  titleGenerationStatus?: 'manual' | 'pending' | 'success' | 'failed';
   /** Native entry the next turn resumes at after a checkpoint-resume rewind. */
   resumeAtMessageId?: string;
 }
@@ -216,7 +218,7 @@ export interface Conversation extends ConversationSelections {
 export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
 
 /** Detached metadata for controls that do not need transcript or native session state. */
-export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation, 'id' | 'providerId' | 'title' | 'selectedModel' | 'isPinned' | 'isArchived' | 'profileId' | 'projectId'> & {
+export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation, 'id' | 'providerId' | 'title' | 'titleGenerationStatus' | 'selectedModel' | 'isPinned' | 'isArchived' | 'profileId' | 'projectId'> & {
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
 }>;
 
@@ -266,7 +268,7 @@ export interface ConversationMeta {
   /** Whether the session is archived and hidden from active session lists. */
   isArchived?: boolean;
   /** Status of AI title generation. */
-  titleGenerationStatus?: 'pending' | 'success' | 'failed';
+  titleGenerationStatus?: Conversation['titleGenerationStatus'];
   /** Cheap availability hint; native history may still be missing at hydration. */
   hasSessionReference?: boolean;
   /** Whether metadata still uses a writable legacy namespace. */
@@ -281,7 +283,7 @@ export interface SessionMetadata extends ConversationSelections {
   id: string;
   providerId?: ProviderId;
   title: string;
-  titleGenerationStatus?: 'pending' | 'success' | 'failed';
+  titleGenerationStatus?: Conversation['titleGenerationStatus'];
   createdAt: number;
   lastActivityAt: number;
   /** Session ID used for provider resume (may be cleared when invalidated). */

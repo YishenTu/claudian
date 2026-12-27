@@ -20,6 +20,7 @@ import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelection
 import { ClaudianViews } from '@/composition/ClaudianViews';
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
+import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { TabManager } from '@/features/chat/tabs/TabManager';
 import type { TabLayoutPolicy } from '@/features/chat/tabs/types';
@@ -82,7 +83,7 @@ async function createView(options: {
   await view.onOpen();
   const manager = view.getTabManager() as TabManager;
   expect(manager).toBeInstanceOf(TabManager);
-  return { view, manager, plugin, pool, contentEl, resize, saveLayout, saved, records };
+  return { view, manager, plugin, pool, messaging, contentEl, resize, saveLayout, saved, records };
 }
 
 async function openView(options: Parameters<typeof createView>[0] = {}, state: unknown = {}) {
@@ -1602,7 +1603,7 @@ describe('opening a session for another plugin', () => {
     return views;
   }
   const leafOf = (view: Awaited<ReturnType<typeof createClaudianView>>) => {
-    const leaf = { view, loadIfDeferred: async () => undefined };
+    const leaf = { view, loadIfDeferred: async () => undefined, getViewState: () => ({ state: view.getState() }) };
     Object.assign(view, { leaf });
     return leaf;
   };
@@ -1694,6 +1695,68 @@ describe('opening a session for another plugin', () => {
     expect(manager.getActiveTab()!.dom.inputComposerEl.contains(document.activeElement)).toBe(true);
   });
 
+  it.each([['compact', 400], ['wide', 640]] as const)('restores a background tab without changing the %s selection or focus', async (_layout, width) => {
+    const { view, manager, plugin, pool, messaging } = await openView({
+      width, host: { settings: { showTabTitlesByDefault: true } },
+    });
+    const views = workspaceViews(plugin, [leafOf(view)]);
+    const api = createClaudianAPI(messaging, views, () => ({ allowPluginAPIActions: true }));
+    await api.openSession('one');
+    const active = manager.getActiveTab();
+    const editor = document.body.createEl('input');
+    editor.focus();
+    await api.openSession('two', { background: true });
+    await api.openSession('two', { background: true });
+    expect(manager.getActiveTab()).toBe(active);
+    expect(document.activeElement).toBe(editor);
+    expect(plugin.app.workspace.revealLeaf).not.toHaveBeenCalled();
+    expect(pool.get('two')).toBeNull();
+    const background = manager.getTabIdentities().find(tab => tab.conversationId === 'two')!;
+    const state = view.getState();
+    expect(state).toMatchObject({ tabWorkspace: { expandedTitleTabIds: expect.arrayContaining([background.id]) } });
+    await view.onClose();
+    const reopened = await openView({ width }, state);
+    expect(reopened.manager.getActiveTab()?.conversationId).toBe('one');
+    expect(reopened.manager.getTabIdentities().filter(tab => tab.conversationId === 'two')).toHaveLength(1);
+    await reopened.view.openSession('two');
+    expect(reopened.manager.getActiveTab()?.conversationId).toBe('two');
+  });
+
+  it('retains the previewed session in its own pane when navigation replaces the preview', async () => {
+    const { view, manager, plugin } = await openView({ width: 640 });
+    const other = await createClaudianView({ host: plugin, contentEl: document.body.createDiv() });
+    other.load();
+    openedViews.push(other);
+    await other.onOpen();
+    await other.setState({}, { history: false });
+    const views = workspaceViews(plugin, [leafOf(other), leafOf(view)]);
+    await view.openSession('one');
+    const preview = manager.getActiveTab();
+    await views.openSession('one', { background: true });
+    expect(manager.getActiveTab()).toBe(preview);
+    expect(other.getTabManager()?.getTabIdentities().some(tab => tab.conversationId === 'one')).toBe(false);
+    await view.openSession('two');
+    const state = view.getState();
+    await view.onClose();
+    const reopened = await openView({ width: 400 }, state);
+    expect(reopened.manager.getActiveTab()?.conversationId).toBe('two');
+    expect(reopened.manager.getTabIdentities().filter(tab => tab.conversationId === 'one')).toHaveLength(1);
+  });
+
+  it('hands the wide preview back to its single retained background tab when narrowing', async () => {
+    const { view, manager, plugin, resize } = await openView({ width: 640 });
+    const views = workspaceViews(plugin, [leafOf(view)]);
+    await view.openSession('one');
+    await views.openSession('one', { background: true });
+    const retained = manager.getTabIdentities().find(tab => tab.conversationId === 'one' && tab.lifecycleState === 'open');
+    expect(retained).toBeDefined();
+    const release = vi.spyOn(manager.viewerSlot, 'release');
+    resize(400);
+    await release.mock.results[0].value;
+    expect(manager.getActiveTab()?.id).toBe(retained!.id);
+    expect(manager.getTabIdentities().filter(tab => tab.conversationId === 'one')).toHaveLength(1);
+  });
+
   it('focuses the view that already shows the session rather than the one asked first', async () => {
     const first = await openView();
     const other = await createClaudianView({ host: first.plugin, contentEl: document.body.createDiv() });
@@ -1707,6 +1770,9 @@ describe('opening a session for another plugin', () => {
     const firstLeaf = leafOf(first.view);
     const otherLeaf = leafOf(other);
     const views = workspaceViews(first.plugin, [firstLeaf, otherLeaf]);
+    await views.openSession('two', { focus: false, background: true });
+    expect(first.plugin.app.workspace.revealLeaf).not.toHaveBeenCalled();
+    expect(first.manager.getTabIdentities().some(tab => tab.conversationId === 'two')).toBe(false);
     await views.openSession('two', { focus: true });
     expect(first.manager.getTabIdentities().some(tab => tab.conversationId === 'two')).toBe(false);
     expect(first.plugin.app.workspace.revealLeaf).toHaveBeenLastCalledWith(otherLeaf);

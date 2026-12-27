@@ -4,7 +4,7 @@ Other Obsidian plugins can create, list and open Claudian sessions, send prompts
 
 The API reports state and events as Claudian has them and makes no decisions for the caller: which streamed blocks to use, which approval options to offer, and how to present them are up to the client.
 
-The API is experimental and may change in minor releases while `version` is `1`. Check the version and verify that each method exists before calling it. Older version 1 installations may lack newer methods. If `typeof api.listProfiles === 'function'`, both `createSession` and `openDraft` accept `profile`.
+The API is experimental and may change in minor releases while `version` is `1`. Check the version and verify that each method exists before calling it. Older version 1 installations may lack newer methods. If `typeof api.listProfiles === 'function'`, both `createSession` and `openDraft` accept `profile`. Check `typeof api.markRead === 'function'` before relying on `title`, `review` or `background`. Older releases can ignore the background option and navigate to the session.
 
 ## Getting the API
 
@@ -57,9 +57,11 @@ interface ClaudianAPI {
   /** Starts a background session with the first user prompt. */
   createSession(options: CreateSessionOptions): Promise<{ sessionId: string; status: 'started' | 'queued' }>;
   /** Opens a fresh composer for the user to review and send. */
-  openDraft(options?: Partial<CreateSessionOptions>): Promise<void>;
-  /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
-  openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
+  openDraft(options?: Partial<Omit<CreateSessionOptions, 'title'>>): Promise<void>;
+  /** Shows the session, or adds a background tab without changing the selection. */
+  openSession(sessionId: string, options?: OpenSessionOptions): Promise<void>;
+  /** Clears an unread or error badge without opening the session. */
+  markRead(sessionId: string): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
   send(sessionId: string, options: { text?: string; mode?: 'queue' | 'steer' | 'interrupt' }): Promise<SendStatus>;
   /** The last finished turn's final reply as Markdown; empty when no turn has finished. */
@@ -97,6 +99,7 @@ interface SessionProfile {
 
 interface CreateSessionOptions {
   text: string;
+  title?: string;
   profile?: string;
   provider?: string;
   model?: string;
@@ -105,22 +108,30 @@ interface CreateSessionOptions {
   linkedContentPath?: string;
 }
 
-interface SessionSummary {
+type OpenSessionOptions =
+  | { readonly background?: false; readonly focus?: boolean }
+  | { readonly background: true; readonly focus?: false };
+
+type SessionSummary = {
   sessionId: string;
   title: string;
   provider: string;
-  /** `awaiting-user`: an approval or question waits for an answer. */
-  status: 'idle' | 'running' | 'awaiting-user';
   /** The session shown in the focused chat view. */
   active: boolean;
   lastActivityAt: string;
   archived?: true;
-}
+} & (
+  | { readonly status: 'idle'; readonly review?: 'unread' | 'error' }
+  /** `awaiting-user` means an approval or question waits for an answer. */
+  | { readonly status: 'running' | 'awaiting-user'; readonly review?: never }
+);
 ```
 
 ### `listSessions`
 
 Returns non-archived sessions by default, most recently active first. Each row includes an ISO 8601 timestamp in `lastActivityAt`. Use `status` to check whether a session is busy before sending.
+
+For an idle session, `review` matches the tab badge. An unseen reply or a session the user marked unread has `review: 'unread'`. An unacknowledged failure has `review: 'error'`, even if a later API turn succeeds. A missing field means there is no review badge. Opening the session to view it, calling `markRead`, or sending a prompt from the composer clears the badge. This state lives in memory and resets when Claudian reloads. It does not record the outcome of every turn.
 
 - `query` matches part of the title, ignoring case and surrounding whitespace. A blank query matches all titles.
 - `projectId` restricts the results to one project, including an archived project. An unknown or blank ID rejects the call.
@@ -155,6 +166,7 @@ await api.openSession(sessionId, { focus: true });
 ```
 
 - Supply nonblank `text`. Claudian reads the options when you call `createSession`. As with `send`, the call skips live selections, session and profile mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
+- Pass a nonblank `title` to name the session at creation. Claudian trims surrounding whitespace, skips automatic first-turn naming and keeps the title out of the prompt. The session menu also hides **Generate title** for a supplied title. Omit it for the usual automatic naming. Only `createSession` accepts `title`.
 - Pass a nonblank `profile` name from `listProfiles()` to use its model, reasoning level, permission mode and prompt from the first turn. Names are case-insensitive. If a name is unknown, ambiguous or unavailable, Claudian rejects the call before creating a session and lists the usable names in the error. You cannot combine `profile` with `provider`, `model` or `reasoning`.
 - Omit `profile`, `provider` and `model` to use the new-chat defaults. If the saved model is unavailable, Claudian uses the first available model from that provider or rejects if there is none. An explicit provider requires a model. A model alone uses the default provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
 - Pass a live `projectId` to use its instructions and memory. Pass an existing vault-relative file or folder as `linkedContentPath` to include it on the first turn. By default the new session has no project, parent session or linked note.
@@ -182,6 +194,21 @@ await api.openDraft({ text: 'Summarize the key decisions in this note.' });
 ### `openSession`
 
 Shows the session the way the session list does: in the viewer of the wide layout, or in a tab of the compact layout, reusing the tab that already shows it. When no chat view exists, one opens at the configured placement. `{ focus: true }` also reveals the chat view and focuses its composer. Without it, Claudian does not activate the view itself, but showing a session follows the same path as a click in the session list: a session already open in another tab or view is revealed there, and a pending approval or question takes focus as it does on screen. It rejects when the session does not exist or is archived.
+
+Pass `{ background: true }` to add a tab without selecting it, revealing the chat view or marking the session as read. If a tab already holds the session, the call leaves it in place. If the session is only shown in a wide preview, the call retains a tab in that pane so navigating away keeps the session open. If no chat view exists, Claudian creates one at the configured placement without activating it. The call waits for tab restoration. In wide mode the current preview stays in place and the new tab appears when you return to compact mode. Background tabs follow the same startup restoration setting as other tabs. Combining `background: true` with `focus: true` rejects the call.
+
+```ts
+if (typeof api.markRead !== 'function') return;
+const { sessionId } = await api.createSession({
+  title: 'Weekly digest',
+  text: 'Summarize this week’s project notes.',
+});
+await api.openSession(sessionId, { background: true });
+```
+
+### `markRead`
+
+Call `await api.markRead(sessionId)` when the user has seen the reply or error in your plugin. It clears the same badge shown in Claudian without changing focus, stopping work or answering pending questions and approvals. Calling it again is harmless. Missing and archived sessions reject the call. Fetching the reply with `read` leaves the badge unchanged.
 
 ### `send`
 

@@ -8,6 +8,7 @@ import {
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatViewPlacement } from '@/core/types/settings';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
+import type { OpenSessionOptions } from '@/features/chat/session-messaging/ClaudianAPI';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { TabComposerPort } from '@/features/chat/tabs/ChatTab';
 import type { ZenModeController } from '@/features/chat/zen/ZenModeController';
@@ -17,6 +18,11 @@ export function isClaudianView(value: unknown): value is ClaudianView {
   return !!value
     && typeof value === 'object'
     && typeof (value as { getTabManager?: unknown }).getTabManager === 'function';
+}
+
+/** Deferred leaves keep their saved state. Mounted views report pending restoration through getState(). */
+function savedTabs(leaf: WorkspaceLeaf) {
+  return decodeTabWorkspaceViewState(leaf.getViewState().state?.[TAB_WORKSPACE_VIEW_STATE_KEY])?.openTabs ?? [];
 }
 
 /** Locates and opens the chat views mounted in the Obsidian workspace. */
@@ -85,11 +91,7 @@ export class ClaudianViews {
     const ids = new Set<string>();
     for (const leaf of this.workspace.getLeavesOfType(VIEW_TYPE_CLAUDIAN)) {
       const liveTabs = isClaudianView(leaf.view) ? leaf.view.getTabManager()?.getTabIdentities() ?? [] : [];
-      // Deferred leaves keep their saved state; mounted views report pending restoration through getState().
-      const savedTabs = decodeTabWorkspaceViewState(
-        leaf.getViewState().state?.[TAB_WORKSPACE_VIEW_STATE_KEY],
-      )?.openTabs ?? [];
-      for (const { conversationId } of [...liveTabs, ...savedTabs]) {
+      for (const { conversationId } of [...liveTabs, ...savedTabs(leaf)]) {
         if (conversationId) ids.add(conversationId);
       }
     }
@@ -176,8 +178,9 @@ export class ClaudianViews {
    * Shows a session in the focused chat view, else the first one, else a new one at the configured
    * placement. Focus and reveal follow only when asked; a new view then opens as the active leaf.
    */
-  async openSession(conversationId: string, options: { focus: boolean }): Promise<void> {
-    const { leaf, view } = await this.#ensureChatView(options.focus);
+  async openSession(conversationId: string, options: OpenSessionOptions): Promise<void> {
+    const { leaf, view } = await this.#ensureChatView(options.focus === true, options.background ? conversationId : undefined);
+    if (options.background) return view.openBackgroundTab(conversationId);
     await view.openSession(conversationId);
     // Navigation may show the session in the view that already holds it rather than this one.
     if (options.focus) await this.activateView(this.findConversationAcrossViews(conversationId)?.view.leaf ?? leaf);
@@ -188,9 +191,14 @@ export class ClaudianViews {
     await view.openDraft(options);
   }
 
-  async #ensureChatView(focus: boolean) {
+  async #ensureChatView(focus: boolean, backgroundSessionId?: string) {
     const leaves = this.workspace.getLeavesOfType(VIEW_TYPE_CLAUDIAN);
-    let leaf: WorkspaceLeaf | null = this.#getActiveView(leaves)?.leaf ?? leaves[0] ?? null;
+    // A retained tab must share its pane with the preview that hands it back on narrowing.
+    const owner = backgroundSessionId
+      ? this.findConversationAcrossViews(backgroundSessionId)?.view.leaf
+        ?? leaves.find(leaf => savedTabs(leaf).some(tab => tab.conversationId === backgroundSessionId))
+      : undefined;
+    let leaf: WorkspaceLeaf | null = owner ?? this.#getActiveView(leaves)?.leaf ?? leaves[0] ?? null;
     if (leaf) {
       await leaf.loadIfDeferred();
     } else {
