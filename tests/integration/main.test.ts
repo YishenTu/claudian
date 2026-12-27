@@ -1943,11 +1943,30 @@ describe('ClaudianPlugin', () => {
       onTestFinished(async () => { await view.onClose(); view.unload(); });
       await view.onOpen();
       await view.setState({}, { history: false });
-      const leaf = { view, loadIfDeferred: vi.fn(async () => undefined) };
+      const leaf = { view, loadIfDeferred: vi.fn(async () => undefined), getViewState: () => ({ state: view.getState() }) };
       Object.assign(view, { leaf });
       app.workspace.getLeavesOfType.mockReturnValue([leaf]);
       return { view, plugin, host, backend, project, note };
     }
+
+    it('keeps a new API turn detached while its background tab receives the unread badge', async () => {
+      const { view, plugin, host, backend } = await setupDraftView(400);
+      const original = view.getActiveTab();
+      const first = backend.nextRequest(() => true);
+      const { sessionId } = await plugin.api.createSession({ text: 'Summarize', title: 'Digest' });
+      await first;
+      await plugin.api.openSession(sessionId, { background: true });
+      expect(view.getActiveTab()).toBe(original);
+      expect(host.sessionRuntimes.getAttachment(sessionId)).toBeNull();
+      expect(view.getTabManager()!.getTabIdentities().some(tab => tab.conversationId === sessionId)).toBe(true);
+      backend.latest.emitText('Summary');
+      backend.latest.complete();
+      await host.sessionRuntimes.get(sessionId)!.turns.drain();
+      const tabs = within(view.contentEl);
+      await tabs.findByRole('button', { name: 'Digest, finished, ready to review' });
+      await plugin.api.markRead(sessionId);
+      await tabs.findByRole('button', { name: 'Digest, idle' });
+    });
 
     it('opens a separate draft and submits the selected model, project and note only on manual send', async () => {
       const { view, plugin, host, backend, project, note } = await setupDraftView(400);

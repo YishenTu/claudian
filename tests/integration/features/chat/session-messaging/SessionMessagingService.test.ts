@@ -34,7 +34,7 @@ import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
 import type { Profile } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
+import { createClaudianAPI, type OpenSessionOptions } from '@/features/chat/session-messaging/ClaudianAPI';
 import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
@@ -111,7 +111,7 @@ async function setup(options: {
     },
   });
   const refreshModelControls = vi.fn();
-  const views = { openDraft: vi.fn(async () => undefined), openSession: vi.fn(async (_id: string, _options: { focus: boolean }) => undefined) };
+  const views = { openDraft: vi.fn(async () => undefined), openSession: vi.fn(async (_id: string, _options: OpenSessionOptions) => undefined) };
   const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => 'sender', refreshModelControls });
   onTestFinished(() => service.dispose());
   const fixture = await createFeatureHostFixture({ app, settings });
@@ -1144,7 +1144,23 @@ describe('outside-client API', () => {
     await h.pool.get('created')!.turns.drain();
   });
 
+  it('keeps the supplied session title through the first turn without sending it to the provider', async () => {
+    const h = await setup();
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+    h.host.renameConversation = (id, title) => h.repository.rename(id, title);
+    const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    const first = h.backend.nextRequest(() => true);
+    const { sessionId } = await api.createSession({ text: 'Summarize the week', title: '  Weekly digest  ' });
+    expect(requestText(await first)).toBe('Summarize the week');
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    expect(h.saveMetadata).toHaveBeenLastCalledWith(expect.objectContaining({ id: sessionId, title: 'Weekly digest' }));
+    expect((await api.listSessions({ query: 'digest' })).sessions).toMatchObject([{ sessionId, title: 'Weekly digest' }]);
+  });
+
   it.each([
+    [{ title: '   ' }, /title/],
+    [{ title: 12 as unknown as string }, /title/],
     [{ text: '   ' }, /text/],
     [{ provider: 'claude' }, /requires "model"/],
     [{ provider: null as unknown as string, model: 'claude-sonnet-4-5' }, /provider/],
@@ -1472,6 +1488,25 @@ describe('outside-client API', () => {
     return { api, native, port: native.config.interactionPort };
   }
 
+  it.each(['unread', 'error'] as const)('reports and acknowledges the %s tab badge without opening the session', async review => {
+    const h = await setup();
+    const { api, native } = await startTurn(h);
+    const runtime = h.pool.get('recipient')!;
+    native.emitText('Reply');
+    if (review === 'error') native.emitOutput({ type: 'execution_error', category: 'provider', message: 'Overloaded', recoverable: false });
+    else native.complete();
+    await runtime.turns.drain();
+    await api.read('recipient');
+    expect((await api.listSessions()).sessions[0]).toMatchObject({ sessionId: 'recipient', status: 'idle', review });
+    expect((await h.binding.port.list(listArgs(), signal())).sessions[0]).not.toHaveProperty('review');
+    await api.markRead('recipient');
+    expect(runtime.statusAttention).toBeNull();
+    expect((await api.listSessions()).sessions[0]).not.toHaveProperty('review');
+    await api.markRead('sender');
+    expect(h.pool.get('sender')).toBeNull();
+    expect(h.views.openSession).not.toHaveBeenCalled();
+  });
+
   it('lists sessions like the list tool, with live status and no caller row', async () => {
     const h = await setup();
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
@@ -1484,7 +1519,9 @@ describe('outside-client API', () => {
     ], truncated: true });
     await expect(api.listSessions({ limit: 0 })).rejects.toThrow('"limit" must be a positive integer.');
     const { native } = await startTurn(h);
-    expect((await api.listSessions()).sessions[0]).toMatchObject({ sessionId: 'recipient', status: 'running' });
+    const running = (await api.listSessions()).sessions[0];
+    expect(running).toMatchObject({ sessionId: 'recipient', status: 'running' });
+    if (running.status !== 'idle') expectTypeOf(running.review).toBeUndefined();
     const requested = h.nextSignal(isInteraction('q', true));
     const question = native.config.interactionPort.askUserQuestion({
       interactionId: 'q', sessionInstanceId: native.sessionInstanceId, turnId: native.activeTurnId, kind: 'question',
@@ -1492,6 +1529,7 @@ describe('outside-client API', () => {
     }, new AbortController().signal);
     question.catch(() => undefined);
     await requested;
+    await api.markRead('recipient');
     expect((await api.listSessions()).sessions[0]).toMatchObject({ sessionId: 'recipient', status: 'awaiting-user' });
     native.config.interactionPort.dismissInteraction('q', 'native-rejected');
     await expect(question).rejects.toThrow('Provider interaction is stale');
@@ -1547,9 +1585,13 @@ describe('outside-client API', () => {
     await h.pool.get('recipient')!.turns.drain();
   });
 
-  it('opens no view for an archived session', async () => {
+  it('rejects archived sessions and conflicting focus requests before opening a view', async () => {
     const h = await setup();
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+    await expect(api.markRead('archived')).rejects.toThrow('The session does not exist or is archived');
+    // @ts-expect-error JavaScript callers can still pass conflicting options.
+    await expect(api.openSession('recipient', { focus: true, background: true })).rejects.toThrow(/focus/);
+    await expect(api.openSession('archived', { background: true })).rejects.toThrow('The session does not exist or is archived');
     await expect(api.openSession('archived')).rejects.toThrow('The session does not exist or is archived');
     expect(h.views.openSession).not.toHaveBeenCalled();
   });
@@ -1575,6 +1617,7 @@ describe('outside-client API', () => {
     await expect(api.send('sender', { text: 'Start something else' })).rejects.toThrow(refusal);
     await expect(api.send('recipient', { mode: 'interrupt' })).rejects.toThrow(refusal);
     await expect(api.answerInteraction('recipient', 'approve', answer)).rejects.toThrow(refusal);
+    await expect(api.markRead('recipient')).rejects.toThrow(refusal);
     await expect(api.openSession('recipient')).rejects.toThrow(refusal);
     await expect(api.createSession({ text: 'Start another session' })).rejects.toThrow(refusal);
     await expect(api.createSession({ text: 'Check', profile: 'Writer' })).rejects.toThrow(refusal);

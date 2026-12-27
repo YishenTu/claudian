@@ -66,6 +66,7 @@ export class FirstTurnAdmission {
       },
       titleFirstTurn: async () => {
         if (state.messages.length !== 1 || !state.currentConversationId) return;
+        if (this.deps.host.getConversationSummary(state.currentConversationId)?.titleGenerationStatus === 'manual') return;
         const firstUserMessage = state.messages.find(message => message.role === 'user');
         if (!firstUserMessage) return;
         await this.titles.titleFirstTurn(state.currentConversationId, firstUserMessage);

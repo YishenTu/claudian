@@ -399,15 +399,18 @@ export class TabManager implements TabManagerInterface {
 
     membership.admit(tab.id);
     this.drafts.releaseCompact(tab.id);
-    this.providerPresence.startForTab(tab);
     if (membership.getActiveTabId() === tab.id) membership.recordCommittedActivation(tab.id);
+    this.#publishTabCreated(tab, restoredIdentity !== undefined);
+    return tab;
+  }
 
+  #publishTabCreated(tab: Readonly<TabIdentity>, restored: boolean): void {
+    this.providerPresence.startForTab(tab);
     try {
-      this.callbacks.onTabCreated?.(tab, restoredIdentity !== undefined);
+      this.callbacks.onTabCreated?.(tab, restored);
     } catch {
       // Admission is committed; an observer failure must not retract published membership.
     }
-    return tab;
   }
 
   /** Destroys a runtime that never joined membership and releases its metadata; returns failures. */
@@ -721,6 +724,17 @@ export class TabManager implements TabManagerInterface {
    */
   getPersistedState(): AppTabManagerState {
     return this.membership.getPersistedState();
+  }
+
+  /** Retain the same inactive identity as restoration, without navigating or attaching a transcript. */
+  openBackgroundTab(conversationId: string): void {
+    if (!this.canCreateTab()) throw new Error('Chat tabs are unavailable');
+    const conversation = this.plugin.getConversationSummary(conversationId);
+    if (!conversation || conversation.isArchived) throw new Error('The session does not exist or is archived');
+    if (this.getTabIdentities().some(tab => tab.lifecycleState === 'open' && tab.conversationId === conversationId)) return;
+    const identity = createTabIdentity(this.plugin.settings, conversation, { tabId: generateTabId() });
+    this.membership.addRestored(identity);
+    this.#publishTabCreated(identity, false);
   }
 
   /** Restores tab identities without provider execution, then activates exactly one final target. */

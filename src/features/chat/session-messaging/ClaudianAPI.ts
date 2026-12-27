@@ -37,6 +37,10 @@ export interface ClaudianInteractionEvent {
 
 export type ClaudianPendingInteraction = PendingInteractionSnapshot;
 
+export type OpenSessionOptions =
+  | { readonly background?: false; readonly focus?: boolean }
+  | { readonly background: true; readonly focus?: false };
+
 /**
  * Experimental API for other plugins, reached as `app.plugins.getPlugin('realclaudian').api`.
  * Its shape may change in minor releases while `version` is 1.
@@ -56,8 +60,10 @@ export interface ClaudianAPI {
   createSession(options: ClientCreateSessionOptions): Promise<ClientCreatedSession>;
   /** Focuses a fresh, optionally prefilled composer without submitting anything. */
   openDraft(options?: OpenDraftOptions): Promise<void>;
-  /** Shows the session in a chat view, opening one when none exists; focus moves only when asked. */
-  openSession(sessionId: string, options?: { focus?: boolean }): Promise<void>;
+  /** Shows the session, or retains a background tab without navigating. */
+  openSession(sessionId: string, options?: OpenSessionOptions): Promise<void>;
+  /** Clears the session's review badge without opening it or answering interactions. */
+  markRead(sessionId: string): Promise<void>;
   /** Delivers text as the user's own prompt; `interrupt` without text only stops the session. */
   send(sessionId: string, options: ClientSendOptions): Promise<MessageSendStatus>;
   /** The last finished turn's final reply as Markdown; empty when none has finished. */
@@ -80,7 +86,7 @@ export function createClaudianAPI(
   messaging: SessionMessagingService,
   views: {
     openDraft(options: ResolvedDraftOptions): Promise<void>;
-    openSession(sessionId: string, options: { focus: boolean }): Promise<void>;
+    openSession(sessionId: string, options: OpenSessionOptions): Promise<void>;
   },
   getSettings: () => PluginAPISettings,
 ): ClaudianAPI {
@@ -115,10 +121,17 @@ export function createClaudianAPI(
       requireAllowed();
       await views.openDraft(messaging.resolveDraft(options));
     },
-    openSession: async (sessionId: string, options: { focus?: boolean } = {}) => {
+    openSession: async (sessionId: string, options: OpenSessionOptions = {}) => {
       requireAllowed();
+      const focus = options.focus === true;
+      const background = options.background === true;
+      if (background && focus) throw new Error('"background" and "focus" cannot both be true.');
       await messaging.requireSession(sessionId);
-      await views.openSession(sessionId, { focus: options.focus === true });
+      await views.openSession(sessionId, background ? { background: true } : { focus });
+    },
+    markRead: async (sessionId: string) => {
+      requireAllowed();
+      await messaging.markRead(sessionId);
     },
     send: async (sessionId: string, options: ClientSendOptions) => {
       requireAllowed();

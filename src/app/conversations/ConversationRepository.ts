@@ -449,7 +449,8 @@ export class ConversationRepository {
     const conversation: Conversation = {
       id,
       providerId,
-      title: this.#generateDefaultTitle(),
+      title: options?.title ?? this.#generateDefaultTitle(),
+      ...(options?.title !== undefined ? { titleGenerationStatus: 'manual' as const } : {}),
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
       sessionId: null,
@@ -1068,6 +1069,7 @@ export class ConversationRepository {
     const record = this.#getRecord(id);
     return record ? {
       id: record.id, providerId: record.providerId, title: record.title,
+      titleGenerationStatus: record.titleGenerationStatus,
       selectedModel: record.selectedModel,
       selectedReasoning: record.selectedReasoning,
       selectedPermissionMode: record.selectedPermissionMode,
