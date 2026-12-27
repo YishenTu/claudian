@@ -421,6 +421,16 @@ export class MarkdownContentRenderer {
     const restoredFences = await restoreDisplayOnlyCodeFences(el, fences, { highlightOpenFences: stage === 'final' });
 
     if (!isCurrent()) return null;
+    // Obsidian makes the render target scrollable only for a lone table. A streamed
+    // block leaves that target behind, so keep the scroll container with the table.
+    for (const table of el.querySelectorAll('table')) {
+      if (table.closest('.internal-embed, [class*="block-language-"]')) continue;
+      const parent = table.parentElement!;
+      if (parent === el && el.style.overflowX === 'auto') el.style.removeProperty('overflow-x');
+      const wrapper = parent.createDiv({ cls: 'claudian-table-wrapper' });
+      table.replaceWith(wrapper);
+      wrapper.appendChild(table);
+    }
     el.querySelectorAll('pre').forEach(enhanceRenderedCodeFence);
     makeImagesPreviewable(el);
     if (!options?.deferDiagrams && fences.some(fence => fence.originalLanguage.toLowerCase() === 'mermaid')) {
