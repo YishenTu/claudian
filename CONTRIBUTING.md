@@ -14,6 +14,8 @@ These rules apply to outside contributions. The maintainer may change any part o
 
 ## Reporting an Issue
 
+If you report a valid issue, you’ll be credited as a co-author of the commit that resolves it.
+
 A useful issue explains the problem well enough for someone else to understand and reproduce it. Please include:
 
 - What you were trying to do.
