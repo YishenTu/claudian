@@ -98,7 +98,7 @@ it.each([
     const request = nativeRequest(args);
     const child = request.sessionId === 'child' || request.address?.childSessionId === 'child';
     if (method === 'session/projections') return child ? { asOfSeq: 2, values: {} } : { asOfSeq: 9, values: { agentPreset: 'claudian' } };
-    if (method === 'session/page') return { records: child ? childRecords : records, hasMore: false };
+    if (method === 'session/events') return { records: child ? childRecords : records, hasMore: false };
     throw new Error(`History activated ${method}`);
   });
   const homeProbes = () => wsl.requests.filter(request => request.executable === '/usr/bin/awk');
@@ -124,7 +124,7 @@ it.each([
   workspace.cliResolver.resolveFromSettings(fixture.settings);
   expect(wsl.requests).toHaveLength(2);
   expect(lifecycle.starts).toBe(1);
-  expect(peer.calls.every(call => ['session/list', 'session/projections', 'session/page'].includes(call.method))).toBe(true);
+  expect(peer.calls.every(call => ['session/list', 'session/projections', 'session/events'].includes(call.method))).toBe(true);
   // A transition discards the generation's resolved home, even with unchanged launch settings.
   await workspace.deepseek.beginTransition(); workspace.deepseek.endTransition();
   wsl.environment = { HOME: '/home/alice', DSH_HOME: '/changed/store' };

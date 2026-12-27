@@ -64,7 +64,7 @@ interface Generation {
 
 /** Native reads that never activate a saved session or take its writer. */
 const COLD_METHODS = new Set([
-  'session/list', 'session/projections', 'session/page', 'session/attachment',
+  'session/list', 'session/projections', 'session/events', 'session/attachment',
   'models/catalog', 'skills/list',
 ]);
 // Native's heartbeat drops a client that stalls for a few seconds while the live process keeps its work.

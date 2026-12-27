@@ -368,13 +368,15 @@ it('appends user plugin rows to the chat presets after Claudian\'s own rows, nev
 });
 
 // dsh 0.2.1 names a fork's source in its header; 0.2.2 omits it for ordinary forks.
-it.each(NATIVE_VERSIONS)('keeps ephemeral sessions in process memory and out of every durable dsh store, leaving other sessions to native (dsh %s)', async version => {
+it.each([...NATIVE_VERSIONS, '0.4.0-rc.1'])('keeps ephemeral sessions in process memory and out of every durable dsh store, leaving other sessions to native (dsh %s)', async version => {
   const root = await mkdtemp(join(tmpdir(), 'deepseek ephemeral '));
   const artifacts = await prepareDeepSeekLaunchArtifacts(root);
   try {
     const patch: LaunchPatchEntry[] = JSON.parse(await readFile(artifacts.patchPath, 'utf8'));
     const row = patch.flatMap((entry) => entry.insert ?? []).find((entry) => entry.id === 'claudian-ephemeral')!;
     expect(row).toMatchObject({ config: { stateFile: expect.any(String), readyFile: expect.any(String), spillRoot: expect.any(String) } });
+    // dsh 0.4 consumes live events even for sessions absent from the persistence listing.
+    expect(patch.find(entry => entry.id === 'session-search-sqlite')).toMatchObject({ config: { indexPath: ':memory:' } });
     // Native's own JSONL backend stays mounted; the plugin only decorates it.
     expect(patch.some((entry) => entry.id === 'session-persistence-jsonl')).toBe(false);
     expect(process.platform === 'win32' || ((await stat(row.config.stateFile)).mode & 0o777) === 0o600).toBe(true);
@@ -447,7 +449,8 @@ it.each(NATIVE_VERSIONS)('keeps ephemeral sessions in process memory and out of 
           const seed = Array.from({ length: inheritedEventCount }, (_, seq) => event(seq));
           seed.push({ ...event(inheritedEventCount), type: 'session/end-seed', data: { inherited: true } });
           const parentSource = version === '0.2.1' || version === '0.2.2'
-            ? undefined : { sessionId: request.sessionId, endSeq: inheritedEventCount, events: seed };
+            ? undefined : { sessionId: request.sessionId, endSeq: inheritedEventCount,
+              ...(version === '0.4.0-rc.1' ? { continuation: seed.slice(inheritedEventCount) } : { events: seed }) };
           const handle = await backend.create(header(forkIds.shift(), {
             ...(version === '0.2.1' ? { parentSession: request.sessionId } : {}), isSeeded: true,
           }), { inheritedEventCount, parentSource });
@@ -458,7 +461,15 @@ it.each(NATIVE_VERSIONS)('keeps ephemeral sessions in process memory and out of 
       const version = process.argv[4];
       const forkIds = [];
       const loader = { import: async name => name.endsWith('attachment-local') ? { LocalAttachmentStore } : { DeepSeekUploadIndex } };
-      const services = { sessionPersistence: backend, attachments, sessionController, agents, loader };
+      // A live parent has advanced past the requested cut.
+      const sessionQuery = {
+        async observeSession(id) {
+          if (id !== 'saved') throw new Error('Unexpected parent ' + id);
+          const events = Array.from({ length: 9 }, (_, seq) => event(seq));
+          return { data: { readEvents: async (start, end) => events.slice(start, end) }, [Symbol.dispose]() { out.released = true; } };
+        },
+      };
+      const services = { sessionQuery, sessionPersistence: backend, attachments, sessionController, agents, loader };
       const projcacheTable = { put: async key => { out.projcache.push(key); } };
       const workspaceTable = {
         put: async (key, value) => { out.workspaces.push(value.sessionIds); },
@@ -515,11 +526,12 @@ it.each(NATIVE_VERSIONS)('keeps ephemeral sessions in process memory and out of 
         const handle = forks[id] = await sessionController.fork({ sessionId: parent, atSeq: inheritedEventCount - 1 });
         out[id] = handle.native ? 'native' : 'memory';
       }
-      // Both paths store events 0–4 and the end marker at 5 before the first live event.
+      // All paths store events 0–4 and the end marker at 5 before the first live event.
       emit('session/event', { id: 'side' }, event(6));
       await forks.side.close();
       const reopened = await backend.open('side', 'write');
-      out.sideLog = { seqs: (await reopened.read()).events.map(e => e.seq), inherited: reopened.inheritedEventCount, stat: (await backend.stat('side')).eventCount };
+      const log = (await reopened.read()).events;
+      out.sideLog = { seqs: log.map(e => e.seq), marker: log[5].type, inherited: reopened.inheritedEventCount, stat: (await backend.stat('side')).eventCount };
       await reopened.append([event(7)]);
       out.sideLog.appended = (await reopened.read(7)).events.map(e => e.seq);
       const subagentOfSaved = await backend.create(header('saved-subagent', { parentSession: 'saved', origin: 'subagent' }), { inheritedEventCount: 5 });
@@ -575,7 +587,8 @@ it.each(NATIVE_VERSIONS)('keeps ephemeral sessions in process memory and out of 
     expect(result.errors).toEqual({ gap: true, 'second writer': true });
     expect(result.childNative).toBe(false);
     expect([result['other-cut'], result.side, result.second, result['saved-subagent']]).toEqual(['native', 'memory', 'native', 'native']);
-    expect(result.sideLog).toEqual({ seqs: [0, 1, 2, 3, 4, 5, 6], inherited: 5, stat: 7, appended: [7] });
+    expect(result.released).toBe(version === '0.4.0-rc.1' ? true : undefined);
+    expect(result.sideLog).toEqual({ seqs: [0, 1, 2, 3, 4, 5, 6], marker: 'session/end-seed', inherited: 5, stat: 7, appended: [7] });
     expect(result.backend).toEqual(['create saved', 'open saved write', 'stat saved', 'create other-cut@3', 'create second@5', 'create saved-subagent@5']);
     expect(result.projcache).toEqual(['saved']);
     expect(result.workspaces).toEqual([['p'], ['saved']]);

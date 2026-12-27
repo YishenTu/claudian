@@ -36,7 +36,7 @@ beforeEach(async () => {
   peer = new NativePeer();
   peer.onCall = (method, args) => {
     if (method === 'session/projections') return projection(8);
-    if (method === 'session/page') {
+    if (method === 'session/events') {
       const { throughSeq, beforeSeq } = nativeRequest(args);
       const visible = records.filter(row => row.event.seq <= throughSeq! && (beforeSeq === undefined || row.event.seq < beforeSeq));
       return { records: visible.slice(-4), hasMore: visible.length > 4 };
@@ -57,7 +57,7 @@ it('hydrates fixed-cut native messages, images, tools and exact completed-turn c
   expect(result.messages).toHaveLength(2);
   expect(result.messages?.[0]).toMatchObject({ role: 'user', content: 'read image', userMessageId: 'u', images: [{ id: 'image', data: 'aW1hZ2U=', mediaType: 'image/png' }] });
   expect(result.messages?.[1]).toMatchObject({ role: 'assistant', content: 'checkingdone', assistantMessageId: 'deepseek:seq:7', contentBlocks: [{ type: 'thinking', content: 'thinking' }, { type: 'text', content: 'checking' }, { type: 'tool_use', toolId: 'read' }, { type: 'text', content: 'done' }], toolCalls: [{ name: 'Read', input: { file_path: 'note.md' }, result: 'note contents', resultImages: [{ kind: 'data', data: 'aW1hZ2U=', mediaType: 'image/png' }] }], turnStats: { outputTokens: 7 } });
-  expect(peer.calls.filter(c => c.method === 'session/page').every(c => nativeRequest(c.args).throughSeq === 8)).toBe(true);
+  expect(peer.calls.filter(c => c.method === 'session/events').every(c => nativeRequest(c.args).throughSeq === 8)).toBe(true);
   expect(peer.calls.find(c => c.method === 'session/attachment' && nativeRequest(c.args).attachmentId === 'image')?.args).toEqual({ request: { sessionId: 'root', attachmentId: 'image', attachment: IMAGE_REF } });
   expect(peer.calls.some(c => c.method === 'session/create' || c.method === 'session/follow')).toBe(false);
   expect(history.buildPersistedProviderState({ ...input, messages: result.messages! })).toEqual(state);
@@ -82,7 +82,7 @@ it('defers native forks to first execution and reads only the selected source pr
   expect(fork).toMatchObject({ preset: 'claudian-code', pendingFork: { sessionId: 'root', atSeq: 7 } });
   const result = await history.hydrateConversationHistory({ ...input, sessionId: null, providerState: fork }, '/vault');
   expect(result.messages?.at(-1)?.assistantMessageId).toBe('deepseek:seq:7');
-  expect(peer.calls.filter(c => c.method === 'session/page').every(c => nativeRequest(c.args).throughSeq === 7)).toBe(true);
+  expect(peer.calls.filter(c => c.method === 'session/events').every(c => nativeRequest(c.args).throughSeq === 7)).toBe(true);
   expect(peer.calls.some(c => c.method === 'session/fork')).toBe(false);
   const pendingFork = { ...input, sessionId: null, providerState: fork };
   expect(history.isPendingForkConversation(pendingFork)).toBe(true);
@@ -99,7 +99,7 @@ it('hydrates a blank native session at its empty-log cursor and notices its firs
   let asOfSeq = -1;
   peer.onCall = (method, args) => {
     if (method === 'session/projections') return projection(asOfSeq);
-    if (method === 'session/page' && nativeRequest(args).throughSeq! > asOfSeq) throw new Error(`session history cut ${nativeRequest(args).throughSeq} exceeds ${asOfSeq}`);
+    if (method === 'session/events' && nativeRequest(args).throughSeq! > asOfSeq) throw new Error(`session history cut ${nativeRequest(args).throughSeq} exceeds ${asOfSeq}`);
     return ordinary(method, args);
   };
   await expect(history.hydrateConversationHistory(input, '/vault')).resolves.toEqual({ messages: [] });
@@ -167,7 +167,7 @@ it.each(['direct', 'subagent', 'subagent_fork'])('hydrates %s child tools throug
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
     if (method === 'session/projections' && nativeRequest(args).sessionId === 'child') return { asOfSeq: 7, values: {} };
-    if (method === 'session/page' && nativeRequest(args).address!.childSessionId === 'child') return { hasMore: false, records: [
+    if (method === 'session/events' && nativeRequest(args).address!.childSessionId === 'child') return { hasMore: false, records: [
       wire(0, 'turn/start', { turn: 0 }), wire(1, 'tool/call', { callId: 'read', name: 'read', arguments: '{"path":"note.md"}' }),
       wire(2, 'tool/result', { message: { toolCallId: 'read', content: [{ type: 'text', text: 'note' }, { type: 'image', attachment: { attachmentId: 'child-image' } }] } }),
       wire(3, 'tool/call', { callId: 'edit', name: 'edit', arguments: '{"file_path":"note.md","old_string":"b","new_string":"B"}' }),
@@ -199,7 +199,7 @@ it('reads sibling child histories concurrently and attaches each to its own spaw
   const projections = new Map<string, () => void>();
   peer.onCall = (method, args) => {
     const childId = method === 'session/projections' ? nativeRequest(args).sessionId
-      : method === 'session/page' ? nativeRequest(args).address?.childSessionId : undefined;
+      : method === 'session/events' ? nativeRequest(args).address?.childSessionId : undefined;
     if (!childId || !children.includes(childId)) return ordinary(method, args);
     if (method === 'session/projections') return new Promise(resolve => projections.set(childId, () => resolve({ asOfSeq: 2, values: {} })));
     return { hasMore: false, records: [wire(0, 'turn/start', { turn: 0 }),
@@ -338,7 +338,7 @@ it.each([
     : { records: [wire(5, 'turn/start', { turn: 1 })], hasMore: false }, /invalid.*record/i],
 ])('rejects native history pages with %s', async (_case, page, error) => {
   const ordinary = peer.onCall;
-  peer.onCall = (method, args) => method === 'session/page' ? page(nativeRequest(args)) : ordinary(method, args);
+  peer.onCall = (method, args) => method === 'session/events' ? page(nativeRequest(args)) : ordinary(method, args);
   await expect(history.hydrateConversationHistory(input, '/vault')).rejects.toThrow(error);
 });
 

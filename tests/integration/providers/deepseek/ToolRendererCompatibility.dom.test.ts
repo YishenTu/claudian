@@ -66,7 +66,7 @@ describe.each(['live', 'history'] as const)('%s DeepSeek applied edit', mode => 
         fireEvent.click(within(card).getByRole('button', { name: /^Edit: note\.md/ }));
       } else {
         const history = await loadDeepSeekHistory({ call: async method => {
-          if (method !== 'session/page') throw new Error('Unexpected history endpoint ' + method);
+          if (method !== 'session/events') throw new Error('Unexpected history endpoint ' + method);
           return { records: records.map(event => ({ type: 'event', event })), hasMore: false };
         } }, 'session', 5);
         card = renderStoredWriteEdit(messages, history.find(message => message.role === 'assistant')!.toolCalls![0], { initiallyExpanded: true });

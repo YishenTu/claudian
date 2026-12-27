@@ -91,7 +91,7 @@ it.each([
   const ordinary = peer.onCall;
   peer.onCall = (method, args) => {
     if (method === 'session/projections') return { asOfSeq: 7, values: { agentPreset: 'claudian' } };
-    if (method === 'session/page') return { records, hasMore: false };
+    if (method === 'session/events') return { records, hasMore: false };
     return ordinary(method, args);
   };
   const history = new DeepSeekConversationHistoryService(async () => deepseek);

@@ -64,8 +64,11 @@ export class DeepSeekRemoteClient {
     const response = await requestHTTP(new URL(`/api/${method}`, this.origin), 'POST', {
       Cookie: this.cookie, 'Content-Type': 'application/json',
     }, JSON.stringify({ type: 'client-request', rpcId, method, payload: { args } }), signal, options.timeoutMs);
-    // dsh 0.3 moved the catalog out of session. Only a missing route warrants a legacy read.
-    if (method === 'models/catalog' && response.status === 404) return this.call('session/modelCatalog', args, options);
+    // Only a missing route warrants a legacy read. dsh 0.4 dropped session/page, which 0.2.1 still requires.
+    if (response.status === 404) {
+      if (method === 'session/events') return this.call('session/page', args, options);
+      if (method === 'models/catalog') return this.call('session/modelCatalog', args, options);
+    }
     if (response.status !== 200) throw new DeepSeekRemoteError(`DeepSeek RPC failed (HTTP ${response.status}).`);
     let frame: unknown;
     try { frame = JSON.parse(response.body); } catch { throw new DeepSeekRemoteError('Malformed DeepSeek RPC response.'); }

@@ -47,7 +47,7 @@ export function nativeDefaults(options: NativeDefaultsOptions): { call: (...args
       const sessionId = nativeSessionId(args);
       return { asOfSeq: options.seq(), values: { agentPreset: 'claudian', permissions: { currentValue: permission(sessionId) }, ...options.projections?.(sessionId) } };
     }
-    if (method === 'session/page') {
+    if (method === 'session/events') {
       const mode = permission(requiredNativeString(nativeRequest(args).address!.sessionId ?? nativeRequest(args).address!.childSessionId));
       return { hasMore: false, records: [
         { type: 'event', event: { type: 'sandbox/mode', seq: 1, time, data: { mode } } },

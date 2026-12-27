@@ -112,6 +112,8 @@ export async function prepareDeepSeekLaunchArtifacts(
       { id: 'settings', disabled: true },
       { id: 'hmr', disabled: true },
       { id: 'session-title-llm', disabled: true },
+      // dsh 0.4 indexes live events, including ephemeral sessions, in a cache shared with other Hosts.
+      { id: 'session-search-sqlite', config: { indexPath: ':memory:', warmup: false } },
       { insert: [
         { id: 'claudian-lifecycle', name: targetPath(lifecyclePath) },
         ...DEEPSEEK_PRESETS.map(preset => ({

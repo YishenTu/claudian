@@ -26,7 +26,7 @@ export async function* readDeepSeekJournal(client: DeepSeekReader, sessionId: st
   if (throughSeq === DEEPSEEK_EMPTY_LOG_CURSOR) return;
   let beforeSeq: number | undefined;
   for (;;) {
-    const page = await client.call('session/page', { request: {
+    const page = await client.call('session/events', { request: {
       address, throughSeq, maxMessages: 100,
       ...(beforeSeq !== undefined ? { beforeSeq } : {}),
     } });
