@@ -14,6 +14,7 @@ import type {
 
 function createPort() {
   const port = {
+    context: vi.fn<ProviderSessionToolPort['context']>(),
     create: vi.fn<ProviderSessionToolPort['create']>(),
     listTasks: vi.fn<ProviderSessionToolPort['listTasks']>(),
     manageTask: vi.fn<ProviderSessionToolPort['manageTask']>(),
@@ -74,6 +75,7 @@ describe('invokeSessionTool', () => {
     const signal = new AbortController().signal;
 
     const results = await Promise.all([
+      invokeSessionTool('claudian_context', { action: 'rename', title: 'New' }, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_list_profiles', {}, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_list_tasks', {}, { port: bound ? port : undefined, toolPolicy, signal }),
       invokeSessionTool('claudian_manage_task', { taskId: 'task', state: 'deleted' }, { port: bound ? port : undefined, toolPolicy, signal }),
@@ -83,6 +85,7 @@ describe('invokeSessionTool', () => {
       invokeSessionTool('claudian_read_session', { sessionId: 'conv-2' }, { port: bound ? port : undefined, toolPolicy, signal }),
     ]);
 
+    expect(port.context).not.toHaveBeenCalled();
     expect(port.create).not.toHaveBeenCalled();
     expect(port.listTasks).not.toHaveBeenCalled();
     expect(port.manageTask).not.toHaveBeenCalled();

@@ -362,6 +362,11 @@
       "planComplete": "Plan completado",
       "messageAgent": "Enviar mensaje al Agent",
       "listProfiles": "Listar perfiles",
+      "collaborationContext": "Contexto de la colaboración",
+      "setTaskFolder": "Establecer carpeta de la tarea",
+      "listParticipants": "Listar participantes",
+      "listArtifacts": "Listar artefactos",
+      "renameCollaboration": "Cambiar nombre de la colaboración",
       "createSession": "Crear sesión",
       "listTasks": "Listar tareas",
       "scheduleTask": "Programar tarea",
@@ -675,6 +680,7 @@
       "unavailable": "La ejecución del Agent no está disponible. Vuelve a cargar el plugin.",
       "sessionUnavailable": "La sesión nativa de esta conversación no está disponible con la configuración actual de la CLI. Inicia un chat nuevo para continuar.",
       "unsentFallback": "No se envió el mensaje. Inténtalo de nuevo.",
+      "orchestratorUnavailable": "Claudian no pudo cargar el orquestador de la colaboración. Inténtalo de nuevo cuando su sesión esté disponible.",
       "providerRetry": "Reintentando tras un error del proveedor (intento {attempt}): {message}"
     },
     "images": {
@@ -794,6 +800,11 @@
       "profile": "Perfil",
       "noProfiles": "Sin perfiles",
       "archived": "Archivada",
+      "orchestrator": "Coordinador",
+      "worker": "Agente delegado",
+      "taskFolder": "Carpeta de la tarea",
+      "artifactFiles": "Archivos",
+      "backlinks": "Enlaces entrantes",
       "thisSession": "Esta sesión",
       "truncated": "Hay más sesiones sin mostrar",
       "recipient": "Destinatario",
@@ -932,6 +943,8 @@
         "pin": "No se pudo cambiar la fijación del proyecto",
         "reorder": "No se pudieron reordenar los proyectos",
         "move": "No se pudieron mover las sesiones al proyecto",
+        "taskNoteConflict": "{path} no puede ser a la vez la memoria del proyecto y la nota de la tarea. Elige otra ruta para la memoria u otra carpeta para la tarea.",
+        "taskFolderUnregistered": "Se quitó el registro de la carpeta de la tarea tras el cambio de nombre. El proyecto usa {path} como memoria y al eliminarlo se enviará el archivo a la papelera. Registra otra carpeta o cambia primero la ruta de la memoria.",
         "remove": "No se pudieron quitar las sesiones del proyecto",
         "start": "No se pudo iniciar una sesión en este proyecto"
       },
@@ -1187,6 +1200,10 @@
     "restoreTabsOnStartup": {
       "name": "Restaurar pestañas al iniciar",
       "desc": "Al iniciar Obsidian o volver a abrir Claudian, restaurar todas las pestañas en el modo de panel único o solo la última pestaña activa en el modo de panel doble."
+    },
+    "enableCollaborationMode": {
+      "name": "Modo de colaboración (experimental)",
+      "desc": "Permite iniciar colaboraciones en las que los agentes delegan trabajo y comparten archivos en una carpeta de la tarea. Los chats y proyectos existentes no cambian."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que otros plugins usen la API de plugins",

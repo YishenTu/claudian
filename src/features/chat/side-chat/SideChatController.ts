@@ -423,6 +423,8 @@ export class SideChatController {
 
 function describeUnavailable(reason: ForkSourceUnavailableReason): string {
   switch (reason) {
+    case 'orchestrator-unavailable':
+      return t('chat.executionNotices.orchestratorUnavailable');
     case 'unsupported-provider':
       return t('chat.sideChat.unsupportedProvider');
     case 'streaming':

@@ -45,6 +45,7 @@ test('loads and saves canonical settings without reading or deleting retired sto
     userName: DEFAULT_CLAUDIAN_SETTINGS.userName,
     requireCommandOrControlEnterToSend: false, titleGenerationLocale: '', lastSelectedChatModel: null,
     enableDualPane: true, dualPaneSide: 'right', restoreTabsOnStartup: true, enableZenMode: true,
+    enableCollaborationMode: false,
   });
   expect(read).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
@@ -56,6 +57,12 @@ test('loads and saves canonical settings without reading or deleting retired sto
   expect(publish).toHaveBeenCalledTimes(1);
   expect(await vault.read(retiredPath)).toBe(JSON.stringify({ userName: 'Retired' }));
   expect(remove).not.toHaveBeenCalled();
+});
+
+test('only an explicit opt-in enables collaboration mode', async () => {
+  const { storage } = fixture();
+  await vault.write(CLAUDIAN_SETTINGS_PATH, JSON.stringify({ enableCollaborationMode: 'true' }));
+  expect((await storage.load()).enableCollaborationMode).toBe(false);
 });
 
 test('a canonical write failure rolls back memory without touching retired storage', async () => {

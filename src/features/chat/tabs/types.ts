@@ -231,10 +231,11 @@ export interface TabManagerCallbacks {
 }
 
 /**
- * What a new blank draft starts with; its session's model owns both until first input freezes them. Tab assembly
+ * What a new blank draft starts with; its session's model owns these until first input freezes them. Tab assembly
  * applies it before publishing the draft, so no first input can be admitted without it.
  */
 export interface DraftSeed {
   linkedContentPath?: string;
   projectId?: string;
+  collaborationRole?: 'orchestrator';
 }

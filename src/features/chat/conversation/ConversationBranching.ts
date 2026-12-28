@@ -6,7 +6,7 @@ import type { ChatMessage } from '@/core/types';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ConversationSession } from '@/features/chat/conversation/ConversationController';
 import { buildChatExecutionConfiguration } from '@/features/chat/execution/chatExecutionConfiguration';
-import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
+import { type ChatExecutionCoordinator, ChatExecutionPreHandoffError } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { MessageRenderer, ReadingAnchor } from '@/features/chat/rendering/MessageRenderer';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import { t } from '@/i18n/i18n';
@@ -199,6 +199,12 @@ export class ConversationBranching {
       if (result.status === 'failed' || result.status === 'recovery-required') new Notice(result.error);
       return result;
     } catch (error) {
+      // A failed context read precedes navigation. Retrying the edit must still visit its branch point.
+      if (error instanceof ChatExecutionPreHandoffError) {
+        result = { status: 'failed', error: error.userMessage ?? error.message };
+        new Notice(result.error);
+        return result;
+      }
       result = { status: 'recovery-required', error: String(error) };
       new Notice(t('chat.branching.reconcileFailed', { error: result.error }));
       return result;

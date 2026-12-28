@@ -1,6 +1,7 @@
 import type { AccountUsage } from '@/core/providers/AccountUsage';
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  CollaborationUpdate,
   ConversationMatchFields,
   ConversationMeta,
   ConversationSummary,
@@ -102,6 +103,7 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   readonly sessionRuntimes: ChatSessionRuntimes;
   readonly chatModelSelection: ChatModelSelectionPort;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
+  updateCollaboration(id: string, change: CollaborationUpdate): Promise<void>;
   /** Removes a record without tab policy; only for rolling back a conversation the caller created. */
   deleteConversation(id: string): Promise<void>;
   /** The single owner of user archive, restore, pin, and delete intents. */

@@ -5,6 +5,7 @@ import {
   TOOL_ASK_USER_QUESTION,
   TOOL_BASH,
   TOOL_BASH_OUTPUT,
+  TOOL_CLAUDIAN_CONTEXT,
   TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
@@ -100,6 +101,7 @@ const TOOL_ICONS: Record<string, string> = {
   [TOOL_CLAUDIAN_READ_SESSION]: 'book-open',
   [TOOL_CLAUDIAN_LIST_TASKS]: 'calendar-clock',
   [TOOL_CLAUDIAN_MANAGE_TASK]: 'calendar-clock',
+  [TOOL_CLAUDIAN_CONTEXT]: 'folder-kanban',
 };
 
 /** Special marker for MCP tools - signals to use custom SVG. */

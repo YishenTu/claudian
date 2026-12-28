@@ -3,11 +3,14 @@ import '@/providers';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
+import { deferred } from '@test/helpers/async';
+import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { clearWriteFaults, failWritesUnder } from '@test/helpers/core/fsWriteFaults';
 import { testDate, testTime } from '@test/helpers/testClock';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
+import { SessionMetadataLoader } from '@/app/conversations/SessionMetadataLoader';
 import { ProjectService } from '@/app/projects/ProjectService';
 import { ProjectStore } from '@/app/projects/ProjectStore';
 import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
@@ -150,6 +153,9 @@ test('protects identity and placement from generic patches and detached snapshot
   for (const patch of [
     { linkedContentPath: 'Other' }, { linkedContentPath: undefined }, { projectId: 'project-a' }, { projectId: undefined },
     { profileId: 'new-profile' }, { profileId: undefined },
+    { collaborationRole: 'orchestrator' }, { collaborationRole: undefined },
+    { orchestratorId: 'other' }, { orchestratorId: undefined },
+    { taskFolderPath: 'Unrelated' }, { taskFolderPath: undefined },
     { origin: { kind: 'fork', conversationId: 'other' } }, { origin: undefined },
     { isPinned: true }, { isArchived: true },
   ]) {
@@ -264,6 +270,97 @@ test('persists the creation origin through save and reload, and keeps it out of 
   expect(reloaded.list().find(({ id }) => id === plain.id)).not.toHaveProperty('origin');
 });
 
+test('keeps explicit collaboration roles across saves and startup without promoting ordinary child sessions', async () => {
+  const root = await repository.create({ collaborationRole: 'orchestrator' });
+  const origin = { kind: 'session-tool', conversationId: root.id } as const;
+  const worker = await repository.create({ origin, collaborationRole: 'worker' });
+  const ordinary = await repository.create({ origin });
+  await repository.rename(worker.id, 'Research');
+  const reopened = createRepository();
+  await adoptStored(reopened);
+  expect(reopened.getSummary(root.id)?.collaborationRole).toBe('orchestrator');
+  expect(reopened.getSummary(worker.id)?.collaborationRole).toBe('worker');
+  expect(reopened.getSummary(ordinary.id)).not.toHaveProperty('collaborationRole');
+  expect(reopened.list().find(item => item.id === worker.id)).toMatchObject({ origin, collaborationRole: 'worker' });
+});
+
+test('never assigns a collaboration folder from transcript edits, including nested worker calls', async () => {
+  const root = await repository.create({ collaborationRole: 'orchestrator' });
+  const worker = await repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+  });
+  const write = { name: 'Write', status: 'completed', input: { file_path: 'Other/Task.md' } } as const;
+  for (const { id } of [root, worker]) {
+    await repository.update(id, { messages: [{
+      id: 'reply', timestamp: testDate().getTime(), role: 'assistant', content: '',
+      toolCalls: [
+        { id: 'note', ...write },
+        { id: 'patch', name: 'apply_patch', status: 'completed', input: { changes: [{ kind: 'add', path: 'Work/Task.md' }] } },
+        { id: 'script', name: 'exec', status: 'completed', input: {}, scriptToolCalls: [write] },
+      ],
+    }] });
+    expect(repository.getSummary(root.id)?.taskFolderPath).toBeUndefined();
+    expect(await readMetadata(id)).not.toHaveProperty('taskFolderPath');
+  }
+});
+
+test('stores a registered folder only on the orchestrator and follows vault renames across restart', async () => {
+  const root = await repository.create({ collaborationRole: 'orchestrator', linkedContentPath: 'Other.md' });
+  const delegate = (conversationId: string) => repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId },
+  });
+  const worker = await delegate(root.id);
+  const nested = await delegate(worker.id);
+  await repository.updateCollaboration(root.id, { taskFolderPath: 'Plans/Japan trip' });
+  expect(await readMetadata(root.id)).toMatchObject({ linkedContentPath: 'Other.md', taskFolderPath: 'Plans/Japan trip' });
+  expect(await readMetadata(nested.id)).not.toHaveProperty('taskFolderPath');
+  await repository.rewriteLinkedContentPaths('Plans', 'Travel', { includeDescendants: true });
+  await repository.update(nested.id, { messages: [] });
+  const reopened = createRepository();
+  await adoptStored(reopened);
+  for (const { id } of [root, worker, nested]) {
+    expect(reopened.getSummary(id)?.taskFolderPath).toBe('Travel/Japan trip');
+  }
+  expect((await readMetadata(root.id)).taskFolderPath).toBe('Travel/Japan trip');
+});
+
+test.each(['live', 'before loading'])('a conflicting folder rename %s leaves the project memory path to its project', async timing => {
+  const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' });
+  await vault.app.vault.adapter.rename('Research', 'Archive');
+  await vault.mkdir('Draft');
+  const root = await repository.create({ collaborationRole: 'orchestrator', linkedContentPath: 'Draft' });
+  await repository.updateCollaboration(root.id, { taskFolderPath: 'Draft' });
+  const worker = await repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+  });
+  const target = timing === 'live' ? repository : createRepository();
+  await vault.app.vault.adapter.rename('Draft', 'Research');
+  await target.rewriteLinkedContentPaths('Draft', 'Research', { includeDescendants: true });
+  if (timing === 'before loading') await adoptStored(target);
+  expect(target.getSummary(root.id)?.taskFolderPath).toBeUndefined();
+  expect(target.getSummary(worker.id)?.taskFolderPath).toBeUndefined();
+  expect(await readMetadata(root.id)).toMatchObject({ linkedContentPath: 'Research' });
+  expect(await readMetadata(root.id)).not.toHaveProperty('taskFolderPath');
+  expect(await vault.exists(project.memoryPath)).toBe(false);
+  await projects.recreateMemory(project.id);
+  expect(await vault.read(project.memoryPath)).toContain('# Launch');
+  await expect(target.updateCollaboration(root.id, { taskFolderPath: 'research' })).rejects.toThrow(/project memory/i);
+  await target.updateCollaboration(root.id, { taskFolderPath: 'Next' });
+  expect(target.getSummary(worker.id)?.taskFolderPath).toBe('Next');
+});
+
+test('preserves user-chosen collaboration names against pending title generation and agent renames after reload', async () => {
+  const { id } = await repository.create({ collaborationRole: 'orchestrator' });
+  await repository.update(id, { titleGenerationStatus: 'pending' });
+  const originalTitle = repository.getSummary(id)!.title;
+  await repository.rename(id, 'My itinerary');
+  await repository.completeTitleGeneration(id, originalTitle, 'Automatic');
+  const reopened = createRepository();
+  await adoptStored(reopened);
+  await expect(reopened.updateCollaboration(id, { title: 'Suggested' })).rejects.toThrow(/user/i);
+  expect(reopened.getSummary(id)?.title).toBe('My itinerary');
+});
+
 test('preserves the creation profile across ordinary saves and startup without needing a live record', async () => {
   const { id } = await repository.create({ profileId: 'writer' });
   await repository.update(id, { title: 'Edited' });
@@ -272,6 +369,201 @@ test('preserves the creation profile across ordinary saves and startup without n
   await adoptStored(reopened);
   expect(reopened.getSummary(id)?.profileId).toBe('writer');
   expect(reopened.list().find(item => item.id === id)?.profileId).toBe('writer');
+});
+
+test('a project move from any member follows the orchestrator across reload without touching the notes', async () => {
+  const first = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'First.md' });
+  const second = await projects.create({ name: 'Research', instructions: '', memoryPath: 'Second.md' });
+  const root = await repository.create({ collaborationRole: 'orchestrator' });
+  await repository.updateCollaboration(root.id, { taskFolderPath: 'Application' });
+  const delegate = (conversationId: string) => repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId },
+  });
+  const child = await delegate(root.id);
+  const nested = await delegate(child.id);
+  const taskPath = 'Application/Task.md';
+  await vault.write(taskPath, 'Local progress.');
+  const notes = [first.memoryPath, second.memoryPath, taskPath];
+  const before = await Promise.all(notes.map(file => vault.read(file)));
+  await repository.setPlacement(nested.id, { isPinned: true });
+  await repository.setPlacement(root.id, { projectId: first.id });
+  expect(repository.getMetadataSync(nested.id)).toMatchObject({ projectId: first.id, isPinned: true });
+  expect((await repository.loadHistory(child.id))?.projectId).toBe(first.id);
+  expect(await repository.archiveIf(nested.id, session => !session.projectId)).toBe(false);
+  await expect(repository.setPlacement(nested.id, { projectId: 'missing', isPinned: false })).rejects.toThrow('Unknown project');
+  expect(repository.getSummary(nested.id)).toMatchObject({ projectId: first.id, isPinned: true });
+  await repository.setPlacement(nested.id, { projectId: second.id, isPinned: false });
+  expect((await readMetadata(root.id)).projectId).toBe(second.id);
+  expect(repository.getSummary(nested.id)?.isPinned).toBe(false);
+  expect(repository.getSummary(root.id)?.isPinned).toBeUndefined();
+  expect((await readMetadata(nested.id)).projectId).toBeUndefined();
+  const reopened = createRepository();
+  await adoptStored(reopened);
+  expect(reopened.list().map(member => member.projectId)).toEqual([second.id, second.id, second.id]);
+  await reopened.setPlacement(child.id, { projectId: null });
+  for (const member of [root, child, nested]) {
+    expect(reopened.getSummary(member.id)?.projectId).toBeUndefined();
+    expect(reopened.getSummary(member.id)?.taskFolderPath).toBe('Application');
+  }
+  expect((await readMetadata(root.id)).projectId).toBeUndefined();
+  expect(await Promise.all(notes.map(file => vault.read(file)))).toEqual(before);
+});
+
+test.each(['fork', 'session-tool'] as const)('restoring a %s worker after deleting its parent still resolves its owner before the scan', async kind => {
+  const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
+  const root = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
+  await repository.updateCollaboration(root.id, { taskFolderPath: 'Event' });
+  const worker = await repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+  });
+  const nested = await repository.create({
+    collaborationRole: 'worker', origin: { kind, conversationId: worker.id },
+  });
+  await repository.delete(worker.id);
+  expect(repository.getSummary(nested.id)).toMatchObject({
+    orchestratorId: root.id, projectId: project.id, taskFolderPath: 'Event',
+  });
+  expect(await readMetadata(nested.id)).toMatchObject({
+    orchestratorId: root.id, origin: { kind, conversationId: worker.id },
+  });
+  const other = await repository.create({ projectId: project.id });
+  const reopened = createRepository();
+  const loader = new SessionMetadataLoader({
+    sessions: store.metadataReader, conversations: reopened,
+    isUnloading: () => false, whenLayoutReady: () => undefined, onConversationListChanged: () => undefined,
+  });
+  try {
+    const load = vi.spyOn(store.metadataReader, 'load');
+    await loader.ensureLoaded([nested.id]);
+    expect(reopened.getSummary(nested.id)).toMatchObject({
+      orchestratorId: root.id, taskFolderPath: 'Event', projectId: project.id,
+    });
+    expect(load).not.toHaveBeenCalledWith(worker.id);
+    expect(reopened.getSummary(other.id)).toBeNull();
+    await reopened.setPlacement(nested.id, { projectId: null });
+    expect(reopened.getSummary(root.id)?.projectId).toBeUndefined();
+  } finally {
+    await loader.dispose();
+  }
+});
+
+test('only a committed orchestrator deletion ends membership and surviving chats can be moved independently', async () => {
+  const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
+  const owner = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
+  await repository.updateCollaboration(owner.id, { taskFolderPath: 'Event' });
+  const origin = { kind: 'session-tool', conversationId: owner.id } as const;
+  const { id } = await repository.create({ collaborationRole: 'worker', origin });
+  await repository.setPlacement(id, { isPinned: true });
+  await repository.setArchived(owner.id, true);
+  const inherited = { collaborationRole: 'worker', projectId: project.id, taskFolderPath: 'Event' };
+  expect(repository.getSummary(id)).toMatchObject(inherited);
+
+  const started = deferred<void>();
+  const removal = deferred<void>();
+  vi.spyOn(store, 'deleteCurrentMetadata').mockImplementationOnce(() => {
+    started.resolve();
+    return removal.promise;
+  });
+  const deleting = repository.delete(owner.id);
+  await started.promise;
+  const whileDeleting = repository.getSummary(id);
+  removal.reject(new Error('Delete failed'));
+  await expect(deleting).rejects.toThrow('Delete failed');
+  expect(whileDeleting).toMatchObject(inherited);
+  expect(repository.getSummary(id)).toMatchObject(inherited);
+
+  await repository.delete(owner.id);
+  expect(repository.getSummary(id)).toMatchObject({ isPinned: true });
+  for (const current of [repository.getSummary(id), repository.getMetadataSync(id), repository.list()[0]]) {
+    expect(current?.collaborationRole).toBeUndefined();
+    expect(current?.projectId).toBeUndefined();
+    expect(current?.taskFolderPath).toBeUndefined();
+  }
+  await repository.setPlacement(id, { projectId: null, isPinned: false });
+  await repository.setPlacement(id, { projectId: project.id });
+  const reopened = createRepository();
+  await adoptStored(reopened);
+  expect(reopened.getMetadataSync(id)).toMatchObject({ origin, projectId: project.id, isPinned: false });
+  expect(reopened.getSummary(id)?.collaborationRole).toBeUndefined();
+});
+
+test.each([
+  { mode: 'targeted restore', load: (loader: SessionMetadataLoader, ids: string[]) => loader.ensureLoaded(ids) },
+  { mode: 'startup scan', load: (loader: SessionMetadataLoader) => expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded') },
+])('an unreadable owner during $mode keeps its worker attached and other chats available', async ({ load }) => {
+  const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
+  const root = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
+  await repository.updateCollaboration(root.id, { taskFolderPath: 'Work' });
+  const worker = await repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+  });
+  const other = await repository.create();
+  const reopened = createRepository();
+  const reader = vi.spyOn(vault.app.vault.adapter, 'read').mockImplementation(file =>
+    file === `${devicePath}/${root.id}.meta.json` ? Promise.reject(new Error('Cannot read owner')) : vault.read(file));
+  const loader = new SessionMetadataLoader({
+    sessions: store.metadataReader, conversations: reopened,
+    isUnloading: () => false, whenLayoutReady: () => undefined, onConversationListChanged: () => undefined,
+  });
+  try {
+    await load(loader, [worker.id, other.id]);
+    expect(reopened.getSummary(other.id)?.id).toBe(other.id);
+    expect(reopened.getSummary(worker.id)?.collaborationRole).toBe('worker');
+    await expect(reopened.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
+    await expect(reopened.create({
+      collaborationRole: 'worker', origin: { kind: 'fork', conversationId: worker.id },
+    })).rejects.toThrow(/orchestrator/i);
+    await reopened.rename(worker.id, 'Still connected');
+    reader.mockRestore();
+    await loader.ensureLoaded([worker.id]);
+    expect(reopened.getSummary(worker.id)).toMatchObject({ projectId: project.id, taskFolderPath: 'Work', title: 'Still connected' });
+    expect((await readMetadata(worker.id)).orchestratorId).toBe(root.id);
+  } finally {
+    await loader.dispose();
+  }
+});
+
+test('an owner withheld for model normalization stays unresolved if revalidation cannot read it', async () => {
+  const selectedModel = 'claude-sonnet-4-5';
+  const reopened = createRepository({ providerConfigs: { claude: claudeCatalogFixture([selectedModel]) } });
+  const owner = await repository.create({ collaborationRole: 'orchestrator' });
+  await repository.updateCollaboration(owner.id, { taskFolderPath: 'Event' });
+  const worker = await repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id },
+  });
+  const path = `${devicePath}/${owner.id}.meta.json`;
+  const original = { ...await readMetadata(owner.id), selectedModel };
+  await vault.write(path, JSON.stringify(original));
+  let firstRead = true;
+  let withheldDuringRevalidation = false;
+  const reader = vi.spyOn(vault.app.vault.adapter, 'read').mockImplementation(async file => {
+    if (file !== path) return vault.read(file);
+    if (!firstRead) {
+      withheldDuringRevalidation = reopened.getSummary(owner.id) === null;
+      throw new Error('Owner unavailable during revalidation');
+    }
+    firstRead = false;
+    const contents = await vault.read(path);
+    // A different file size makes revalidation read the file again even on a coarse filesystem clock.
+    await vault.write(path, JSON.stringify({ ...original, title: original.title + ' (synced)' }));
+    return contents;
+  });
+  const loader = new SessionMetadataLoader({
+    sessions: store.metadataReader, conversations: reopened,
+    isUnloading: () => false, whenLayoutReady: () => undefined, onConversationListChanged: () => undefined,
+  });
+  try {
+    await expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded');
+    expect(withheldDuringRevalidation).toBe(true);
+    expect(reopened.getSummary(worker.id)?.collaborationRole).toBe('worker');
+    await expect(reopened.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
+    reader.mockRestore();
+    await loader.ensureAllLoaded();
+    expect(reopened.getSummary(worker.id)).toMatchObject({ orchestratorId: owner.id, taskFolderPath: 'Event' });
+    expect(reopened.getSummary(owner.id)?.selectedModel).toBe(`claude-code/${selectedModel}`);
+  } finally {
+    await loader.dispose();
+  }
 });
 
 test('persists live project membership across create, join, move and leave', async () => {

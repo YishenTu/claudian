@@ -25,13 +25,14 @@ const cli = process.env.CLAUDIAN_OPENCODE_NATIVE_CLI;
 it.skipIf(!cli)('attaches session tools over MCP and names the calling session in OpenCode v2', { timeout: 60_000 }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'claudian-opencode-native-'));
   const list = vi.fn(async () => ({ sessions: [{ sessionId: 'peer', title: 'Verified 中文', provider: 'opencode', status: 'idle' as const, active: false, lastActivityAt: testDate().toISOString() }] }));
+  const context = vi.fn(async () => ({ folderPath: 'Research', files: ['Research/Map.html'], backlinks: [] }));
   const outputs: unknown[] = [];
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const fixture = await createProviderHostFixture({ overrides: { workingDirectory: root, getResolvedProviderCliPath: async () => cli! } });
   const service = new OpencodeServerService(fixture.host.sessionToolEndpoint);
   const host = fixture.host.getRuntimeHost('opencode');
   const target = await resolveOpencodeTarget(host.config, root);
-  const { url, log } = await startLocalModel(target, root, 'Verified result.');
+  const { url, log } = await startLocalModel(target, root, 'Verified result.', 'list-and-context');
   const env = {
     HOME: path.join(root, 'home'), XDG_CONFIG_HOME: path.join(root, 'config'), XDG_DATA_HOME: path.join(root, 'data'), XDG_CACHE_HOME: path.join(root, 'cache'),
     OPENCODE_CONFIG: '', OPENCODE_DB: path.join(root, 'native.db'), OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
@@ -39,7 +40,7 @@ it.skipIf(!cli)('attaches session tools over MCP and names the calling session i
   };
   await mkdir(env.HOME);
   Object.assign(fixture.settings.providerConfigs, { opencode: { enabled: true, environmentVariables: Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n') } });
-  const config: ProviderSessionConfig = { workingDirectory: root, lifecycle: 'persistent', nativePersistence: 'provider-default', interactionPort: { requestApproval: async request => ({ interactionId: request.interactionId, value: 'Allow once' }), askUserQuestion: async request => ({ interactionId: request.interactionId, answers: {} }), dismissInteraction() {} }, sessionTools: { ...unconfiguredSessionTools, list } };
+  const config: ProviderSessionConfig = { workingDirectory: root, lifecycle: 'persistent', nativePersistence: 'provider-default', interactionPort: { requestApproval: async request => ({ interactionId: request.interactionId, value: 'Allow once' }), askUserQuestion: async request => ({ interactionId: request.interactionId, answers: {} }), dismissInteraction() {} }, sessionTools: { ...unconfiguredSessionTools, list, context } };
   const kernel = new OpencodeHTTPSessionKernel({ host, config, getActiveTurnId: () => 'native-test', sessionInstanceId: 'native-test', onClosed: error => outputs.push(error), onNativeOutput: event => outputs.push(event) }, service, new OpencodeSessionPersistence(config));
   try {
     await kernel.connect({ profile: 'managed', systemPrompt: 'Call the session tool then finish.' });
@@ -53,8 +54,14 @@ it.skipIf(!cli)('attaches session tools over MCP and names the calling session i
     await kernel.prompt(session.sessionId, { text: 'List sessions', files: [], userTextLength: 13 }, { toolPolicy: { kind: 'provider-default' }, signal: AbortSignal.timeout(25_000), autoApprove: true });
     expect(list).toHaveBeenCalledTimes(1);
     const requests = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as FakeLLMRequest);
-    expect(requests.flatMap(request => request.tools ?? [])).toEqual(expect.arrayContaining([expect.objectContaining({ function: expect.objectContaining({ name: 'claudian_sessions_claudian_list_destinations' }) })]));
-    expect(requests.flatMap(request => request.messages ?? [])).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'tool', content: expect.stringContaining('Verified 中文') })]));
+    expect(context).toHaveBeenCalledWith({ action: 'artifacts' }, expect.any(AbortSignal));
+    expect(requests.flatMap(request => request.tools ?? []).map(tool => tool.function?.name)).toEqual(expect.arrayContaining([
+      'claudian_sessions_claudian_list_destinations', 'claudian_sessions_claudian_context',
+    ]));
+    expect(requests.flatMap(request => request.messages ?? [])).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: 'tool', content: expect.stringContaining('Verified 中文') }),
+      expect.objectContaining({ role: 'tool', content: expect.stringContaining('Research/Map.html') }),
+    ]));
     expect(outputs).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'tool_completed', isError: false })]));
   } finally {
     await kernel.dispose();

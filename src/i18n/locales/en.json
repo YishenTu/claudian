@@ -362,6 +362,11 @@
       "planComplete": "Plan complete",
       "messageAgent": "Message agent",
       "listProfiles": "List profiles",
+      "collaborationContext": "Collaboration context",
+      "setTaskFolder": "Set task folder",
+      "listParticipants": "List participants",
+      "listArtifacts": "List artifacts",
+      "renameCollaboration": "Rename collaboration",
       "createSession": "Create session",
       "listTasks": "List tasks",
       "scheduleTask": "Schedule task",
@@ -675,6 +680,7 @@
       "unavailable": "Agent execution is not available. Please reload the plugin.",
       "sessionUnavailable": "This conversation's native session isn't available under the current CLI configuration. Start a new chat to continue.",
       "unsentFallback": "Message was not sent. Please try again.",
+      "orchestratorUnavailable": "Claudian couldn’t load the collaboration’s orchestrator. Try again when its session is available.",
       "providerRetry": "Retrying after a provider error (attempt {attempt}): {message}"
     },
     "images": {
@@ -794,6 +800,11 @@
       "profile": "Profile",
       "noProfiles": "No profiles",
       "archived": "Archived",
+      "orchestrator": "Orchestrator",
+      "worker": "Worker",
+      "taskFolder": "Task folder",
+      "artifactFiles": "Files",
+      "backlinks": "Backlinks",
       "thisSession": "This session",
       "truncated": "More sessions not shown",
       "recipient": "Recipient",
@@ -932,6 +943,8 @@
         "pin": "Failed to update project pin",
         "reorder": "Failed to reorder projects",
         "move": "Failed to move sessions to project",
+        "taskNoteConflict": "{path} cannot serve as both project memory and a task note. Choose a different memory path or task folder.",
+        "taskFolderUnregistered": "Task folder unregistered after the rename. The project uses {path} as memory and will trash it if deleted. Register a different task folder or change the memory path first.",
         "remove": "Failed to remove sessions from project",
         "start": "Failed to start a session in this project"
       },
@@ -1187,6 +1200,10 @@
     "restoreTabsOnStartup": {
       "name": "Restore tabs on startup",
       "desc": "When Obsidian starts or you reopen Claudian, restore all tabs in single-pane mode or the last active tab in dual-pane mode."
+    },
+    "enableCollaborationMode": {
+      "name": "Collaboration mode (experimental)",
+      "desc": "Allow new collaborations where agents delegate work and share files in a task folder. Existing chats and projects stay unchanged."
     },
     "allowPluginAPIActions": {
       "name": "Allow other plugins to use the plugin API",

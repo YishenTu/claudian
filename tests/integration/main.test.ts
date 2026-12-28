@@ -12,6 +12,7 @@ import {
   mockMetadataSources,
   waitForCondition,
 } from '@test/helpers/ClaudianPluginFixture';
+import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS as DEFAULT_SETTINGS } from '@test/helpers/defaultSettings';
 import { holdAnimationFrames } from '@test/helpers/dom/animationFrames';
 import {
@@ -24,6 +25,7 @@ import { projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { renderFencesAsHost } from '@test/helpers/obsidianFenceRendering';
 import { testClock, testDate, testTime } from '@test/helpers/testClock';
+import { createFolder } from '@test/helpers/vaultEntries';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 import { fireEvent, within } from '@testing-library/dom';
 import { Component, Events, MarkdownRenderer, Notice, TFile } from 'obsidian';
@@ -1746,6 +1748,72 @@ describe('ClaudianPlugin', () => {
       expect(host.sessionRuntimes.get(id)).toBeNull();
       expect(backend.sessions).toHaveLength(0);
     });
+  });
+
+  it('registers a collaboration folder and name through the bound session without enabling the plugin API', async () => {
+    fixture.installVaultFiles({});
+    await fixture.plugin.onload();
+    const { host, app } = fixture;
+    vi.spyOn(app.vault, 'getAllLoadedFiles').mockReturnValue([createFolder('Research')]);
+    const root = await host.createConversation({ collaborationRole: 'orchestrator' });
+    const binding = host.bindSessionTools(root.id);
+    onTestFinished(() => binding.dispose());
+    const signal = new AbortController().signal;
+    await binding.port.context({ action: 'set_folder', path: 'Research' }, signal);
+    await binding.port.context({ action: 'rename', title: 'Wildflowers' }, signal);
+    expect(host.getConversationSummary(root.id)).toMatchObject({ title: 'Wildflowers', taskFolderPath: 'Research' });
+    await host.renameConversation(root.id, 'My garden');
+    await expect(binding.port.context({ action: 'rename', title: 'Plants' }, signal)).rejects.toThrow(/user/i);
+    expect(host.getConversationSummary(root.id)?.title).toBe('My garden');
+  });
+
+  it('reports the reserved project memory path once if a rename displaces a task folder', async () => {
+    const project = projectRecord({ id: 'planning', memoryPath: 'Research/Task.md', isArchived: true });
+    vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
+    await fixture.plugin.onload();
+    const root = await fixture.host.createConversation({ collaborationRole: 'orchestrator' });
+    await fixture.host.updateCollaboration(root.id, { taskFolderPath: 'Draft' });
+    vi.mocked(Notice).mockClear();
+    await fixture.plugin['vaultContentEvents'].handleRename(createFolder('Research'), 'Draft');
+    expect(Notice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(project.memoryPath));
+    expect(fixture.host.getConversationSummary(root.id)?.taskFolderPath).toBeUndefined();
+  });
+
+  it.each(['create', 'move'])('protects a registered task note before it exists when projects %s a memory file', async operation => {
+    const project = projectRecord({ id: 'planning', memoryPath: 'Planning.md' });
+    vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
+    const owner = {
+      id: 'owner', title: 'Fieldwork', providerId: 'claude', sessionId: null, selectedModel: 'sonnet',
+      createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(), collaborationRole: 'orchestrator', isArchived: true,
+      taskFolderPath: 'Research',
+    } as const;
+    const scan = vi.spyOn(SessionStorage.prototype, 'scan').mockImplementation(async options => {
+      const records = deviceMetadataRecords(owner);
+      options?.onBatch?.(records);
+      return { records, complete: true, invalidMetadataCount: 0 };
+    });
+    mockMetadataSources(owner);
+    const vault = await DesktopVault.create();
+    const { adapter } = fixture.app.vault;
+    Object.assign(fixture.app.vault, { adapter: vault.app.vault.adapter });
+    try {
+      await vault.mkdir('Research');
+      await vault.write('Planning.md', 'Shared decisions');
+      await fixture.plugin.onload();
+      const { projects } = fixture.host;
+      expect(scan).not.toHaveBeenCalled();
+      const memoryPath = 'Research/task.md';
+      const claiming = operation === 'create'
+        ? projects.create({ name: 'Launch', instructions: '', memoryPath })
+        : projects.update(project.id, { memoryPath });
+      await expect(claiming).rejects.toThrow(/Research\/task.md/i);
+      expect(projects.list()).toEqual([project]);
+      expect(await vault.files.exists(memoryPath)).toBe(false);
+      expect(await vault.read('Planning.md')).toBe('Shared decisions');
+    } finally {
+      Object.assign(fixture.app.vault, { adapter });
+      await vault.dispose();
+    }
   });
 
   describe('outside-client API', () => {

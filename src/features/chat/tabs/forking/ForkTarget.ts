@@ -190,8 +190,9 @@ async function createForkConversation(
     ...context.sourceSelections,
     ...(context.sourceSelectedModel ? { selectedModel: context.sourceSelectedModel } : {}),
     ...(context.linkedContentPath ? { linkedContentPath: context.linkedContentPath } : {}),
-    // Creation keeps it only while the project is live.
     ...(context.profileId ? { profileId: context.profileId } : {}),
+    ...(context.collaborationRole ? { collaborationRole: context.collaborationRole } : {}),
+    // Creation keeps it only while the project is live.
     ...(context.projectId ? { projectId: context.projectId } : {}),
     ...(context.sourceConversationId
       ? { origin: { kind: 'fork', conversationId: context.sourceConversationId } as const }

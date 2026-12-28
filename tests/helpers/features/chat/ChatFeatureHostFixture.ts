@@ -42,6 +42,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     setLinkedContentPinned: unconfiguredCapability,
     getWorkspaceConversationIds: () => new Set(),
     updateConversation: unconfiguredCapability,
+    updateCollaboration: unconfiguredCapability,
     getConversationById: async () => null,
     // The fake keeps one history source: sessions and binding readers see what `getConversationById` returns.
     loadConversationForSession(id) { return this.getConversationById(id); },

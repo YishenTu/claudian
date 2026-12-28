@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PROJECTS_PATH } from '@/core/bootstrap/storagePaths';
 import {
   hasWindowsDeviceName,
+  isTaskNotePath,
   normalizeProjectMemoryPath,
   projectMemoryFolderOf,
 } from '@/core/path/ProjectMemoryPath';
@@ -20,6 +21,7 @@ import {
   type ProjectReader,
   type ProjectRecord,
   type ProjectUpdatePatch,
+  TaskNoteConflictError,
 } from '@/core/types';
 import { contentDigest } from '@/utils/contentDigest';
 import { SerialQueue } from '@/utils/SerialQueue';
@@ -28,6 +30,8 @@ import type { ProjectStore } from './ProjectStore';
 
 export interface ProjectServiceDeps {
   readonly store: Pick<ProjectStore, 'save' | 'remove'>;
+  /** Consult the conversation owner only when a new memory path could claim a collaboration's task note. */
+  readonly isTaskFolder?: (folder: string) => Promise<boolean>;
   readonly memory: Pick<
     VaultFileAdapter,
     | 'ensureManagedFolder'
@@ -84,7 +88,7 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
       createdAt: Date.now(),
     };
     return this.#enqueue(async () => {
-      if (this.#isClaimed(record.memoryPath, id)) throw new ProjectMemoryPathTakenError(record.memoryPath);
+      await this.#assertMemoryAvailable(record.memoryPath, id);
       if (!await this.#createMemory(record.memoryPath, renderProjectMemoryTemplate(name))) {
         throw new ProjectMemoryPathTakenError(record.memoryPath);
       }
@@ -130,7 +134,7 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
       }
       if (updated.memoryPath !== record.memoryPath) {
         requireNewMemoryPath(updated.memoryPath);
-        if (this.#isClaimed(updated.memoryPath, id)) throw new ProjectMemoryPathTakenError(updated.memoryPath);
+        await this.#assertMemoryAvailable(updated.memoryPath, id);
       }
       const preserveSource = this.#isClaimed(record.memoryPath, id);
       const relocated = updated.memoryPath !== record.memoryPath
@@ -245,6 +249,13 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
       this.#records.set(id, updated);
       this.#publish();
     });
+  }
+
+  async #assertMemoryAvailable(memoryPath: string, id: string): Promise<void> {
+    if (this.#isClaimed(memoryPath, id)) throw new ProjectMemoryPathTakenError(memoryPath);
+    if (isTaskNotePath(memoryPath) && await this.deps.isTaskFolder?.(projectMemoryFolderOf(memoryPath))) {
+      throw new TaskNoteConflictError(memoryPath);
+    }
   }
 
   /**

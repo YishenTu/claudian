@@ -1,5 +1,5 @@
 import type { ProviderId } from '@/core/providers/types';
-import type { ChatMessage, ConversationSelections } from '@/core/types';
+import type { ChatMessage, CollaborationRole, ConversationSelections } from '@/core/types';
 
 export interface ForkContext {
   messages: ChatMessage[];
@@ -17,6 +17,7 @@ export interface ForkContext {
   /** The source's raw project id; a fork or side chat resolves it through the live project reader. */
   projectId?: string;
   profileId?: string;
+  collaborationRole?: CollaborationRole;
 }
 
 export type ForkSourceUnavailableReason =
@@ -26,10 +27,11 @@ export type ForkSourceUnavailableReason =
   | 'no-messages'
   | 'no-checkpoint'
   | 'no-session'
+  | 'orchestrator-unavailable'
   | 'stale-binding';
 
 /** A side chat's native fork coordinates; it forks natively, so it needs no copy of the transcript. */
-export type ForkPointCapture = Omit<ForkContext, 'messages'>;
+export type ForkPointCapture = Omit<ForkContext, 'messages'> & { taskFolderPath?: string };
 
 export type ForkSourceCapture =
   | { readonly ok: true; readonly context: ForkPointCapture }

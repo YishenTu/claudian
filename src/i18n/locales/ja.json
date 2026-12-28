@@ -362,6 +362,11 @@
       "planComplete": "プラン完了",
       "messageAgent": "Agent にメッセージを送信",
       "listProfiles": "プロファイル一覧を表示",
+      "collaborationContext": "コラボレーションのコンテキスト",
+      "setTaskFolder": "タスクフォルダを設定",
+      "listParticipants": "参加者を一覧表示",
+      "listArtifacts": "成果物を一覧表示",
+      "renameCollaboration": "コラボレーションの名前を変更",
       "createSession": "セッションを作成",
       "listTasks": "タスク一覧を表示",
       "scheduleTask": "タスクを予約",
@@ -675,6 +680,7 @@
       "unavailable": "Agent の実行は利用できません。プラグインを再読み込みしてください。",
       "sessionUnavailable": "この会話のネイティブセッションは、現在の CLI 設定では利用できません。続けるには新しいチャットを開始してください。",
       "unsentFallback": "メッセージは送信されませんでした。もう一度お試しください。",
+      "orchestratorUnavailable": "コラボレーションのオーケストレーターを読み込めませんでした。セッションが利用可能になったら、もう一度お試しください。",
       "providerRetry": "プロバイダーのエラー後に再試行しています（{attempt} 回目）: {message}"
     },
     "images": {
@@ -794,6 +800,11 @@
       "profile": "プロファイル",
       "noProfiles": "プロファイルなし",
       "archived": "アーカイブ済み",
+      "orchestrator": "オーケストレーター",
+      "worker": "ワーカー",
+      "taskFolder": "タスクフォルダ",
+      "artifactFiles": "ファイル",
+      "backlinks": "バックリンク",
       "thisSession": "このセッション",
       "truncated": "表示されていないセッションがあります",
       "recipient": "宛先",
@@ -932,6 +943,8 @@
         "pin": "プロジェクトのピン留めの更新に失敗しました",
         "reorder": "プロジェクトの並べ替えに失敗しました",
         "move": "セッションをプロジェクトへ移動できませんでした",
+        "taskNoteConflict": "{path} はプロジェクトメモリとタスクノートに同時に使用できません。別のメモリパスまたはタスクフォルダを選んでください。",
+        "taskFolderUnregistered": "名前の変更によりタスクフォルダの登録を解除しました。プロジェクトは {path} をメモリとして使用し、プロジェクトを削除するとこのファイルはゴミ箱に移動します。別のタスクフォルダを登録するか、先にメモリのパスを変更してください。",
         "remove": "セッションをプロジェクトから外せませんでした",
         "start": "このプロジェクトでセッションを開始できませんでした"
       },
@@ -1187,6 +1200,10 @@
     "restoreTabsOnStartup": {
       "name": "起動時にタブを復元",
       "desc": "Obsidian の起動時や Claudian を開き直したときに、シングルペインモードではすべてのタブを、デュアルペインモードでは最後にアクティブだったタブのみを復元します。"
+    },
+    "enableCollaborationMode": {
+      "name": "コラボレーションモード（試験的機能）",
+      "desc": "エージェントが作業を分担し、タスクフォルダでファイルを共有するコラボレーションを開始できるようにします。既存のチャットやプロジェクトには影響しません。"
     },
     "allowPluginAPIActions": {
       "name": "他のプラグインによるプラグイン API の使用を許可",

@@ -229,7 +229,7 @@ describe('MainTurnExecution', () => {
     });
   });
 
-  describe('project session instructions', () => {
+  describe('session instructions', () => {
     const message = { from: 'Sender', sessionId: 'sender', text: 'Please inspect this' };
     const systemInstructions = (fixture: Awaited<ReturnType<typeof createFixture>>, call: number) => (
       fixture.native.requests[call].configuration.systemInstructions
@@ -255,6 +255,76 @@ describe('MainTurnExecution', () => {
       return { fixture, projects, record, leave: () => { projectId = undefined; } };
     }
 
+    it('keeps a worker prompt unsent until the owner can provide its task and project', async () => {
+      const { fixture, record } = await memberFixture();
+      let ownerAvailable = false;
+      Object.assign(fixture.plugin, {
+        getConversationSummary: (id: string) => ({
+          id, providerId: 'claude', collaborationRole: 'worker',
+          ...(ownerAvailable && { orchestratorId: 'owner', projectId: record.id, taskFolderPath: 'Event' }),
+        }),
+      });
+      fixture.input.value = 'Continue planning';
+      await fixture.controller.sendMessage();
+      expect(fixture.native.requests).toHaveLength(0);
+      expect(fixture.state.messages).toEqual([]);
+      expect(fixture.input.value).toBe('Continue planning');
+      expect(Notice).toHaveBeenCalledWith(t('chat.executionNotices.orchestratorUnavailable'));
+      fixture.plugin.ensureConversationMetadataLoaded.mockImplementationOnce(async () => { ownerAvailable = true; });
+      await fixture.controller.sendMessage();
+      const prompt = systemInstructions(fixture, 0).instructions;
+      expect(prompt).toContain('## Worker');
+      expect(prompt).toContain('Event/Task.md');
+      expect(prompt).toContain(record.memoryPath);
+    });
+
+    it('combines project and collaboration context and keeps the task when the project goes away', async () => {
+      const { fixture, projects, record } = await memberFixture();
+      const profile = await fixture.plugin.profiles.save({
+        name: 'Writer', description: '', prompt: 'Use plain English.', providerId: 'claude', model: 'sonnet',
+        reasoning: 'high', permissionMode: 'normal',
+      });
+      Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.', enableWidgets: false });
+      Object.assign(fixture.plugin, {
+        getConversationSummary: (id: string) => ({
+          id, providerId: 'claude', projectId: record.id, profileId: profile.id, collaborationRole: 'orchestrator',
+        }),
+      });
+      await fixture.controller.sendMessage({ content: 'Plan the launch' });
+      const prompt = systemInstructions(fixture, 0).instructions;
+      expect(prompt).toMatch(/Custom voice\.[\s\S]*Use plain English\.[\s\S]*## Collaboration mode/);
+      expect(prompt).toContain('<context_profile');
+      expect(prompt).toContain('<context_session');
+      expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
+      expect(prompt).toContain('## Orchestrator');
+      expect(prompt).toContain('claudian_context');
+      expect(prompt).toContain('set_folder');
+      expect(prompt).toContain('create one at the vault root');
+      expect(prompt).toContain('rename');
+      expect(prompt).toContain('Prefer delegating');
+      expect(prompt).not.toContain('## Worker');
+      expect(prompt).toContain('## Project');
+      expect(prompt).toContain(record.instructions);
+      expect(prompt).toContain(record.memoryPath);
+      expect(prompt).toContain('beyond this collaboration');
+      expect(prompt).not.toContain('Keep a State section on progress toward the goal');
+      expect(prompt).not.toContain('widgets');
+
+      projects.put({ ...record, instructions: 'New shared goal.', memoryPath: 'Revised memory.md' });
+      await fixture.controller.sendMessage({ content: 'Continue' });
+      const updated = systemInstructions(fixture, 1).instructions;
+      expect(updated).toContain('New shared goal.');
+      expect(updated).toContain('Revised memory.md');
+      expect(updated).not.toContain(record.memoryPath);
+      projects.remove(record.id);
+      await fixture.controller.sendMessage({ content: 'Continue outside the project' });
+      const standalone = systemInstructions(fixture, 2).instructions;
+      expect(standalone).toContain('## Orchestrator');
+      expect(standalone).toContain('Task.md');
+      expect(standalone).not.toContain('## Project');
+      expect(standalone).not.toContain('Revised memory.md');
+    });
+
     it('reads the profile between custom and project instructions on each turn', async () => {
       const { fixture, record } = await memberFixture();
       const profile = await fixture.plugin.profiles.save({
@@ -262,6 +332,7 @@ describe('MainTurnExecution', () => {
         reasoning: 'high', permissionMode: 'normal',
       });
       Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.' });
+      fixture.plugin.settings.enableCollaborationMode = true;
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({ id, providerId: 'claude', projectId: record.id, profileId: profile.id }),
       });
@@ -271,6 +342,7 @@ describe('MainTurnExecution', () => {
       await fixture.plugin.profiles.remove(profile.id);
       await fixture.controller.sendMessage({ content: 'after deletion' });
       const prompts = [0, 1, 2].map(index => systemInstructions(fixture, index).instructions);
+      expect(prompts[0]).not.toContain('## Collaboration mode');
       expect(prompts[0]).toMatch(/Custom voice\.[\s\S]*Write clearly\.[\s\S]*Ship the beta\./);
       expect(prompts[1]).toContain('Check spelling.');
       expect(prompts[1]).not.toContain('Write clearly.');
@@ -780,6 +852,36 @@ it('cancels a turn while it commits a branch draft before provider handoff', asy
 });
 
 describe('branch draft submission', () => {
+  it('retries a blocked worker edit at the original branch point once its owner is available', async () => {
+    const native = new FakeBranchSession('pi', 'branch-session');
+    const fixture = await createFixture({ nativeSession: native, getTabProviderId: () => 'pi' });
+    const first = { id: 'first', role: 'user' as const, content: 'First', timestamp: testDate().getTime(), userMessageId: 'first-id' };
+    const original = { id: 'edit', role: 'user' as const, content: 'Old', timestamp: testDate().getTime(), userMessageId: 'edit-id' };
+    fixture.state.messages = [first, original];
+    native.navigateConversationBranch.mockResolvedValue({ status: 'committed', messages: [first] });
+    // Reconciling a prior committed move would keep the original prompt.
+    native.reconcileConversationBranch.mockResolvedValue({ status: 'committed', messages: [first, original] });
+    const worker = conversationRecord('conversation-1', { providerId: 'pi', collaborationRole: 'worker' });
+    fixture.plugin.getConversationMetadata.mockReturnValue(worker);
+    const conversation = fixture.deps.conversationController;
+    await conversation.navigateBranch('edit');
+    fixture.input.value = 'Edited';
+    await fixture.controller.sendMessage();
+    expect(native.navigateConversationBranch).not.toHaveBeenCalled();
+    expect(native.requests).toHaveLength(0);
+    expect(fixture.input.value).toBe('Edited');
+    expect(conversation.isPreviewingBranch).toBe(true);
+    expect(Notice).toHaveBeenCalledWith(t('chat.executionNotices.orchestratorUnavailable'));
+
+    fixture.plugin.getConversationMetadata.mockReturnValue({ ...worker, orchestratorId: 'owner', taskFolderPath: 'Work' });
+    await fixture.controller.sendMessage();
+    expect(native.navigateConversationBranch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userMessageId: 'edit-id' }));
+    expect(native.reconcileConversationBranch).not.toHaveBeenCalled();
+    expect(native.requests.map(request => request.input)).toEqual([[{ type: 'text', text: 'Edited' }]]);
+    expect(fixture.state.messages.filter(message => message.role === 'user').map(message => message.content))
+      .toEqual(['First', 'Edited']);
+  });
+
   it.each([false, true])('waits for native branch navigation before sending and preserves cancelled drafts (%s)', async cancelled => {
     const native = new FakeBranchSession('claude', 'branch-session');
     const fixture = await createFixture({ nativeSession: native });

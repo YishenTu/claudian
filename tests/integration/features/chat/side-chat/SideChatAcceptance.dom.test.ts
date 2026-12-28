@@ -78,6 +78,51 @@ it.each([true, false])('freezes the side-chat Main Agent prompt and project text
   expect(prompts).toEqual([expected, expected]);
 });
 
+it('waits for readable worker context before taking a side chat snapshot', async () => {
+  const h = await createHarness();
+  let recovered = false;
+  Object.assign(h.plugin, {
+    getConversationMetadata: (id: string) => ({
+      id, providerId: 'claude', collaborationRole: 'worker', orchestratorId: recovered ? 'owner' : undefined,
+      taskFolderPath: recovered ? 'Event' : undefined,
+    }),
+    ensureConversationMetadataLoaded: async () => undefined,
+  });
+  const submitted = h.backend.nextRequest(() => true);
+  const blocked = h.controller.handleCommandSubmission('Explore B', []);
+  expect(await Promise.race([blocked, submitted])).toBe(false);
+  expect(h.backend.sessions).toHaveLength(0);
+  h.plugin.ensureConversationMetadataLoaded = async () => { recovered = true; };
+  const { started } = await startSideChat(h);
+  h.backend.latest.establishChild('child-session');
+  h.backend.latest.complete();
+  await started;
+  expect((await submitted).configuration.systemInstructions.instructions).toContain('Event/Task.md');
+});
+
+it('retains the collaboration role and both memory paths for an in-memory side chat', async () => {
+  const harness = await createHarness();
+  const project = projectRecord({ id: 'shared' });
+  Object.assign(harness.plugin, {
+    projects: createProjectsFake([project]),
+    getConversationMetadata: (id: string) => ({
+      id, providerId: 'claude', collaborationRole: 'orchestrator', taskFolderPath: 'Shared notes', projectId: project.id,
+    }),
+  });
+  const { started } = await startSideChat(harness);
+  harness.backend.latest.establishChild('child-session');
+  harness.backend.latest.complete();
+  await started;
+  const prompt = harness.backend.latest.requests[0].configuration.systemInstructions.instructions;
+  expect(prompt).toContain('## Orchestrator');
+  expect(prompt).toContain(project.memoryPath);
+  expect(prompt).toContain(project.instructions);
+  expect(prompt).toContain('Shared notes/Task.md');
+  expect(prompt).toContain('claudian_context');
+  expect(prompt).not.toContain('set_folder');
+  expect(prompt).not.toContain('create one at the vault root');
+});
+
 it('admits only one child per main conversation while startup is pending', async () => {
   const harness = await createHarness();
   const first = harness.controller.handleCommandSubmission('Explore B', []);

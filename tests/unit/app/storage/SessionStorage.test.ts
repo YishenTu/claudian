@@ -154,6 +154,16 @@ describe('SessionStorage', () => {
       { stored: { projectId: 'project-a' }, expected: { projectId: 'project-a' }, needsMigration: false },
       { stored: { projectId: 42 }, expected: {}, needsMigration: true },
       { stored: { projectId: '../outside' }, expected: {}, needsMigration: true },
+      { stored: { collaborationRole: 'helper' }, expected: {}, needsMigration: true },
+      { stored: { collaborationRole: 'worker' }, expected: {}, needsMigration: true },
+      { stored: { collaborationRole: 'worker', orchestratorId: '../other' }, expected: {}, needsMigration: true },
+      { stored: { collaborationRole: 'worker', orchestratorId: 'session-project' }, expected: {}, needsMigration: true },
+      { stored: { orchestratorId: 'other' }, expected: {}, needsMigration: true },
+      { stored: { taskFolderPath: 'Misplaced' }, expected: {}, needsMigration: true },
+      {
+        stored: { collaborationRole: 'orchestrator', taskFolderPath: '../Hidden' },
+        expected: { collaborationRole: 'orchestrator' }, needsMigration: true,
+      },
       { stored: { isPinned: true, isArchived: true }, expected: { isPinned: false, isArchived: true }, needsMigration: false },
     ])('decodes session placement $stored', async ({ stored, expected, needsMigration }) => {
       mockAdapter.exists.mockImplementation(async (path: string) => (

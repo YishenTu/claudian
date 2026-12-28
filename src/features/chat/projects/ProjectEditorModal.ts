@@ -6,6 +6,7 @@ import {
   ProjectMemoryPathInvalidError,
   ProjectMemoryPathTakenError,
   type ProjectRecord,
+  TaskNoteConflictError,
 } from '@/core/types';
 import { applyProjectColor } from '@/features/chat/projects/projectColor';
 import { ProjectColorPicker } from '@/features/chat/projects/ProjectColorPicker';
@@ -182,8 +183,9 @@ export class ProjectEditorModal extends AccessibleModal {
       this.close();
     } catch (error) {
       this.setSaving(false);
-      if (error instanceof ProjectMemoryPathTakenError) {
-        this.showMemoryPathError(t('chat.projects.editor.memoryPathTaken', { path: error.path }));
+      if (error instanceof ProjectMemoryPathTakenError || error instanceof TaskNoteConflictError) {
+        const key = error instanceof TaskNoteConflictError ? 'chat.projects.errors.taskNoteConflict' : 'chat.projects.editor.memoryPathTaken';
+        this.showMemoryPathError(t(key, { path: error.path }));
         this.memoryPathInput.focus();
         return;
       }

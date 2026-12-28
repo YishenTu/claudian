@@ -14,6 +14,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderId } from '@/core/providers/types';
 import type {
   ClaudianSettings,
+  CollaborationUpdate,
   Conversation,
   ConversationCreateInput,
   ConversationMatchFields,
@@ -162,8 +163,12 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.conversations.deleteConversation(id);
   }
 
-  renameConversation(id: string, title: string): Promise<void> {
-    return this.domains.conversations.renameConversation(id, title);
+  renameConversation(id: string, title: string, source?: 'user' | 'fallback'): Promise<void> {
+    return this.domains.conversations.renameConversation(id, title, source);
+  }
+
+  updateCollaboration(id: string, change: CollaborationUpdate): Promise<void> {
+    return this.domains.conversations.updateCollaboration(id, change);
   }
 
   completeConversationTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void> {

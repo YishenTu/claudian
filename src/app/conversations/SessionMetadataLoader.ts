@@ -87,8 +87,15 @@ export class SessionMetadataLoader {
     );
     const checked = await this.options.sessions.revalidate(scan.records);
     if (this.isStopped()) return;
-    const { added, changed } = await publication.finalize(checked);
+    const complete = scan.complete && !checked.some(result => result.status === 'unreadable');
+    const { added, changed } = await publication.finalize(checked, complete);
     if (this.isStopped()) return;
+    if (!complete) {
+      // Either read can leave an owner unpublished. Distinguish an unreadable owner from a deleted one.
+      const owners = conversations.missingOrchestrators(scan.records.map(record => record.metadata.id));
+      if (owners.length) await this.loadMissing(owners);
+      if (this.isStopped()) return;
+    }
     StartupProfiler.recordCount('background-session-metadata-count', added);
     const recoveredModels = await conversations
       .recoverMissingSelectedModels();
@@ -100,7 +107,7 @@ export class SessionMetadataLoader {
     if (changed || recoveredModels.length > 0) {
       this.options.onConversationListChanged();
     }
-    if (scan.complete && !checked.some(result => result.status === 'unreadable') && this.scan.phase === 'loading') {
+    if (complete && this.scan.phase === 'loading') {
       // Release callers waiting for membership. Only shutdown joins the background writes.
       const compaction = this.scan.promise.then(async () => {
         if (this.isStopped()) return;
@@ -140,17 +147,23 @@ export class SessionMetadataLoader {
 
   private async loadConversations(conversationIds: readonly string[]): Promise<void> {
     const { conversations } = this.options;
-    const missingIds = Array.from(new Set(conversationIds)).filter(
-      id => !conversations.getSummary(id),
-    );
-    if (missingIds.length === 0) return;
+    const missing = new Set(conversationIds.filter(id => !conversations.getSummary(id)));
+    if (missing.size) await this.loadMissing([...missing]);
+    if (this.isStopped()) return;
+    // Loading a worker alone needs only its orchestrator, never the whole chain of parents.
+    const owners = conversations.missingOrchestrators(conversationIds).filter(id => !missing.has(id));
+    if (owners.length) await this.loadMissing(owners);
+  }
 
-    const records = (await Promise.all(
-      missingIds.map(id => this.options.sessions.load(id).catch(() => null)),
-    )).filter((record): record is SessionMetadataReadResult => record !== null);
-    if (this.isStopped() || records.length === 0) return;
-
-    await conversations.adoptStoredMetadata(records);
+  private async loadMissing(ids: readonly string[]): Promise<void> {
+    const results = await Promise.allSettled(ids.map(id => this.options.sessions.load(id)));
+    if (this.isStopped()) return;
+    const records: SessionMetadataReadResult[] = [];
+    for (const [index, result] of results.entries()) {
+      if (result.status === 'fulfilled' && result.value) records.push(result.value);
+      else this.options.conversations.recordMissingMetadata(ids[index], result.status === 'rejected' ? 'unreadable' : 'absent');
+    }
+    if (records.length) await this.options.conversations.adoptStoredMetadata(records);
   }
 
   private startRemainingLoad(): Promise<void> {

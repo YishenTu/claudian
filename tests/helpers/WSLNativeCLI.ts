@@ -47,14 +47,19 @@ export async function nativeCLI(name: string) {
   return { cli, env, root, cwd, targetRoot, target, spec };
 }
 
-export async function startLocalModel(target: ExecutionTarget, root: string, reply = localReply) {
+export async function startLocalModel(
+  target: ExecutionTarget,
+  root: string,
+  reply = localReply,
+  sessionTools: 'list' | 'list-and-context' = 'list',
+) {
   const file = join(root, 'model.mjs');
   const log = join(root, 'requests.jsonl');
   await copyFile(join(__dirname, 'providers', 'LocalModel.mjs'), file);
   const mapper = createExecutionPathMapper(target);
   const spec = buildTargetLaunchSpec({
     target, hostCwd: root, command: target.method === 'wsl' ? 'node' : process.execPath, env: {},
-    args: [mapper.toTargetPath(file)!, mapper.toTargetPath(log)!, reply, String(Math.floor(testDate().getTime() / 1000))],
+    args: [mapper.toTargetPath(file)!, mapper.toTargetPath(log)!, reply, String(Math.floor(testDate().getTime() / 1000)), sessionTools],
   });
   const model = new ManagedStdioProcess({ ...spec, cwd: root, stdinCloseGraceMs: 5000 });
   model.start();
