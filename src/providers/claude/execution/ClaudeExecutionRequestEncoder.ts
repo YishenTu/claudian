@@ -125,12 +125,14 @@ export class ClaudeExecutionRequestEncoder {
       ? `/compact${compact.instructions ? ` ${compact.instructions}` : ''}`
       : encodePrompt(request);
     const policy = resolveToolPolicy(request);
-    const systemPrompt = request.configuration.systemInstructions.kind === 'explicit'
+    const { systemInstructions } = request.configuration;
+    const safeMode = systemInstructions.kind === 'explicit' && systemInstructions.purpose === 'title';
+    const systemPrompt = systemInstructions.kind === 'explicit'
       ? [
-        request.configuration.systemInstructions.instructions.trim(),
+        systemInstructions.instructions.trim(),
         EXPLICIT_PROTOCOL_INSTRUCTIONS,
       ].filter(Boolean).join('\n\n')
-      : request.configuration.systemInstructions.instructions;
+      : systemInstructions.instructions;
     const promptSuggestions = Boolean(
       request.configuration.promptSuggestions && claudeSettings.promptSuggestions,
     );
@@ -162,6 +164,8 @@ export class ClaudeExecutionRequestEncoder {
       allowDangerouslySkipPermissions: true,
       // Auto mode stays available so permission-mode switches remain live setters.
       extraArgs: {
+        // Empty tools still run SessionStart. Safe mode skips user customizations while retaining login.
+        ...(safeMode ? { 'safe-mode': null } : {}),
         'enable-auto-mode': null,
         // Replays acknowledge when a streamed send, including a steer, enters a native turn.
         'replay-user-messages': null,
@@ -213,6 +217,7 @@ export class ClaudeExecutionRequestEncoder {
       outputStyle: claudeSettings.outputStyle,
       restartKey: JSON.stringify({
         systemPrompt,
+        safeMode,
         sessionTools: Boolean(sessionConfig.sessionTools),
         tools: policy.tools,
         hooks: Boolean(policy.hooks),
