@@ -362,6 +362,11 @@
       "planComplete": "规划完成",
       "messageAgent": "向 Agent 发送消息",
       "listProfiles": "列出配置档",
+      "collaborationContext": "协作上下文",
+      "setTaskFolder": "设置任务文件夹",
+      "listParticipants": "列出参与者",
+      "listArtifacts": "列出成果",
+      "renameCollaboration": "重命名协作",
       "createSession": "创建会话",
       "listTasks": "列出任务",
       "scheduleTask": "安排任务",
@@ -675,6 +680,7 @@
       "unavailable": "Agent 执行不可用。请重新加载插件。",
       "sessionUnavailable": "此对话的原生会话在当前 CLI 配置下不可用。请新建对话以继续。",
       "unsentFallback": "消息未发送。请重试。",
+      "orchestratorUnavailable": "无法加载协作的主智能体。请在其会话可用后重试。",
       "providerRetry": "提供方出错，正在重试（第 {attempt} 次）：{message}"
     },
     "images": {
@@ -794,6 +800,11 @@
       "profile": "配置档",
       "noProfiles": "暂无配置档",
       "archived": "已归档",
+      "orchestrator": "协调者",
+      "worker": "执行者",
+      "taskFolder": "任务文件夹",
+      "artifactFiles": "文件",
+      "backlinks": "反向链接",
       "thisSession": "本会话",
       "truncated": "还有更多会话未显示",
       "recipient": "接收方",
@@ -932,6 +943,8 @@
         "pin": "更新项目置顶状态失败",
         "reorder": "重新排序项目失败",
         "move": "将会话移动到项目失败",
+        "taskNoteConflict": "{path} 不能同时用作项目记忆和任务笔记。请选择其他记忆文件路径或任务文件夹。",
+        "taskFolderUnregistered": "重命名后已取消任务文件夹的注册。项目使用 {path} 作为记忆文件，删除项目时会将该文件移入回收站。请注册其他任务文件夹，或先更改项目记忆文件的路径。",
         "remove": "从项目中移除会话失败",
         "start": "在此项目中新建会话失败"
       },
@@ -1192,6 +1205,10 @@
     "restoreTabsOnStartup": {
       "name": "启动时恢复标签页",
       "desc": "启动 Obsidian 或重新打开 Claudian 时，单栏模式下恢复所有标签页，双栏模式下仅恢复上次使用的标签页。"
+    },
+    "enableCollaborationMode": {
+      "name": "协作模式（实验性）",
+      "desc": "允许发起新的协作，让智能体分配工作并在任务文件夹中共享文件。现有对话和项目保持不变。"
     },
     "allowPluginAPIActions": {
       "name": "允许其他插件使用插件 API",

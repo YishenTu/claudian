@@ -43,6 +43,7 @@ const CHOICES: Partial<Record<string, Record<string, TranslationKey>>> = {
   sessionAutoArchiveProjectSessions: OFF_ON,
   requireCommandOrControlEnterToSend: OFF_ON,
   allowPluginAPIActions: OFF_ON,
+  enableCollaborationMode: OFF_ON,
 };
 
 const cases = [
@@ -67,6 +68,7 @@ const cases = [
   ['sessionAutoArchiveProjectSessions', 'settings.sessionAutoArchiveProjectSessions.name', false, true],
   ['requireCommandOrControlEnterToSend', 'settings.requireCommandOrControlEnterToSend.name', false, true],
   ['allowPluginAPIActions', 'settings.allowPluginAPIActions.name', false, true],
+  ['enableCollaborationMode', 'settings.enableCollaborationMode.name', false, true],
 ] as const;
 
 describe.each(['persist-failure', 'publish-failure', 'success'] as const)('%s', phase => {

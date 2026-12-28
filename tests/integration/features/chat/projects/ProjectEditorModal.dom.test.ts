@@ -4,7 +4,7 @@ import { axe } from '@test/helpers/accessibility';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 import { App, getIconIds, Notice, setIcon } from 'obsidian';
 
-import { ProjectMemoryPathInvalidError, ProjectMemoryPathTakenError, type ProjectRecord } from '@/core/types';
+import { ProjectMemoryPathInvalidError, ProjectMemoryPathTakenError, type ProjectRecord, TaskNoteConflictError } from '@/core/types';
 import { createProject, editProject, type ProjectUIHost } from '@/features/chat/projects/projectActions';
 import { t } from '@/i18n/i18n';
 
@@ -210,19 +210,22 @@ it.each(['../outside.md', 'Work/', '', 'C:/Docs/MEMORY.md', 'Work/what?.md'])(
   },
 );
 
-it('explains on the field that a file already exists at the new project memory path', async () => {
+it.each([
+  [new ProjectMemoryPathTakenError('Work/MEMORY.md'), 'chat.projects.editor.memoryPathTaken'],
+  [new TaskNoteConflictError('Work/Task.md'), 'chat.projects.errors.taskNoteConflict'],
+] as const)('explains on the field why a project memory path is in use (%s)', async (error, message) => {
   const projectHost = host();
-  projectHost.projects.create.mockRejectedValueOnce(new ProjectMemoryPathTakenError('Work/MEMORY.md'));
+  projectHost.projects.create.mockRejectedValueOnce(error);
   createProject(projectHost.ui);
   const dialog = screen.getByRole('dialog', { name: t('chat.projects.editor.titleNew') });
   const path = field(dialog, t('chat.projects.editor.memoryPath'));
   fireEvent.input(field(dialog, t('chat.projects.editor.name')), { target: { value: 'Launch' } });
-  fireEvent.input(path, { target: { value: 'Work/MEMORY.md' } });
+  fireEvent.input(path, { target: { value: error.path } });
 
   fireEvent.click(within(dialog).getByRole('button', { name: t('common.save') }));
 
   const alert = await within(dialog).findByRole('alert');
-  expect(alert.textContent).toBe(t('chat.projects.editor.memoryPathTaken', { path: 'Work/MEMORY.md' }));
+  expect(alert.textContent).toBe(t(message, { path: error.path }));
   expect(path.getAttribute('aria-invalid')).toBe('true');
   expect(path.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id);
   expect(path.disabled).toBe(false);

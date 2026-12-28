@@ -13,7 +13,7 @@ import { ConversationBranching } from '@/features/chat/conversation/Conversation
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
+import { resolveSessionForExecution, resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import {
@@ -31,11 +31,12 @@ export interface ConversationCreationOptions extends ConversationSelections {
   /** The frozen draft seed; the repository drops it if it no longer names a live project at creation. */
   projectId?: string;
   profileId?: string;
+  collaborationRole?: 'orchestrator';
 }
 
-interface DraftContext {
-  projectId?: string;
-  profileId?: string;
+type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'collaborationRole'>;
+
+interface DraftContext extends DraftSeedContext {
   frozen: boolean;
 }
 
@@ -70,7 +71,7 @@ export interface ConversationControllerDeps {
   onConversationHydrated?: () => void;
   onPersistenceChanged?: () => void;
   onBranchPreviewCancelled?: () => void;
-  /** The draft's project, profile or lock changed. */
+  /** The draft's context or lock changed. */
   onDraftContextChanged?: () => void;
 }
 
@@ -81,7 +82,7 @@ export class ConversationController {
   private pendingSaves = 0;
   private creation: Promise<void> | null = null;
   /**
-   * A draft's project and profile have the same lifetime as its Linked content.
+   * A draft's project, profile and role have the same lifetime as its Linked content.
    * First-turn admission freezes it until creation settles, so the captured seed and the shown seed cannot diverge.
    */
   #draftContext: DraftContext = { frozen: false };
@@ -110,7 +111,7 @@ export class ConversationController {
       getSystemInstructions: async workingDirectory => {
         const { plugin, state } = this.deps;
         const id = state.currentConversationId;
-        const conversation = id ? plugin.getConversationSummary(id) : null;
+        const conversation = id ? await resolveSessionForExecution(plugin, id) : null;
         if (!conversation) throw new Error('Conversation is missing.');
         const promptSettings = { ...plugin.settings };
         const sessionInstructions = resolveSessionInstructions(plugin, conversation);
@@ -212,24 +213,33 @@ export class ConversationController {
   }
 
   /**
-   * The composer shows the bound conversation's project and profile, or the blank draft's seed. Only a
+   * The composer shows the bound conversation's context or the blank draft's seed. Only a
    * draft's seed can change, and not while first-turn admission holds it for the pending creation. Reads the
    * session's own conversation id, so it is right before any presentation publishes the runtime (draft handoff).
    */
-  get context(): { projectId?: string; profileId?: string; isDraft: boolean; changeable: boolean } {
+  get context(): Pick<Conversation, keyof DraftSeedContext> & { isDraft: boolean; changeable: boolean } {
     const { plugin, state } = this.deps;
     const conversationId = state.currentConversationId;
     if (conversationId) {
       const summary = plugin.getConversationSummary(conversationId);
-      return { projectId: summary?.projectId, profileId: summary?.profileId, isDraft: false, changeable: false };
+      return {
+        projectId: summary?.projectId, profileId: summary?.profileId, collaborationRole: summary?.collaborationRole,
+        isDraft: false, changeable: false,
+      };
     }
-    const { projectId, profileId, frozen } = this.#draftContext;
-    return { projectId, profileId, isDraft: true, changeable: !frozen };
+    const { frozen, ...seed } = this.#draftContext;
+    return { ...seed, isDraft: true, changeable: !frozen };
   }
 
   selectProfile(profileId: string | undefined): void {
     if (!this.context.changeable) return;
     this.#setDraftContext({ ...this.#draftContext, profileId });
+  }
+
+  /** Only an explicit new draft opts in. A later settings change leaves admitted work intact. */
+  seedDraftCollaboration(): void {
+    if (!this.deps.plugin.settings.enableCollaborationMode || !this.context.changeable) return;
+    this.#setDraftContext({ ...this.#draftContext, collaborationRole: 'orchestrator' });
   }
 
   /**
@@ -249,10 +259,10 @@ export class ConversationController {
   }
 
   /** Captures the seed for the first turn's creation; it stays frozen until creation or `releaseDraftContext`. */
-  freezeDraftContext(): Pick<ConversationCreationOptions, 'projectId' | 'profileId'> {
+  freezeDraftContext(): DraftSeedContext {
     this.#setDraftContext({ ...this.#draftContext, frozen: true });
-    const { projectId, profileId } = this.#draftContext;
-    return { ...(projectId && { projectId }), ...(profileId && { profileId }) };
+    const { projectId, profileId, collaborationRole } = this.#draftContext;
+    return { ...(projectId && { projectId }), ...(profileId && { profileId }), ...(collaborationRole && { collaborationRole }) };
   }
 
   /** Returns the seed to the draft after its first turn failed before creating the Conversation. */
@@ -262,12 +272,13 @@ export class ConversationController {
 
   #setDraftContext(next: DraftContext): void {
     const current = this.#draftContext;
-    if (current.projectId === next.projectId && current.profileId === next.profileId && current.frozen === next.frozen) return;
+    if (current.projectId === next.projectId && current.profileId === next.profileId
+      && current.collaborationRole === next.collaborationRole && current.frozen === next.frozen) return;
     this.#draftContext = next;
     this.deps.onDraftContextChanged?.();
   }
 
-  /** Creates the Conversation for its first admitted turn and freezes that turn's Linked content, profile and project. */
+  /** Creates the Conversation for its first admitted turn with the frozen Linked content and draft context. */
   async createConversation(
     token: LinkedContentSubmissionToken,
     options: ConversationCreationOptions,

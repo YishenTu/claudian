@@ -16,6 +16,9 @@ describe('session tool specs', () => {
     expect(create.inputSchema.required).toEqual(['text']);
     expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
+    const context = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_context')!;
+    expect(context.inputSchema.required).toEqual(['action']);
+    expect(Object.keys(context.inputSchema.properties).sort()).toEqual(['action', 'path', 'title']);
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
     expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'at', 'mode', 'model', 'reasoning']);
@@ -56,6 +59,23 @@ describe('session tool specs', () => {
 const localTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 describe('decodeSessionToolCall', () => {
+  it.each([
+    [{}, /action/], [{ action: 'write' }, /action/],
+    [{ action: 'get', sessionId: 'other' }, /sessionId/],
+    [{ action: 'participants', title: 'new' }, /title/],
+    [{ action: 'artifacts', path: 'folder' }, /path/],
+    [{ action: 'rename', title: '   ' }, /title/],
+    [{ action: 'set_folder', path: 42 }, /path/],
+    [{ action: 'set_folder', path: 'Folder', title: 'New' }, /title/],
+  ] as const)('rejects mismatched collaboration fields %j', (args, error) => {
+    expect(decodeSessionToolCall('claudian_context', args)).toEqual({ ok: false, error: expect.stringMatching(error) });
+  });
+
+  it('accepts native null placeholders on collaboration reads', () => {
+    expect(decodeSessionToolCall('claudian_context', { action: 'get', title: null, path: null }))
+      .toEqual({ ok: true, call: { tool: 'claudian_context', args: { action: 'get' } } });
+  });
+
   it('reads a send time as local unless it carries an offset', () => {
     const at = new Date(testDate({ days: 1 }).setSeconds(0, 0));
     for (const value of [localTime(at), at.toISOString(), `${localTime(at)}:00`]) {

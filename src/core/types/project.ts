@@ -138,3 +138,11 @@ export class ProjectMemoryPathTakenError extends Error {
     this.name = 'ProjectMemoryPathTakenError';
   }
 }
+
+/** Project memory and a collaboration's task note must remain separate, even before the note exists. */
+export class TaskNoteConflictError extends Error {
+  constructor(readonly path: string) {
+    super(`"${path}" cannot be both project memory and a collaboration's Task.md. Choose a different memory path or task folder.`);
+    this.name = 'TaskNoteConflictError';
+  }
+}

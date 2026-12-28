@@ -1,5 +1,5 @@
 import { isRepeatMinutes, isWeekday } from '@/core/messaging/RepeatRule';
-import type { ToolCallInfo } from '@/core/types';
+import type { CollaborationRole, ToolCallInfo } from '@/core/types';
 import { createSessionLink } from '@/features/chat/rendering/sessionLinks';
 import { getInputText, renderLinesExpanded } from '@/features/chat/rendering/tools/toolContentPrimitives';
 import { formatRepeatDays, formatRepeatInterval } from '@/features/chat/utils/repeatText';
@@ -17,6 +17,7 @@ type ToolSnapshot = Pick<ToolCallInfo, 'input' | 'result'> & Partial<Pick<ToolCa
 interface SessionRow {
   sessionId: string;
   title: string;
+  role?: CollaborationRole;
   self: boolean;
   archived: boolean;
 }
@@ -55,6 +56,7 @@ function parseSessionRow(value: unknown): SessionRow | null {
   return {
     sessionId,
     title: optionalString(row.title) ?? sessionId,
+    role: row.role === 'orchestrator' || row.role === 'worker' ? row.role : undefined,
     self: row.self === true,
     archived: row.archived === true,
   };
@@ -96,21 +98,15 @@ function addBadge(parent: HTMLElement, text: string, modifier: string): void {
 }
 
 // ============================================
-// claudian_list_destinations
+// claudian_context and claudian_list_destinations
 // ============================================
 
-export function renderListDestinationsContent(container: HTMLElement, tool: ToolSnapshot): void {
-  const destinations = parseDestinations(tool);
-  if (!destinations) {
-    renderRawResult(container, tool);
-    return;
-  }
-  const root = container.createDiv({ cls: 'claudian-session-tool' });
-  if (destinations.sessions.length === 0) {
+function renderSessionRows(root: HTMLElement, sessions: SessionRow[]): void {
+  if (sessions.length === 0) {
     root.createDiv({ cls: 'claudian-tool-empty', text: t('chat.sessionTools.noSessions') });
   } else {
     const list = root.createEl('ul', { cls: 'claudian-session-tool-list' });
-    for (const session of destinations.sessions) {
+    for (const session of sessions) {
       const row = list.createEl('li', { cls: 'claudian-session-tool-row' });
       // The caller's own row names the transcript being read; it needs no link to itself.
       if (session.self) {
@@ -118,10 +114,44 @@ export function renderListDestinationsContent(container: HTMLElement, tool: Tool
       } else {
         createSessionLink(row, { sessionId: session.sessionId, text: session.title, cls: 'claudian-session-tool-title', tooltip: false });
       }
+      if (session.role) addBadge(row, t(session.role === 'orchestrator'
+        ? 'chat.sessionTools.orchestrator' : 'chat.sessionTools.worker'), 'role');
       if (session.archived) addBadge(row, t('chat.sessionTools.archived'), 'archived');
       if (session.self) addBadge(row, t('chat.sessionTools.thisSession'), 'self');
     }
   }
+}
+
+export function renderContextContent(container: HTMLElement, tool: ToolSnapshot): void {
+  const result = parseResult(tool);
+  if (!result) return renderRawResult(container, tool);
+  if (Array.isArray(result.participants)) {
+    const rows = result.participants.map(parseSessionRow).filter((row): row is SessionRow => row !== null);
+    return renderSessionRows(container.createDiv({ cls: 'claudian-session-tool' }), rows);
+  }
+  if (result.folderPath !== null && typeof result.folderPath !== 'string') return renderRawResult(container, tool);
+  const addField = createFields(container.createDiv({ cls: 'claudian-session-tool' }));
+  if (typeof result.title === 'string') addField(t('chat.scheduled.taskTitle')).setText(result.title);
+  addField(t('chat.sessionTools.taskFolder')).setText(result.folderPath ?? t('common.none'));
+  for (const [label, paths] of [
+    [t('chat.sessionTools.artifactFiles'), result.files],
+    [t('chat.sessionTools.backlinks'), result.backlinks],
+  ] as const) {
+    if (!Array.isArray(paths)) continue;
+    const field = addField(label);
+    if (!paths.length) field.setText(t('common.none'));
+    else {
+      const list = field.createEl('ul', { cls: 'claudian-session-tool-list' });
+      for (const path of paths) if (typeof path === 'string') list.createEl('li', { text: path });
+    }
+  }
+}
+
+export function renderListDestinationsContent(container: HTMLElement, tool: ToolSnapshot): void {
+  const destinations = parseDestinations(tool);
+  if (!destinations) return renderRawResult(container, tool);
+  const root = container.createDiv({ cls: 'claudian-session-tool' });
+  renderSessionRows(root, destinations.sessions);
   if (destinations.truncated) {
     root.createDiv({ cls: 'claudian-session-tool-note', text: t('chat.sessionTools.truncated') });
   }

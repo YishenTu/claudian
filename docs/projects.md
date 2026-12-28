@@ -18,7 +18,7 @@ A side chat opened from a member gets the same section, taken from its parent wh
 
 The memory file is an ordinary Markdown note in your vault, shared by every member. A new project's file starts from a template with Goal, Requirements, Decisions, State, Open questions and Dead ends sections.
 
-Agents are told to:
+In ordinary project chats, agents are told to:
 
 - read the file first, use it to guide their work, and treat your latest instructions as authoritative;
 - keep the goal, scope, constraints, acceptance criteria and open questions current, separating explicit requirements from assumptions;
@@ -26,6 +26,20 @@ Agents are told to:
 - update it only when something durable changes (a requirement, a decision, a milestone, a dead end, or a handoff), and leave it alone otherwise;
 - re-read it right before editing and make targeted edits, since other sessions edit it too;
 - not mention it in replies unless you ask about it.
+
+### Collaborations in a project (experimental)
+
+A collaboration can start in a project or join one later. The orchestrator and its workers share the project's instructions and memory. They also share one `Task.md` in their own task folder for ongoing work.
+
+Use project memory for decisions and constraints that matter to other chats. Keep progress, open work and dead ends in `Task.md`. Agents can link the notes when useful. Two collaborations in the same project can use different task folders.
+
+A registered task folder reserves its `Task.md` path, even before the note exists. A project can keep its memory in the same folder under a different name, such as `Memory.md`. This also applies to archived projects and collaborations.
+
+If you rename a task folder so that its `Task.md` lands at an existing project memory path, Claudian clears the folder registration and shows the path. It leaves all files in place. The project still treats any file at that path as its memory and can move it to the trash when deleted. Choose another task folder or change the project's memory path before registering the folder again.
+
+Moving a collaboration or one of its workers changes project membership for the whole collaboration. New instructions apply on the next turn. Pinning still applies to individual sessions. Joining, switching or leaving a project leaves the task folder and both notes in place. Claudian does not copy or merge their contents.
+
+Deleting the orchestrator ends the workers' inherited membership. You can move the remaining chats into a project individually or together. See [collaboration context](cross-session-messaging.md#collaboration-context-experimental) for how forks and deletion affect the group.
 
 ### Editing the memory
 

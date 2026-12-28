@@ -25,11 +25,12 @@ import {
   type SessionToolSessionSummary,
   type SessionToolTask,
 } from '@/core/session-tools/sessionToolSpecs';
-import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
+import { type AskUserAnswers, type ChatMessage, type Conversation, type ConversationMeta, type ConversationSummary, hasUnresolvedOrchestrator } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
+import { runContextTool } from '@/features/chat/session-messaging/runContextTool';
 import { isMissed, missedBefore, ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
 import { type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
 import {
@@ -80,10 +81,8 @@ interface StartRequest {
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
   /** Outside `options`, since starting a session right away can choose one only through a profile. */
   readonly permissionMode?: string;
-  /** The session this one is recorded as started by. */
-  readonly originId?: string;
-  /** The starting session's project, used when none is chosen. */
-  readonly inheritedProjectId?: string;
+  /** Only immediate agent delegation carries caller lineage and scope. */
+  readonly caller?: ConversationSummary;
   /** Refuse the first message when creation could not keep the chosen project. */
   readonly requireProject?: true;
   /** The saved timed message being sent. */
@@ -166,6 +165,10 @@ export class SessionMessagingService {
       });
     return {
       port: {
+        context: (args, signal) => invoke(signal, async current => {
+          const caller = await this.resolve(conversationId, current);
+          return runContextTool(this.deps.getHost(), caller, args, current);
+        }),
         listProfiles: signal => invoke(signal, async () => ({ profiles: listSessionProfiles(this.deps.getHost()) })),
         create: (args, signal) => invoke(signal, current => this.create(conversationId, args, current)),
         list: (args, signal) => invoke(signal, current => this.list(conversationId, args, current)),
@@ -557,12 +560,14 @@ export class SessionMessagingService {
   }
 
   private async createAndDeliver(request: StartRequest, signal: AbortSignal, onIdAllocated: (id: string) => void) {
-    const { sender, options, permissionMode, originId, inheritedProjectId, savedId } = request;
+    const { sender, options, permissionMode, caller, savedId } = request;
     const { text, projectId } = options;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
     const choice = resolveNewSessionOptions(host, options);
-    const destination = projectId ?? inheritedProjectId;
+    // Only a different destination leaves the collaboration. Workers inherit their owner's live project.
+    const worker = caller?.collaborationRole && (projectId === undefined || projectId === caller.projectId);
+    const destination = worker ? undefined : projectId ?? caller?.projectId;
     throwIfAborted(signal, 'Session tool call was cancelled');
     const created = await host.createConversation({
       onIdAllocated,
@@ -570,7 +575,8 @@ export class SessionMessagingService {
       ...(request.title ? { title: request.title } : {}),
       ...(permissionMode ? { selectedPermissionMode: permissionMode } : {}),
       ...(destination ? { projectId: destination } : {}),
-      ...(originId ? { origin: { kind: 'session-tool', conversationId: originId } } : {}),
+      ...(caller ? { origin: { kind: 'session-tool', conversationId: caller.id } } : {}),
+      ...(worker ? { collaborationRole: 'worker' } : {}),
     });
     // The session is now published. A failed first delivery must leave it addressable.
     request.onCreated?.(created.id);
@@ -629,8 +635,10 @@ export class SessionMessagingService {
 
   private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
     const caller = await this.resolve(callerId, signal);
+    // An explicit project may be the worker's own. Only a resolved owner can distinguish a handoff.
+    if (hasUnresolvedOrchestrator(caller)) throw new Error('The collaboration orchestrator is unavailable.');
     const { target, status } = await this.startSession({
-      sender: fromSession(caller), options, originId: caller.id, inheritedProjectId: caller.projectId,
+      sender: fromSession(caller), options, caller,
     }, signal);
     return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }

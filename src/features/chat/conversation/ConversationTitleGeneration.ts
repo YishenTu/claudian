@@ -39,7 +39,7 @@ export class ConversationTitleGeneration {
     const { host } = this.deps;
     const userContent = getUserDisplayText(firstUserMessage);
     const fallbackTitle = fallbackConversationTitle(userContent);
-    await host.renameConversation(conversationId, fallbackTitle);
+    await host.renameConversation(conversationId, fallbackTitle, 'fallback');
 
     if (!host.settings.enableAutoTitleGeneration
       || !ProviderRegistry.resolveTitleGenerationSelection(host.settings)) {

@@ -5,7 +5,9 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import {
   type ChatMessage,
+  type CollaborationRole,
   type ConversationSelections,
+  hasUnresolvedOrchestrator,
   isCanonicalUserMessage,
 } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
@@ -33,6 +35,8 @@ interface ForkSource {
   linkedContentPath?: string;
   projectId?: string;
   profileId?: string;
+  collaborationRole?: CollaborationRole;
+  taskFolderPath?: string;
 }
 
 /** Returns the provider-owned id of the transcript's latest completed assistant checkpoint. */
@@ -62,10 +66,14 @@ async function resolveForkSource(
   tab: ForkSourceOwner,
   plugin: ChatSessionHost,
   assistantCheckpointId: string,
-): Promise<ForkSource | null> {
-  const conversation = tab.conversationId
-    ? plugin.getConversationMetadata(tab.conversationId)
-    : null;
+): Promise<ForkSource | 'orchestrator-unavailable' | null> {
+  const id = tab.conversationId;
+  let conversation = id ? plugin.getConversationMetadata(id) : null;
+  if (id && hasUnresolvedOrchestrator(conversation)) {
+    await plugin.ensureConversationMetadataLoaded([id]);
+    conversation = plugin.getConversationMetadata(id);
+    if (!conversation || hasUnresolvedOrchestrator(conversation)) return 'orchestrator-unavailable';
+  }
 
   if (!tab.providerId && !conversation?.providerId) return null;
   const fallback = async (): Promise<string | null> => ProviderRegistry
@@ -104,6 +112,8 @@ async function resolveForkSource(
     linkedContentPath: conversation?.linkedContentPath,
     projectId: conversation?.projectId,
     profileId: conversation?.profileId,
+    collaborationRole: conversation?.collaborationRole,
+    taskFolderPath: conversation?.taskFolderPath,
   };
 }
 
@@ -134,6 +144,7 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
   if (!lastAssistantUuid) return { ok: false, reason: 'no-checkpoint' };
 
   const source = await resolveForkSource(tab, plugin, lastAssistantUuid);
+  if (source === 'orchestrator-unavailable') return { ok: false, reason: source };
   if (!source) return { ok: false, reason: 'no-session' };
   if (!isRuntimeLive(tab) || tab.conversationId !== sourceConversationId) {
     return { ok: false, reason: 'stale-binding' };
@@ -145,6 +156,8 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
       linkedContentPath: source.linkedContentPath,
       projectId: source.projectId,
       profileId: source.profileId,
+      collaborationRole: source.collaborationRole,
+      taskFolderPath: source.taskFolderPath,
       providerId: source.providerId,
       resumeAt: lastAssistantUuid,
       sourceConversationId,
@@ -200,6 +213,10 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
   // Fixed before any await: a running turn may settle or rewrite later history meanwhile.
   const messages = deepCloneMessages(msgs.slice(0, assistantIdx + 1));
   const source = await resolveForkSource(tab, plugin, checkpoint);
+  if (source === 'orchestrator-unavailable') {
+    new Notice(t('chat.executionNotices.orchestratorUnavailable'));
+    return;
+  }
   if (!source) {
     new Notice(t('chat.fork.failed', { error: t('chat.fork.errorNoSession') }));
     return;
@@ -220,5 +237,6 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     linkedContentPath: source.linkedContentPath,
     projectId: source.projectId,
     profileId: source.profileId,
+    collaborationRole: source.collaborationRole,
   });
 }

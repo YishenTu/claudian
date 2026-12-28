@@ -4,7 +4,7 @@ import {
   isValidSessionMetadataId,
   SESSIONS_PATH,
 } from '@/core/bootstrap/storagePaths';
-import { decodeLinkedContentPathFields } from '@/core/path/LinkedContentPath';
+import { decodeLinkedContentPathFields, normalizeLinkedContentPath } from '@/core/path/LinkedContentPath';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type {
   ConversationModelRecoverySource,
@@ -247,10 +247,17 @@ export class SessionStorage implements SessionMetadataReader {
       linkedContentPath: _rawLinkedContentPath,
       projectId: rawProjectId,
       profileId: rawProfileId,
+      collaborationRole: rawRole,
+      orchestratorId: rawOwnerId,
+      taskFolderPath: rawTaskFolder,
       origin: rawOrigin,
       ...metadataFields
     } = rawMetadata;
     const origin = parseConversationOrigin(rawOrigin);
+    const orchestratorId = rawRole === 'worker' && typeof rawOwnerId === 'string'
+      && rawOwnerId !== expectedId && isValidSessionMetadataId(rawOwnerId) ? rawOwnerId : undefined;
+    const collaborationRole = rawRole === 'orchestrator' ? rawRole : orchestratorId ? 'worker' : undefined;
+    const taskFolderPath = collaborationRole === 'orchestrator' ? normalizeLinkedContentPath(rawTaskFolder) ?? undefined : undefined;
     const profileId = typeof rawProfileId === 'string' && isValidSessionMetadataId(rawProfileId) ? rawProfileId : undefined;
     const projectId = typeof rawProjectId === 'string' && isValidSessionMetadataId(rawProjectId)
       ? rawProjectId
@@ -275,6 +282,9 @@ export class SessionStorage implements SessionMetadataReader {
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       ...(linkedContent.path ? { linkedContentPath: linkedContent.path } : {}),
       ...(profileId !== undefined ? { profileId } : {}),
+      ...(collaborationRole ? { collaborationRole } : {}),
+      ...(orchestratorId ? { orchestratorId } : {}),
+      ...(taskFolderPath ? { taskFolderPath } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       ...(origin ? { origin } : {}),
       lastActivityAt,
@@ -285,6 +295,9 @@ export class SessionStorage implements SessionMetadataReader {
       || (rawSelectedModel !== undefined && selectedModel === undefined)
       || (rawModelRecoverySource !== undefined && modelRecoverySource === undefined)
       || (rawProfileId !== undefined && profileId === undefined)
+      || (rawRole !== undefined && collaborationRole === undefined)
+      || rawOwnerId !== orchestratorId
+      || rawTaskFolder !== taskFolderPath
       || (rawProjectId !== undefined && projectId === undefined)
       || (rawOrigin !== undefined && origin === undefined);
     const record = { metadata, needsMigration, source };

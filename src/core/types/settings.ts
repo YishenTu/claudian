@@ -186,6 +186,8 @@ export interface ClaudianSettings {
   enableDualPane: boolean;
   dualPaneSide: DualPaneSide;
   restoreTabsOnStartup: boolean;
+  /** Allows starting collaboration drafts. Existing conversations keep their role. */
+  enableCollaborationMode: boolean;
   /** Lets other plugins send prompts, answer interactions, prefill drafts, and create or open sessions through the plugin API. */
   allowPluginAPIActions: boolean;
   /**

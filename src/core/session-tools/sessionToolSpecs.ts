@@ -2,6 +2,7 @@ import type { MessageSendMode, MessageSendStatus } from '@/core/messaging/messag
 import { isRepeatMinutes, isWeekday, MAX_REPEAT_MINUTES, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
 import {
   type SessionToolName,
+  TOOL_CLAUDIAN_CONTEXT,
   TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
@@ -10,6 +11,7 @@ import {
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
+import type { CollaborationRole } from '@/core/types';
 
 export type SessionToolSessionStatus = 'idle' | 'running' | 'awaiting-user';
 
@@ -173,6 +175,33 @@ export interface SessionToolSendMessageResult {
   readonly status: MessageSendStatus;
 }
 
+export type SessionToolContextArgs =
+  | { readonly action: 'get' | 'artifacts' | 'participants' }
+  | { readonly action: 'set_folder'; readonly path: string }
+  | { readonly action: 'rename'; readonly title: string };
+
+export interface SessionToolParticipant {
+  readonly sessionId: string;
+  readonly title: string;
+  readonly role: CollaborationRole;
+  readonly provider: string;
+  readonly parentSessionId?: string;
+  readonly self?: true;
+  readonly archived?: true;
+}
+
+export type SessionToolContextResult =
+  | {
+    readonly sessionId: string;
+    readonly role: CollaborationRole;
+    readonly orchestratorId: string;
+    readonly parentSessionId?: string;
+    readonly title: string;
+    readonly folderPath: string | null;
+  }
+  | { readonly participants: readonly SessionToolParticipant[] }
+  | { readonly folderPath: string | null; readonly files: readonly string[]; readonly backlinks: readonly string[] };
+
 export interface SessionToolReadSessionArgs {
   readonly sessionId: string;
   /** Session turn number; only turns before it are returned. Omitted for the latest turns. */
@@ -194,6 +223,7 @@ export interface SessionToolReadSessionResult {
 }
 
 export type SessionToolCall =
+  | { readonly tool: typeof TOOL_CLAUDIAN_CONTEXT; readonly args: SessionToolContextArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_LIST_PROFILES }
   | { readonly tool: typeof TOOL_CLAUDIAN_CREATE_SESSION; readonly args: SessionToolCreateSessionArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_LIST_TASKS }
@@ -421,6 +451,23 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     ].join(' '),
     inputSchema: { type: 'object', properties: MANAGE_TASK_PROPERTIES, additionalProperties: false },
   },
+  {
+    name: TOOL_CLAUDIAN_CONTEXT,
+    description: 'Only in collaboration mode. Read or update the calling session’s collaboration. There is no target session argument.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          description: 'get returns your role, session and parent IDs, orchestratorId, collaboration title and folderPath. participants lists members and session IDs for messaging. artifacts lists files and backlink notes. Only the orchestrator may use set_folder or rename. Both return the updated context.',
+        },
+        path: { type: 'string', description: 'Required only for set_folder. Existing vault-relative task folder. This registers the folder without creating or moving files.' },
+        title: { type: 'string', description: 'Required only for rename. New display name for the collaboration. User-chosen names are protected.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export type SessionListFilters = Pick<SessionToolListDestinationsArgs, 'limit' | 'projectId' | 'query' | 'includeArchived'>;
@@ -487,6 +534,25 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   // Null is accepted as omitted: some native harnesses send null for absent optionals.
   if (name === TOOL_CLAUDIAN_LIST_PROFILES || name === TOOL_CLAUDIAN_LIST_TASKS) return { ok: true, call: { tool: name } };
   if (name === TOOL_CLAUDIAN_MANAGE_TASK) return decodeManageTask(record);
+  if (name === TOOL_CLAUDIAN_CONTEXT) {
+    const { action, path, title } = record;
+    if (path != null && action !== 'set_folder') return { ok: false, error: '"path" is only for set_folder.' };
+    if (title != null && action !== 'rename') return { ok: false, error: '"title" is only for rename.' };
+    switch (action) {
+      case 'get':
+      case 'artifacts':
+      case 'participants':
+        return { ok: true, call: { tool: name, args: { action } } };
+      case 'set_folder':
+        if (typeof path !== 'string' || !path.trim()) return { ok: false, error: 'set_folder needs a non-empty "path".' };
+        return { ok: true, call: { tool: name, args: { action, path } } };
+      case 'rename':
+        if (typeof title !== 'string' || !title.trim()) return { ok: false, error: 'rename needs a non-empty "title".' };
+        return { ok: true, call: { tool: name, args: { action, title } } };
+      default:
+        return { ok: false, error: '"action" must be get, artifacts, participants, set_folder or rename.' };
+    }
+  }
   if (name === TOOL_CLAUDIAN_LIST_DESTINATIONS) {
     const includeProviders = record.includeProviders ?? false;
     if (typeof includeProviders !== 'boolean') {

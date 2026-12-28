@@ -3,6 +3,8 @@ export {
   type ChatMessage,
   type CitationEntry,
   type CitationGroup,
+  type CollaborationRole,
+  type CollaborationUpdate,
   type ContentBlock,
   type Conversation,
   type ConversationCreateInput,
@@ -17,6 +19,7 @@ export {
   type ConversationSelections,
   type ConversationSummary,
   type ForkSource,
+  hasUnresolvedOrchestrator,
   type ImageAttachment,
   type ImageMediaType,
   isCanonicalUserMessage,
@@ -43,6 +46,7 @@ export {
   type ProjectReader,
   type ProjectRecord,
   type ProjectUpdatePatch,
+  TaskNoteConflictError,
 } from './project';
 export { type ProviderId } from './provider';
 

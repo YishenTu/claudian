@@ -403,6 +403,7 @@ export class ClaudianSettingsStorage {
     const normalizedSettings = {
       ...storedSharedSettings,
       colorBlindFriendlyColors: stored.colorBlindFriendlyColors === true,
+      enableCollaborationMode: stored.enableCollaborationMode === true,
       sharedEnvironmentVariables: getSharedEnvironmentVariables(normalizedProviderSettings),
       envSnippets,
       hiddenCommands,

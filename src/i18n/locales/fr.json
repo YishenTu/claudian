@@ -362,6 +362,11 @@
       "planComplete": "Plan terminé",
       "messageAgent": "Envoyer un message à l’Agent",
       "listProfiles": "Lister les profils",
+      "collaborationContext": "Contexte de la collaboration",
+      "setTaskFolder": "Définir le dossier de la tâche",
+      "listParticipants": "Afficher les participants",
+      "listArtifacts": "Afficher les artefacts",
+      "renameCollaboration": "Renommer la collaboration",
       "createSession": "Créer une session",
       "listTasks": "Lister les tâches",
       "scheduleTask": "Planifier une tâche",
@@ -675,6 +680,7 @@
       "unavailable": "L’exécution de l’Agent n’est pas disponible. Rechargez le plugin.",
       "sessionUnavailable": "La session native de cette conversation n’est pas disponible avec la configuration actuelle de la CLI. Démarrez une nouvelle conversation pour continuer.",
       "unsentFallback": "Le message n’a pas été envoyé. Réessayez.",
+      "orchestratorUnavailable": "Claudian n’a pas pu charger l’orchestrateur de la collaboration. Réessayez lorsque sa session sera disponible.",
       "providerRetry": "Nouvelle tentative après une erreur du fournisseur (tentative {attempt}) : {message}"
     },
     "images": {
@@ -794,6 +800,11 @@
       "profile": "Profil",
       "noProfiles": "Aucun profil",
       "archived": "Archivée",
+      "orchestrator": "Coordinateur",
+      "worker": "Agent délégué",
+      "taskFolder": "Dossier de la tâche",
+      "artifactFiles": "Fichiers",
+      "backlinks": "Liens entrants",
       "thisSession": "Cette session",
       "truncated": "D’autres sessions ne sont pas affichées",
       "recipient": "Destinataire",
@@ -932,6 +943,8 @@
         "pin": "Impossible de modifier l’épinglage du projet",
         "reorder": "Impossible de réorganiser les projets",
         "move": "Impossible de déplacer les sessions vers le projet",
+        "taskNoteConflict": "{path} ne peut pas servir à la fois de mémoire du projet et de note de tâche. Choisissez un autre chemin pour la mémoire ou un autre dossier de tâche.",
+        "taskFolderUnregistered": "Le dossier de la tâche a été dissocié après le renommage. Le projet utilise {path} comme mémoire. Supprimer le projet placera ce fichier dans la corbeille. Enregistrez un autre dossier ou modifiez d’abord le chemin de la mémoire.",
         "remove": "Impossible de retirer les sessions du projet",
         "start": "Impossible de démarrer une session dans ce projet"
       },
@@ -1192,6 +1205,10 @@
     "restoreTabsOnStartup": {
       "name": "Restaurer les onglets au démarrage",
       "desc": "Au démarrage d’Obsidian ou à la réouverture de Claudian, restaurer tous les onglets en mode volet unique ou uniquement le dernier onglet actif en mode double volet."
+    },
+    "enableCollaborationMode": {
+      "name": "Mode collaboration (expérimental)",
+      "desc": "Permet de lancer des collaborations où les agents délèguent du travail et partagent des fichiers dans un dossier dédié à la tâche. Les discussions et projets existants restent inchangés."
     },
     "allowPluginAPIActions": {
       "name": "Autoriser les autres plugins à utiliser l'API de plugin",

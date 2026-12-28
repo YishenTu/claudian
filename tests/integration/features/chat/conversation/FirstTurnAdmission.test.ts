@@ -111,6 +111,24 @@ describe('FirstTurnAdmission', () => {
     expect(fixture.state.currentConversationId).toBe('project-conversation');
   });
 
+  it.each(['project', 'mode'])('retains a project collaboration and profile on retry with %s selected first', async first => {
+    const fixture = await createFixture();
+    fixture.state.currentConversationId = null;
+    fixture.plugin.settings.enableCollaborationMode = true;
+    const draft = fixture.deps.conversationController;
+    draft.selectProfile('writer');
+    if (first === 'project') draft.selectProject('project-1');
+    draft.seedDraftCollaboration();
+    if (first === 'mode') draft.selectProject('project-1');
+    fixture.plugin.createConversation
+      .mockRejectedValueOnce(new Error('storage unavailable'))
+      .mockResolvedValue(conversationRecord('collaboration'));
+    await expect(fixture.controller.sendMessage({ content: 'First attempt' })).rejects.toThrow('storage unavailable');
+    await fixture.controller.sendMessage({ content: 'Retry' });
+    const expected = expect.objectContaining({ projectId: 'project-1', collaborationRole: 'orchestrator', profileId: 'writer' });
+    expect(fixture.plugin.createConversation.mock.calls).toEqual([[expected], [expected]]);
+  });
+
   it('keeps a created zero-message Conversation locked and retries ordinal one', async () => {
     const fixture = await createFixture();
     const linkedContentController = fixture.linkedContentController;

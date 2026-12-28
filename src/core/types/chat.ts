@@ -14,6 +14,12 @@ export interface ForkSource {
 /** How a conversation came to exist when another conversation started it. */
 export type ConversationOriginKind = 'fork' | 'session-tool';
 
+/** Explicit at creation. Ordinary conversations can also have an origin. */
+export type CollaborationRole = 'orchestrator' | 'worker';
+
+/** Only the orchestrator can change these fields through the collaboration tool. */
+export type CollaborationUpdate = { readonly taskFolderPath: string } | { readonly title: string };
+
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session
  * created by a session tool records its caller. Absent for sessions the user starts.
@@ -174,9 +180,10 @@ export interface ConversationCreateInput extends Readonly<ConversationSelections
   readonly providerId?: ProviderId;
   readonly selectedModel?: string;
   readonly linkedContentPath?: string;
-  /** Kept only when it names a live project at creation. */
+  /** Kept only for a live project. Workers inherit the orchestrator's membership instead. */
   readonly projectId?: string;
   readonly profileId?: string;
+  readonly collaborationRole?: CollaborationRole;
   readonly origin?: ConversationOrigin;
 }
 
@@ -197,9 +204,14 @@ export interface Conversation extends ConversationSelections {
   modelRecoverySource?: ConversationModelRecoverySource;
   messages: ChatMessage[];
   readonly linkedContentPath?: string;
-  /** Raw project membership; resolve it through `ProjectReader.get` before use. */
+  /** Project membership, inherited by workers. Resolve through `ProjectReader.get` before use. */
   readonly projectId?: string;
   readonly profileId?: string;
+  readonly collaborationRole?: CollaborationRole;
+  /** A worker's immutable owner, independent of its immediate creation parent. */
+  readonly orchestratorId?: string;
+  /** Vault-relative task folder registered by the orchestrator. Workers inherit it on read. */
+  readonly taskFolderPath?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   readonly origin?: ConversationOrigin;
   /** Whether the session is pinned in the dual-pane session manager. */
@@ -208,7 +220,7 @@ export interface Conversation extends ConversationSelections {
   isArchived?: boolean;
   /** Context window usage information. */
   usage?: UsageInfo;
-  /** A manual title supplied at creation skips automatic first-turn naming. */
+  /** A title supplied at creation or chosen by the user for a collaboration takes precedence over automatic naming. */
   titleGenerationStatus?: 'manual' | 'pending' | 'success' | 'failed';
   /** Native entry the next turn resumes at after a checkpoint-resume rewind. */
   resumeAtMessageId?: string;
@@ -217,17 +229,29 @@ export interface Conversation extends ConversationSelections {
 /** A detached copy of a conversation without its message history, for readers that need no transcript. */
 export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
 
-/** Detached metadata for controls that do not need transcript or native session state. */
-export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation, 'id' | 'providerId' | 'title' | 'titleGenerationStatus' | 'selectedModel' | 'isPinned' | 'isArchived' | 'profileId' | 'projectId'> & {
+/** Detached metadata without history. Workers inherit their orchestrator's project and task folder. */
+export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation,
+  'id' | 'providerId' | 'title' | 'titleGenerationStatus' | 'selectedModel' | 'isPinned' | 'isArchived' | 'profileId' | 'projectId'
+  | 'collaborationRole' | 'taskFolderPath'
+> & {
+  /** The live collaboration owner, including the orchestrator itself. */
+  orchestratorId?: string;
+  parentSessionId?: string;
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
 }>;
+
+/** Only a worker waiting for its owner's metadata keeps a role without a resolved owner. */
+export function hasUnresolvedOrchestrator(summary: ConversationSummary | null | undefined): boolean {
+  return summary?.collaborationRole === 'worker' && !summary.orchestratorId;
+}
 
 /** What a session lookup may match on. */
 export type ConversationMatchFields = Readonly<Pick<Conversation, 'id' | 'origin' | 'isArchived'>>;
 
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
-  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'
+  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'projectId'
+  | 'collaborationRole' | 'orchestratorId' | 'taskFolderPath' | 'origin' | 'isPinned' | 'isArchived'
 >>;
 
 /**
@@ -258,9 +282,11 @@ export interface ConversationMeta {
   lastActivityAt: number;
   /** Vault-relative path of the file or directory linked to this session. */
   linkedContentPath?: string;
-  /** Raw project membership; resolve it through `ProjectReader.get` before use. */
+  /** Project membership, inherited by workers. Resolve through `ProjectReader.get` before use. */
   projectId?: string;
   profileId?: string;
+  collaborationRole?: CollaborationRole;
+  taskFolderPath?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   origin?: ConversationOrigin;
   /** Whether the session is pinned in the dual-pane session manager. */
@@ -297,6 +323,10 @@ export interface SessionMetadata extends ConversationSelections {
   linkedContentPath?: string;
   projectId?: string;
   profileId?: string;
+  collaborationRole?: CollaborationRole;
+  /** Only workers store an owner ID. The immediate parent may have been deleted. */
+  orchestratorId?: string;
+  taskFolderPath?: string;
   origin?: ConversationOrigin;
   isPinned?: boolean;
   isArchived?: boolean;

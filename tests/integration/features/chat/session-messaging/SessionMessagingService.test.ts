@@ -14,6 +14,7 @@ import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRun
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
 import { testDate, testTime } from '@test/helpers/testClock';
+import { createFile, createFolder } from '@test/helpers/vaultEntries';
 import { waitFor } from '@testing-library/dom';
 import { App, Notice } from 'obsidian';
 
@@ -79,6 +80,7 @@ async function setup(options: {
   const saveMetadata = vi.fn<ConversationPersistence['saveMetadata']>(async () => undefined);
   const repository = new ConversationRepository({
     providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
+    projects: options.projects,
     getSettings: () => settings, getVaultPath: () => '/vault', onConversationDeleted: async () => undefined,
     persistence: {
       metadataReader: { revalidate: vi.fn(), load: vi.fn(), scan: vi.fn() },
@@ -134,6 +136,7 @@ async function setup(options: {
       return conversation && { ...conversation, messages: structuredClone(saved) };
     },
     getConversationList: () => repository.list(),
+    updateCollaboration: (id, patch) => repository.updateCollaboration(id, patch),
     ensureConversationMetadataLoaded: async () => { repository.mergeMetadataConversations([...records.values()]); },
     renameConversation: async () => undefined,
     updateConversation: async (id: string, patch: ConversationMutablePatch) => {
@@ -236,12 +239,24 @@ describe('project scope', () => {
     ]);
   });
 
-  // A turn resolves instructions from its record's project (cold headless recipient test).
-  it('starts a new session in a chosen project instead of the caller\'s', async () => {
-    const h = (await setup({ members, projects: createProjectsFake([projectRecord({ id: 'project-1' }), projectRecord({ id: 'project-2' })]) }));
-    await h.binding.port.create({ text: 'Draft the post', projectId: 'project-2' }, signal());
+  it.each(['project', 'collaboration', 'project collaboration'])('honors a different project destination from a %s', async scope => {
+    const target = projectRecord({ id: 'project-2', instructions: 'Use the project glossary.' });
+    const h = await setup({ members, projects: createProjectsFake([projectRecord({ id: 'project-1' }), target]) });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+    const caller = scope === 'project' ? 'sender' : (await h.repository.create({
+      collaborationRole: 'orchestrator', projectId: scope === 'project collaboration' ? 'project-1' : undefined,
+    })).id;
+    const binding = h.service.bindSessionTools(caller);
+    const first = h.backend.nextRequest(() => true);
+    const { sessionId } = await binding.port.create({ text: 'Draft the post', projectId: target.id }, signal());
+    const prompt = (await first).configuration.systemInstructions.instructions;
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    binding.dispose();
     expect(h.host.createConversation).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.projectId).toBe('project-2');
+    expect(h.repository.getSummary(sessionId)?.projectId).toBe(target.id);
+    expect(prompt).toContain(target.instructions);
+    expect(prompt).not.toContain('## Collaboration mode');
   });
 
   it.each([
@@ -736,6 +751,324 @@ it('lists public profile choices and rejects unusable names before opening a dra
   expect(h.host.createConversation).not.toHaveBeenCalled();
 });
 
+function contextTool(h: Awaited<ReturnType<typeof setup>>, caller: string) {
+  const binding = h.service.bindSessionTools(caller);
+  onTestFinished(() => binding.dispose());
+  return async (args: object) => {
+    const result = await invokeSessionTool('claudian_context', args, {
+      port: binding.port, toolPolicy: { kind: 'provider-default' }, signal: signal(),
+    });
+    if (result.isError) throw new Error(result.text);
+    return JSON.parse(result.text);
+  };
+}
+
+it('scopes context and participants to the calling collaboration, even through nested delegation', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ collaborationRole: 'orchestrator' });
+  const child = (conversationId: string) => h.repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId },
+  });
+  const worker = await child(root.id);
+  const nested = await child(worker.id);
+  const sibling = await child(root.id);
+  const other = await h.repository.create({ collaborationRole: 'orchestrator', origin: { kind: 'fork', conversationId: root.id } });
+  await child(other.id);
+  const ordinary = await h.repository.create({ origin: { kind: 'session-tool', conversationId: root.id } });
+  const orchestrator = contextTool(h, root.id);
+  const member = contextTool(h, nested.id);
+  const history = vi.spyOn(h.repository, 'loadHistory');
+  await expect(orchestrator({ action: 'rename', title: '  Kyoto itinerary  ' })).resolves.toMatchObject({ title: 'Kyoto itinerary' });
+  expect(await member({ action: 'get' })).toMatchObject({
+    sessionId: nested.id, role: 'worker', parentSessionId: worker.id, orchestratorId: root.id,
+    title: 'Kyoto itinerary', folderPath: null,
+  });
+  const { participants } = await member({ action: 'participants' });
+  expect(participants).toHaveLength(4);
+  expect(participants).toEqual(expect.arrayContaining([
+    expect.objectContaining({ sessionId: root.id, role: 'orchestrator', title: 'Kyoto itinerary' }),
+    expect.objectContaining({ sessionId: worker.id, role: 'worker', parentSessionId: root.id }),
+    expect.objectContaining({ sessionId: nested.id, parentSessionId: worker.id, self: true }),
+    expect.objectContaining({ sessionId: sibling.id, parentSessionId: root.id }),
+  ]));
+  expect(h.repository.getSummary(worker.id)?.title).toBe(worker.title);
+  await expect(contextTool(h, ordinary.id)({ action: 'get' })).rejects.toThrow(/collaboration/i);
+  await expect(h.binding.port.context({ action: 'participants' }, signal())).rejects.toThrow(/collaboration/i);
+  await h.repository.delete(worker.id);
+  expect(await member({ action: 'get' })).toMatchObject({ orchestratorId: root.id, role: 'worker' });
+  expect((await member({ action: 'participants' })).participants.map((item: { sessionId: string }) => item.sessionId).sort())
+    .toEqual([root.id, sibling.id, nested.id].sort());
+  expect(history).not.toHaveBeenCalled();
+  expect(h.backend.sessions).toHaveLength(0);
+});
+
+it('keeps mail queued while a worker cannot read its owner and retries once it recovers', async () => {
+  const h = await setup();
+  const owner = { ...h.record('owner'), collaborationRole: 'orchestrator' as const, taskFolderPath: 'Event' };
+  h.repository.replaceAll([{
+    ...h.record('recipient'), collaborationRole: 'worker', orchestratorId: owner.id,
+    origin: { kind: 'session-tool', conversationId: owner.id },
+  }]);
+  h.repository.recordMissingMetadata(owner.id, 'unreadable');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await h.binding.port.send({ sessionId: 'recipient', text: 'Continue' }, signal());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.host.storage.mailbox.recipientIds).toEqual(['recipient']);
+    h.records.set(owner.id, owner);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(h.backend.sessions.flatMap(session => session.requests)).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.backend.latest.requests[0].configuration.systemInstructions.instructions).toContain('Event/Task.md');
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.host.storage.mailbox.recipientIds).toEqual([]);
+    expect(h.backend.sessions.flatMap(session => session.requests)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('checks an unreadable owner before interpreting an explicit project as a handoff', async () => {
+  const project = projectRecord({ id: 'launch' });
+  const h = await setup({ projects: createProjectsFake([project]) });
+  vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+  const owner = { ...h.record('owner'), collaborationRole: 'orchestrator' as const, projectId: project.id };
+  h.repository.replaceAll([{
+    ...h.record('sender'), collaborationRole: 'worker', orchestratorId: owner.id,
+    origin: { kind: 'session-tool', conversationId: owner.id },
+  }]);
+  h.repository.recordMissingMetadata(owner.id, 'unreadable');
+  const delegate = () => h.binding.port.create({ text: 'Review', projectId: project.id }, signal());
+  await expect(delegate()).rejects.toThrow(/orchestrator/i);
+  expect(h.host.createConversation).not.toHaveBeenCalled();
+  h.records.set(owner.id, owner);
+  const next = h.backend.nextRequest(() => true);
+  const { sessionId } = await delegate();
+  const prompt = (await next).configuration.systemInstructions.instructions;
+  h.backend.latest.complete();
+  await h.pool.get(sessionId)!.turns.drain();
+  expect(prompt).toContain('## Worker');
+  expect(prompt).toContain(project.memoryPath);
+});
+
+it('keeps a nested worker connected until the orchestrator is deleted, then delegates as an ordinary chat', async () => {
+  const project = projectRecord({ id: 'launch' });
+  const h = await setup({ projects: createProjectsFake([project]) });
+  vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+  const owner = await h.repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
+  await h.repository.updateCollaboration(owner.id, { taskFolderPath: 'Launch notes' });
+  const worker = async (conversationId: string) => h.repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId },
+  });
+  const parent = await worker(owner.id);
+  const child = await worker(parent.id);
+  await h.repository.delete(parent.id);
+  const first = h.backend.nextRequest(() => true);
+  await h.binding.port.send({ sessionId: child.id, text: 'Continue' }, signal());
+  const prompt = (await first).configuration.systemInstructions.instructions;
+  h.backend.latest.complete();
+  await h.pool.get(child.id)!.turns.drain();
+  expect(prompt).toContain('Launch notes/Task.md');
+  expect(prompt).toContain(project.memoryPath);
+  await h.repository.delete(owner.id);
+  await expect(contextTool(h, child.id)({ action: 'get' })).rejects.toThrow(/not in a collaboration/i);
+  const binding = h.service.bindSessionTools(child.id);
+  onTestFinished(() => binding.dispose());
+  const next = h.backend.nextRequest(() => true);
+  const { sessionId } = await binding.port.create({ text: 'New task' }, signal());
+  const delegated = (await next).configuration.systemInstructions.instructions;
+  h.backend.latest.complete();
+  await h.pool.get(sessionId)!.turns.drain();
+  expect(delegated).not.toContain('## Collaboration mode');
+  expect(delegated).not.toContain(project.memoryPath);
+  expect(h.repository.getMetadataSync(sessionId)?.origin?.conversationId).toBe(child.id);
+});
+
+it.each([false, true])('refuses a folder whose Task.md is project memory (same project: %s)', async sameProject => {
+  const project = projectRecord({ id: 'planning', memoryPath: 'research/task.md', isArchived: !sameProject });
+  const h = await setup({ projects: createProjectsFake([project]) });
+  const owner = await h.repository.create({ collaborationRole: 'orchestrator', projectId: sameProject ? project.id : undefined });
+  h.host.app.vault.getAllLoadedFiles = () => [createFolder('Research'), createFolder('Research/Draft')];
+  const call = contextTool(h, owner.id);
+  await call({ action: 'set_folder', path: 'Research/Draft' });
+  await expect(call({ action: 'set_folder', path: 'Research' })).rejects.toThrow(/project memory/i);
+  expect(await call({ action: 'get' })).toMatchObject({ folderPath: 'Research/Draft' });
+});
+
+it('allows only the orchestrator to choose an existing vault folder and rename the collaboration', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ collaborationRole: 'orchestrator' });
+  const worker = await h.repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+  });
+  const register = { action: 'set_folder', path: 'Trip/' };
+  h.host.app.vault.getAllLoadedFiles = () => [createFolder('Trip'), createFile('Trip/Task.md')];
+  const orchestrator = contextTool(h, root.id);
+  const member = contextTool(h, worker.id);
+  h.saveMetadata.mockClear();
+  for (const path of ['.', '/', '..', '../Trip', '/Trip', 'Trip/Task.md', 'Missing']) {
+    await expect(orchestrator({ ...register, path })).rejects.toThrow(/folder/i);
+  }
+  await expect(member(register)).rejects.toThrow(/orchestrator/i);
+  await expect(member({ action: 'rename', title: 'New' })).rejects.toThrow(/orchestrator/i);
+  expect(h.saveMetadata).not.toHaveBeenCalled();
+  h.saveMetadata.mockRejectedValueOnce(new Error('Disk full'));
+  await expect(orchestrator(register)).rejects.toThrow('Disk full');
+  expect(await member({ action: 'get' })).toMatchObject({ folderPath: null });
+  await expect(orchestrator(register)).resolves.toMatchObject({ folderPath: 'Trip' });
+  h.saveMetadata.mockClear();
+  await orchestrator(register);
+  expect(h.saveMetadata).not.toHaveBeenCalled();
+  await orchestrator({ action: 'rename', title: 'Vacation' });
+  expect(await member({ action: 'get' })).toMatchObject({ folderPath: 'Trip', title: 'Vacation' });
+  await h.repository.rename(root.id, 'My trip');
+  await expect(orchestrator({ action: 'rename', title: 'New' })).rejects.toThrow(/user/i);
+  expect(await member({ action: 'get' })).toMatchObject({ title: 'My trip', folderPath: 'Trip' });
+});
+
+it('reads live task files and direct backlink notes for either agent without hydrating transcripts', async () => {
+  const h = await setup();
+  const history = vi.spyOn(h.repository, 'loadHistory');
+  const root = await h.repository.create({ collaborationRole: 'orchestrator' });
+  const worker = await h.repository.create({
+    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+  });
+  const { vault, metadataCache } = h.host.app;
+  const folder = createFolder('Trip');
+  const nested = createFolder('Trip/Maps');
+  const map = createFile('Trip/Maps/Kyoto.html');
+  const task = createFile('Trip/Task.md');
+  const related = createFile('Daily/Today.md');
+  nested.children.push(map);
+  folder.children.push(task, nested);
+  const files = [folder, nested, task, map, related, createFile('Trip extras/Task.md'), createFile('Outside.md')];
+  vault.getAllLoadedFiles = () => files;
+  metadataCache.resolvedLinks = {
+    [task.path]: { 'Outside.md': 1, [map.path]: 1 },
+    [related.path]: { [map.path]: 2, [task.path]: 1 },
+    'Outside.md': { [related.path]: 1, 'Trip extras/Task.md': 1 },
+    'Gone.md': { [map.path]: 1 },
+  };
+  const orchestrator = contextTool(h, root.id);
+  const member = contextTool(h, worker.id);
+  await expect(contextTool(h, 'recipient')({ action: 'artifacts' })).rejects.toThrow(/collaboration/i);
+  expect(await orchestrator({ action: 'artifacts' })).toEqual({ folderPath: null, files: [], backlinks: [] });
+  expect(await member({ action: 'artifacts' })).toEqual({ folderPath: null, files: [], backlinks: [] });
+  await orchestrator({ action: 'set_folder', path: './Trip' });
+  const expected = { folderPath: 'Trip', files: [map.path, task.path], backlinks: [related.path] };
+  expect(await orchestrator({ action: 'artifacts' })).toEqual(expected);
+  expect(await member({ action: 'artifacts' })).toEqual(expected);
+  const replacement = createFile('Trip/Calendar.md');
+  folder.children.splice(1, 1, replacement);
+  files.push(replacement);
+  delete metadataCache.resolvedLinks[related.path];
+  const updated = { folderPath: 'Trip', files: [replacement.path, task.path], backlinks: [] };
+  expect(await member({ action: 'artifacts' })).toEqual(updated);
+  expect(await orchestrator({ action: 'artifacts' })).toEqual(updated);
+  files.shift();
+  await expect(orchestrator({ action: 'artifacts' })).rejects.toThrow(/Trip/);
+  await expect(member({ action: 'artifacts' })).rejects.toThrow(/Trip/);
+  expect(history).not.toHaveBeenCalled();
+  expect(h.backend.sessions).toHaveLength(0);
+});
+
+it.each([false, true])('delegates from an orchestrator and a worker with shared instructions (in project: %s)', async inProject => {
+  const project = projectRecord({ id: 'research', memoryPath: 'Project knowledge.md' });
+  const { h, profile } = await setupReviewer({ projects: createProjectsFake([project]) });
+  vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+  const projectId = inProject ? project.id : undefined;
+  const root = await h.repository.create({ collaborationRole: 'orchestrator', projectId });
+  const task = createFile('Research notes/Task.md');
+  h.host.app.vault.getAllLoadedFiles = () => [createFolder('Research notes'), task];
+  let caller = root.id;
+  const prompts: string[] = [];
+  for (const text of ['Research', 'Check sources']) {
+    const binding = h.service.bindSessionTools(caller);
+    const first = h.backend.nextRequest(() => true);
+    const { sessionId } = await binding.port.create({
+      profile: profile.name, text, projectId: caller === root.id ? undefined : projectId,
+    }, signal());
+    const request = await first;
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    binding.dispose();
+    expect(h.repository.getMetadataSync(sessionId)).toMatchObject({
+      collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: caller },
+    });
+    const prompt = request.configuration.systemInstructions.instructions;
+    prompts.push(prompt);
+    expect(prompt).toContain(profile.prompt);
+    expect(prompt).toContain('## Collaboration mode');
+    expect(prompt).toContain('Task.md');
+    expect(prompt).toContain('## Worker');
+    expect(prompt.includes(project.instructions)).toBe(inProject);
+    expect(prompt.includes(project.memoryPath)).toBe(inProject);
+    expect(prompt).toContain('claudian_context');
+    expect(prompt).toContain('participants');
+    expect(prompt).not.toContain('set_folder');
+    expect(prompt).toContain('Report back explicitly');
+    expect(prompt).toContain('Claudian widgets');
+    expect(prompt).not.toContain('## Orchestrator');
+    expect(requestText(request)).toContain(caller);
+    if (caller === root.id) {
+      await contextTool(h, root.id)({ action: 'set_folder', path: 'Research notes' });
+    }
+    expect(await contextTool(h, sessionId)({ action: 'get' })).toMatchObject({ folderPath: 'Research notes' });
+    caller = sessionId;
+  }
+  expect(prompts[0]).not.toContain(task.path);
+  expect(prompts[0]).toContain('ask the orchestrator');
+  for (const prompt of prompts) expect(prompt).not.toContain('create one at the vault root');
+  expect(prompts[1]).toContain(task.path);
+});
+
+it('keeps the same workers and task notes when a collaboration changes project between turns', async () => {
+  const launch = projectRecord({ id: 'launch' });
+  const writing = projectRecord({ id: 'writing' });
+  const h = await setup({ projects: createProjectsFake([launch, writing]) });
+  const createTeam = async (folder: string) => {
+    const root = await h.repository.create({ collaborationRole: 'orchestrator', projectId: launch.id });
+    await h.repository.updateCollaboration(root.id, { taskFolderPath: folder });
+    const worker = await h.repository.create({
+      collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    });
+    return { root, worker };
+  };
+  const first = await createTeam('Release notes');
+  const second = await createTeam('Event plan');
+  const promptFor = async (sessionId: string) => {
+    const request = h.backend.nextRequest(() => true);
+    await h.binding.port.send({ sessionId, text: 'Continue' }, signal());
+    const prompt = (await request).configuration.systemInstructions.instructions;
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    return prompt;
+  };
+  const before = await promptFor(first.worker.id);
+  expect(before).toContain(launch.memoryPath);
+  expect(before).toContain('Release notes/Task.md');
+  expect(before).not.toContain('Event plan/Task.md');
+  await h.repository.setPlacement(first.root.id, { projectId: writing.id });
+  const moved = await promptFor(first.worker.id);
+  expect(moved).toContain(writing.memoryPath);
+  expect(moved).not.toContain(launch.instructions);
+  expect(moved).toContain('Release notes/Task.md');
+  const binding = h.service.bindSessionTools(first.worker.id);
+  const peers = await binding.port.list({ ...listArgs(), project: true }, signal());
+  binding.dispose();
+  expect(peers.sessions.map(peer => peer.sessionId).sort()).toEqual([first.root.id, first.worker.id].sort());
+  await h.repository.setPlacement(first.root.id, { projectId: null });
+  const after = await promptFor(first.worker.id);
+  expect(after).toContain('Release notes/Task.md');
+  expect(after).not.toContain('## Project');
+  const sibling = await promptFor(second.worker.id);
+  expect(sibling).toContain('Event plan/Task.md');
+  expect(sibling).toContain(launch.instructions);
+  expect(sibling).not.toContain('Release notes/Task.md');
+});
+
 it.each(['tool', 'plugin'])('applies the profile in the first write and turn through the %s', async route => {
   const { h, profile, setupOptions } = await setupReviewer();
   vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
@@ -758,10 +1091,12 @@ it.each(['tool', 'plugin'])('applies the profile in the first write and turn thr
     id: sessionId, selectedModel: setupOptions.model, selectedReasoning: 'low', selectedPermissionMode: 'yolo', profileId: profile.id,
   });
   expect(saved.origin).toEqual(route === 'tool' ? { kind: 'session-tool', conversationId: 'sender' } : undefined);
+  expect(saved).not.toHaveProperty('collaborationRole');
   const request = await first;
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
   expect(request.configuration).toMatchObject({ ...setupOptions, systemInstructions: { instructions: expect.stringContaining(profile.prompt) } });
+  expect(request.configuration.systemInstructions.instructions).not.toContain('## Collaboration mode');
   expect(h.backend.sessions[0].requests).toHaveLength(1);
   expect(requestText(request)).toMatch(route === 'plugin' ? /^Check$/ : /Check/);
   expect(h.host.settings).toEqual(defaults);
@@ -1156,6 +1491,8 @@ describe('outside-client API', () => {
     await h.pool.get(sessionId)!.turns.drain();
     expect(h.saveMetadata).toHaveBeenLastCalledWith(expect.objectContaining({ id: sessionId, title: 'Weekly digest' }));
     expect((await api.listSessions({ query: 'digest' })).sessions).toMatchObject([{ sessionId, title: 'Weekly digest' }]);
+    await h.host.renameConversation(sessionId, 'Weekly notes');
+    expect((await api.listSessions({ query: 'notes' })).sessions).toMatchObject([{ sessionId, title: 'Weekly notes' }]);
   });
 
   it.each([
