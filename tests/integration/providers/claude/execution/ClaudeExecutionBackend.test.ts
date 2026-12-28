@@ -816,7 +816,7 @@ describe('ClaudeExecutionBackend', () => {
     }));
   });
 
-  it('uses resumable ephemeral turns and honors passive non-persistent policy', async () => {
+  it('resumes ephemeral turns and launches one-shot titles in safe mode without tools or persistence', async () => {
     const backend = new ClaudeExecutionBackend((await createHost()).host.getRuntimeHost('claude'));
     const resumable = backend.createSession(createConfig({
       lifecycle: 'ephemeral',
@@ -870,6 +870,7 @@ describe('ClaudeExecutionBackend', () => {
       persistSession: false,
       tools: [],
     }));
+    expect(sdkMock.getLastOptions()?.extraArgs).toHaveProperty('safe-mode', null);
     expect(sdkMock.getLastOptions()?.thinking).toBeUndefined();
     expect(oneShot.getSnapshot().providerSessionId).toBeUndefined();
   });
@@ -1042,7 +1043,7 @@ describe('ClaudeExecutionBackend', () => {
     expect(sdkMock.getLastOptions()?.mcpServers).toBeUndefined();
   });
 
-  it('sends the caller-resolved Main Agent prompt verbatim as a non-snapshotted custom system prompt', async () => {
+  it('sends the Main Agent prompt verbatim without snapshotting it or enabling safe mode', async () => {
     sdkMock.setMockMessages([
       { type: 'result', subtype: 'success' },
     ], { appendResult: false });
@@ -1058,6 +1059,7 @@ describe('ClaudeExecutionBackend', () => {
       prompt: 'Caller-resolved Main Agent prompt.',
       snapshot: false,
     });
+    expect(sdkMock.getLastOptions()?.extraArgs).not.toHaveProperty('safe-mode');
   });
 
   it('restarts the query when the Main Agent instructions change', async () => {
