@@ -411,7 +411,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           wsl --list --verbose
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          'for c in bash zsh csh tcsh fish python3 node; do command -v "$c"; done; node --version; /opt/claudian-opencode-v2/opencode --version' | wsl --exec /bin/sh -c "tr -d '\r' | /bin/sh -e"
+          @'
+          for c in bash zsh csh tcsh fish python3 node; do command -v "$c"; done
+          node --version
+          cd /tmp
+          for cli in claude codex pi dsh grok agy opencode; do
+            printf '%s ' "$cli"
+            /opt/claudian-clis/"$cli" --version
+          done
+          '@ | wsl --exec /bin/sh -c "tr -d '\r' | /bin/sh -e"
           $wslExit = $LASTEXITCODE
           $bun.WaitForExit()
           Get-Content $bunLog, $bunErr
@@ -429,7 +437,7 @@ jobs:
         shell: pwsh
         env:
           CLAUDIAN_REQUIRE_WSL: '1'
-          CLAUDIAN_OPENCODE_WSL_CLI: /opt/claudian-opencode-v2/opencode
+          CLAUDIAN_NATIVE_CLI_DIR: /opt/claudian-clis
           # Space-separated repository paths of the affected WSL suites.
           WSL_TESTS: ${{ join(fromJSON(needs.test-scope.outputs.wsl-suites), ' ') }}
         # PowerShell, unlike Git Bash, passes the POSIX CLI path through unconverted.

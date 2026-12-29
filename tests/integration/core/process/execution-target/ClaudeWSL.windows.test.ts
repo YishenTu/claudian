@@ -1,3 +1,4 @@
+// @test-ci {"inputs":["tests/helpers/providers/LocalModel.mjs"]}
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
@@ -8,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { WSL_CLAUDE_FIXTURE } from '@test/helpers/WSLClaudeFixture';
+import { localPrompt, localReply, nativeCLI, runNativeCLI, startLocalModel } from '@test/helpers/WSLNativeCLI';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
@@ -20,6 +22,7 @@ import { getSDKSessionPath, readSDKSession } from '@/providers/claude/history/Cl
 import { loadSubagentFinalResult } from '@/providers/claude/history/sdkSubagentSidecar';
 import { inspectClaudeInstallation } from '@/providers/claude/runtime/ClaudeCLIInstallation';
 import { ClaudeCLIResolver } from '@/providers/claude/runtime/ClaudeCLIResolver';
+import { createCustomSpawnFunction } from '@/providers/claude/runtime/customSpawn';
 import { buildClaudeLaunchOptions, probeClaudeRuntime } from '@/providers/claude/runtime/probeClaudeRuntime';
 
 async function nativeSDK() {
@@ -146,4 +149,28 @@ describe.skipIf(!available)('Claude SDK on native Windows/WSL', { timeout: 60_00
     const defaultContext = await resolveClaudeHistoryContext({ config: (await host(hostVault)).config, environment: {}, hostPlatform: 'win32' }, hostVault);
     expect(defaultContext?.environment?.CLAUDE_CONFIG_DIR).toBe(`${defaultContext?.environment?.HOME}/.claude`);
   });
+});
+
+it.runIf(runNativeCLI)('completes a real Claude SDK turn against local Messages', { timeout: 90_000 }, async () => {
+  const { target, root, targetRoot, cli, cwd, env } = await nativeCLI('claude');
+  const { url, log } = await startLocalModel(target, root);
+  const environment = {
+    ...env, CLAUDE_CONFIG_DIR: `${env.HOME}/.claude`, ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'fixture-only',
+    DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  };
+  const environmentText = Object.entries(environment).map(([key, value]) => `${key}=${value}`).join('\n');
+  const sdk = await nativeSDK();
+  const query = sdk.query({ prompt: localPrompt, options: {
+    pathToClaudeCodeExecutable: cli, cwd: `${targetRoot}/work`, env: environment,
+    spawnClaudeCodeProcess: createCustomSpawnFunction('', { target, hostCwd: cwd, environmentText }),
+    extraArgs: { bare: null }, model: 'claude-sonnet-4-6', persistSession: false,
+  } });
+  try {
+    let result;
+    for await (const message of query) {
+      if (message.type === 'result') { result = message; break; }
+    }
+    expect(result).toMatchObject({ subtype: 'success', result: localReply });
+    expect(await fs.readFile(log, 'utf8')).toContain(localPrompt);
+  } finally { query.close(); }
 });
