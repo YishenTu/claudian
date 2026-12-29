@@ -8,7 +8,7 @@ import { chat, member, NARROW, openContextView, WIDE } from '@test/helpers/featu
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
-import { Scope } from 'obsidian';
+import { Notice, Scope } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
 import { ZenModePanel } from '@/features/chat/zen/ZenModePanel';
@@ -80,6 +80,57 @@ describe('New and Quick Chat', () => {
       }
       expect(h.chats.map(item => item.chatMembership)).toEqual([undefined, undefined]);
     });
+
+  async function pendingWorker(width = NARROW) {
+    const worker = chat('worker', { chatMembership: { phase: 'pending', role: 'worker' } });
+    const h = await openContextView({ width, settings: experiment(true), chats: [worker] });
+    await h.open('worker');
+    return {
+      h,
+      restore: () => {
+        h.plugin.ensureConversationMetadataLoaded = async () => {
+          h.chats[0] = chat('worker', { projectId: 'launch', chatMembership: member('owner', 'worker') });
+          h.publisher.notifyConversationListChanged();
+        };
+      },
+    };
+  }
+
+  it.each(starts)('%s resolves a pending worker before inheriting its project', async (_name, width, start) => {
+    const { h, restore } = await pendingWorker(width);
+    restore();
+    start(h);
+    await waitFor(() => expect(h.context().phase).toBe('editable'));
+    expect(h.context().projectId).toBe('launch');
+  });
+
+  it('preserves a worker and its unsent input if New cannot resolve its project', async () => {
+    const { h } = await pendingWorker();
+    const tab = h.manager.getActiveTab()!;
+    tab.dom.inputEl.value = 'Keep this draft';
+    fireEvent.input(tab.dom.inputEl);
+    vi.mocked(Notice).mockClear();
+    await h.view.startNewConversation();
+    expect(h.manager.getActiveTab()).toBe(tab);
+    expect(tab.dom.inputEl.value).toBe('Keep this draft');
+    expect(vi.mocked(Notice).mock.calls.map(([text]) => text)).toEqual([expect.stringContaining('orchestrator')]);
+  });
+
+  it('only offers project moves after a pending worker recovers its project', async () => {
+    const { h, restore } = await pendingWorker();
+    const button = projectButton(h);
+    expect(button.textContent).toBe('Unavailable');
+    vi.mocked(Notice).mockClear();
+    fireEvent.click(button);
+    await waitFor(() => expect(vi.mocked(Notice).mock.calls.at(-1)?.[0]).toEqual(expect.stringContaining('orchestrator')));
+    expect(within(document.body).queryByRole('menuitemradio', { name: 'No project' })).toBeNull();
+    restore();
+    fireEvent.click(button);
+    const launch = await within(document.body).findByRole('menuitemradio', { name: 'Launch' });
+    expect(launch.getAttribute('aria-checked')).toBe('true');
+    expect(button.textContent).toBe('Launch');
+    expect(h.store.setConversationsPlacement).not.toHaveBeenCalled();
+  });
 
   it.each([true, false])('starts the default kind from /new and a project\'s own New (experiment %s)', async enabled => {
     const h = await openContextView({ width: WIDE, settings: experiment(enabled), chats: [chat('outside')] });

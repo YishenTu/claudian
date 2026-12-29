@@ -11,7 +11,7 @@ import { SessionNavigation } from '@/features/chat/session-manager/SessionNaviga
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
-import { defaultChatSeed, inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
+import { defaultChatSeed } from '@/features/chat/tabs/draftSeed';
 import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorkspaceLifecycle';
 import { TabBar } from '@/features/chat/tabs/TabBar';
 import { TabCloseUndo } from '@/features/chat/tabs/TabCloseUndo';
@@ -539,11 +539,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private requestNewConversation(kind: NewChatKind = 'default'): void {
-    const seed = inheritedDraftSeed(this.plugin, this.tabManager?.getActiveTab(), kind);
-    void this.replaceConversation(seed).catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
+    void this.tabManager?.createNewConversation({ kind: 'new-chat', chatKind: kind })
+      .catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
   }
 
-  private async replaceConversation(seed?: DraftSeed): Promise<void> {
+  private async replaceConversation(seed: DraftSeed): Promise<void> {
     if (!this.tabManager) throw new Error('Chat tabs are unavailable');
     await this.tabManager.createNewConversation({ kind: 'replace', seed });
   }

@@ -303,6 +303,21 @@ describe('LinkedContentController', () => {
     });
   });
 
+  it('still links the next note when the deleted candidate had been excluded', () => {
+    const hidden = createFile('Private.md');
+    const next = createFile('Public.md');
+    const h = createHarness([hidden, next]);
+    (h.app.metadataCache.getFileCache as Mock).mockImplementation(file =>
+      file === hidden ? { tags: [{ tag: '#private' }] } : { tags: [] });
+    const controller = new LinkedContentController({ app: h.app as never, getExcludedTags: () => ['private'] });
+    controller.handleActiveFileChanged(hidden, true);
+    expect(controller.getSnapshot()).toEqual({ mode: 'auto-draft', path: null });
+    h.entries.delete(hidden.path);
+    controller.handleDeleted(hidden.path);
+    controller.handleActiveFileChanged(next, true);
+    expect(controller.getSnapshot()).toEqual({ mode: 'auto-draft', path: next.path });
+  });
+
   it('turns a directly deleted draft target into sticky explicit None', () => {
     const harness = createHarness([createFolder('Projects')]);
     harness.controller.selectExplicit('Projects');

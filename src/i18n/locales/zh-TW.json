@@ -929,6 +929,7 @@
       "newProjectAction": "新增專案",
       "chipLabel": "專案：{name}",
       "noProject": "無專案",
+      "unavailable": "無法使用",
       "menu": {
         "edit": "編輯專案",
         "openMemory": "開啟專案記憶",

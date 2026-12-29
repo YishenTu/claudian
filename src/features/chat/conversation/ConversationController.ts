@@ -1,3 +1,5 @@
+import { Notice } from 'obsidian';
+
 import type { ChatRewindMode, ConversationBranchResult } from '@/core/execution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
@@ -14,7 +16,7 @@ import { ConversationBranching } from '@/features/chat/conversation/Conversation
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { resolveSessionForExecution, resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
+import { reloadWorkerContext, resolveSessionForExecution, resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import {
@@ -22,6 +24,7 @@ import {
   renderWelcomeContent,
 } from '@/features/chat/rendering/WelcomeRenderer';
 import type { ChatState } from '@/features/chat/state/ChatState';
+import { t } from '@/i18n/i18n';
 
 /** Longest a progress-only change waits for its coalesced save. */
 const PROGRESS_SAVE_DELAY_MS = 1_000;
@@ -46,6 +49,11 @@ type ComposerContext = DraftContext | {
   projectId?: string;
   profileId?: string;
   chatRole?: ChatRole;
+} | {
+  phase: 'pending';
+  chatRole: 'worker';
+  profileId?: string;
+  projectId?: never;
 };
 
 export interface ConversationCallbacks {
@@ -230,12 +238,26 @@ export class ConversationController {
     const conversationId = state.currentConversationId;
     if (conversationId) {
       const summary = plugin.getConversationSummary(conversationId);
+      if (summary?.chatMembership?.phase === 'pending') {
+        return { phase: 'pending', chatRole: 'worker', profileId: summary.profileId };
+      }
       return {
         projectId: summary?.projectId, profileId: summary?.profileId, chatRole: summary?.chatMembership?.role,
         phase: 'bound',
       };
     }
     return { ...this.#draftContext };
+  }
+
+  /** A worker's project is unknown until its orchestrator loads or is confirmed absent. */
+  async retryPendingContext(): Promise<boolean> {
+    const { plugin, state } = this.deps;
+    const id = state.currentConversationId;
+    if (!id || this.context.phase !== 'pending') return true;
+    const resolved = await reloadWorkerContext(plugin, id, key => plugin.getConversationSummary(key)).catch(() => null);
+    if (state.currentConversationId !== id) return false;
+    if (!resolved) new Notice(t('chat.executionNotices.orchestratorUnavailable'));
+    return !!resolved;
   }
 
   selectProfile(profileId: string | undefined): void {

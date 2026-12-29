@@ -14,7 +14,7 @@ export interface ChatProjectButtonDeps {
   readonly projects: Pick<ProjectReader, 'get' | 'list'>;
   readonly lifecycle: Pick<ConversationLifecycle, 'setPlacement'>;
   /** The chat's conversation or blank draft, which owns what the button shows. */
-  readonly conversation: Pick<ConversationController, 'context' | 'selectProject'>;
+  readonly conversation: Pick<ConversationController, 'context' | 'selectProject' | 'retryPendingContext'>;
   getConversationId(): string | null;
   togglePopover(options: ContextPopoverOptions): ContextPopover | null;
 }
@@ -31,14 +31,14 @@ export class ChatProjectButton {
     });
     this.#iconEl = this.el.createSpan({ cls: 'claudian-chat-project-icon', attr: { 'aria-hidden': 'true' } });
     this.#labelEl = this.el.createSpan({ cls: 'claudian-chat-project-label' });
-    this.el.addEventListener('click', () => this.#toggleMenu());
+    this.el.addEventListener('click', () => { void this.#toggleMenu(); });
     this.refresh();
   }
 
   refresh(): void {
     const { projectId, phase } = this.deps.conversation.context;
     const project = this.deps.projects.get(projectId);
-    const label = project?.name ?? t('chat.projects.noProject');
+    const label = phase === 'pending' ? t('chat.projects.unavailable') : project?.name ?? t('chat.projects.noProject');
     this.#labelEl.setText(label);
     this.el.setAttribute('aria-label', t('chat.projects.chipLabel', { name: label }));
     this.el.toggleClass('claudian-chat-project--none', !project);
@@ -49,13 +49,16 @@ export class ChatProjectButton {
     this.el.disabled = phase === 'frozen';
   }
 
-  #toggleMenu(): void {
-    const { projects } = this.deps;
+  async #toggleMenu(): Promise<void> {
+    const { projects, conversation } = this.deps;
+    if (conversation.context.phase === 'pending') {
+      if (!await conversation.retryPendingContext() || !this.el.isConnected) return;
+    }
     const popover = this.deps.togglePopover({
       role: 'menu', label: t('chat.projects.header'), cls: 'claudian-chat-project-picker', anchor: () => this.el,
     });
     if (!popover) return;
-    const currentId = projects.get(this.deps.conversation.context.projectId)?.id ?? null;
+    const currentId = projects.get(conversation.context.projectId)?.id ?? null;
     const choices = [...projectsForPicker(projects.list()), null];
     let selected: HTMLButtonElement | undefined;
     const items = choices.map(project => {

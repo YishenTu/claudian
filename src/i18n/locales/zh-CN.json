@@ -929,6 +929,7 @@
       "newProjectAction": "新建项目",
       "chipLabel": "项目：{name}",
       "noProject": "无项目",
+      "unavailable": "不可用",
       "menu": {
         "edit": "编辑项目",
         "openMemory": "打开项目记忆",

@@ -929,6 +929,7 @@
       "newProjectAction": "新規プロジェクト",
       "chipLabel": "プロジェクト：{name}",
       "noProject": "プロジェクトなし",
+      "unavailable": "利用できません",
       "menu": {
         "edit": "プロジェクトを編集",
         "openMemory": "プロジェクトメモリを開く",

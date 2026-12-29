@@ -4,7 +4,6 @@ import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, ProjectReader } from '@/core/types';
 import type { NewChatKind } from '@/features/chat/ChatFeatureHost';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
-import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { NavigationRequestCheck } from '@/features/chat/tabs/TabConversationNavigation';
 import type { DraftSeed } from '@/features/chat/tabs/types';
 
@@ -29,15 +28,13 @@ export function defaultChatSeed(settings: Pick<ClaudianSettings, 'enableExperime
   return settings.enableExperimentalChat ? { chatRole: 'orchestrator' } : {};
 }
 
-type DraftSource = { readonly session: { readonly runtime: ChatSessionRuntime } } | null | undefined;
-
 /** Both kinds keep the current live project. Only the default kind follows the experiment setting. */
 export function inheritedDraftSeed(
   host: { readonly settings: Pick<ClaudianSettings, 'enableExperimentalChat'>; readonly projects: Pick<ProjectReader, 'get'> },
-  source: DraftSource,
+  projectId: string | undefined,
   kind: NewChatKind = 'default',
 ): DraftSeed {
-  const project = source ? host.projects.get(source.session.runtime.model.conversationController.context.projectId) : null;
+  const project = host.projects.get(projectId);
   const seed = project && !project.isArchived ? { projectId: project.id } : {};
   return kind === 'quick' ? seed : { ...seed, ...defaultChatSeed(host.settings) };
 }

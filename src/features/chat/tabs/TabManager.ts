@@ -54,7 +54,8 @@ type CreateTabOptions = Omit<Extract<DraftRequest, { kind: 'new' }>, 'kind'> & {
 
 type NewConversationRequest =
   | { kind: 'new-tab' }
-  | { kind: 'replace'; seed?: DraftSeed }
+  | { kind: 'new-chat'; chatKind: NewChatKind }
+  | { kind: 'replace'; seed: DraftSeed }
   | { kind: 'command'; sourceTab?: AssembledTabRuntime; chatKind?: NewChatKind };
 
 type AdmissionOptions = {
@@ -968,9 +969,13 @@ export class TabManager implements TabManagerInterface {
    */
   async createNewConversation(request: NewConversationRequest = { kind: 'command' }): Promise<void> {
     const source = request.kind === 'command' && request.sourceTab ? request.sourceTab : this.getActiveTab();
-    const kind = request.kind === 'command' ? request.chatKind : 'default';
-    const seed = request.kind === 'replace' && request.seed ? request.seed : inheritedDraftSeed(this.plugin, source, kind);
     const focus = this.navigation.captureComposerFocus(request.kind === 'command' ? 'preserve' : 'request', source);
+    const conversation = source?.session.runtime.model.conversationController;
+    if (request.kind !== 'replace' && conversation?.context.phase === 'pending') {
+      if (!await conversation.retryPendingContext() || source !== this.getActiveTab()) return;
+    }
+    const seed = request.kind === 'replace' ? request.seed
+      : inheritedDraftSeed(this.plugin, conversation?.context.projectId, request.kind === 'new-tab' ? 'default' : request.chatKind);
     let draft: AssembledTabRuntime | null;
     if (this.layoutPolicy.showsPreviews()) {
       draft = await this.viewerSlot.startDraft(seed);

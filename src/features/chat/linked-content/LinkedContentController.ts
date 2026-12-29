@@ -275,7 +275,8 @@ export class LinkedContentController {
     }
     if (!isSameOrDescendant(path, event.path, event.includeDescendants)) return false;
     if (mode === 'locked') return true;
-    this.state = { mode: 'explicit-draft', path: null };
+    // Deleting a candidate that never linked must not opt an automatic draft out of following notes.
+    this.state = { mode: mode === 'auto-draft' && this.path === null ? 'auto-draft' : 'explicit-draft', path: null };
     return true;
   }
 
