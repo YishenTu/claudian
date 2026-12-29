@@ -54,7 +54,6 @@ async function createSurface(active = false) {
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }),
       openConversation,
-      openSessionConversation: vi.fn().mockResolvedValue(undefined),
       startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
       startProjectConversation: vi.fn().mockResolvedValue(undefined),
     },
@@ -307,7 +306,6 @@ describe('projects section', () => {
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }) as const,
       openConversation: vi.fn().mockResolvedValue(undefined),
-      openSessionConversation: vi.fn().mockResolvedValue(undefined),
       startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
       startProjectConversation: vi.fn().mockResolvedValue(undefined),
     };

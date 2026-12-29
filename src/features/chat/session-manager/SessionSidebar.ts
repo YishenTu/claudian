@@ -41,7 +41,7 @@ type SessionSearchScrollState = {
 
 export interface SessionSidebarDeps {
   plugin: ChatFeatureHost;
-  navigation: Omit<SessionSurfaceNavigation, 'openConversation'>;
+  navigation: SessionSurfaceNavigation;
   shared: SessionSurfaceShared;
   /** Whether the wide column shows; a hidden column renders when it shows again. */
   isShown(): boolean;
@@ -228,7 +228,7 @@ export class SessionSidebar {
     const isArchiveView = shared.getView() === 'archived';
     shared.browser.renderHistoryDropdown(container, {
       ...sessionPanelOptions(plugin),
-      onSelectConversation: (id) => navigation.openSessionConversation(id),
+      onSelectConversation: (id) => navigation.openConversation(id),
       getConversationStatus: (id) => navigation.getConversationStatus(id),
       onRerender: () => shared.rerender(),
       preserveListState: true,

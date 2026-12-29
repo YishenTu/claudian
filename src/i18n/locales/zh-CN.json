@@ -857,7 +857,6 @@
       "showWideFailed": "无法在双栏布局中显示会话",
       "createTabFailed": "无法创建标签页",
       "createConversationFailed": "无法创建对话",
-      "startConversationFailed": "无法开始新对话",
       "switchFailed": "无法切换标签页",
       "closeFailed": "无法关闭标签页",
       "resize": "调整会话面板大小",

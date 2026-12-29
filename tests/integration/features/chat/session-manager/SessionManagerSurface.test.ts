@@ -68,7 +68,6 @@ async function createHarness(options: HarnessOptions = {}) {
     contentExists: vi.fn((_contentPath: string) => true),
     getConversationStatus: vi.fn((_id: string): HistoryConversationStatus => ({ openState: 'closed', isRunning: false })),
     openConversation: vi.fn().mockResolvedValue(undefined),
-    openSessionConversation: vi.fn().mockResolvedValue(undefined),
     startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
     startProjectConversation: vi.fn().mockResolvedValue(undefined),
   } satisfies SessionSurfaceNavigation;

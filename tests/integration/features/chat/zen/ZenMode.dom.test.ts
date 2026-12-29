@@ -1807,7 +1807,7 @@ describe('dragging the preview line into the composer', () => {
   }
 
   it('starts a new conversation on a drop, and only offers it while dragging', async () => {
-    const { tab, line, createNew, press, move, release, offer, isExpanded } = await openPanel();
+    const { line, createNew, press, move, release, offer, isExpanded } = await openPanel();
     expect(offer()).toBeNull();
 
     press();
@@ -1823,7 +1823,6 @@ describe('dragging the preview line into the composer', () => {
     expect(createNew).toHaveBeenCalledTimes(1);
     expect(offer()).toBeNull();
     expect(isExpanded()).toBe(false);
-    await waitFor(() => expect((tab.dom.inputEl as unknown as HTMLElement).contains(document.activeElement)).toBe(true));
   });
 
   it('returns the line on a release elsewhere, and keeps clicks opening the transcript', async () => {

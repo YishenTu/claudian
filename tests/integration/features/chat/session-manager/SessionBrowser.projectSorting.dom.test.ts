@@ -93,7 +93,6 @@ async function setup(options: {
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }),
       openConversation: vi.fn().mockResolvedValue(undefined),
-      openSessionConversation: vi.fn().mockResolvedValue(undefined),
       startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
       startProjectConversation: vi.fn().mockResolvedValue(undefined),
     },

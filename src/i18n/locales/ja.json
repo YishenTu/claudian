@@ -857,7 +857,6 @@
       "showWideFailed": "ワイドレイアウトでセッションを表示できませんでした",
       "createTabFailed": "タブを作成できませんでした",
       "createConversationFailed": "会話を作成できませんでした",
-      "startConversationFailed": "新しい会話を開始できませんでした",
       "switchFailed": "タブを切り替えられませんでした",
       "closeFailed": "タブを閉じられませんでした",
       "resize": "会話パネルの幅を調整",

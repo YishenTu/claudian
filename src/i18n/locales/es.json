@@ -857,7 +857,6 @@
       "showWideFailed": "No se pudo mostrar la sesión en el diseño amplio",
       "createTabFailed": "No se pudo crear la pestaña",
       "createConversationFailed": "No se pudo crear la conversación",
-      "startConversationFailed": "No se pudo iniciar una conversación nueva",
       "switchFailed": "No se pudo cambiar de pestaña",
       "closeFailed": "No se pudo cerrar la pestaña",
       "resize": "Ajustar el ancho de los paneles de conversación",

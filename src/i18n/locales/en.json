@@ -857,7 +857,6 @@
       "showWideFailed": "Failed to show the session in the wide layout",
       "createTabFailed": "Failed to create tab",
       "createConversationFailed": "Failed to create conversation",
-      "startConversationFailed": "Failed to start a new conversation",
       "switchFailed": "Failed to switch tab",
       "closeFailed": "Failed to close tab",
       "resize": "Resize conversation sessions",
