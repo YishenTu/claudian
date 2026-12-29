@@ -110,7 +110,7 @@ export class DeepSeekHostProcess {
     const startup = AbortSignal.any([signal, deadline]);
     try {
       const url = await readLaunchURL(child, startup);
-      try { client = await DeepSeekRemoteClient.open(url, startup); } catch (error) {
+      try { client = await DeepSeekRemoteClient.open(url, startup, execution?.target); } catch (error) {
         if (!wsl || signal.aborted) throw error;
         throw new Error('Could not connect to DeepSeek inside WSL through localhost. Check that dsh is running in the selected distro; for WSL2 NAT, enable localhostForwarding in .wslconfig and restart WSL. Keep the native listener on loopback.', { cause: error });
       }

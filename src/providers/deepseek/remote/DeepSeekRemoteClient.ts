@@ -3,6 +3,8 @@ import { type IncomingHttpHeaders,request as httpRequest } from 'node:http';
 
 import WebSocket from 'ws';
 
+import type { ExecutionTarget } from '@/core/process/execution-target/types';
+import { waitForWSLLoopback } from '@/core/process/execution-target/WSLLoopback';
 import { isRecord } from '@/utils/plainData';
 
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
@@ -38,8 +40,9 @@ export class DeepSeekRemoteClient {
     return handshake?.phase === 'ready' ? handshake.clientId : '';
   }
 
-  static async open(launchURL: string, signal?: AbortSignal): Promise<DeepSeekRemoteClient> {
+  static async open(launchURL: string, signal?: AbortSignal, target?: ExecutionTarget): Promise<DeepSeekRemoteClient> {
     const url = validateLaunchURL(launchURL);
+    if (target?.method === 'wsl') await waitForWSLLoopback(url, signal);
     const response = await requestHTTP(url, 'GET', {}, undefined, signal);
     const cookies = response.headers['set-cookie'];
     if (!cookies?.length || (response.status !== 200 && (response.status < 300 || response.status >= 400))) {
