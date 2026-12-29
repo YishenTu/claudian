@@ -12,7 +12,7 @@ Keep it current as the user clarifies their intent: the project's goal, expected
 
 Record decisions with their reasons; mark superseded ones rather than deleting them. Keep a State section on progress toward the goal: what is done and verified, what remains, and any blockers. Keep a Dead ends section listing failed approaches and why. Update it when something durable changes: a requirement, a decision, a milestone, a dead end, or a handoff. Leave it alone on turns that change none of these.`;
 
-const EXPERIMENTAL_CHAT_MEMORY = 'Read it for shared context. Record decisions, constraints and knowledge that apply beyond this chat. Keep task progress, open work and dead ends in the shared `Task.md` for this chat. Organize the notes as needed. Link them when useful and avoid duplicating details.';
+const EXPERIMENTAL_CHAT_MEMORY = 'Read and maintain it as the main record for project-wide goals, decisions, constraints, progress and open questions. Use `Task.md` only for work specific to this chat. If an update belongs in both notes, record it once in project memory. Link to that entry from `Task.md` when useful.';
 
 /** Experimental Chat tracks its own progress while sharing the project's instructions and memory. */
 export function renderProjectMemberInstructions(record: ProjectPromptRecord, mode: 'chat' | 'experimental-chat' = 'chat'): string {

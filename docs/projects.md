@@ -31,7 +31,7 @@ In ordinary project chats, agents are told to:
 
 You can start an experimental chat in a project or move it into one later. The orchestrator and its workers share the project's instructions and memory. They also share one `Task.md` in their own task folder for ongoing work.
 
-Use project memory for decisions and constraints that matter to other chats. Keep progress, open work and dead ends in `Task.md`. Agents can link the notes when useful. Two experimental chats in the same project can use different task folders.
+Project memory tracks goals, decisions, constraints, progress and open questions for the whole project. Each experimental chat uses its own `Task.md` for work specific to that chat. If an update matters to both, agents record it once in project memory and link to that entry from `Task.md` when useful.
 
 A registered task folder reserves its `Task.md` path, even before the note exists. A project can keep its memory in the same folder under a different name, such as `Memory.md`. This also applies to archived projects and chats. If a project and a chat try to claim the same path at once, the first successful change keeps it.
 

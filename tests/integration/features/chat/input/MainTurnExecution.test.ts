@@ -309,7 +309,10 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('## Project');
       expect(prompt).toContain(record.instructions);
       expect(prompt).toContain(record.memoryPath);
-      expect(prompt).toContain('beyond this chat');
+      expect(prompt).toMatch(/main record for project-wide .*progress/);
+      expect(prompt).toContain('Use `Task.md` only for work specific to this chat');
+      expect(prompt).toContain('record it once in project memory');
+      expect(prompt).toContain('Link to that entry from `Task.md` when useful');
       expect(prompt).not.toContain('Keep a State section on progress toward the goal');
       expect(prompt).not.toContain('widgets');
 
@@ -325,6 +328,7 @@ describe('MainTurnExecution', () => {
       expect(standalone).toContain('## Orchestrator');
       expect(standalone).toContain('Task.md');
       expect(standalone).not.toContain('## Project');
+      expect(standalone).not.toContain('record it once in project memory');
       expect(standalone).not.toContain('Revised memory.md');
     });
 
@@ -346,6 +350,7 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'after deletion' });
       const prompts = [0, 1, 2].map(index => systemInstructions(fixture, index).instructions);
       expect(prompts[0]).not.toContain('## Experimental Chat');
+      expect(prompts[0]).not.toContain('Task.md');
       expect(prompts[0]).toMatch(/Custom voice\.[\s\S]*Write clearly\.[\s\S]*Ship the beta\./);
       expect(prompts[1]).toContain('Check spelling.');
       expect(prompts[1]).not.toContain('Write clearly.');
