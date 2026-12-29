@@ -63,6 +63,8 @@ async function createView({ isWide = true, projects = [projectRecord({ id: 'rese
     },
     getActiveTab: () => null,
     isWide: () => isWide,
+    isSidebarShown: () => isWide,
+    onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew,
     notifyOtherViews: vi.fn(),

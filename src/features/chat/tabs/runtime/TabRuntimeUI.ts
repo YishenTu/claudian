@@ -280,7 +280,7 @@ function buildInputToolbar(
           const providerId = core.providerId;
           new ProfileEditor(plugin, providerId && snapshot.model ? profileSetupFromChat(providerId, snapshot) : undefined).open();
         },
-        manage: () => plugin.openProfilesSettings(),
+        manage: () => plugin.openSettings('profiles'),
       };
     },
     getUIConfig: () => {

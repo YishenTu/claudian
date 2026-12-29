@@ -83,6 +83,8 @@ export async function createManager(
     closeActiveTab: () => { throw new Error('closeActiveTab is not modeled by the manager harness'); },
     canReopenClosedTab: () => { throw new Error('canReopenClosedTab is not modeled by the manager harness'); },
     reopenClosedTab: () => { throw new Error('reopenClosedTab is not modeled by the manager harness'); },
+    canToggleSessionSidebar: () => { throw new Error('canToggleSessionSidebar is not modeled by the manager harness'); },
+    toggleSessionSidebar: () => { throw new Error('toggleSessionSidebar is not modeled by the manager harness'); },
     notifyConversationListChanged: () => undefined, notifySessionStatusChanged: () => undefined, refreshModelSelector: () => undefined,
     refreshDualPaneLayout: () => undefined,
     updateHiddenCommands: () => undefined,

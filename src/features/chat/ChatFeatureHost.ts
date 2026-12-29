@@ -82,6 +82,10 @@ export interface ChatViewHost extends ChatViewRefreshHost, TabManagerViewHost {
   reopenClosedTab(): void;
   /** Starts inline renaming of the active tab's badge; false when no badge is shown for it. */
   renameActiveTab(): boolean;
+  /** Whether the layout has a session sidebar to hide or pin. */
+  canToggleSessionSidebar(): boolean;
+  /** Hides the wide layout's session sidebar, or pins it again. */
+  toggleSessionSidebar(): void;
 }
 
 /** Session attachment and lookup; retirement and shutdown stay with the pool's main-owned callers. */
@@ -113,7 +117,8 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
 
   readonly executionPersistence: ChatExecutionPersistence;
   readonly profiles: Profiles;
-  openProfilesSettings(): void;
+  /** Opens Claudian's settings on `tab`, or on the tab last shown. */
+  openSettings(tab?: 'profiles'): void;
   /** Resolve a conversation's raw `projectId` through `projects.get`; null means no project. */
   readonly projects: ChatProjects;
   readonly scheduledPrompts: ScheduledPrompts;

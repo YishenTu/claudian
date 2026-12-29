@@ -97,6 +97,21 @@ export function bindMenuToggle(button: HTMLElement, show: (event?: MouseEvent) =
   });
 }
 
+/** Adds a button to the sidebar footer; `setFooterButton` gives it an icon and name. */
+export function createFooterButton(footerEl: HTMLElement, cls: string): HTMLElement {
+  return footerEl.createEl('button', {
+    cls: `claudian-session-sidebar-footer-btn ${cls}`,
+    attr: { type: 'button' },
+  });
+}
+
+/** Shows a sidebar footer button's icon. Text names it without the tooltip Obsidian shows for an aria-label. */
+export function setFooterButton(button: HTMLElement, icon: string, name: string): void {
+  button.empty();
+  setIcon(button, icon);
+  button.createSpan({ text: name });
+}
+
 /** Shows or hides a New control while keeping it out of the accessibility tree when hidden. */
 export function setControlAvailability(button: HTMLElement | null, isAvailable: boolean): void {
   if (!button) return;

@@ -1,10 +1,12 @@
 /** @vitest-environment jsdom */
 import { axe } from '@test/helpers/accessibility';
 import { deferred } from '@test/helpers/async';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import type { SessionStatusKind } from '@/features/chat/state/sessionStatus';
 import { DualPaneLayout, type DualPaneLayoutSettings } from '@/features/chat/view/DualPaneLayout';
 import { setLocale, t } from '@/i18n/i18n';
 
@@ -19,6 +21,8 @@ function createLayoutHarness(options: {
   vi.spyOn(containerEl.style, 'setProperty');
   const resizerEl = document.createElement('div');
   const sidebarEl = document.body.createDiv();
+  const edgeEl = document.createElement('button');
+  const toggleEl = sidebarEl.createEl('button');
   sidebarEl.getBoundingClientRect = vi.fn().mockReturnValue(new DOMRect(0, 0, 240, 0));
   const calls: string[] = [];
   const hooks = {
@@ -31,18 +35,23 @@ function createLayoutHarness(options: {
       calls.push('discard');
       return options.releaseViewerSlot?.();
     }),
+    onSidebarHiddenChanged: vi.fn(),
+    isSidebarDragging: vi.fn(() => false),
+    getHiddenStatus: vi.fn((): SessionStatusKind | null => null),
   };
   const layout = new DualPaneLayout(hooks);
   onTestFinished(() => layout.dispose());
   return {
     calls,
     containerEl,
+    edgeEl,
     hooks,
     layout,
     resizerEl,
     setWidth: (next: number) => { width = next; },
     sidebarEl,
-    initialize: () => layout.initialize({ containerEl, resizerEl, sidebarEl }),
+    toggleEl,
+    initialize: () => layout.initialize({ containerEl, resizerEl, sidebarEl, edgeEl, toggleEl }),
   };
 }
 
@@ -362,6 +371,254 @@ describe('DualPaneLayout', () => {
 
     expect(preventDefault).not.toHaveBeenCalled();
     expect(harness.containerEl.style.setProperty).not.toHaveBeenCalled();
+  });
+});
+
+describe('hidden session sidebar', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function createHiddenHarness(settings: DualPaneLayoutSettings = {}) {
+    const harness = createLayoutHarness({ settings, width: 900 });
+    const { containerEl, edgeEl, layout, resizerEl, sidebarEl } = harness;
+    document.body.append(containerEl);
+    const chatInput = containerEl.createEl('input', { attr: { 'aria-label': 'Message' } });
+    containerEl.append(resizerEl, edgeEl, sidebarEl);
+    const newControl = document.createElement('button');
+    newControl.textContent = 'New';
+    sidebarEl.prepend(newControl);
+    edgeEl.getBoundingClientRect = () => (
+      settings.dualPaneSide === 'left' ? new DOMRect(0, 0, 12, 600) : new DOMRect(888, 0, 12, 600)
+    );
+    harness.initialize();
+    layout.setSidebarHidden(true);
+    // The pointer that hid the sidebar moves on to the chat.
+    fireEvent(document, new MouseEvent('pointermove', { clientX: 450 }));
+    const button = (name: string) => within(containerEl).getByRole('button', { name });
+    return { ...harness, button, chatInput, newControl };
+  }
+
+  it('hides and pins from one button without leaving the wide layout, at the width it had', () => {
+    const harness = createHiddenHarness();
+    const { button, hooks, layout, resizerEl } = harness;
+    layout.setSidebarHidden(false);
+    fireEvent.keyDown(resizerEl, { key: 'ArrowLeft' });
+
+    fireEvent.click(button('Hide sidebar'));
+    expect(layout.isWide).toBe(true);
+    expect(layout.isSidebarShown).toBe(false);
+    expect(hooks.onSidebarHiddenChanged).toHaveBeenLastCalledWith(true);
+    expect(hooks.releaseViewerSlot).not.toHaveBeenCalled();
+
+    // The hidden sidebar takes its button with it, so the way back is through the edge.
+    fireEvent.click(button('Show sessions'));
+    expect(button('Show sessions').getAttribute('aria-expanded')).toBe('true');
+    hooks.renderSidebar.mockClear();
+    fireEvent.click(button('Pin sidebar'));
+    expect(button('Show sessions').getAttribute('aria-expanded')).toBe('false');
+    expect(layout.isSidebarShown).toBe(true);
+    expect(hooks.renderSidebar).toHaveBeenCalledOnce();
+    expect(hooks.onSidebarHiddenChanged).toHaveBeenLastCalledWith(false);
+    expect(resizerEl.getAttribute('aria-valuenow')).toBe('256');
+  });
+
+  it.each([false, true])('returns to the chosen width once it fits again after a narrower view (hidden: %s)', hidden => {
+    const harness = createHiddenHarness();
+    const { layout, resizerEl } = harness;
+    layout.setSidebarHidden(false);
+    for (let step = 0; step < 10; step += 1) fireEvent.keyDown(resizerEl, { key: 'ArrowLeft' });
+    expect(resizerEl.getAttribute('aria-valuenow')).toBe('400');
+    layout.setSidebarHidden(hidden);
+
+    harness.setWidth(640);
+    layout.refresh();
+    expect(resizerEl.getAttribute('aria-valuenow')).toBe('315');
+    harness.setWidth(900);
+    layout.refresh();
+    layout.setSidebarHidden(false);
+    expect(resizerEl.getAttribute('aria-valuenow')).toBe('400');
+  });
+
+  it('resizes from the width on screen, not a wider choice that does not fit', () => {
+    const harness = createHiddenHarness();
+    const { layout, resizerEl } = harness;
+    layout.setSidebarHidden(false);
+    for (let step = 0; step < 10; step += 1) fireEvent.keyDown(resizerEl, { key: 'ArrowLeft' });
+    harness.setWidth(640);
+    layout.refresh();
+
+    fireEvent.keyDown(resizerEl, { key: 'ArrowRight' });
+
+    expect(resizerEl.getAttribute('aria-valuenow')).toBe('299');
+  });
+
+  it('opens a restored hidden sidebar on the first hover, without saving it again', () => {
+    const harness = createLayoutHarness({ width: 900 });
+    harness.initialize();
+    harness.layout.restoreHiddenSidebar();
+
+    fireEvent.pointerEnter(harness.edgeEl);
+    vi.runAllTimers();
+
+    expect(harness.layout.isSidebarShown).toBe(true);
+    expect(harness.hooks.onSidebarHiddenChanged).not.toHaveBeenCalled();
+  });
+
+  it('stays closed after Escape while the pointer is still at the edge', () => {
+    const { edgeEl, layout } = createHiddenHarness();
+    fireEvent.pointerEnter(edgeEl);
+    vi.runAllTimers();
+    expect(layout.handleEscape()).toBe(true);
+
+    // The closing sidebar uncovers the edge under the pointer.
+    fireEvent.pointerEnter(edgeEl);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(false);
+
+    fireEvent(document, new MouseEvent('pointermove', { clientX: 450 }));
+    fireEvent.pointerEnter(edgeEl);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(true);
+  });
+
+  it('opens over the chat after the pointer rests on the edge and closes after it leaves', () => {
+    const { edgeEl, hooks, layout, sidebarEl } = createHiddenHarness();
+    hooks.renderSidebar.mockClear();
+
+    fireEvent.pointerEnter(edgeEl);
+    fireEvent.pointerLeave(edgeEl);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(false);
+
+    fireEvent.pointerEnter(edgeEl);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(true);
+    expect(hooks.renderSidebar).toHaveBeenCalledOnce();
+
+    fireEvent.pointerLeave(edgeEl);
+    fireEvent.pointerEnter(sidebarEl);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(true);
+
+    fireEvent.pointerLeave(sidebarEl);
+    expect(layout.isSidebarShown).toBe(true);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(false);
+  });
+
+  it('ignores the edge while a mouse button is held, as when selecting text or resizing panes', () => {
+    const { edgeEl, layout } = createHiddenHarness();
+
+    fireEvent(edgeEl, new MouseEvent('pointerenter', { buttons: 1 }));
+    vi.runAllTimers();
+
+    expect(layout.isSidebarShown).toBe(false);
+  });
+
+  it.each([['left', 40, 80], ['right', 860, 820]] as const)('needs the pointer to move away from the %s edge after hiding', (dualPaneSide, near, away) => {
+    const { edgeEl, layout } = createHiddenHarness({ dualPaneSide });
+    layout.setSidebarHidden(false);
+    layout.setSidebarHidden(true);
+
+    fireEvent(document, new MouseEvent('pointermove', { clientX: near }));
+    fireEvent.pointerEnter(edgeEl);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(false);
+
+    fireEvent(document, new MouseEvent('pointermove', { clientX: away }));
+    fireEvent.pointerEnter(edgeEl);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(true);
+  });
+
+  it('stays open while a menu or drag is in progress, then closes', () => {
+    const { edgeEl, hooks, layout, sidebarEl } = createHiddenHarness();
+    fireEvent.pointerEnter(edgeEl);
+    vi.runAllTimers();
+    const menu = document.body.createDiv({ cls: 'menu' });
+    fireEvent.pointerLeave(sidebarEl);
+    fireEvent.pointerDown(menu);
+    vi.advanceTimersByTime(2_000);
+    expect(layout.isSidebarShown).toBe(true);
+
+    menu.remove();
+    hooks.isSidebarDragging.mockReturnValue(true);
+    vi.advanceTimersByTime(2_000);
+    expect(layout.isSidebarShown).toBe(true);
+
+    hooks.isSidebarDragging.mockReturnValue(false);
+    vi.runAllTimers();
+    expect(layout.isSidebarShown).toBe(false);
+  });
+
+  it('opens from the keyboard into the sidebar and returns focus on Escape', async () => {
+    const { button, layout, newControl, sidebarEl } = createHiddenHarness();
+    const edge = button('Show sessions');
+    expect(edge.getAttribute('aria-expanded')).toBe('false');
+    expect(layout.handleEscape()).toBe(false);
+
+    edge.focus();
+    fireEvent.click(edge);
+    expect(layout.isSidebarShown).toBe(true);
+    expect(edge.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(newControl);
+    vi.useRealTimers();
+    expect(await axe(edge)).toHaveNoViolations();
+    expect(await axe(sidebarEl)).toHaveNoViolations();
+
+    expect(layout.handleEscape()).toBe(true);
+    expect(layout.isSidebarShown).toBe(false);
+    expect(document.activeElement).toBe(edge);
+  });
+
+  it('closes when the user presses in the chat, without waiting', () => {
+    const { button, chatInput, layout } = createHiddenHarness();
+    fireEvent.click(button('Show sessions'));
+
+    fireEvent.pointerDown(chatInput);
+
+    expect(layout.isSidebarShown).toBe(false);
+  });
+
+  it('follows the view into another window', () => {
+    const { button, containerEl, layout } = createHiddenHarness();
+    fireEvent.click(button('Show sessions'));
+    const frame = document.body.createEl('iframe');
+    const popout = frame.contentDocument!;
+    popout.body.append(containerEl);
+    startNodeInsertAnimations(containerEl);
+
+    fireEvent.pointerDown(document.body);
+    expect(layout.isSidebarShown).toBe(true);
+    fireEvent.pointerDown(popout.body);
+    expect(layout.isSidebarShown).toBe(false);
+  });
+
+  it('stays hidden across a narrow layout and drops the popup on the way', async () => {
+    const harness = createHiddenHarness();
+    const { button, layout } = harness;
+    fireEvent.click(button('Show sessions'));
+
+    harness.setWidth(400);
+    layout.refresh();
+    await vi.waitFor(() => expect(layout.isWide).toBe(false));
+    harness.setWidth(900);
+    layout.refresh();
+
+    expect(layout.isWide).toBe(true);
+    expect(layout.isSidebarHidden).toBe(true);
+    expect(layout.isSidebarShown).toBe(false);
+  });
+
+  it('names the status of the sessions it hides', () => {
+    const { button, hooks, layout } = createHiddenHarness();
+    hooks.getHiddenStatus.mockReturnValue('action-required');
+    layout.refreshHiddenStatus();
+    expect(button('Show sessions, needs your input')).toBeDefined();
+
+    hooks.getHiddenStatus.mockReturnValue(null);
+    layout.refreshHiddenStatus();
+    expect(button('Show sessions')).toBeDefined();
   });
 });
 

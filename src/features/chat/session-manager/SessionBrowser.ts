@@ -176,7 +176,7 @@ function isNewTabModifierClick(event: MouseEvent): boolean {
 export class SessionBrowser {
   private readonly metadataPopover = new SessionMetadataPopover(
     id => this.deps.plugin.profiles.get(id)?.name,
-    () => this.drag.isDragging || this.projectSorter.isDragging,
+    () => this.isDragging,
   );
   private readonly selection = new SessionMultiSelection();
   private readonly inlineRename = new SessionInlineRename();
@@ -205,6 +205,11 @@ export class SessionBrowser {
       onChanged: () => deps.onListChanged(),
     });
     this.actions = new SessionActions({ plugin: deps.plugin, selection: this.selection });
+  }
+
+  /** A session or project from the list is being dragged. */
+  get isDragging(): boolean {
+    return this.drag.isDragging || this.projectSorter.isDragging;
   }
 
   dispose(): void {

@@ -4,6 +4,7 @@ import { HistoryDropdown } from '@/features/chat/session-manager/HistoryDropdown
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionSidebar } from '@/features/chat/session-manager/SessionSidebar';
 import type { SessionListView, SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
+import { mostUrgentStatus, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import {
   cancelScheduledAnimationFrame,
@@ -11,18 +12,22 @@ import {
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
 
-export { setControlAvailability } from '@/features/chat/session-manager/sessionControls';
+export { createFooterButton, setControlAvailability } from '@/features/chat/session-manager/sessionControls';
 
 export interface SessionManagerSurfaceDeps {
   plugin: ChatFeatureHost;
   navigation: SessionSurfaceNavigation;
   getActiveTab(): ChatTab | null;
   isWide(): boolean;
+  /** Whether the wide column is on screen; the user can hide it. */
+  isSidebarShown(): boolean;
   /** Whether another tab fits; null while the view has no tabs. */
   canCreateTab(): boolean | null;
   requestNew(): void;
   /** Session presentation settings changed; other views must re-render their lists. */
   notifyOtherViews(): void;
+  /** Sessions or their status changed and the showing list is up to date. */
+  onRefreshed(): void;
 }
 
 /**
@@ -76,7 +81,7 @@ export class SessionManagerSurface {
       shared,
       // While zen borrows the menu, the wide sidebar sits collapsed behind it. It stays unrendered, so the menu
       // keeps the shared list state, such as multi-selection, and catches up on return.
-      isShown: () => deps.isWide() && !this.dropdown.isLent,
+      isShown: () => deps.isSidebarShown() && !this.dropdown.isLent,
       canCreateTab: () => deps.canCreateTab(),
       requestNew: () => deps.requestNew(),
       notifyOtherViews: () => deps.notifyOtherViews(),
@@ -88,10 +93,25 @@ export class SessionManagerSurface {
     return this.sidebar.isComposing || this.dropdown.isComposing;
   }
 
-  /** Builds the dual-pane sidebar surface inside `sidebarEl`. */
-  mountSidebar(sidebarEl: HTMLElement): void {
+  /** A session or project from either list is being dragged. */
+  get isDragging(): boolean {
+    return this.browser.isDragging;
+  }
+
+  /** The most urgent state awaiting the user among the sessions not on show; running ones need nothing yet. */
+  get hiddenStatus(): SessionStatusKind | null {
+    const { plugin } = this.deps;
+    const currentId = this.deps.getActiveTab()?.conversationId;
+    const statusOf = (id: string) => sessionStatusKind(false, plugin.sessionRuntimes.get(id)?.statusAttention);
+    return mostUrgentStatus(plugin.findConversations(({ id, isArchived }) => (
+      !isArchived && id !== currentId && statusOf(id) !== null
+    )).map(({ id }) => statusOf(id)));
+  }
+
+  /** Builds the dual-pane sidebar inside `sidebarEl`; returns its footer. */
+  mountSidebar(sidebarEl: HTMLElement): HTMLElement {
     this.mounted ??= { el: sidebarEl };
-    this.sidebar.mount(sidebarEl);
+    return this.sidebar.mount(sidebarEl);
   }
 
   /** Builds the single-pane history button and its drop-up menu inside `parentEl`. */
@@ -145,7 +165,7 @@ export class SessionManagerSurface {
     this.dropdown.close();
   }
 
-  /** Leaving the wide layout ends sidebar search and rendering. */
+  /** Leaving the wide layout or hiding its sidebar ends sidebar search and rendering. */
   leaveWide(): void {
     this.sidebar.leave();
   }
@@ -211,6 +231,7 @@ export class SessionManagerSurface {
       delete mounted.refreshFrame;
       this.dropdown.refresh();
       this.sidebar.refresh();
+      this.deps.onRefreshed();
     }, ownerWindow);
     // Without a window the refresh has already run.
     if (!refreshed) mounted.refreshFrame = frame;

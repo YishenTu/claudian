@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "会话",
+      "archive": "归档",
       "empty": "暂无对话",
       "noMatch": "没有匹配的会话",
       "resume": "继续对话",
@@ -860,12 +861,17 @@
       "switchFailed": "无法切换标签页",
       "closeFailed": "无法关闭标签页",
       "resize": "调整会话面板大小",
+      "hideSidebar": "隐藏侧边栏",
+      "pinSidebar": "固定侧边栏",
+      "showSidebar": "显示会话",
+      "openSettings": "Claudian 设置",
       "previewCloseFailed": "无法关闭临时会话预览",
       "commandNew": "新建",
       "commandReplace": "替换当前对话",
       "commandClose": "关闭当前标签页",
       "commandRename": "重命名当前标签页",
-      "commandReopen": "重新打开已关闭的标签页"
+      "commandReopen": "重新打开已关闭的标签页",
+      "commandToggleSidebar": "切换会话侧边栏"
     },
     "projects": {
       "header": "项目",

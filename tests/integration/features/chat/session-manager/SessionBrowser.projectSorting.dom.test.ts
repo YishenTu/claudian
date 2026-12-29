@@ -99,6 +99,8 @@ async function setup(options: {
     },
     getActiveTab: () => null,
     isWide: () => true,
+    isSidebarShown: () => true,
+    onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew: vi.fn(),
     notifyOtherViews: vi.fn(),
