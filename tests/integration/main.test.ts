@@ -673,7 +673,7 @@ describe('ClaudianPlugin', () => {
 
       expect(fixture.host.getConversationMetadata(restoredMetadata.id)?.title)
         .toBe(restoredMetadata.title);
-      expect(loadSourceSpy).toHaveBeenCalledWith(restoredMetadata.id);
+      expect(loadSourceSpy.mock.calls.map(([id]) => id)).toContain(restoredMetadata.id);
       loadSourceSpy.mockRestore();
     });
 
@@ -1061,7 +1061,7 @@ describe('ClaudianPlugin', () => {
 
       await fixture.plugin['sessionMetadata'].ensureAllLoaded();
 
-      expect(loadSpy).toHaveBeenCalledWith(tombstonedMetadata.id);
+      expect(loadSpy.mock.calls.map(([id]) => id)).toContain(tombstonedMetadata.id);
       expect(fixture.host.getConversationMetadata(tombstonedMetadata.id)).toBeNull();
 
       scanSpy.mockRestore();

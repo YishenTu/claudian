@@ -138,7 +138,7 @@ type BindingCheck = PendingBindingCheck | { phase: 'reconciled'; generation: num
 export class ConversationRepository {
   private conversations: ConversationRecord[] = [];
   // Only a confirmed absence can dissolve a worker's membership. An unread owner is pending from first publication.
-  private readonly recordsById = new Map<string, ConversationRecord | 'absent' | 'unreadable'>();
+  private readonly recordsById = new Map<string, ConversationRecord | 'absent'>();
   /**
    * Reconcile checks (model recovery for the current binding) by conversation, each valid only under the record
    * generation it was made in, so a binding change invalidates it. `checking` is in flight and history loads wait for
@@ -286,7 +286,7 @@ export class ConversationRepository {
           scanned.set(id, { snapshot: this.#metadataSnapshot(record, 'stored'), source, provisional: provisional.has(id) });
         }
       },
-      finalize: async (checked: readonly SessionMetadataRevalidation[], complete = true) => {
+      finalize: async (checked: readonly SessionMetadataRevalidation[], canInferAbsence = true) => {
         const records: SessionMetadataReadResult[] = [];
         let changed = false;
         for (const result of checked) {
@@ -305,14 +305,14 @@ export class ConversationRepository {
           const { messages: _messages, ...metadata } = record;
           if (!equalPlainData(metadata, shell.snapshot)) continue;
           this.discardUnresolvedMetadataShells([shell.snapshot]);
-          if (result.status === 'unreadable' || result.status === 'absent') this.recordMissingMetadata(id, result.status);
+          if (result.status === 'absent') this.recordAbsentMetadata(id);
           changed = true;
         }
         const added = await this.adoptStoredMetadata(records);
-        if (complete) {
+        if (canInferAbsence) {
           // Include workers withheld from the incremental batches for model normalization.
           for (const { orchestratorId } of this.conversations) {
-            if (orchestratorId) this.recordMissingMetadata(orchestratorId, 'absent');
+            if (orchestratorId) this.recordAbsentMetadata(orchestratorId);
           }
         }
         let count = added;
@@ -1188,14 +1188,14 @@ export class ConversationRepository {
     const missing = new Set<string>();
     for (const id of ids) {
       const ownerId = this.#getRecord(id)?.orchestratorId;
-      if (ownerId && !this.#getRecord(ownerId) && !this.deletedConversations.has(ownerId)) missing.add(ownerId);
+      if (ownerId && !this.recordsById.has(ownerId) && !this.deletedConversations.has(ownerId)) missing.add(ownerId);
     }
     return [...missing];
   }
 
-  recordMissingMetadata(id: string, status: 'absent' | 'unreadable'): void {
+  recordAbsentMetadata(id: string): void {
     if (this.#getRecord(id) || this.deletedConversations.has(id)) return;
-    this.recordsById.set(id, status);
+    this.recordsById.set(id, 'absent');
   }
 
   #membership(record: ConversationRecord): Membership {
@@ -1208,7 +1208,7 @@ export class ConversationRepository {
     }
     const owner = this.recordsById.get(id);
     if (deletion || owner === 'absent') return { phase: 'ordinary' };
-    if (!owner || owner === 'unreadable') return { phase: 'pending' };
+    if (!owner) return { phase: 'pending' };
     return owner.chatRole === 'orchestrator' ? { phase: 'member', role: 'worker', owner } : { phase: 'ordinary' };
   }
 
