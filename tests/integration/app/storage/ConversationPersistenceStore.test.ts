@@ -1086,6 +1086,6 @@ test.each([null, 42, {}, [], undefined])('leaves a malformed title record untouc
   })));
   const sections = organizeSessionList(repository.list(), { organization: 'list', sort: 'last-updated', language: 'en' });
   expect(sections[0].conversations.map(record => record.id)).toEqual([metadata.id]);
-  expect(scan).toMatchObject({ complete: true, invalidMetadataCount: 1 });
+  expect(scan).toMatchObject({ complete: true, invalidMetadataIds: [invalid.id] });
   expect(await adapter.read(invalidPath)).toBe(before);
 });

@@ -15,9 +15,11 @@ export interface SessionMetadataLoaderOptions {
 }
 
 type MetadataScan =
-  | { phase: 'pending' | 'incomplete' | 'complete' }
+  | { phase: 'pending' | 'incomplete' }
   | { phase: 'scheduled'; timer: number }
-  | { phase: 'loading' | 'compacting'; promise: Promise<void> };
+  | { phase: 'loading'; promise: Promise<void> }
+  | { phase: 'compacting'; promise: Promise<void>; invalidIds: readonly string[] }
+  | { phase: 'complete'; invalidIds: readonly string[] };
 
 /**
  * Loads session metadata for the conversation repository: the deferred
@@ -83,25 +85,26 @@ export class SessionMetadataLoader {
     StartupProfiler.recordCount('session-metadata-count', scan.records.length);
     StartupProfiler.recordCount(
       'invalid-session-metadata-count',
-      scan.invalidMetadataCount,
+      scan.invalidMetadataIds.length,
     );
     const checked = await this.options.sessions.revalidate(scan.records);
     if (this.isStopped()) return;
     let complete = scan.complete && !checked.some(result => result.status === 'unreadable');
-    // A malformed file is skipped by the scan. Only an unresolved owner makes that relevant to membership.
-    const canInferAbsence = complete && scan.invalidMetadataCount === 0;
-    const { added, changed } = await publication.finalize(checked, canInferAbsence);
+    // Skipped files can include an owner. Resolve missing owners before inferring that their workers are ordinary.
+    const canInferAbsence = complete && scan.invalidMetadataIds.length === 0;
+    const finalized = await publication.finalize(checked, canInferAbsence);
+    let changed = finalized.changed;
     if (this.isStopped()) return;
     if (!canInferAbsence) {
       const ids = scan.records.map(record => record.metadata.id);
       const owners = conversations.missingOrchestrators(ids);
       if (owners.length) {
-        await this.loadMissing(owners);
+        if (await this.loadMissing(owners)) changed = true;
         if (this.isStopped()) return;
         if (conversations.missingOrchestrators(ids).length) complete = false;
       }
     }
-    StartupProfiler.recordCount('background-session-metadata-count', added);
+    StartupProfiler.recordCount('background-session-metadata-count', finalized.added);
     const recoveredModels = await conversations
       .recoverMissingSelectedModels();
     StartupProfiler.recordCount(
@@ -123,20 +126,26 @@ export class SessionMetadataLoader {
       }).catch(() => {
         StartupProfiler.increment('session-metadata-background-failures');
       }).finally(() => {
-        this.scan = { phase: 'complete' };
+        this.scan = { phase: 'complete', invalidIds: scan.invalidMetadataIds };
       });
-      this.scan = { phase: 'compacting', promise: compaction };
+      this.scan = { phase: 'compacting', promise: compaction, invalidIds: scan.invalidMetadataIds };
       if (!this.isStopped()) this.options.onAllMetadataLoaded?.();
     }
   }
 
-  /** Loads complete membership before operations that target an entire project. */
-  async ensureAllLoaded(): Promise<void> {
-    if (this.hasLoadedAll) return;
-    await this.startRemainingLoad();
-    if (!this.hasLoadedAll || this.isStopped()) {
+  async ensureAllLoaded(scope: 'sessions' | 'participants' = 'sessions'): Promise<void> {
+    if (!this.hasLoadedAll) await this.startRemainingLoad();
+    const scan = this.scan;
+    if (this.isStopped() || (scan.phase !== 'compacting' && scan.phase !== 'complete')) {
       throw new Error('Session metadata could not be fully loaded');
     }
+    // A malformed file must not disable ordinary session management, but it may still be a worker.
+    if (scope !== 'participants' || !scan.invalidIds.length) return;
+    const pending = (id: string) => !this.options.conversations.hasResolvedMetadata(id);
+    const unresolved = scan.invalidIds.filter(pending);
+    if (!unresolved.length) return;
+    await this.ensureLoaded(unresolved);
+    if (this.isStopped() || unresolved.some(pending)) throw new Error('Participant metadata could not be fully loaded');
   }
 
   async ensureLoaded(conversationIds: readonly string[]): Promise<void> {
@@ -153,24 +162,29 @@ export class SessionMetadataLoader {
   private async loadConversations(conversationIds: readonly string[]): Promise<void> {
     const { conversations } = this.options;
     const missing = new Set(conversationIds.filter(id => !conversations.getSummary(id)));
-    if (missing.size) await this.loadMissing([...missing]);
+    const changed = missing.size > 0 && await this.loadMissing([...missing]);
     if (this.isStopped()) return;
     // Loading a worker alone needs only its orchestrator, never the whole chain of parents.
     const owners = conversations.missingOrchestrators(conversationIds).filter(id => !missing.has(id));
     // A failed owner migration leaves that worker pending. Other tabs and mailbox recipients can still resume.
-    await Promise.allSettled(owners.map(id => this.loadMissing([id])));
+    const recovered = await Promise.allSettled(owners.map(id => this.loadMissing([id])));
+    if (!this.isStopped() && (changed || recovered.some(result => result.status === 'fulfilled' && result.value))) {
+      this.options.onConversationListChanged();
+    }
   }
 
-  private async loadMissing(ids: readonly string[]): Promise<void> {
+  private async loadMissing(ids: readonly string[]): Promise<boolean> {
     const results = await Promise.allSettled(ids.map(id => this.options.sessions.load(id, { rejectInvalid: true })));
-    if (this.isStopped()) return;
+    if (this.isStopped()) return false;
+    let changed = false;
     const records: SessionMetadataReadResult[] = [];
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') continue;
       if (result.value) records.push(result.value);
-      else this.options.conversations.recordAbsentMetadata(ids[index]);
+      else if (this.options.conversations.recordAbsentMetadata(ids[index])) changed = true;
     }
-    if (records.length) await this.options.conversations.adoptStoredMetadata(records);
+    const added = records.length ? await this.options.conversations.adoptStoredMetadata(records) : 0;
+    return changed || added > 0;
   }
 
   private startRemainingLoad(): Promise<void> {
