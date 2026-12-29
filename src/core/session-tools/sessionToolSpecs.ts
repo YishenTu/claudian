@@ -11,7 +11,7 @@ import {
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
-import type { CollaborationRole } from '@/core/types';
+import type { CollaborationParticipant, CollaborationRole } from '@/core/types';
 
 export type SessionToolSessionStatus = 'idle' | 'running' | 'awaiting-user';
 
@@ -180,16 +180,6 @@ export type SessionToolContextArgs =
   | { readonly action: 'set_folder'; readonly path: string }
   | { readonly action: 'rename'; readonly title: string };
 
-export interface SessionToolParticipant {
-  readonly sessionId: string;
-  readonly title: string;
-  readonly role: CollaborationRole;
-  readonly provider: string;
-  readonly parentSessionId?: string;
-  readonly self?: true;
-  readonly archived?: true;
-}
-
 export type SessionToolContextResult =
   | {
     readonly sessionId: string;
@@ -199,7 +189,7 @@ export type SessionToolContextResult =
     readonly title: string;
     readonly folderPath: string | null;
   }
-  | { readonly participants: readonly SessionToolParticipant[] }
+  | { readonly participants: readonly CollaborationParticipant[]; readonly incomplete?: true }
   | { readonly folderPath: string | null; readonly files: readonly string[]; readonly backlinks: readonly string[] };
 
 export interface SessionToolReadSessionArgs {
@@ -459,7 +449,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       properties: {
         action: {
           type: 'string',
-          description: 'get returns your role, session and parent IDs, orchestratorId, collaboration title and folderPath. participants lists members and session IDs for messaging. artifacts lists files and backlink notes. Only the orchestrator may use set_folder or rename. Both return the updated context.',
+          description: 'get returns your role, session and parent IDs, orchestratorId, collaboration title and folderPath. participants lists members and session IDs for messaging. If incomplete is true, some members may be missing. Retry to refresh. artifacts lists files and backlink notes. Only the orchestrator may use set_folder or rename. Both return the updated context.',
         },
         path: { type: 'string', description: 'Required only for set_folder. Existing vault-relative task folder. This registers the folder without creating or moving files.' },
         title: { type: 'string', description: 'Required only for rename. New display name for the collaboration. User-chosen names are protected.' },

@@ -1,5 +1,5 @@
 import type { TitleGenerationService } from '@/core/providers/types';
-import { type ChatMessage, isCanonicalUserMessage } from '@/core/types';
+import { type ChatMessage, hasChosenTitle, isCanonicalUserMessage } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ConversationController, ConversationCreationOptions } from '@/features/chat/conversation/ConversationController';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
@@ -66,7 +66,7 @@ export class FirstTurnAdmission {
       },
       titleFirstTurn: async () => {
         if (state.messages.length !== 1 || !state.currentConversationId) return;
-        if (this.deps.host.getConversationSummary(state.currentConversationId)?.titleGenerationStatus === 'manual') return;
+        if (hasChosenTitle(this.deps.host.getConversationSummary(state.currentConversationId)?.titleGenerationStatus)) return;
         const firstUserMessage = state.messages.find(message => message.role === 'user');
         if (!firstUserMessage) return;
         await this.titles.titleFirstTurn(state.currentConversationId, firstUserMessage);

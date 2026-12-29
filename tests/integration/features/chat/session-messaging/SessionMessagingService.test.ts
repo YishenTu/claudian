@@ -19,8 +19,10 @@ import { waitFor } from '@testing-library/dom';
 import { App, Notice } from 'obsidian';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
+import { ConversationService } from '@/app/conversations/ConversationService';
 import { ProfileService } from '@/app/profiles/ProfileService';
 import { ProfileStore } from '@/app/profiles/ProfileStore';
+import { PinnedLinkedContentPathCoordinator } from '@/app/settings/PinnedLinkedContentPathCoordinator';
 import type { ConversationPersistence } from '@/app/storage/ConversationPersistenceStore';
 import { type ProviderExecutionRequest } from '@/core/execution';
 import { WEEKDAYS } from '@/core/messaging/RepeatRule';
@@ -34,7 +36,6 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
 import type { Profile } from '@/core/types/Profile';
-import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { createClaudianAPI, type OpenSessionOptions } from '@/features/chat/session-messaging/ClaudianAPI';
 import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -50,7 +51,7 @@ const isInteraction = (interactionId: string, pending: boolean) => (entry: Signa
 async function setup(options: {
   providerId?: string;
   syncedProfiles?: readonly Profile[];
-  projects?: ChatFeatureHost['projects'];
+  projects?: ReturnType<typeof createProjectsFake>;
   members?: Record<string, string>;
   onTurnEnded?: (id: string) => void;
 } = {}) {
@@ -117,6 +118,16 @@ async function setup(options: {
   const service = new SessionMessagingService({ getHost: () => host, getActiveConversationId: () => 'sender', refreshModelControls });
   onTestFinished(() => service.dispose());
   const fixture = await createFeatureHostFixture({ app, settings });
+  const conversations = new ConversationService({
+    repository, projects: options.projects,
+    sessionMetadata: {
+      ensureLoaded: async () => { repository.mergeMetadataConversations([...records.values()]); },
+      ensureAllLoaded: async () => undefined,
+    },
+    pinnedLinkedContentPaths: new PinnedLinkedContentPathCoordinator(fixture.coordinator),
+    nativeSessionArchives: { sync: async () => undefined },
+    onConversationListChanged: () => undefined,
+  });
   const host = await createChatFeatureHost({
     sessionRuntimes: pool, bindSessionTools: id => service.bindSessionTools(id),
     fixture,
@@ -136,8 +147,9 @@ async function setup(options: {
       return conversation && { ...conversation, messages: structuredClone(saved) };
     },
     getConversationList: () => repository.list(),
-    updateCollaboration: (id, patch) => repository.updateCollaboration(id, patch),
-    ensureConversationMetadataLoaded: async () => { repository.mergeMetadataConversations([...records.values()]); },
+    loadCollaborationParticipants: id => conversations.loadCollaborationParticipants(id),
+    updateCollaboration: (id, patch) => conversations.updateCollaboration(id, patch),
+    ensureConversationMetadataLoaded: ids => conversations.ensureConversationMetadataLoaded(ids),
     renameConversation: async () => undefined,
     updateConversation: async (id: string, patch: ConversationMutablePatch) => {
       saves.push(structuredClone(patch));
@@ -158,7 +170,7 @@ async function setup(options: {
   });
   settings = host.settings;
   const binding = service.bindSessionTools('sender');
-  return { host, pool, service, binding, records, repository, backend, saveMetadata, saves, record, refreshModelControls, settled, signals, nextSignal, views };
+  return { host, pool, service, conversations, binding, records, repository, backend, saveMetadata, saves, record, refreshModelControls, settled, signals, nextSignal, views };
 }
 const requestText = (request: ProviderExecutionRequest) => request.input.filter(block => block.type === 'text').map(block => block.text).join('');
 const signal = () => new AbortController().signal;
@@ -218,12 +230,62 @@ describe('project scope', () => {
     await expect(list('deleted')).rejects.toThrow('Unknown project "deleted". Available: empty, past');
   });
 
-  // Creation keeps the id only while the project is live (ConversationRepository project membership tests).
   it('starts a new session in the caller\'s project', async () => {
-    const h = (await setup({ members }));
-    await h.binding.port.create({ text: 'Take this over' }, signal());
-    expect(h.host.createConversation).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.projectId).toBe('project-1');
+    const project = projectRecord({ id: 'project-1' });
+    const h = await setup({ members, projects: createProjectsFake([project]) });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.conversations.createConversation(options));
+    const first = h.backend.nextRequest(() => true);
+    const { sessionId } = await h.binding.port.create({ text: 'Take this over' }, signal());
+    const prompt = (await first).configuration.systemInstructions.instructions;
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    expect(h.repository.getSummary(sessionId)?.projectId).toBe(project.id);
+    expect(prompt).toContain(project.instructions);
+    expect(prompt).not.toContain('## Collaboration mode');
+  });
+
+  it.each([
+    { caller: 'orchestrator', requested: 'old', expected: 'old', worker: false },
+    { caller: 'worker', requested: 'new', expected: 'new', worker: true },
+    { caller: 'orchestrator', requested: undefined, expected: 'new', worker: true },
+    { caller: 'ordinary', requested: undefined, expected: 'new', worker: false },
+  ])('resolves $caller delegation to $requested after an earlier project move commits', async ({ caller, requested, expected, worker }) => {
+    const projects = createProjectsFake([projectRecord({ id: 'old' }), projectRecord({ id: 'new' })]);
+    const h = await setup({ projects });
+    const { conversations } = h;
+    const root = await conversations.createConversation({
+      projectId: 'old', collaborationRole: caller === 'ordinary' ? undefined : 'orchestrator',
+    });
+    if (caller !== 'ordinary') await conversations.updateCollaboration(root.id, { taskFolderPath: 'Research' });
+    const sender = caller === 'worker' ? await conversations.createConversation({
+      collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    }) : root;
+    const binding = h.service.bindSessionTools(sender.id);
+    onTestFinished(() => binding.dispose());
+    const saving = deferred();
+    const release = deferred();
+    const enqueued = deferred();
+    h.saveMetadata.mockImplementationOnce(() => { saving.resolve(); return release.promise; });
+    vi.mocked(h.host.createConversation).mockImplementation(options => {
+      const result = conversations.createConversation(options);
+      enqueued.resolve();
+      return result;
+    });
+    const moving = conversations.setConversationsPlacement([root.id], { projectId: 'new' });
+    await saving.promise;
+    const first = h.backend.nextRequest(() => true);
+    const creating = binding.port.create({ text: 'Check the figures', projectId: requested }, signal());
+    await enqueued.promise;
+    release.resolve();
+    await moving;
+    const { sessionId } = await creating;
+    const prompt = (await first).configuration.systemInstructions.instructions;
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    expect(h.repository.getSummary(sessionId)?.projectId).toBe(expected);
+    expect(prompt).toContain(projects.get(expected)!.instructions);
+    expect(prompt.includes('## Worker')).toBe(worker);
+    expect(prompt.includes('Research/Task.md')).toBe(worker);
   });
 
   it('lists live projects on request, marking the caller\'s and omitting archived ones', async () => {
@@ -257,6 +319,23 @@ describe('project scope', () => {
     expect(h.repository.getSummary(sessionId)?.projectId).toBe(target.id);
     expect(prompt).toContain(target.instructions);
     expect(prompt).not.toContain('## Collaboration mode');
+  });
+
+  it('withholds delegation when the explicit project is archived during creation', async () => {
+    const target = projectRecord({ id: 'launch' });
+    const projects = createProjectsFake([target]);
+    const h = await setup({ projects });
+    const root = await h.repository.create({ collaborationRole: 'orchestrator' });
+    const binding = h.service.bindSessionTools(root.id);
+    onTestFinished(() => binding.dispose());
+    vi.mocked(h.host.createConversation).mockImplementation(options => {
+      projects.put({ ...target, isArchived: true });
+      return h.conversations.createConversation(options);
+    });
+    await expect(binding.port.create({ text: 'Use the project glossary', projectId: target.id }, signal()))
+      .rejects.toThrow(/project.*unavailable/i);
+    expect(h.backend.sessions).toHaveLength(0);
+    expect(h.host.storage.mailbox.recipientIds).toEqual([]);
   });
 
   it.each([
@@ -830,20 +909,36 @@ it('keeps mail queued while a worker cannot read its owner and retries once it r
   }
 });
 
-it('checks an unreadable owner before interpreting an explicit project as a handoff', async () => {
+async function setupPendingWorker() {
   const project = projectRecord({ id: 'launch' });
   const h = await setup({ projects: createProjectsFake([project]) });
-  vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
   const owner = { ...h.record('owner'), collaborationRole: 'orchestrator' as const, projectId: project.id };
   h.repository.replaceAll([{
     ...h.record('sender'), collaborationRole: 'worker', orchestratorId: owner.id,
     origin: { kind: 'session-tool', conversationId: owner.id },
   }]);
   h.repository.recordMissingMetadata(owner.id, 'unreadable');
+  return { h, project, recover: () => h.records.set(owner.id, owner) };
+}
+
+it('distinguishes a pending owner from an unassigned project in scoped destination lists', async () => {
+  const { h, project, recover } = await setupPendingWorker();
+  const scoped = () => h.binding.port.list({ ...listArgs(), project: true }, signal());
+  await expect(scoped()).rejects.toThrow(/orchestrator/i);
+  await expect(h.binding.port.list({ ...listArgs(), projectId: project.id }, signal())).resolves.toMatchObject({ sessions: [] });
+  recover();
+  await expect(scoped()).resolves.toMatchObject({
+    sessions: expect.arrayContaining([expect.objectContaining({ sessionId: 'sender' })]),
+  });
+});
+
+it('checks an unreadable owner before interpreting an explicit project as a handoff', async () => {
+  const { h, project, recover } = await setupPendingWorker();
+  vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
   const delegate = () => h.binding.port.create({ text: 'Review', projectId: project.id }, signal());
   await expect(delegate()).rejects.toThrow(/orchestrator/i);
   expect(h.host.createConversation).not.toHaveBeenCalled();
-  h.records.set(owner.id, owner);
+  recover();
   const next = h.backend.nextRequest(() => true);
   const { sessionId } = await delegate();
   const prompt = (await next).configuration.systemInstructions.instructions;
@@ -995,7 +1090,7 @@ it.each([false, true])('delegates from an orchestrator and a worker with shared 
     await h.pool.get(sessionId)!.turns.drain();
     binding.dispose();
     expect(h.repository.getMetadataSync(sessionId)).toMatchObject({
-      collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: caller },
+      collaboration: { phase: 'ready', role: 'worker' }, origin: { kind: 'session-tool', conversationId: caller },
     });
     const prompt = request.configuration.systemInstructions.instructions;
     prompts.push(prompt);
@@ -1091,7 +1186,7 @@ it.each(['tool', 'plugin'])('applies the profile in the first write and turn thr
     id: sessionId, selectedModel: setupOptions.model, selectedReasoning: 'low', selectedPermissionMode: 'yolo', profileId: profile.id,
   });
   expect(saved.origin).toEqual(route === 'tool' ? { kind: 'session-tool', conversationId: 'sender' } : undefined);
-  expect(saved).not.toHaveProperty('collaborationRole');
+  expect(saved).not.toHaveProperty('collaboration');
   const request = await first;
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
@@ -2374,6 +2469,22 @@ describe('messages sent at a set time', () => {
       expect(h.repository.getSummary('sender')?.projectId).toBe('project-2');
       await untilSent(h);
       expect(created(h)[0]?.projectId).toBe(expected);
+    });
+
+    it('requires a resolved owner only when a scheduled task inherits the worker’s project', async () => {
+      const { h, project, recover } = await setupPendingWorker();
+      const task = { title: 'Review', text: 'Read the notes', at };
+      const inherit = () => h.binding.port.manageTask(task, signal());
+      await expect(inherit()).rejects.toThrow(/orchestrator/i);
+      expect(h.host.storage.mailbox.scheduled).toEqual([]);
+      const saved = await h.binding.port.manageTask({ ...task, projectId: project.id }, signal());
+      expect(saved).toMatchObject({ projectId: project.id });
+      await expect(h.binding.port.manageTask({ taskId: saved.taskId, title: 'Changed' }, signal()))
+        .resolves.toMatchObject({ title: 'Changed', projectId: project.id });
+      await expect(h.binding.port.manageTask({ ...task, projectId: null }, signal())).resolves.toMatchObject({ state: 'active' });
+      await expect(h.binding.port.manageTask({ ...task, sessionId: 'recipient' }, signal())).resolves.toMatchObject({ sessionId: 'recipient' });
+      recover();
+      await expect(inherit()).resolves.toMatchObject({ projectId: project.id });
     });
 
     it('keeps the default model and permission mode from when it was scheduled', async () => {

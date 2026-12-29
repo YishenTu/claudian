@@ -806,6 +806,7 @@
       "artifactFiles": "Fichiers",
       "backlinks": "Liens entrants",
       "thisSession": "Cette session",
+      "participantsIncomplete": "Il manque peut-être des participants.",
       "truncated": "D’autres sessions ne sont pas affichées",
       "recipient": "Destinataire",
       "model": "Modèle",
@@ -944,7 +945,7 @@
         "reorder": "Impossible de réorganiser les projets",
         "move": "Impossible de déplacer les sessions vers le projet",
         "taskNoteConflict": "{path} ne peut pas servir à la fois de mémoire du projet et de note de tâche. Choisissez un autre chemin pour la mémoire ou un autre dossier de tâche.",
-        "taskFolderUnregistered": "Le dossier de la tâche a été dissocié après le renommage. Le projet utilise {path} comme mémoire. Supprimer le projet placera ce fichier dans la corbeille. Enregistrez un autre dossier ou modifiez d’abord le chemin de la mémoire.",
+        "taskFolderUnregistered": "Le dossier de la tâche a été dissocié. Le projet utilise {path} comme mémoire. Supprimer le projet placera ce fichier dans la corbeille. Enregistrez un autre dossier ou modifiez d’abord le chemin de la mémoire.",
         "remove": "Impossible de retirer les sessions du projet",
         "start": "Impossible de démarrer une session dans ce projet"
       },

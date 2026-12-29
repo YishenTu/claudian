@@ -14,6 +14,7 @@ import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { testDate } from '@test/helpers/testClock';
 
+import type { ConversationRecord } from '@/app/conversations/ConversationRecordFence';
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ConversationService } from '@/app/conversations/ConversationService';
 import { SessionMetadataLoader } from '@/app/conversations/SessionMetadataLoader';
@@ -77,7 +78,7 @@ function conversation(id: string, projectId?: string): Conversation {
   };
 }
 
-async function fixture(options: { vault?: DesktopVault; conversations?: Conversation[] } = {}) {
+async function fixture(options: { vault?: DesktopVault; conversations?: ConversationRecord[] } = {}) {
   const vault = options.vault ?? await createVault();
   const files = vault.files;
   const settings = structuredClone(DEFAULT_CLAUDIAN_SETTINGS);
@@ -759,10 +760,10 @@ describe('ProjectService', () => {
     await projects.setArchived(project.id, initiallyArchived);
     const member = { ...conversation('late-member', project.id), selectedModel: 'sonnet', isArchived: initiallyArchived };
     await vault.write(sessions.getMetadataPath(member.id), JSON.stringify(member));
-    const root: Conversation = {
+    const root: ConversationRecord = {
       ...member, id: 'orchestrator', collaborationRole: 'orchestrator', taskFolderPath: 'Launch event',
     };
-    const worker = (id: string, parent: string): Conversation => ({
+    const worker = (id: string, parent: string): ConversationRecord => ({
       ...conversation(id), selectedModel: 'sonnet', isArchived: initiallyArchived,
       collaborationRole: 'worker', orchestratorId: root.id, origin: { kind: 'session-tool', conversationId: parent },
     });
@@ -798,7 +799,7 @@ describe('ProjectService', () => {
     expect(repository.getMetadataSync(member.id)?.isArchived).toBe(!initiallyArchived);
     for (const { id } of team) {
       expect(repository.getMetadataSync(id)).toMatchObject({ projectId: project.id, isArchived: !initiallyArchived });
-      expect(repository.getSummary(id)?.taskFolderPath).toBe('Launch event');
+      expect(repository.getSummary(id)?.collaboration?.taskFolderPath).toBe('Launch event');
     }
     expect(persistence.saveMetadata).toHaveBeenCalledWith(expect.objectContaining({
       id: member.id, isArchived: !initiallyArchived,
@@ -878,7 +879,7 @@ describe('ProjectService', () => {
   });
 
   it('keeps an unresolved worker archived while restoring other chats, then restores its project on retry', async () => {
-    const worker: Conversation = {
+    const worker: ConversationRecord = {
       ...conversation('worker'), collaborationRole: 'worker', orchestratorId: 'owner', isArchived: true,
       origin: { kind: 'session-tool', conversationId: 'owner' },
     };

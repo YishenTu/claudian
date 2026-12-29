@@ -25,7 +25,7 @@ import {
   type SessionToolSessionSummary,
   type SessionToolTask,
 } from '@/core/session-tools/sessionToolSpecs';
-import { type AskUserAnswers, type ChatMessage, type Conversation, type ConversationMeta, type ConversationSummary, hasUnresolvedOrchestrator } from '@/core/types';
+import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
@@ -34,6 +34,7 @@ import { runContextTool } from '@/features/chat/session-messaging/runContextTool
 import { isMissed, missedBefore, ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
 import { type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
 import {
+  assertResolvedOwner,
   assertSessionProject,
   listProjectDestinations,
   listProviderDestinations,
@@ -74,22 +75,13 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
 }
 
 /** A new session and its first message. */
-interface StartRequest {
-  readonly sender: MessageSender;
-  /** Only a plugin can supply a session title. A scheduled task's title names the task alone. */
-  readonly title?: string;
+type StartRequest = {
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
-  /** Outside `options`, since starting a session right away can choose one only through a profile. */
-  readonly permissionMode?: string;
-  /** Only immediate agent delegation carries caller lineage and scope. */
-  readonly caller?: ConversationSummary;
-  /** Refuse the first message when creation could not keep the chosen project. */
-  readonly requireProject?: true;
-  /** The saved timed message being sent. */
-  readonly savedId?: string;
-  /** The session exists from here on, even if its first message fails. */
-  onCreated?(id: string): void;
-}
+} & (
+  | { readonly kind: 'plugin'; readonly title?: string; onCreated(id: string): void }
+  | { readonly kind: 'delegation'; readonly caller: ConversationSummary }
+  | { readonly kind: 'scheduled'; readonly sender: MessageSender; readonly savedId: string; readonly permissionMode?: string }
+);
 
 const USER: MessageSender = { kind: 'user' };
 const fromSession = ({ id, title }: ConversationSummary): MessageSender =>
@@ -205,7 +197,7 @@ export class SessionMessagingService {
       let created: string | undefined;
       try {
         const { target, status } = await this.startSession({
-          sender: USER, title: title?.trim(), options: captured, requireProject: true, onCreated: id => { created = id; },
+          kind: 'plugin', title: title?.trim(), options: captured, onCreated: id => { created = id; },
         }, signal);
         return { sessionId: target.id, status };
       } catch (cause) {
@@ -270,9 +262,8 @@ export class SessionMessagingService {
       return task;
     };
     const { taskId, ...changes } = args;
-    const projectId = this.liveProjectId(caller);
     if (taskId === undefined) {
-      const draft = draftTask(host, args, undefined, projectId);
+      const draft = draftTask(host, args, undefined, caller);
       await this.checkTaskRecipient(draft, signal);
       return describeTask(host, find(this.tasks.save(draft)));
     }
@@ -281,7 +272,7 @@ export class SessionMessagingService {
       this.tasks.remove(taskId);
       return { taskId, title, state };
     }
-    const draft = () => draftTask(host, args, find(taskId), projectId);
+    const draft = () => draftTask(host, args, find(taskId), caller);
     const isChanged = Object.keys(changes).length > 0;
     if (isChanged) await this.checkTaskRecipient(draft(), signal);
     // Another call may have changed the task meanwhile, so the changes apply to what it is now.
@@ -290,12 +281,6 @@ export class SessionMessagingService {
     if (next) this.tasks.save(next, taskId);
     if (state && (state === 'paused') !== (find(taskId).at === null)) this.tasks.setPaused(taskId, state === 'paused');
     return describeTask(host, find(taskId));
-  }
-
-  /** An archived project is not passed on. */
-  private liveProjectId({ projectId }: ConversationSummary): string | undefined {
-    const project = this.deps.getHost().projects.get(projectId);
-    return project?.isArchived ? undefined : project?.id;
   }
 
   /** Sends a due message or skips it, then plans the run that follows it. */
@@ -330,7 +315,7 @@ export class SessionMessagingService {
         } else await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
       } else {
         await this.startSession({
-          sender: message.sender, options: { ...timed.newSession, text: message.text }, requireProject: true, savedId,
+          kind: 'scheduled', sender: message.sender, options: { ...timed.newSession, text: message.text }, savedId,
           permissionMode: 'permissionMode' in timed.newSession ? timed.newSession.permissionMode : undefined,
         }, signal);
       }
@@ -447,6 +432,7 @@ export class SessionMessagingService {
     if (projectId !== undefined) {
       assertSessionProject(host, projectId, 'list');
     } else if (args.project && caller) {
+      assertResolvedOwner(caller);
       const project = host.projects.get(caller.projectId);
       if (!project) throw new Error('This session is not in a project.');
       projectId = project.id;
@@ -560,34 +546,34 @@ export class SessionMessagingService {
   }
 
   private async createAndDeliver(request: StartRequest, signal: AbortSignal, onIdAllocated: (id: string) => void) {
-    const { sender, options, permissionMode, caller, savedId } = request;
+    const { options } = request;
     const { text, projectId } = options;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
     const choice = resolveNewSessionOptions(host, options);
-    // Only a different destination leaves the collaboration. Workers inherit their owner's live project.
-    const worker = caller?.collaborationRole && (projectId === undefined || projectId === caller.projectId);
-    const destination = worker ? undefined : projectId ?? caller?.projectId;
+    const caller = request.kind === 'delegation' ? request.caller : undefined;
     throwIfAborted(signal, 'Session tool call was cancelled');
     const created = await host.createConversation({
       onIdAllocated,
       ...choice,
-      ...(request.title ? { title: request.title } : {}),
-      ...(permissionMode ? { selectedPermissionMode: permissionMode } : {}),
-      ...(destination ? { projectId: destination } : {}),
+      ...(request.kind === 'plugin' && request.title ? { title: request.title } : {}),
+      ...(request.kind === 'scheduled' && request.permissionMode ? { selectedPermissionMode: request.permissionMode } : {}),
+      ...(projectId !== undefined ? { projectId } : {}),
       ...(caller ? { origin: { kind: 'session-tool', conversationId: caller.id } } : {}),
-      ...(worker ? { collaborationRole: 'worker' } : {}),
+      ...(caller?.collaboration ? { collaborationRole: 'worker' } : {}),
     });
     // The session is now published. A failed first delivery must leave it addressable.
-    request.onCreated?.(created.id);
+    if (request.kind === 'plugin') request.onCreated(created.id);
     throwIfAborted(signal, 'Session tool call was cancelled');
     // Resolved directly: `resolveRecipient` would wait for this very delivery.
     const target = await this.resolve(created.id, signal);
     // Creation may have queued behind an archive and dropped the requested membership.
-    if (request.requireProject && projectId !== undefined && target.projectId !== projectId) {
+    if (projectId !== undefined && target.projectId !== projectId) {
       throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
     const mailbox = await this.ensureRecipient(target, signal);
+    const sender = request.kind === 'scheduled' ? request.sender : caller ? fromSession(caller) : USER;
+    const savedId = request.kind === 'scheduled' ? request.savedId : undefined;
     return { target, status: await mailbox.deliver({ message: { sender, text }, id: savedId, signal }) };
   }
 
@@ -636,10 +622,8 @@ export class SessionMessagingService {
   private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
     const caller = await this.resolve(callerId, signal);
     // An explicit project may be the worker's own. Only a resolved owner can distinguish a handoff.
-    if (hasUnresolvedOrchestrator(caller)) throw new Error('The collaboration orchestrator is unavailable.');
-    const { target, status } = await this.startSession({
-      sender: fromSession(caller), options, caller,
-    }, signal);
+    assertResolvedOwner(caller);
+    const { target, status } = await this.startSession({ kind: 'delegation', options, caller }, signal);
     return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }
 

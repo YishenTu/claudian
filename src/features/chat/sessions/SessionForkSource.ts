@@ -5,13 +5,13 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import {
   type ChatMessage,
-  type CollaborationRole,
+  type CollaborationView,
   type ConversationSelections,
-  hasUnresolvedOrchestrator,
   isCanonicalUserMessage,
 } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ForkContext, ForkSourceCapture } from '@/features/chat/conversation/forkSourceTypes';
+import { reloadWorkerContext } from '@/features/chat/execution/SessionInstructions';
 import type { ChatSessionRuntime, SessionIdentity } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionCapabilities, getSessionSelectedModel } from '@/features/chat/sessions/sessionSettings';
@@ -35,8 +35,7 @@ interface ForkSource {
   linkedContentPath?: string;
   projectId?: string;
   profileId?: string;
-  collaborationRole?: CollaborationRole;
-  taskFolderPath?: string;
+  collaboration?: CollaborationView;
 }
 
 /** Returns the provider-owned id of the transcript's latest completed assistant checkpoint. */
@@ -69,10 +68,9 @@ async function resolveForkSource(
 ): Promise<ForkSource | 'orchestrator-unavailable' | null> {
   const id = tab.conversationId;
   let conversation = id ? plugin.getConversationMetadata(id) : null;
-  if (id && hasUnresolvedOrchestrator(conversation)) {
-    await plugin.ensureConversationMetadataLoaded([id]);
-    conversation = plugin.getConversationMetadata(id);
-    if (!conversation || hasUnresolvedOrchestrator(conversation)) return 'orchestrator-unavailable';
+  if (id && conversation?.collaboration?.phase === 'pending') {
+    conversation = await reloadWorkerContext(plugin, id, key => plugin.getConversationMetadata(key));
+    if (!conversation) return 'orchestrator-unavailable';
   }
 
   if (!tab.providerId && !conversation?.providerId) return null;
@@ -112,8 +110,7 @@ async function resolveForkSource(
     linkedContentPath: conversation?.linkedContentPath,
     projectId: conversation?.projectId,
     profileId: conversation?.profileId,
-    collaborationRole: conversation?.collaborationRole,
-    taskFolderPath: conversation?.taskFolderPath,
+    collaboration: conversation?.collaboration,
   };
 }
 
@@ -156,8 +153,7 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
       linkedContentPath: source.linkedContentPath,
       projectId: source.projectId,
       profileId: source.profileId,
-      collaborationRole: source.collaborationRole,
-      taskFolderPath: source.taskFolderPath,
+      collaboration: source.collaboration,
       providerId: source.providerId,
       resumeAt: lastAssistantUuid,
       sourceConversationId,
@@ -237,6 +233,6 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     linkedContentPath: source.linkedContentPath,
     projectId: source.projectId,
     profileId: source.profileId,
-    collaborationRole: source.collaborationRole,
+    collaborationRole: source.collaboration?.role,
   });
 }

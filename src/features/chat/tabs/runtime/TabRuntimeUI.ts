@@ -141,7 +141,7 @@ function buildInputToolbar(
       const tab = runtimeRef.current();
       return tab !== null && options.isRuntimeLive(tab);
     },
-    canSelectDraft: () => conversation.context.changeable,
+    canSelectDraft: () => conversation.context.phase === 'editable',
     getProviderId: () => core.providerId,
     applyTarget: target => {
       const { providerId, model } = target;
@@ -250,9 +250,9 @@ function buildInputToolbar(
     getProviderId: () => getSessionProviderId(core, plugin),
     getProfileRow: () => {
       if (getSelectedSideChat()) return null;
-      const { profileId, changeable } = conversation.context;
+      const { profileId, phase } = conversation.context;
       const current = plugin.profiles.get(profileId);
-      if (!changeable) return current && { current };
+      if (phase !== 'editable') return current && { current };
       const profiles = plugin.profiles.list();
       if (!profiles.length) return null;
       return {
@@ -266,7 +266,7 @@ function buildInputToolbar(
         },
         select: async id => {
           const tab = runtimeRef.requirePublished();
-          if (!options.isRuntimeLive(tab) || getSelectedSideChat() || !conversation.context.changeable) return;
+          if (!options.isRuntimeLive(tab) || getSelectedSideChat() || conversation.context.phase !== 'editable') return;
           if (!id) {
             conversation.selectProfile(undefined);
             onUserModified();

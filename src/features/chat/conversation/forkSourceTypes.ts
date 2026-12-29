@@ -1,5 +1,5 @@
 import type { ProviderId } from '@/core/providers/types';
-import type { ChatMessage, CollaborationRole, ConversationSelections } from '@/core/types';
+import type { ChatMessage, CollaborationRole, CollaborationView, ConversationSelections } from '@/core/types';
 
 export interface ForkContext {
   messages: ChatMessage[];
@@ -31,7 +31,7 @@ export type ForkSourceUnavailableReason =
   | 'stale-binding';
 
 /** A side chat's native fork coordinates; it forks natively, so it needs no copy of the transcript. */
-export type ForkPointCapture = Omit<ForkContext, 'messages'> & { taskFolderPath?: string };
+export type ForkPointCapture = Omit<ForkContext, 'messages' | 'collaborationRole'> & { collaboration?: CollaborationView };
 
 export type ForkSourceCapture =
   | { readonly ok: true; readonly context: ForkPointCapture }

@@ -863,6 +863,31 @@ describe('ClaudianPlugin', () => {
       expect(await ids()).toEqual(['later', 'known']);
     });
 
+    it('marks participants incomplete when a worker cannot be listed and retries the next request', async () => {
+      const now = testClock()().getTime();
+      const common = { providerId: 'claude', selectedModel: 'sonnet', createdAt: now, lastActivityAt: now, sessionId: null } as const;
+      const owner = { ...common, id: 'owner', title: 'Plan', collaborationRole: 'orchestrator' } as const;
+      const worker = {
+        ...common, id: 'worker', title: 'Research', collaborationRole: 'worker', orchestratorId: owner.id,
+        origin: { kind: 'session-tool', conversationId: owner.id }, isArchived: true,
+      } as const;
+      mockMetadataSources(owner, worker);
+      vi.spyOn(SessionStorage.prototype, 'scan')
+        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner), complete: false, invalidMetadataCount: 0 })
+        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner, worker), complete: true, invalidMetadataCount: 0 });
+      await fixture.plugin.onload();
+      const binding = fixture.host.bindSessionTools(owner.id);
+      onTestFinished(() => binding.dispose());
+      const participants = () => binding.port.context({ action: 'participants' }, new AbortController().signal);
+      const self = expect.objectContaining({ sessionId: owner.id, role: 'orchestrator', self: true });
+      await expect(participants()).resolves.toEqual({ participants: [self], incomplete: true });
+      await expect(participants()).resolves.toEqual({
+        participants: expect.arrayContaining([
+          self, expect.objectContaining({ sessionId: worker.id, role: 'worker', archived: true, parentSessionId: owner.id }),
+        ]),
+      });
+    });
+
     it('recovers missing model metadata after the background session scan', async () => {
       await fixture.plugin.onload();
       const scanSpy = vi.spyOn(SessionStorage.prototype, 'scan')
@@ -1761,7 +1786,7 @@ describe('ClaudianPlugin', () => {
     const signal = new AbortController().signal;
     await binding.port.context({ action: 'set_folder', path: 'Research' }, signal);
     await binding.port.context({ action: 'rename', title: 'Wildflowers' }, signal);
-    expect(host.getConversationSummary(root.id)).toMatchObject({ title: 'Wildflowers', taskFolderPath: 'Research' });
+    expect(host.getConversationSummary(root.id)).toMatchObject({ title: 'Wildflowers', collaboration: { taskFolderPath: 'Research' } });
     await host.renameConversation(root.id, 'My garden');
     await expect(binding.port.context({ action: 'rename', title: 'Plants' }, signal)).rejects.toThrow(/user/i);
     expect(host.getConversationSummary(root.id)?.title).toBe('My garden');
@@ -1776,7 +1801,7 @@ describe('ClaudianPlugin', () => {
     vi.mocked(Notice).mockClear();
     await fixture.plugin['vaultContentEvents'].handleRename(createFolder('Research'), 'Draft');
     expect(Notice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(project.memoryPath));
-    expect(fixture.host.getConversationSummary(root.id)?.taskFolderPath).toBeUndefined();
+    expect(fixture.host.getConversationSummary(root.id)?.collaboration?.taskFolderPath).toBeUndefined();
   });
 
   it.each(['create', 'move'])('protects a registered task note before it exists when projects %s a memory file', async operation => {

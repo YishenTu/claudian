@@ -806,6 +806,7 @@
       "artifactFiles": "文件",
       "backlinks": "反向链接",
       "thisSession": "本会话",
+      "participantsIncomplete": "部分参与者可能未显示。",
       "truncated": "还有更多会话未显示",
       "recipient": "接收方",
       "model": "模型",
@@ -944,7 +945,7 @@
         "reorder": "重新排序项目失败",
         "move": "将会话移动到项目失败",
         "taskNoteConflict": "{path} 不能同时用作项目记忆和任务笔记。请选择其他记忆文件路径或任务文件夹。",
-        "taskFolderUnregistered": "重命名后已取消任务文件夹的注册。项目使用 {path} 作为记忆文件，删除项目时会将该文件移入回收站。请注册其他任务文件夹，或先更改项目记忆文件的路径。",
+        "taskFolderUnregistered": "已取消任务文件夹的注册。项目使用 {path} 作为记忆文件，删除项目时会将该文件移入回收站。请注册其他任务文件夹，或先更改项目记忆文件的路径。",
         "remove": "从项目中移除会话失败",
         "start": "在此项目中新建会话失败"
       },

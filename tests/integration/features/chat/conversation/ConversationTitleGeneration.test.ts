@@ -63,16 +63,18 @@ function createFixture(result: TitleGenerationResult = { success: true, title: '
   return { completed, conversation, finishGeneration, persistence, repository, started, titles };
 }
 
-it('lets the orchestrator replace a fallback and keeps its title when first-turn generation finishes', async () => {
+it.each(['before', 'during'])('keeps a title chosen by the orchestrator %s first-turn generation', async timing => {
   const { completed, conversation, finishGeneration, repository, started, titles } = createFixture();
   const { id } = await repository.create({ collaborationRole: 'orchestrator' });
+  const rename = () => repository.updateCollaboration(id, { title: 'Garden planning' });
+  if (timing === 'before') await rename();
   await titles.titleFirstTurn(id, conversation.messages[0]);
   await started.promise;
-  expect(repository.getSummary(id)?.title).toBe('Explain the note');
-  await repository.updateCollaboration(id, { title: 'Garden planning' });
+  expect(repository.getSummary(id)?.title).toBe(timing === 'before' ? 'Garden planning' : 'Explain the note');
+  if (timing === 'during') await rename();
   finishGeneration.resolve();
   await completed.promise;
-  expect(repository.getMetadataSync(id)).toMatchObject({ title: 'Garden planning', titleGenerationStatus: 'success' });
+  expect(repository.getMetadataSync(id)).toMatchObject({ title: 'Garden planning', titleGenerationStatus: 'agent' });
 });
 
 it.each(['pending', 'committed'])('preserves a manual rename whose metadata write is %s when generation finishes', async timing => {

@@ -708,11 +708,10 @@ test('a worker published first stays pending until a full scan confirms the owne
   await store.saveMetadata(worker, 'unscoped');
   const scan = repository.beginMetadataScan();
   const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
-  expect(repository.getSummary(worker.id)?.collaborationRole).toBe('worker');
-  expect(repository.getSummary(worker.id)?.orchestratorId).toBeUndefined();
+  expect(repository.getSummary(worker.id)?.collaboration).toEqual({ phase: 'pending', role: 'worker' });
   await expect(repository.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
   await scan.finalize(await store.metadataReader.revalidate(records));
-  expect(repository.getSummary(worker.id)?.collaborationRole).toBeUndefined();
+  expect(repository.getSummary(worker.id)?.collaboration).toBeUndefined();
   await expect(repository.setPlacement(worker.id, { projectId: null })).resolves.toBeUndefined();
 });
 
@@ -742,7 +741,7 @@ test.each(['worker removed', 'both removed'] as const)('discards absent project 
 test('treats a worker as an ordinary chat when revalidation removes its owner', async () => {
   const { repository, worker } = await revalidateCollaboration('owner removed');
   expect(repository.getSummary(worker.id)?.id).toBe(worker.id);
-  expect(repository.getSummary(worker.id)?.collaborationRole).toBeUndefined();
+  expect(repository.getSummary(worker.id)?.collaboration).toBeUndefined();
 });
 
 test('accepts a synced project worker binding despite its inherited project', async () => {

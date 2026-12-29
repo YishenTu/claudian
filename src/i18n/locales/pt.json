@@ -806,6 +806,7 @@
       "artifactFiles": "Arquivos",
       "backlinks": "Links de entrada",
       "thisSession": "Esta sessão",
+      "participantsIncomplete": "Alguns participantes podem estar faltando.",
       "truncated": "Há mais sessões não exibidas",
       "recipient": "Destinatário",
       "model": "Modelo",
@@ -944,7 +945,7 @@
         "reorder": "Falha ao reordenar os projetos",
         "move": "Falha ao mover as sessões para o projeto",
         "taskNoteConflict": "{path} não pode ser usado ao mesmo tempo como memória do projeto e nota da tarefa. Escolha outro caminho para a memória ou outra pasta para a tarefa.",
-        "taskFolderUnregistered": "O registro da pasta da tarefa foi removido após a mudança de nome. O projeto usa {path} como memória. Ao excluir o projeto, o arquivo será enviado à lixeira. Registre outra pasta ou altere primeiro o caminho da memória.",
+        "taskFolderUnregistered": "O registro da pasta da tarefa foi removido. O projeto usa {path} como memória. Ao excluir o projeto, o arquivo será enviado à lixeira. Registre outra pasta ou altere primeiro o caminho da memória.",
         "remove": "Falha ao remover as sessões do projeto",
         "start": "Falha ao iniciar uma sessão neste projeto"
       },

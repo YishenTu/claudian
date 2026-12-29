@@ -76,20 +76,21 @@ it('displays the registered task folder, artifact files and backlink notes witho
   } finally { h.renderer.dispose(); }
 });
 
-it('shows the collaboration action and opens a participant from the saved tool result', async () => {
+it.each([false, true])('opens saved participant links and reports incomplete results when incomplete is %s', async incomplete => {
   const h = setup();
   try {
     h.renderer.renderMessages([assistant([
       { id: 'set', name: 'claudian_context', input: { action: 'set_folder', path: 'Trip' }, status: 'completed',
         result: JSON.stringify({ folderPath: 'Trip' }) },
       { id: 'read', name: 'claudian_context', input: { action: 'participants' }, status: 'completed',
-        result: JSON.stringify({ participants: [
+        result: JSON.stringify({ ...(incomplete && { incomplete }), participants: [
           { sessionId: CALLER, title: 'Plan', role: 'orchestrator', self: true },
           { sessionId: RECIPIENT, title: 'Check prices', role: 'worker', parentSessionId: CALLER },
         ] }) },
     ])], () => '');
     expect(within(h.messagesEl).getByRole('button', { name: /Set task folder/ }).textContent).toContain('Trip');
     const card = expand(h.messagesEl, /List participants/);
+    expect(Boolean(within(card).queryByText('Some participants may be missing.'))).toBe(incomplete);
     expect(within(card).getByText('Orchestrator')).toBeTruthy();
     expect(within(card).getByText('Worker')).toBeTruthy();
     expect(within(card).queryByRole('button', { name: 'Plan' })).toBeNull();

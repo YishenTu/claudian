@@ -21,8 +21,11 @@ import {
 } from '../../core/providers/types';
 import {
   type ChatMessage,
+  type CollaborationParticipant,
+  type CollaborationRole,
   type CollaborationUpdate,
   type Conversation,
+  type ConversationContext,
   type ConversationCreateInput,
   type ConversationMatchFields,
   type ConversationMeta,
@@ -30,11 +33,12 @@ import {
   type ConversationMutablePatch,
   type ConversationPlacement,
   type ConversationSummary,
-  type ProjectReader,
+  hasChosenTitle,
   type SessionMetadata,
   TaskNoteConflictError,
 } from '../../core/types';
 import { rewriteVaultPathAfterRename } from '../../utils/path';
+import type { ProjectService } from '../projects/ProjectService';
 import type { ConversationPersistence } from '../storage/ConversationPersistenceStore';
 import type {
   SessionMetadataAuthority,
@@ -52,6 +56,7 @@ import {
 import type {
   ConversationProviderCatalog,
   ConversationProviderSettings,
+  ConversationRecord,
   ConversationRecordFence,
 } from './ConversationRecordFence';
 
@@ -65,11 +70,11 @@ export interface ConversationRepositoryDeps {
   providers: ConversationProviderCatalog;
   providerSettings: ConversationProviderSettings;
   /** Membership writes accept only existing, unarchived projects. Without it no project is live. */
-  projects?: Pick<ProjectReader, 'get' | 'list'>;
+  projects?: Pick<ProjectService, 'get' | 'list' | 'writeTaskFolder'>;
 }
 
 interface ConversationDeletionState {
-  readonly conversation: Conversation;
+  readonly conversation: ConversationRecord;
   readonly generation: number;
   readonly executionBinding: ExecutionBindingState | null;
 }
@@ -96,6 +101,7 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'projectId',
   'profileId',
   'collaborationRole',
+  'collaboration',
   'orchestratorId',
   'taskFolderPath',
   'origin',
@@ -112,20 +118,27 @@ type ConversationMetadataPatch = ConversationMutablePatch & {
 };
 
 type MutableVaultPaths = { [K in 'linkedContentPath' | 'taskFolderPath']?: string };
+type CreationMembership = Pick<ConversationRecord, 'projectId' | 'collaborationRole' | 'orchestratorId'>;
+
+/** A removing owner still supplies the read context until deletion commits, but cannot accept group writes. */
+type Membership =
+  | { phase: 'ordinary' }
+  | { phase: 'pending' }
+  | { phase: 'member' | 'removing'; role: CollaborationRole; owner: ConversationRecord };
 
 type PendingBindingCheck = {
   phase: 'checking';
   generation: number;
-  promise: Promise<Conversation | null>;
+  promise: Promise<ConversationRecord | null>;
   /** Whether a check is kept once this one settles: one kept before it, or by an owner that joined it. */
   keep: boolean;
 };
 type BindingCheck = PendingBindingCheck | { phase: 'reconciled'; generation: number };
 
 export class ConversationRepository {
-  private conversations: Conversation[] = [];
-  // A pending or failed read can be retried, but cannot dissolve a worker's collaboration.
-  private readonly recordsById = new Map<string, Conversation | 'unresolved'>();
+  private conversations: ConversationRecord[] = [];
+  // Only a confirmed absence can dissolve a worker's membership. An unread owner is pending from first publication.
+  private readonly recordsById = new Map<string, ConversationRecord | 'absent' | 'unreadable'>();
   /**
    * Reconcile checks (model recovery for the current binding) by conversation, each valid only under the record
    * generation it was made in, so a binding change invalidates it. `checking` is in flight and history loads wait for
@@ -145,7 +158,7 @@ export class ConversationRepository {
   private readonly historyLoads = new Map<string, {
     generation: number;
     forSession: boolean;
-    promise: Promise<{ record: Conversation; messages: ChatMessage[] } | null>;
+    promise: Promise<{ record: ConversationRecord; messages: ChatMessage[] } | null>;
   }>();
   private conversationGenerations = new Map<string, number>();
   private readonly deletedConversations = new Map<string, ConversationDeletion>();
@@ -156,7 +169,7 @@ export class ConversationRepository {
   private readonly pendingVaultPathCorrectionIds = new Set<string>();
   private readonly metadataTargets = new Map<string, SessionMetadataAuthority>();
   private readonly persistence: ConversationPersistence;
-  private readonly snapshots = new WeakMap<ConversationMetadataSnapshot, { record: Conversation; generation: number }>();
+  private readonly snapshots = new WeakMap<ConversationMetadataSnapshot, { record: ConversationRecord; generation: number }>();
   private readonly modelRecovery: ConversationModelRecovery;
   private readonly executionBindings: ConversationExecutionBindings;
 
@@ -193,7 +206,7 @@ export class ConversationRepository {
     });
   }
 
-  replaceAll(conversations: Conversation[]): void {
+  replaceAll(conversations: ConversationRecord[]): void {
     conversations = structuredClone(conversations);
     for (const conversation of this.conversations) {
       this.#invalidateConversation(conversation.id);
@@ -220,7 +233,7 @@ export class ConversationRepository {
     }
   }
 
-  #createShell(meta: SessionMetadata): Conversation {
+  #createShell(meta: SessionMetadata): ConversationRecord {
     return {
       id: meta.id,
       providerId: meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID,
@@ -269,10 +282,8 @@ export class ConversationRepository {
         for (const [id, source] of targets) {
           const record = this.#getRecord(id);
           if (!record) continue;
-          // A worker can appear in an earlier batch than its owner.
-          if (record.orchestratorId) this.recordMissingMetadata(record.orchestratorId, 'pending');
           // Compare stored fields after model registration. Inherited fields can change during the scan.
-          scanned.set(id, { snapshot: this.#metadataSnapshot(record, record), source, provisional: provisional.has(id) });
+          scanned.set(id, { snapshot: this.#metadataSnapshot(record, 'stored'), source, provisional: provisional.has(id) });
         }
       },
       finalize: async (checked: readonly SessionMetadataRevalidation[], complete = true) => {
@@ -294,15 +305,18 @@ export class ConversationRepository {
           const { messages: _messages, ...metadata } = record;
           if (!equalPlainData(metadata, shell.snapshot)) continue;
           this.discardUnresolvedMetadataShells([shell.snapshot]);
-          if (result.status === 'unreadable') this.recordMissingMetadata(id, result.status);
+          if (result.status === 'unreadable' || result.status === 'absent') this.recordMissingMetadata(id, result.status);
           changed = true;
         }
         const added = await this.adoptStoredMetadata(records);
+        if (complete) {
+          // Include workers withheld from the incremental batches for model normalization.
+          for (const { orchestratorId } of this.conversations) {
+            if (orchestratorId) this.recordMissingMetadata(orchestratorId, 'absent');
+          }
+        }
         let count = added;
         for (const { snapshot, provisional } of scanned.values()) {
-          if (complete && snapshot.orchestratorId && !scanned.has(snapshot.orchestratorId)) {
-            this.recordMissingMetadata(snapshot.orchestratorId, 'absent');
-          }
           if (provisional && this.isCurrentSnapshot(snapshot)) count++;
         }
         return { added: count, changed: changed || count > 0 };
@@ -321,7 +335,7 @@ export class ConversationRepository {
 
   async adoptMetadataConversations(
     entries: ReadonlyArray<{
-      conversation: Conversation;
+      conversation: ConversationRecord;
       needsMigration: SessionMetadataReadResult['needsMigration'];
       source: SessionMetadataReadResult['source'];
     }>,
@@ -372,7 +386,7 @@ export class ConversationRepository {
   }
 
   mergeMetadataConversations(
-    conversations: Conversation[],
+    conversations: ConversationRecord[],
     metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null = 'device',
   ): Conversation[] {
     // Only conversations without a record can be adopted; clone just those.
@@ -383,10 +397,10 @@ export class ConversationRepository {
   }
 
   #publishMetadata(
-    incoming: Conversation[],
+    incoming: ConversationRecord[],
     metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null,
     appliedRenames: number,
-  ): Conversation[] {
+  ): ConversationRecord[] {
     const addedIds = new Set<string>();
     const added = incoming.filter(({ id }) => {
       if (this.#getRecord(id) || addedIds.has(id) || this.deletedConversations.has(id)) return false;
@@ -439,6 +453,29 @@ export class ConversationRepository {
     }
   }
 
+  /** Resolve both the project and the requested worker role after earlier moves have committed. */
+  #creationMembership({ origin, collaborationRole, projectId }: ConversationCreateInput = {}): CreationMembership {
+    const delegation = origin?.kind === 'session-tool';
+    const parent = origin && (delegation || collaborationRole === 'worker')
+      ? this.#getRecord(origin.conversationId) : null;
+    const owner = parent && this.#requireAvailableOwner(parent);
+    const destination = projectId ?? (delegation ? owner?.projectId : undefined);
+    const project = this.deps.projects?.get(destination);
+    const liveProject = project && !project.isArchived ? project : null;
+    if (delegation && projectId !== undefined && !liveProject) {
+      throw new Error(`Project "${projectId}" became unavailable during session creation`);
+    }
+    // Only an explicit handoff to a different project leaves the collaboration. Forks retain membership.
+    if (collaborationRole === 'worker' && owner?.collaborationRole === 'orchestrator'
+      && (!delegation || destination === owner.projectId)) {
+      return { collaborationRole: 'worker', orchestratorId: owner.id };
+    }
+    return {
+      ...(collaborationRole === 'orchestrator' && { collaborationRole }),
+      ...(liveProject && { projectId: liveProject.id }),
+    };
+  }
+
   async create(options?: ConversationCreateInput): Promise<Conversation> {
     const settings = this.deps.getSettings();
     const providerId = options?.providerId ?? DEFAULT_CHAT_PROVIDER_ID;
@@ -456,12 +493,7 @@ export class ConversationRepository {
       settings,
       options?.selectedModel ?? providerSettings.model,
     ) ?? undefined;
-    // Origin is historical. A worker can outlive the intermediate session that created or forked it.
-    const parent = options?.collaborationRole === 'worker' && options.origin
-      ? this.#getRecord(options.origin.conversationId) : null;
-    const owner = parent && this.#requireAvailableOwner(parent);
-    const worker = owner?.collaborationRole === 'orchestrator';
-    const conversation: Conversation = {
+    const conversation: ConversationRecord = {
       id,
       providerId,
       title: options?.title ?? this.#generateDefaultTitle(),
@@ -474,11 +506,7 @@ export class ConversationRepository {
       messages: [],
       ...(options?.linkedContentPath !== undefined && { linkedContentPath: assertLinkedContentPath(options.linkedContentPath) }),
       ...(options?.profileId ? { profileId: options.profileId } : {}),
-      ...(options?.collaborationRole === 'orchestrator' && { collaborationRole: 'orchestrator' }),
-      ...(worker && { collaborationRole: 'worker', orchestratorId: owner.id }),
-      ...(options?.projectId !== undefined && !worker && this.#isLiveProject(options.projectId)
-        ? { projectId: options.projectId }
-        : {}),
+      ...this.#creationMembership(options),
       ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
     };
 
@@ -584,7 +612,7 @@ export class ConversationRepository {
 
   async rename(id: string, title: string, source: 'user' | 'fallback' = 'user'): Promise<void> {
     await this.#mutateMetadata(id, conversation => {
-      if (source === 'fallback' && conversation.titleGenerationStatus === 'manual') return null;
+      if (source === 'fallback' && hasChosenTitle(conversation.titleGenerationStatus)) return null;
       return {
         title: title.trim() || this.#generateDefaultTitle(),
         ...(source === 'user' && conversation.collaborationRole === 'orchestrator' && { titleGenerationStatus: 'manual' }),
@@ -592,20 +620,30 @@ export class ConversationRepository {
     });
   }
 
-  /** Archived collaborations also retain their task folders. */
+  /** Archived collaborations and deletions that can still roll back retain their task folders. */
   hasTaskFolder(folder: string): boolean {
     const path = folder.toLowerCase();
-    return this.conversations.some(record =>
-      record.collaborationRole === 'orchestrator' && record.taskFolderPath?.toLowerCase() === path);
+    const ownsFolder = (record: ConversationRecord) =>
+      record.collaborationRole === 'orchestrator' && record.taskFolderPath?.toLowerCase() === path;
+    if (this.conversations.some(ownsFolder)) return true;
+    for (const deletion of this.deletedConversations.values()) {
+      if (deletion.phase === 'removing' && deletion.state && ownsFolder(deletion.state.conversation)) return true;
+    }
+    return false;
   }
 
   #conflictingMemoryPath(folder: string): string | undefined {
     return this.deps.projects?.list().find(project => isTaskNotePath(project.memoryPath, folder))?.memoryPath;
   }
 
+  // Enter before any conversation persistence queue. Project writes may await metadata adoption.
+  #writeTaskFolder(change: () => Promise<void>): Promise<void> {
+    return this.deps.projects?.writeTaskFolder(change) ?? change();
+  }
+
   /** Commit to the calling orchestrator, never to a worker's parent or the active tab. */
-  async updateCollaboration(id: string, change: CollaborationUpdate): Promise<void> {
-    await this.#mutateMetadata(id, conversation => {
+  updateCollaboration(id: string, change: CollaborationUpdate): Promise<void> {
+    const commit = () => this.#mutateMetadata(id, conversation => {
       if (conversation.collaborationRole !== 'orchestrator' || conversation.isArchived) {
         throw new Error('Only the active collaboration orchestrator can change the task folder or title.');
       }
@@ -621,8 +659,9 @@ export class ConversationRepository {
       if (conversation.titleGenerationStatus === 'manual') {
         throw new Error('The user chose this collaboration title. Keep it unchanged.');
       }
-      return { title, titleGenerationStatus: 'success' };
+      return { title, titleGenerationStatus: 'agent' };
     });
+    return 'taskFolderPath' in change ? this.#writeTaskFolder(commit) : commit();
   }
 
   /** Commits the generated title and status without overwriting a manual rename. */
@@ -690,7 +729,7 @@ export class ConversationRepository {
           this.deps.getSettings(), current.providerId, safeUpdates.selectedModel,
         ).reasoning ?? undefined;
       }
-      if (current.titleGenerationStatus === 'manual') {
+      if (hasChosenTitle(current.titleGenerationStatus)) {
         delete safeUpdates.title;
         delete safeUpdates.titleGenerationStatus;
       }
@@ -772,11 +811,6 @@ export class ConversationRepository {
     });
   }
 
-  #isLiveProject(projectId: string): boolean {
-    const project = this.deps.projects?.get(projectId);
-    return project != null && !project.isArchived;
-  }
-
   /**
    * Serializes a metadata decision through persistence and committed publication.
    * `createPatch` must return a repository-owned patch; it is committed without another copy.
@@ -784,7 +818,7 @@ export class ConversationRepository {
    */
   #mutateMetadata(
     id: string,
-    createPatch: (conversation: Conversation) => ConversationMetadataPatch | null,
+    createPatch: (conversation: ConversationRecord) => ConversationMetadataPatch | null,
     transcript?: readonly ChatMessage[],
   ): Promise<void> {
     const conversation = this.#getRecord(id);
@@ -882,7 +916,7 @@ export class ConversationRepository {
   }
 
   registerHistoricalModelRecoverySources(
-    conversations: readonly Conversation[],
+    conversations: readonly ConversationRecord[],
   ): void {
     this.modelRecovery.registerSources(conversations);
   }
@@ -913,11 +947,13 @@ export class ConversationRepository {
       newPath: normalizedNewPath,
       includeDescendants: options.includeDescendants ?? false,
     };
-    this.vaultPathRenames.push(rename);
-    const changed = this.conversations.filter(conversation => (
-      this.#reconcileVaultPaths(conversation, this.vaultPathRenames.length - 1)
-    ));
-    await this.persistConversations(changed);
+    await this.#writeTaskFolder(async () => {
+      this.vaultPathRenames.push(rename);
+      const changed = this.conversations.filter(conversation => (
+        this.#reconcileVaultPaths(conversation, this.vaultPathRenames.length - 1)
+      ));
+      await this.persistConversations(changed);
+    });
   }
 
   registerExecutionBinding(
@@ -1063,7 +1099,7 @@ export class ConversationRepository {
     }
   }
 
-  async #loadHistory(id: string): Promise<{ record: Conversation; messages: ChatMessage[] } | null> {
+  async #loadHistory(id: string): Promise<{ record: ConversationRecord; messages: ChatMessage[] } | null> {
     const record = await this.#ensureReconciledRecord(id);
     if (!record) return null;
     const generation = this.#getConversationGeneration(id);
@@ -1071,7 +1107,7 @@ export class ConversationRepository {
     return messages && this.#isConversationCurrent(record, generation) ? { record, messages } : null;
   }
 
-  async #ensureReconciledRecord(id: string): Promise<Conversation | null> {
+  async #ensureReconciledRecord(id: string): Promise<ConversationRecord | null> {
     const conversation = this.#getRecord(id);
     if (!conversation) {
       return null;
@@ -1116,15 +1152,15 @@ export class ConversationRepository {
     else this.bindingChecks.set(id, { phase: 'reconciled', generation });
   }
 
-  #pendingCheck(id: string): Promise<Conversation | null> | undefined {
+  #pendingCheck(id: string): Promise<ConversationRecord | null> | undefined {
     const check = this.bindingChecks.get(id);
     return check?.phase === 'checking' ? check.promise : undefined;
   }
 
   async #recoverReconciledModel(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     generation: number,
-  ): Promise<Conversation | null> {
+  ): Promise<ConversationRecord | null> {
     await this.modelRecovery.ensureSelectedModel(conversation);
     return this.#isConversationCurrent(conversation, generation)
       ? conversation
@@ -1134,7 +1170,7 @@ export class ConversationRepository {
   async #reconcileConversation(
     id: string,
     generation: number,
-  ): Promise<Conversation | null> {
+  ): Promise<ConversationRecord | null> {
     const conversation = this.#getRecord(id);
     if (!conversation) {
       return null;
@@ -1155,45 +1191,87 @@ export class ConversationRepository {
     return [...missing];
   }
 
-  recordMissingMetadata(id: string, status: 'absent' | 'pending' | 'unreadable'): void {
+  recordMissingMetadata(id: string, status: 'absent' | 'unreadable'): void {
     if (this.#getRecord(id) || this.deletedConversations.has(id)) return;
-    if (status === 'absent') this.recordsById.delete(id);
-    else this.recordsById.set(id, 'unresolved');
+    this.recordsById.set(id, status);
   }
 
-  /** A deletion can roll back. Keep the owner authoritative until durable removal succeeds. */
-  #collaborationOwner(record: Conversation): Conversation | null {
-    if (record.collaborationRole === 'orchestrator') return record;
-    if (!record.orchestratorId) return null;
-    const owner = this.#getRecord(record.orchestratorId) ?? this.#deletionState(record.orchestratorId)?.conversation;
-    return owner?.collaborationRole === 'orchestrator' ? owner : null;
-  }
-
-  /** A deleted owner's surviving workers behave like ordinary chats. Never rewrite their historical identity. */
-  #projectView(record: Conversation, owner = this.#collaborationOwner(record)): Conversation {
-    if (record.collaborationRole !== 'worker') return record;
-    if (owner) return { ...record, projectId: owner.projectId, taskFolderPath: owner.taskFolderPath };
-    if (record.orchestratorId && this.recordsById.get(record.orchestratorId) === 'unresolved') {
-      return { ...record, orchestratorId: undefined, projectId: undefined };
+  #membership(record: ConversationRecord): Membership {
+    if (record.collaborationRole === 'orchestrator') return { phase: 'member', role: 'orchestrator', owner: record };
+    const id = record.orchestratorId;
+    if (record.collaborationRole !== 'worker' || !id) return { phase: 'ordinary' };
+    const deletion = this.deletedConversations.get(id);
+    if (deletion?.phase === 'removing' && deletion.state) {
+      return { phase: 'removing', role: 'worker', owner: deletion.state.conversation };
     }
-    const { collaborationRole: _role, orchestratorId: _owner, ...ordinary } = record;
-    return ordinary;
+    const owner = this.recordsById.get(id);
+    if (deletion || owner === 'absent') return { phase: 'ordinary' };
+    if (!owner || owner === 'unreadable') return { phase: 'pending' };
+    return owner.collaborationRole === 'orchestrator' ? { phase: 'member', role: 'worker', owner } : { phase: 'ordinary' };
   }
 
-  #requireAvailableOwner(record: Conversation): Conversation {
-    const owner = this.#collaborationOwner(record);
-    if (owner && this.#getRecord(owner.id)) return owner;
-    if (this.#projectView(record, owner).collaborationRole === 'worker') {
-      throw new Error('The collaboration orchestrator is unavailable.');
+  /** One effective context for summaries, lists and snapshots. Durable worker identity stays on the raw record. */
+  #context(record: ConversationRecord): ConversationContext {
+    const membership = this.#membership(record);
+    switch (membership.phase) {
+      case 'member':
+      case 'removing': {
+        const { owner } = membership;
+        return {
+          collaboration: {
+            phase: 'ready', role: membership.role, orchestratorId: owner.id,
+            ...(owner.taskFolderPath && { taskFolderPath: owner.taskFolderPath }),
+          },
+          ...(owner.projectId && { projectId: owner.projectId }),
+        };
+      }
+      case 'pending': return { collaboration: { phase: 'pending', role: 'worker' } };
+      case 'ordinary': return record.projectId ? { projectId: record.projectId } : {};
     }
-    return record;
+  }
+
+  #projectView(record: ConversationRecord): Conversation {
+    if (!record.collaborationRole) return record;
+    const {
+      collaborationRole: _role, orchestratorId: _id, taskFolderPath: _folder, projectId: _project, ...rest
+    } = record;
+    return { ...rest, ...this.#context(record) };
+  }
+
+  #requireAvailableOwner(record: ConversationRecord): ConversationRecord {
+    const membership = this.#membership(record);
+    switch (membership.phase) {
+      case 'member': return membership.owner;
+      case 'ordinary': return record;
+      case 'pending':
+      case 'removing': throw new Error('The collaboration orchestrator is unavailable.');
+    }
+  }
+
+  listCollaborationParticipants(callerId: string): CollaborationParticipant[] {
+    const caller = this.#getRecord(callerId);
+    const membership = caller && this.#membership(caller);
+    if (membership?.phase !== 'member') throw new Error('The collaboration orchestrator is unavailable.');
+
+    const participants: CollaborationParticipant[] = [];
+    for (const record of this.conversations) {
+      if (!record.collaborationRole) continue;
+      const member = this.#membership(record);
+      if (member.phase !== 'member' || member.owner !== membership.owner) continue;
+      participants.push({
+        sessionId: record.id, title: record.title, provider: record.providerId, role: member.role,
+        ...(member.role === 'worker' && record.origin && { parentSessionId: record.origin.conversationId }),
+        ...(record.id === callerId && { self: true }),
+        ...(record.isArchived && { archived: true }),
+      });
+    }
+    return participants;
   }
 
   getSummary(id: string): ConversationSummary | null {
-    const current = this.#getRecord(id);
-    if (!current) return null;
-    const owner = this.#collaborationOwner(current);
-    const record = this.#projectView(current, owner);
+    const record = this.#getRecord(id);
+    if (!record) return null;
+    const context = this.#context(record);
     return {
       id: record.id, providerId: record.providerId, title: record.title,
       titleGenerationStatus: record.titleGenerationStatus,
@@ -1204,11 +1282,8 @@ export class ConversationRepository {
       isPinned: record.isPinned,
       ...(record.isArchived ? { isArchived: true } : {}),
       ...(record.profileId ? { profileId: record.profileId } : {}),
-      ...(record.collaborationRole ? { collaborationRole: record.collaborationRole } : {}),
-      ...(owner ? { orchestratorId: owner.id } : {}),
-      ...(record.collaborationRole === 'worker' && record.origin ? { parentSessionId: record.origin.conversationId } : {}),
-      ...(record.taskFolderPath ? { taskFolderPath: record.taskFolderPath } : {}),
-      ...(record.projectId ? { projectId: record.projectId } : {}),
+      ...context,
+      ...(context.collaboration?.role === 'worker' && record.origin ? { parentSessionId: record.origin.conversationId } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
     };
   }
@@ -1222,22 +1297,22 @@ export class ConversationRepository {
     return record ? this.#metadataSnapshot(record) : null;
   }
 
-  #metadataSnapshot(record: Conversation, source = this.#projectView(record)): ConversationMetadataSnapshot {
-    const { messages: _messages, ...metadata } = source;
+  #metadataSnapshot(record: ConversationRecord, view: 'stored' | 'effective' = 'effective'): ConversationMetadataSnapshot {
+    const { messages: _messages, ...metadata } = view === 'stored' ? record : this.#projectView(record);
     const snapshot = structuredClone(metadata);
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
   }
 
   /** A snapshot carrying history the caller owns instead of a copy of the record's. */
-  #snapshotWith(record: Conversation, messages: ChatMessage[]): Conversation {
+  #snapshotWith(record: ConversationRecord, messages: ChatMessage[]): Conversation {
     const { messages: _messages, ...metadata } = this.#projectView(record);
     const snapshot: Conversation = { ...structuredClone(metadata), messages };
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
   }
 
-  #snapshot(record: Conversation): Conversation {
+  #snapshot(record: ConversationRecord): Conversation {
     const snapshot = structuredClone(this.#projectView(record));
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
@@ -1247,14 +1322,14 @@ export class ConversationRepository {
     return this.#resolveSnapshot(snapshot) !== null;
   }
 
-  #resolveSnapshot(snapshot: ConversationMetadataSnapshot): Conversation | null {
+  #resolveSnapshot(snapshot: ConversationMetadataSnapshot): ConversationRecord | null {
     const current = this.#getRecord(snapshot.id);
     return current && current === (this.snapshots.get(snapshot)?.record ?? snapshot) ? current : null;
   }
 
-  #getRecord(id: string): Conversation | null {
+  #getRecord(id: string): ConversationRecord | null {
     const record = this.recordsById.get(id);
-    return record === 'unresolved' ? null : record ?? null;
+    return typeof record === 'object' ? record : null;
   }
 
   list(): ConversationMeta[] {
@@ -1266,8 +1341,7 @@ export class ConversationRepository {
     return this.conversations.filter(matches).map(conversation => this.#toMeta(conversation));
   }
 
-  #toMeta(record: Conversation): ConversationMeta {
-    const conversation = this.#projectView(record);
+  #toMeta(conversation: ConversationRecord): ConversationMeta {
     return {
       id: conversation.id,
       providerId: conversation.providerId,
@@ -1276,10 +1350,8 @@ export class ConversationRepository {
       createdAt: conversation.createdAt,
       lastActivityAt: conversation.lastActivityAt,
       linkedContentPath: conversation.linkedContentPath,
-      projectId: conversation.projectId,
       profileId: conversation.profileId,
-      ...(conversation.collaborationRole ? { collaborationRole: conversation.collaborationRole } : {}),
-      ...(conversation.taskFolderPath ? { taskFolderPath: conversation.taskFolderPath } : {}),
+      ...this.#context(conversation),
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,
@@ -1289,7 +1361,7 @@ export class ConversationRepository {
     };
   }
 
-  isSelectedModelPublicationSafe(conversation: Conversation): boolean {
+  isSelectedModelPublicationSafe(conversation: ConversationRecord): boolean {
     return this.modelRecovery.isPublicationSafe(conversation);
   }
 
@@ -1309,15 +1381,16 @@ export class ConversationRepository {
         const { oldPath, newPath, includeDescendants } = this.vaultPathRenames[index];
         path = rewriteVaultPathAfterRename(path, oldPath, newPath, includeDescendants) ?? path;
       }
-      if (path === original) continue;
+      // A registration arriving through sync can already conflict, even without a local rename.
       if (key === 'taskFolderPath' && path) {
         const conflict = this.#conflictingMemoryPath(path);
         if (conflict) {
-          // The user already moved the folder. Release only the registration, leaving all files in place.
+          // Release only the registration, leaving all files in place.
           path = null;
           this.deps.onTaskFolderConflict?.(conflict);
         }
       }
+      if (path === original) continue;
       if (path) conversation[key] = path;
       else delete conversation[key];
       changed = true;
@@ -1327,7 +1400,7 @@ export class ConversationRepository {
 
   /** The record's history; null when superseded. */
   async #hydrateProviderHistory(
-    conversation: Conversation,
+    conversation: ConversationRecord,
   ): Promise<ChatMessage[] | null> {
     const vaultPath = this.deps.getVaultPath();
     let messages: ChatMessage[] = [];
@@ -1344,7 +1417,7 @@ export class ConversationRepository {
   }
 
   /** History a record arrives with is a seed: no session has saved it, and the record keeps none. */
-  #adoptSeed(conversation: Conversation): void {
+  #adoptSeed(conversation: ConversationRecord): void {
     if (conversation.messages.length === 0) return;
     this.historySeeds.set(conversation.id, conversation.messages);
     this.#keepReconciled(conversation.id);
@@ -1353,13 +1426,13 @@ export class ConversationRepository {
   }
 
   /** Keeps transcript-derived provider state current, since the record keeps no session's transcript. */
-  #adoptTranscriptState(conversation: Conversation, messages: readonly ChatMessage[]): void {
+  #adoptTranscriptState(conversation: ConversationRecord, messages: readonly ChatMessage[]): void {
     conversation.providerState = structuredClone(this.#deriveTranscriptState(conversation, messages));
   }
 
   /** Provider state with what the provider derives from `messages`; the result may share their objects. */
   #deriveTranscriptState(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     messages: readonly ChatMessage[],
   ): Conversation['providerState'] {
     const historyService = this.deps.providers.getConversationHistoryService(conversation.providerId);
@@ -1377,7 +1450,7 @@ export class ConversationRepository {
 
   /** Publish explicit native-history updates only while their captured binding remains current. */
   async #readProviderHistory<T>(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     read: (input: ProviderHistoryInput) => Promise<ProviderHistoryResult<T>>,
     shouldPersist: (value: T) => boolean = () => false,
   ): Promise<{ current: false } | { current: true; value: T }> {
@@ -1419,7 +1492,7 @@ export class ConversationRepository {
     return { current: true, value };
   }
 
-  private save(conversation: Conversation): Promise<void> {
+  private save(conversation: ConversationRecord): Promise<void> {
     return this.#enqueuePersistence(conversation.id, async () => {
       // Flush the current projection; a binding change does not cancel its metadata.
       if (!this.#canWriteConversation(conversation)) return;
@@ -1428,7 +1501,7 @@ export class ConversationRepository {
   }
 
   /** A committed write also belongs in the projection retained for deletion rollback. */
-  #isConversationRetained(conversation: Conversation): boolean {
+  #isConversationRetained(conversation: ConversationRecord): boolean {
     return this.#getRecord(conversation.id) === conversation
       || this.#deletionState(conversation.id)?.conversation === conversation;
   }
@@ -1440,7 +1513,7 @@ export class ConversationRepository {
   }
 
   #canWriteConversation(
-    conversation: Conversation,
+    conversation: ConversationRecord,
   ): boolean {
     return (
       this.#getRecord(conversation.id) === conversation
@@ -1448,7 +1521,7 @@ export class ConversationRepository {
     );
   }
 
-  #writeMetadata(conversation: Conversation): Promise<void> {
+  #writeMetadata(conversation: ConversationRecord): Promise<void> {
     // Metadata excludes message history: snapshot the projection, not the whole conversation.
     // The shallow copy keeps projection-time repairs off the caller's record.
     const metadata = structuredClone(this.toSessionMetadata({ ...conversation }));
@@ -1470,7 +1543,7 @@ export class ConversationRepository {
     return this.metadataTargets.get(conversationId) === 'unscoped';
   }
 
-  private toSessionMetadata(conversation: Conversation): SessionMetadata {
+  private toSessionMetadata(conversation: ConversationRecord): SessionMetadata {
     const linkedContentPath = normalizeLinkedContentPath(conversation.linkedContentPath) ?? undefined;
     const historyService = this.deps.providers.getConversationHistoryService(
       conversation.providerId,
@@ -1589,7 +1662,7 @@ export class ConversationRepository {
   }
 
   #isConversationCurrent(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     generation: number,
   ): boolean {
     return (

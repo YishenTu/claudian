@@ -260,8 +260,10 @@ describe('MainTurnExecution', () => {
       let ownerAvailable = false;
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({
-          id, providerId: 'claude', collaborationRole: 'worker',
-          ...(ownerAvailable && { orchestratorId: 'owner', projectId: record.id, taskFolderPath: 'Event' }),
+          id, providerId: 'claude', projectId: ownerAvailable ? record.id : undefined,
+          collaboration: ownerAvailable
+            ? { phase: 'ready', role: 'worker', orchestratorId: 'owner', taskFolderPath: 'Event' }
+            : { phase: 'pending', role: 'worker' },
         }),
       });
       fixture.input.value = 'Continue planning';
@@ -287,7 +289,8 @@ describe('MainTurnExecution', () => {
       Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.', enableWidgets: false });
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({
-          id, providerId: 'claude', projectId: record.id, profileId: profile.id, collaborationRole: 'orchestrator',
+          id, providerId: 'claude', projectId: record.id, profileId: profile.id,
+          collaboration: { phase: 'ready', role: 'orchestrator', orchestratorId: id },
         }),
       });
       await fixture.controller.sendMessage({ content: 'Plan the launch' });
@@ -861,8 +864,8 @@ describe('branch draft submission', () => {
     native.navigateConversationBranch.mockResolvedValue({ status: 'committed', messages: [first] });
     // Reconciling a prior committed move would keep the original prompt.
     native.reconcileConversationBranch.mockResolvedValue({ status: 'committed', messages: [first, original] });
-    const worker = conversationRecord('conversation-1', { providerId: 'pi', collaborationRole: 'worker' });
-    fixture.plugin.getConversationMetadata.mockReturnValue(worker);
+    const worker = conversationRecord('conversation-1', { providerId: 'pi' });
+    fixture.plugin.getConversationMetadata.mockReturnValue({ ...worker, collaboration: { phase: 'pending', role: 'worker' } });
     const conversation = fixture.deps.conversationController;
     await conversation.navigateBranch('edit');
     fixture.input.value = 'Edited';
@@ -873,7 +876,9 @@ describe('branch draft submission', () => {
     expect(conversation.isPreviewingBranch).toBe(true);
     expect(Notice).toHaveBeenCalledWith(t('chat.executionNotices.orchestratorUnavailable'));
 
-    fixture.plugin.getConversationMetadata.mockReturnValue({ ...worker, orchestratorId: 'owner', taskFolderPath: 'Work' });
+    fixture.plugin.getConversationMetadata.mockReturnValue({
+      ...worker, collaboration: { phase: 'ready', role: 'worker', orchestratorId: 'owner', taskFolderPath: 'Work' },
+    });
     await fixture.controller.sendMessage();
     expect(native.navigateConversationBranch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userMessageId: 'edit-id' }));
     expect(native.reconcileConversationBranch).not.toHaveBeenCalled();

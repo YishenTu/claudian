@@ -806,6 +806,7 @@
       "artifactFiles": "檔案",
       "backlinks": "反向連結",
       "thisSession": "此工作階段",
+      "participantsIncomplete": "部分參與者可能未顯示。",
       "truncated": "還有更多工作階段未顯示",
       "recipient": "接收者",
       "model": "模型",
@@ -944,7 +945,7 @@
         "reorder": "重新排序專案失敗",
         "move": "將工作階段移動到專案失敗",
         "taskNoteConflict": "{path} 不能同時用作專案記憶和任務筆記。請選擇其他記憶檔案路徑或任務資料夾。",
-        "taskFolderUnregistered": "重新命名後已取消任務資料夾的註冊。專案使用 {path} 作為記憶檔案，刪除專案時會將該檔案移至垃圾桶。請註冊其他任務資料夾，或先變更專案記憶檔案的路徑。",
+        "taskFolderUnregistered": "已取消任務資料夾的註冊。專案使用 {path} 作為記憶檔案，刪除專案時會將該檔案移至垃圾桶。請註冊其他任務資料夾，或先變更專案記憶檔案的路徑。",
         "remove": "從專案中移除工作階段失敗",
         "start": "在此專案中新增工作階段失敗"
       },

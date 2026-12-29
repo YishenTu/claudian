@@ -124,7 +124,9 @@ describe('FirstTurnAdmission', () => {
       .mockRejectedValueOnce(new Error('storage unavailable'))
       .mockResolvedValue(conversationRecord('collaboration'));
     await expect(fixture.controller.sendMessage({ content: 'First attempt' })).rejects.toThrow('storage unavailable');
+    expect(draft.context).toMatchObject({ phase: 'editable', collaborationRole: 'orchestrator', projectId: 'project-1' });
     await fixture.controller.sendMessage({ content: 'Retry' });
+    expect(draft.context.phase).toBe('bound');
     const expected = expect.objectContaining({ projectId: 'project-1', collaborationRole: 'orchestrator', profileId: 'writer' });
     expect(fixture.plugin.createConversation.mock.calls).toEqual([[expected], [expected]]);
   });
