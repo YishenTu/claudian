@@ -1,4 +1,4 @@
-import { trimmedString } from '@/utils/plainData';
+import { recordOrEmpty, trimmedString } from '@/utils/plainData';
 
 import {
   CLAUDIAN_SETTINGS_PATH,
@@ -23,6 +23,7 @@ import {
   type DualPaneSide,
   type EnvironmentScope,
   type EnvSnippet,
+  type HiddenAccountUsage,
   type ProviderConfigMap,
   type SessionManagerOrganization,
   type StoredChatModelSelection,
@@ -141,6 +142,15 @@ function normalizePinnedLinkedContentPaths(value: unknown): string[] {
     normalizedPaths.push(path);
   }
   return normalizedPaths;
+}
+
+function normalizeHiddenAccountUsage(value: unknown): HiddenAccountUsage {
+  const result: Record<string, 'all' | string[]> = {};
+  for (const [providerId, hidden] of Object.entries(recordOrEmpty(value))) {
+    if (hidden === 'all') result[providerId] = hidden;
+    else if (Array.isArray(hidden)) result[providerId] = hidden.filter(id => typeof id === 'string');
+  }
+  return result;
 }
 
 function shouldPersistChatViewNormalization(
@@ -409,6 +419,7 @@ export class ClaudianSettingsStorage {
       skillsSynced,
       sessionManagerOrganization,
       pinnedLinkedContentPaths,
+      hiddenAccountUsage: normalizeHiddenAccountUsage(stored.hiddenAccountUsage),
       lastSelectedChatModel,
       inlineEditModel: normalizeStoredInlineEditModelSelection(stored.inlineEditModel),
     };

@@ -1,3 +1,4 @@
+import type { AccountUsage } from '@/core/providers/AccountUsage';
 import type { ProviderId } from '@/core/providers/types';
 import type {
   ConversationMatchFields,
@@ -117,6 +118,7 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
 
   readonly executionPersistence: ChatExecutionPersistence;
   readonly profiles: Profiles;
+  readonly accountUsage: AccountUsage;
   /** Opens Claudian's settings on `tab`, or on the tab last shown. */
   openSettings(tab?: 'profiles'): void;
   /** Resolve a conversation's raw `projectId` through `projects.get`; null means no project. */

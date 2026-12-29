@@ -42,6 +42,7 @@
 
 ## History and usage
 
+- Plan usage comes from `agy usage --json`, which reports what remains and omits a zero: a limit that has a reset time but no `remaining_fraction` is exhausted. The reset time of an untouched limit is always a full window away and means nothing. Signed-out and API-key accounts exit with only stderr, the same as a failure.
 - Prefer transcript JSONL for history because ACP replay drops results. SQLite is optional and read-only. Match stored steps to each transcript's own session and range because a fork database includes inherited steps. Keep the original launch in inherited history because agy can rewrite command and workflow rows after the fork.
 - Both prompt response usage and transcript planner counts include reasoning in output. Omit restored rates when any model call's count is missing or timing cannot be tied to that prompt.
 - Use only `usage_update`'s `used` and `size` for context. Neither size nor native model metadata establishes a compaction threshold. Hide the meter without a usable report. A summarizing call measures the old context. A later call can measure the new context within the same `/compact` prompt.

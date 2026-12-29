@@ -223,3 +223,52 @@ describe('Codex read state', () => {
     ]);
   });
 });
+
+describe('plan usage', () => {
+  const window = (usedPercent: number, windowDurationMins: number, resetsAt: number | null = null) => ({ usedPercent, windowDurationMins, resetsAt });
+  const snapshot = (overrides: Record<string, unknown>) => ({
+    limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, ...overrides,
+  });
+
+  async function readUsage(account: { type: string } | null, limits?: Record<string, unknown>) {
+    mockNative.requestOverride = (process, rpc) => {
+      if (rpc.method === 'account/read') process.respond(rpc.id, { account });
+      else if (rpc.method === 'account/rateLimits/read' && limits) process.respond(rpc.id, limits);
+      else return false;
+      return true;
+    };
+    const h = await create();
+    return h.services.accountUsage!.read(new AbortController().signal);
+  }
+
+  it('reads the shared limits first, then limits of their own, with purchased credits', async () => {
+    const resetsAt = Math.floor(testClock()().getTime() / 1000) + 3_600;
+    const main = snapshot({
+      primary: window(100, 300, resetsAt), secondary: window(47, 10_080),
+      credits: { hasCredits: true, unlimited: false, balance: '6760.8' },
+    });
+    expect(await readUsage({ type: 'chatgpt' }, {
+      rateLimits: main,
+      rateLimitsByLimitId: { spark: snapshot({ limitId: 'spark', limitName: 'Spark', primary: window(5, 300) }), codex: main },
+    })).toEqual({
+      kind: 'limits', credits: 6760.8,
+      groups: [
+        { name: null, limits: [
+          { id: 'codex:300', windowMinutes: 300, usedPercent: 100, resetsAt: resetsAt * 1000 },
+          { id: 'codex:10080', windowMinutes: 10_080, usedPercent: 47, resetsAt: null },
+        ] },
+        { name: 'Spark', limits: [{ id: 'spark:300', windowMinutes: 300, usedPercent: 5, resetsAt: null }] },
+      ],
+    });
+  });
+
+  it('reads the single-limit answer of a server that lists none by id', async () => {
+    expect(await readUsage({ type: 'chatgpt' }, { rateLimits: snapshot({ primary: window(20, 300) }), rateLimitsByLimitId: null }))
+      .toMatchObject({ groups: [{ name: null, limits: [{ id: 'codex:300', usedPercent: 20 }] }], credits: null });
+  });
+
+  it.each([{ type: 'apiKey' }, null])('reports no plan for account %o without asking for its limits', async account => {
+    expect(await readUsage(account)).toEqual({ kind: 'no-plan' });
+    expect(mockNative.processes[0].requests.map(rpc => rpc.method)).not.toContain('account/rateLimits/read');
+  });
+});

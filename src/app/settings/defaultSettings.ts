@@ -71,6 +71,7 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   sessionAutoArchiveAfter: 'off',
   sessionAutoArchiveProjectSessions: false,
   pinnedLinkedContentPaths: [],
+  hiddenAccountUsage: {},
 
   hiddenCommands: [],
 };

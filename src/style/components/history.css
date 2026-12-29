@@ -221,8 +221,9 @@ button.claudian-session-sidebar-footer-btn:focus-visible {
   outline: 2px solid var(--interactive-accent);
 }
 
-/* The archive is open; pressing again returns to the sessions. */
-button.claudian-session-sidebar-footer-btn[aria-pressed="true"] {
+/* What the button opens is showing; pressing again closes it. */
+button.claudian-session-sidebar-footer-btn[aria-pressed="true"],
+button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   color: var(--text-normal);
 }
 

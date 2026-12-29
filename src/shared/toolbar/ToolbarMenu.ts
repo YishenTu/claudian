@@ -64,9 +64,10 @@ interface ToolbarMenuOptions {
    * For hosts that clip their content, such as CodeMirror widgets: while open, the menu moves into this
    * layer, fixed beside its button's end edge, and returns to its button when it closes.
    */
-  floatingLayer?: HTMLElement;
+  floatingLayer?: HTMLElement | (() => HTMLElement);
   /** Rereads settings into the button and menu before the menu shows. */
   onOpen: () => void;
+  onClose?: () => void;
   /** Return true when Escape navigates within the dialog. */
   onEscape?: () => boolean;
 }
@@ -100,7 +101,7 @@ export class ToolbarMenu {
   readonly #chevronEl?: HTMLElement;
   readonly #options: ToolbarMenuOptions;
   readonly #popupRole: 'menu' | 'dialog';
-  #open: { doc: Document; view: Window | null; lastFocusedKey: string | null } | null = null;
+  #open: { doc: Document; view: Window | null; lastFocusedKey: string | null; stopFollowingWindow: () => void } | null = null;
 
   constructor(parentEl: HTMLElement, options: ToolbarMenuOptions) {
     this.#options = options;
@@ -191,7 +192,13 @@ export class ToolbarMenu {
       }
       const doc = this.anchorEl.ownerDocument;
       const view = doc.defaultView;
-      this.#open = { doc, view, lastFocusedKey: null };
+      this.#open = {
+        doc,
+        view,
+        lastFocusedKey: null,
+        // Its listeners and floating layer belong to the window it opened in.
+        stopFollowingWindow: this.anchorEl.onWindowMigrated(() => this.close(false)),
+      };
       this.menuEl.hidden = false;
       this.#float(view);
       this.buttonEl.setAttribute('aria-expanded', 'true');
@@ -208,8 +215,9 @@ export class ToolbarMenu {
 
   close(restoreFocus: boolean): void {
     if (!this.#open) return;
-    const { doc, view } = this.#open;
+    const { doc, view, stopFollowingWindow } = this.#open;
     this.#open = null;
+    stopFollowingWindow();
     this.menuEl.hidden = true;
     this.buttonEl.setAttribute('aria-expanded', 'false');
     this.#land(view);
@@ -217,6 +225,7 @@ export class ToolbarMenu {
     view?.removeEventListener('keydown', this.#onWindowKeydown, true);
     this.#options.group?.release(this);
     if (restoreFocus) this.buttonEl.focus();
+    this.#options.onClose?.();
   }
 
   /** Returns keyboard focus to the same choice after the open menu's items are rebuilt. */
@@ -235,8 +244,9 @@ export class ToolbarMenu {
 
   /** Moves a floating menu into its layer and keeps it over the button while the page scrolls. */
   #float(view: Window | null): void {
-    const layer = this.#options.floatingLayer;
-    if (!layer) return;
+    const { floatingLayer } = this.#options;
+    if (!floatingLayer) return;
+    const layer = typeof floatingLayer === 'function' ? floatingLayer() : floatingLayer;
     layer.appendChild(this.menuEl);
     this.menuEl.addClass('claudian-toolbar-popover--floating');
     view?.addEventListener('scroll', this.#placeFloating, true);
@@ -262,7 +272,7 @@ export class ToolbarMenu {
     const button = this.buttonEl.getBoundingClientRect();
     // Measure its preferred CSS height again after a previously constrained placement.
     this.menuEl.style.removeProperty('--claudian-toolbar-popover-max-height');
-    const height = this.menuEl.getBoundingClientRect().height;
+    const { height, width } = this.menuEl.getBoundingClientRect();
     const margin = FLOATING_MENU_VIEWPORT_MARGIN;
     const aboveEdge = Math.max(margin, Math.min(view.innerHeight - margin, button.top - FLOATING_MENU_GAP));
     const belowEdge = Math.max(margin, Math.min(view.innerHeight - margin, button.bottom + FLOATING_MENU_GAP));
@@ -275,7 +285,8 @@ export class ToolbarMenu {
     this.menuEl.setCssProps({
       '--claudian-toolbar-popover-top': opensBelow ? `${belowEdge}px` : 'auto',
       '--claudian-toolbar-popover-max-height': `${Math.max(0, opensBelow ? below : above)}px`,
-      '--claudian-toolbar-popover-right': `${view.innerWidth - button.right}px`,
+      // A menu wider than the space before its button's end edge shifts to stay in the window.
+      '--claudian-toolbar-popover-right': `${Math.max(margin, Math.min(view.innerWidth - button.right, view.innerWidth - margin - width))}px`,
       '--claudian-toolbar-popover-bottom': opensBelow ? 'auto' : `${view.innerHeight - aboveEdge}px`,
       '--claudian-toolbar-popover-min-width': `${Math.max(button.width, FLOATING_MENU_MIN_WIDTH)}px`,
     });

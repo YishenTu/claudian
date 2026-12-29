@@ -246,6 +246,8 @@ function buildInputToolbar(
   };
 
   const toolbarComponents = createInputToolbar(inputToolbar, {
+    accountUsageHost: plugin,
+    getProviderId: () => getSessionProviderId(core, plugin),
     getProfileRow: () => {
       if (getSelectedSideChat()) return null;
       const { profileId, changeable } = conversation.context;

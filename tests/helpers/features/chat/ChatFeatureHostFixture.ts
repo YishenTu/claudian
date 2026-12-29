@@ -1,4 +1,5 @@
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
+import { AccountUsageFake } from '@test/helpers/features/chat/AccountUsageFake';
 
 import type { ClaudianSettings } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
@@ -28,6 +29,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     get conversationLifecycle() { return unconfiguredCapability(); },
     get executionPersistence() { return unconfiguredCapability(); },
     openSettings: unconfiguredCapability,
+    accountUsage: new AccountUsageFake(),
     get projects() { return unconfiguredCapability(); },
     get scheduledPrompts() { return unconfiguredCapability(); },
     bindSessionTools: unconfiguredCapability,

@@ -997,6 +997,16 @@ describe('ClaudianSettingsStorage Linked content pins', () => {
     expect(persisted).not.toHaveProperty('pinnedLinkedNotePaths');
   });
 
+  it('keeps hidden plan usage and drops values that are neither a provider nor its limits', async () => {
+    const adapter = createAdapter({
+      hiddenAccountUsage: { claude: ['weekly:fable', 7], antigravity: 'all', codex: true },
+    });
+
+    const settings = await new ClaudianSettingsStorage(adapter, DEFAULT_SETTINGS).load();
+
+    expect(settings.hiddenAccountUsage).toEqual({ claude: ['weekly:fable'], antigravity: 'all' });
+  });
+
   it('omits the retired pinned-path field from future writes', async () => {
     const adapter = createAdapter({});
     const storage = new ClaudianSettingsStorage(adapter, DEFAULT_SETTINGS);

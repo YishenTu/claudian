@@ -512,18 +512,19 @@ it('keeps the displayed SDK report across model selection until the new model re
       } }, tab.state.messages[0]);
     };
     await report('gpt-5.5', 100_000, 1_000_000);
-    const meter = ui.getByRole('progressbar', { name: 'Context usage: 10% · 100k / 1000k' });
+    const meter = ui.getByRole('button', { name: 'Context usage: 10% · 100k / 1000k' });
+    const expectShown = (context: string) => {
+      expect(ui.getByRole('button', { name: `Context usage: ${context}` })).toBe(meter);
+      expect(meter.parentElement!.classList.contains('claudian-hidden')).toBe(false);
+    };
     await selectModel(tab, 'Alternate');
-    expect(ui.getByRole('progressbar', { name: 'Context usage: 10% · 100k / 1000k' })).toBe(meter);
-    expect(meter.classList.contains('claudian-hidden')).toBe(false);
+    expectShown('10% · 100k / 1000k');
     await report('gpt-alternate', 50_000, 0);
-    expect(meter.getAttribute('aria-valuetext')).toBe('100k / 1000k');
+    expectShown('10% · 100k / 1000k');
     await report('gpt-alternate', 50_000, 200_000);
-    expect(meter.getAttribute('aria-valuetext')).toBe('50k / 200k');
-    expect(meter.getAttribute('aria-valuenow')).toBe('25');
+    expectShown('25% · 50k / 200k');
     await selectModel(tab, 'GPT-5.5');
-    expect(meter.getAttribute('aria-valuetext')).toBe('50k / 200k');
-    expect(meter.classList.contains('claudian-hidden')).toBe(false);
+    expectShown('25% · 50k / 200k');
     expect((await axe(meter)).violations).toEqual([]);
   } finally {
     for (const tab of tabs) await destroyTab(tab);

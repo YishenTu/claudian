@@ -32,6 +32,10 @@ export class ProviderInitializationBoundary {
     return this.registrations[providerId]?.providesSessionArchive === true;
   }
 
+  providesAccountUsage(providerId: ProviderId): boolean {
+    return this.registrations[providerId]?.providesAccountUsage === true;
+  }
+
   getAgentSkillProviderIds(): ProviderId[] {
     return Object.entries(this.registrations)
       .filter(([, registration]) => registration?.consumesAgentSkills)

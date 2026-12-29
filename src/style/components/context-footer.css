@@ -1,13 +1,27 @@
-/* Context usage meter, in the toolbar right after the model picker */
+/* Context gauge, in the toolbar right after the model picker; its button opens the plan usage panel. */
 
-.claudian-context-meter {
-  position: relative;
-  display: flex;
-  align-items: center;
+/* The panel is wider than the space after the gauge, so it lines up with the composer's start instead. */
+.claudian-toolbar-chip-anchor.claudian-context-meter {
+  position: static;
+}
+
+.claudian-context-meter > .claudian-toolbar-popover {
+  bottom: calc(100% + 4px);
+  inset-inline-start: 6px;
+}
+
+/* The anchor's second class outweighs the shared chip's hover and focus rules, which would move the gauge. */
+.claudian-input-toolbar .claudian-toolbar-chip-anchor.claudian-context-meter > button.claudian-toolbar-chip {
+  /* The gauge's label also gives the token counts, which the button does not show. */
+  --no-tooltip: false;
 
   /* With the icon's 4px inset in its 24px gauge, 6px separates it from the number. */
   gap: 2px;
-  cursor: default;
+  padding: 0;
+}
+
+.claudian-input-toolbar .claudian-toolbar-chip-anchor.claudian-context-meter > button.claudian-toolbar-chip[aria-expanded='true'] {
+  --no-tooltip: true;
 }
 
 .claudian-context-meter-gauge {
@@ -34,7 +48,7 @@
 
 .claudian-context-meter-percent {
   font-size: calc(11 * var(--claudian-font-px));
-  color: var(--text-muted);
+  color: inherit;
   min-width: 24px;
 
   /* Room for longer numbers stays after the number, away from the icon. */

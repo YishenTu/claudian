@@ -1,6 +1,7 @@
 import { type EventRef, Menu, Notice, setIcon } from 'obsidian';
 
 import type { SessionManagerOrganization, SessionManagerSort } from '@/core/types';
+import { AccountUsagePanel } from '@/features/chat/account-usage/AccountUsagePanel';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderScheduledList } from '@/features/chat/session-manager/ScheduledList';
 import {
@@ -30,6 +31,7 @@ import {
   scheduleDelayedFrame,
 } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
+import { ToolbarMenu, ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
 /** Typing pauses this long before the list filters; a committed IME composition filters at once. */
 const SEARCH_DEBOUNCE_MS = 75;
@@ -92,6 +94,7 @@ export class SessionSidebar {
   private groupToggleButtonEl: HTMLElement | null = null;
 
   private readonly list = new SessionListRender();
+  private readonly footerMenus = new ToolbarMenuGroup();
 
   /** The active search; null while the sidebar lists sessions normally. */
   #search: SearchSession | null = null;
@@ -120,12 +123,35 @@ export class SessionSidebar {
       const { shared } = this.deps;
       shared.setView(shared.getView() === 'archived' ? 'sessions' : 'archived');
     });
+    this.mountUsage(footerEl);
     const settingsEl = createFooterButton(footerEl, 'claudian-session-settings-control');
     setFooterButton(settingsEl, 'settings', t('chat.tabNavigation.openSettings'));
     settingsEl.addEventListener('click', () => this.deps.plugin.openSettings());
     this.view = { sidebarEl, surfaceEl, archiveEl, themeEvent };
     this.syncThemeBackground();
     return footerEl;
+  }
+
+  /** The panel is wider than the sidebar, which clips its content, so it opens in a layer on the window's body. */
+  private mountUsage(footerEl: HTMLElement): void {
+    let layerEl: HTMLElement | null = null;
+    const menu: ToolbarMenu = new ToolbarMenu(footerEl, {
+      anchorCls: 'claudian-session-usage-control',
+      buttonCls: 'claudian-session-sidebar-footer-btn',
+      menuLabel: t('chat.accountUsage.title'),
+      popupRole: 'dialog',
+      closeOnSelect: false,
+      group: this.footerMenus,
+      floatingLayer: () => (layerEl = footerEl.ownerDocument.body.createDiv({ cls: 'claudian-inline-menu-layer' })),
+      onOpen: () => panel.open(),
+      onEscape: () => panel.back(),
+      onClose: () => {
+        panel.close();
+        layerEl?.remove();
+      },
+    });
+    const panel: AccountUsagePanel = new AccountUsagePanel(menu.menuEl, this.deps.plugin, { kind: 'all' }, () => menu.restoreFocus());
+    setFooterButton(menu.buttonEl, 'gauge', t('chat.accountUsage.title'));
   }
 
   markDirty(): void {
@@ -179,12 +205,14 @@ export class SessionSidebar {
 
   /** Leaving the wide layout ends search and rendering. */
   leave(): void {
+    this.footerMenus.destroy();
     this.closeSearch();
     this.list.cancel();
   }
 
-  /** Closes an active search for Escape; returns whether there was one. */
-  dismissSearch(): boolean {
+  /** Backs out of the usage panel or an active search for Escape; returns whether there was one. */
+  handleEscape(): boolean {
+    if (this.footerMenus.closeOpenMenu('escape')) return true;
     if (!this.#search) return false;
     this.closeSearch();
     return true;
@@ -203,6 +231,7 @@ export class SessionSidebar {
 
   dispose(): void {
     if (this.view) this.deps.plugin.app.workspace.offref(this.view.themeEvent);
+    this.footerMenus.destroy();
     this.endSearch();
     this.list.cancel();
     this.column = null;

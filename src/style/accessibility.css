@@ -35,6 +35,7 @@
   }
 
   .claudian-inline-spinner,
+  .claudian-usage-refreshing svg,
   .claudian-session-group-header--attention .claudian-session-group-label,
   .claudian-history-item--attention .claudian-history-item-title,
   .claudian-session-status-indicator--unread {

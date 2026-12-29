@@ -3,6 +3,8 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
+import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
+import { AccountUsageFake } from '@test/helpers/features/chat/AccountUsageFake';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice, setIcon } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -78,6 +80,8 @@ function renderToolbar(fixture: FixtureOptions = {}) {
   };
   const effortReturnPoints = new Map<string, string>();
   const callbacks = {
+    accountUsageHost: { accountUsage: new AccountUsageFake(), settings: DEFAULT_CLAUDIAN_SETTINGS, mutateSettings: async () => undefined },
+    getProviderId: () => 'claude',
     getEffortReturnPoints: () => effortReturnPoints,
     onModelChange: vi.fn(async (model: string) => { settings.model = model; }),
     onEffortLevelChange: vi.fn(async (effort: string) => { settings.reasoning = effort; }),

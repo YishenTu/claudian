@@ -1,0 +1,253 @@
+/* Plan usage panel, in the composer's context gauge popover and the session sidebar footer's. */
+.claudian-toolbar-popover.claudian-usage-popover {
+  width: min(280px, calc(100cqi - 12px));
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border-radius: 12px;
+  color: var(--text-normal);
+  font-size: calc(12 * var(--claudian-font-px));
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+
+/* The sidebar's panel floats over the window, so it measures against that instead of a composer. */
+.claudian-toolbar-popover.claudian-usage-popover.claudian-toolbar-popover--floating {
+  width: min(280px, calc(100vw - 16px));
+  min-width: 0;
+  max-width: none;
+  max-height: min(var(--claudian-toolbar-popover-max-height, 560px), 80vh);
+}
+
+.claudian-usage-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 7px 12px;
+}
+
+.claudian-usage-section {
+  padding: 8px 12px 9px;
+}
+
+.claudian-usage-section + .claudian-usage-section,
+.claudian-usage-header + .claudian-usage-section {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.claudian-usage-provider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+
+  /* Lines the chat panel's buttons up with the combined panel's. */
+  margin-inline-end: -4px;
+}
+
+.claudian-usage-provider-icon {
+  flex: 0 0 auto;
+  color: var(--claudian-provider-logo);
+}
+
+.claudian-usage-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.claudian-usage-updated,
+.claudian-usage-group,
+.claudian-usage-credits,
+.claudian-usage-message,
+.claudian-usage-choice-value {
+  color: var(--text-muted);
+  font-size: calc(11 * var(--claudian-font-px));
+}
+
+.claudian-usage-updated {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-usage-group {
+  margin-top: 4px;
+}
+
+.claudian-usage-row {
+  display: grid;
+  grid-template-columns: 78px minmax(24px, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  min-height: 21px;
+}
+
+.claudian-usage-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-usage-bar {
+  /* The popover turns tooltips off for its own label; a bar's explains its marker. */
+  --no-tooltip: false;
+
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-normal) 12%, transparent);
+}
+
+/* A row-high hover target around the thin bar. */
+.claudian-usage-bar::before {
+  position: absolute;
+  inset: -8px 0;
+  content: '';
+}
+
+.claudian-usage-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-normal) 50%, transparent);
+}
+
+/* How much of the limit's time has passed; the bar's end is the reset. The gaps keep it readable over the fill. */
+.claudian-usage-elapsed {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: color-mix(in srgb, var(--text-normal) 80%, var(--background-secondary));
+  box-shadow: 1px 0 0 var(--background-secondary), -1px 0 0 var(--background-secondary);
+}
+
+.claudian-usage-percent {
+  font-weight: 500;
+  text-align: end;
+}
+
+.claudian-usage-credits {
+  grid-column: 2 / -1;
+}
+
+.claudian-usage-row--loading .claudian-usage-label {
+  width: 44px;
+  height: 7px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-normal) 12%, transparent);
+}
+
+.claudian-usage-row--loading .claudian-usage-bar {
+  grid-column: 2 / -1;
+}
+
+.claudian-usage-popover button.claudian-usage-icon-button,
+.claudian-usage-popover button.claudian-usage-icon-button:is(:hover, :focus, :focus-visible, :active) {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claudian-usage-popover button.claudian-usage-icon-button:is(:hover, :focus-visible) {
+  color: var(--text-normal);
+}
+
+.claudian-usage-icon-button svg {
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-usage-refreshing svg {
+  animation: claudian-usage-refresh 1s linear infinite;
+}
+
+@keyframes claudian-usage-refresh {
+  to { transform: rotate(360deg); }
+}
+
+.claudian-usage-popover button.claudian-usage-text-button,
+.claudian-usage-popover button.claudian-usage-text-button:is(:hover, :focus, :focus-visible, :active) {
+  appearance: none;
+  display: inline;
+  height: auto;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.claudian-usage-popover button.claudian-usage-done,
+.claudian-usage-popover button.claudian-usage-done:is(:hover, :focus, :focus-visible, :active) {
+  appearance: none;
+  height: 22px;
+  margin-inline-start: auto;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: calc(11 * var(--claudian-font-px));
+  cursor: pointer;
+}
+
+.claudian-usage-popover :is(button, input[type='checkbox']):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-usage-choice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+  padding-inline-start: calc(21px * var(--claudian-usage-depth, 0));
+}
+
+.claudian-usage-choice input[type='checkbox'] {
+  --checkbox-size: 14px;
+
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.claudian-usage-choice-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.claudian-usage-choice--off {
+  color: var(--text-muted);
+}
+
+.claudian-usage-choice-value {
+  margin-inline-start: auto;
+}
+
+/* Obsidian mounts tooltips on the body, in a layer below the popover. */
+.tooltip.claudian-usage-tooltip {
+  z-index: 1001;
+}
