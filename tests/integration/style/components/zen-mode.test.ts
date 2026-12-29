@@ -4,6 +4,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
+import { AccountUsageFake } from '@test/helpers/features/chat/AccountUsageFake';
 import { fireEvent, within } from '@testing-library/dom';
 
 import { createServiceTierPolicy } from '@/core/providers/serviceTier';
@@ -24,6 +26,8 @@ beforeAll(() => {
 function mountToolbar(toolbarEl: HTMLElement): void {
   const settings = { model: 'sonnet', reasoning: 'high', serviceTier: 'fast', permissionMode: 'normal' };
   createInputToolbar(toolbarEl, {
+    accountUsageHost: { accountUsage: new AccountUsageFake(), settings: DEFAULT_CLAUDIAN_SETTINGS, mutateSettings: async () => undefined },
+    getProviderId: () => 'claude',
     onModelChange: async () => {},
     onEffortLevelChange: async () => {}, onServiceTierChange: async () => {}, onPermissionModeChange: async () => {},
     getSettings: () => settings,
@@ -276,13 +280,14 @@ describe('Zen mode styles', () => {
       .find((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText === '.claudian-container.claudian-zen');
     expect(root?.style.getPropertyValue('--no-tooltip').trim()).toBe('true');
 
-    // The context gauge keeps its usage tooltip; it has no visible number in zen.
-    const gauge = Array.from(sheet.cssRules)
+    // The context gauge has no visible number in zen.
+    const declared = (element: RegExp) => Array.from(sheet.cssRules)
       .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
-      .filter(rule => rule.selectorText.split(',').some(selector => /\.claudian-context-meter\s*$/.test(selector.trim())))
+      .filter(rule => rule.selectorText.split(',').some(selector => element.test(selector.trim())))
       .map(rule => rule.style.getPropertyValue('--no-tooltip').trim())
       .filter(Boolean);
-    expect(gauge).toEqual(['false']);
+    expect(declared(/\.claudian-context-meter > button\.claudian-toolbar-chip$/)).toEqual(['false']);
+    expect(declared(/\.is-vault-entry$/)).not.toContain('false');
   });
 
   it('lets composer menus extend above the panel instead of clipping them to it', () => {

@@ -29,7 +29,13 @@
     transition: none;
   }
 
+  .claudian-wide-session-layout.claudian-session-sidebar-hidden .claudian-session-sidebar,
+  .claudian-wide-session-layout.claudian-session-sidebar-hidden.claudian-session-sidebar-peeking .claudian-session-sidebar {
+    transition: none;
+  }
+
   .claudian-inline-spinner,
+  .claudian-usage-refreshing svg,
   .claudian-session-group-header--attention .claudian-session-group-label,
   .claudian-history-item--attention .claudian-history-item-title,
   .claudian-session-status-indicator--unread {

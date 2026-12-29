@@ -7,7 +7,7 @@ import { parseClaudeTaskNotification } from '../normalization/claudeTaskNotifica
 
 type TaskLevelState =
   | { readonly phase: 'unseen' }
-  | { readonly phase: 'live'; readonly task: Omit<ProviderBackgroundTask, 'id' | 'toolCallId' | 'agentId'> }
+  | { readonly phase: 'live'; readonly sessionId: string; readonly task: Omit<ProviderBackgroundTask, 'id' | 'toolCallId' | 'agentId'> }
   | { readonly phase: 'left' };
 
 /**
@@ -28,7 +28,7 @@ interface ClaudeTaskRecord {
   /** Set once task_notification settles the current run; cleared when a newer run starts. */
   settled?: boolean;
   toolCallId?: string;
-  /** Only a task_started record identifies the session and its position in the transcript. */
+  /** Only a task_started record identifies the task's launch position in the transcript. */
   start?: { sessionId: string; after: number };
   level: TaskLevelState;
 }
@@ -98,6 +98,7 @@ export class ClaudeTaskNotificationQueue {
         record.kind = kind;
         record.level = {
           phase: 'live',
+          sessionId: message.session_id,
           task: {
             kind,
             description: task.description,
@@ -214,12 +215,18 @@ export class ClaudeTaskNotificationQueue {
         const notifications = getAppendedNotifications(previous, current);
         if (!notifications) return write ? 'unknown' : 'external';
         let result: 'local' | 'pending' = 'local';
-        for (const { taskId, sessionId, runId } of notifications) {
+        for (const { kind, taskId, sessionId, runId } of notifications) {
+          const task = this.tasks.get(taskId);
+          // Interim events have no completion edge. The live Monitor itself proves ownership.
+          if (kind === 'event') {
+            if (task?.level.phase !== 'live' || task.level.sessionId !== sessionId || task.level.task.kind !== 'monitor'
+              || task.settled || (runId !== undefined && task.runId !== runId)) return 'external';
+            continue;
+          }
           const pending = this.pending.get(taskId);
           if (pending?.sessionId === sessionId && pending.runId === runId) continue;
           if (consumed.some(item => item.taskId === taskId && item.sessionId === sessionId && item.runId === runId)) continue;
           // A file append can precede its completion event. Still check every older group.
-          const task = this.tasks.get(taskId);
           if (task?.start?.sessionId !== sessionId || task.runId !== runId || task.settled || task.backgrounded === false) {
             return 'external';
           }

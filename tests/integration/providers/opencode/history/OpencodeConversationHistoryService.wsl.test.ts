@@ -75,11 +75,12 @@ describe.skipIf(path.sep === '\\')('native history in a WSL distro', () => {
     native.binaries.set(cli, { path: cli, version: 'opencode 2.0.12' });
     const translateDrive = native.translatePath;
     native.translatePath = value => value.startsWith(distro) ? toLinux(value) : translateDrive(value);
-    launches = routeOpencodeWSLPeer(native, { command: cli, peer });
     vi.mocked(spawn).mockImplementation(native.spawn);
     // The distro's Linux tree is this real directory: the native peer reads its Linux paths directly,
     // and production reaches the same files through `\\wsl$`.
-    const link = createWindowsHostFS({ fs, fsPromises }).local(hostPath(root));
+    const files = createWindowsHostFS({ fs, fsPromises });
+    launches = routeOpencodeWSLPeer(native, { command: cli, peer }, files);
+    const link = files.local(hostPath(root));
     fs.mkdirSync(path.dirname(link), { recursive: true });
     fs.symlinkSync(root, link);
   });

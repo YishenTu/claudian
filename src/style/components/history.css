@@ -75,6 +75,168 @@
   display: none;
 }
 
+/*
+ * Hidden sidebar: the chat takes the whole width and the sidebar waits past its edge, sliding over the chat when
+ * opened. It keeps the container's padding, so its contents sit where they do when pinned. Clipping, unlike hidden
+ * overflow, also keeps focus from scrolling the waiting sidebar into view.
+ */
+.claudian-container.claudian-wide-session-layout.claudian-session-sidebar-hidden {
+  position: relative;
+  overflow: clip;
+}
+
+.claudian-session-sidebar-hidden .claudian-session-resizer {
+  display: none;
+}
+
+.claudian-wide-session-layout.claudian-session-sidebar-hidden .claudian-session-sidebar {
+  position: absolute;
+  z-index: 1001;
+  inset-block: 0;
+  inset-inline-end: 0;
+  box-sizing: content-box;
+  width: var(--claudian-session-sidebar-width, 240px);
+  padding: inherit;
+  border-inline-start: 1px solid var(--background-modifier-border);
+
+  /* Translucent themes make the primary background transparent, so it paints over an opaque base. */
+  background-color: #fff;
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+  visibility: hidden;
+  transform: translateX(100%);
+  transition: transform 0.14s ease-out, visibility 0s 0.14s;
+}
+
+body.theme-dark .claudian-wide-session-layout.claudian-session-sidebar-hidden .claudian-session-sidebar {
+  background-color: #1e1e1e;
+}
+
+.claudian-wide-session-layout.claudian-session-sidebar-hidden.claudian-session-sidebar-left .claudian-session-sidebar {
+  inset-inline: 0 auto;
+  border-inline: 0 solid var(--background-modifier-border);
+  border-inline-end-width: 1px;
+  transform: translateX(-100%);
+}
+
+.claudian-wide-session-layout.claudian-session-sidebar-hidden.claudian-session-sidebar-peeking .claudian-session-sidebar {
+  box-shadow: var(--shadow-l);
+  visibility: visible;
+  transform: none;
+  transition: transform 0.14s ease-out, visibility 0s;
+}
+
+/* The edge lies in the container's side padding, clear of the transcript's scrollbar and navigation buttons. */
+button.claudian-session-edge,
+button.claudian-session-edge:hover,
+button.claudian-session-edge:focus,
+button.claudian-session-edge:active {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: none;
+  width: var(--size-4-3);
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: transparent;
+  font-size: 0;
+  cursor: pointer;
+}
+
+.claudian-wide-session-layout.claudian-session-sidebar-hidden button.claudian-session-edge {
+  display: block;
+}
+
+.claudian-session-sidebar-left button.claudian-session-edge {
+  inset-inline: 0 auto;
+}
+
+.claudian-session-edge::after {
+  position: absolute;
+  inset: calc(50% - 24px) 4px auto;
+  height: 48px;
+  border-radius: 2px;
+  background: var(--background-modifier-border-hover);
+  content: "";
+  transition: background 0.15s ease;
+}
+
+.claudian-session-edge:hover::after {
+  background: var(--text-muted);
+}
+
+.claudian-session-edge[data-status="unread"]::after {
+  background: var(--interactive-accent);
+}
+
+.claudian-session-edge[data-status="action-required"]::after {
+  background: var(--claudian-warning-text, var(--color-orange));
+}
+
+.claudian-session-edge[data-status="error"]::after {
+  background: var(--text-error);
+}
+
+button.claudian-session-edge:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-session-sidebar-footer {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--claudian-session-action-gap);
+  padding-block-start: 8px;
+  padding-inline: calc(var(--claudian-session-inline-inset) + 8px);
+}
+
+button.claudian-session-sidebar-footer-btn,
+button.claudian-session-sidebar-footer-btn:hover,
+button.claudian-session-sidebar-footer-btn:focus,
+button.claudian-session-sidebar-footer-btn:active {
+  width: var(--claudian-session-action-size);
+  height: var(--claudian-session-action-size);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-faint);
+
+  /* Keeps the name for assistive technology only. */
+  font-size: 0;
+}
+
+button.claudian-session-sidebar-footer-btn:hover,
+button.claudian-session-sidebar-footer-btn:focus-visible {
+  color: var(--text-normal);
+}
+
+button.claudian-session-sidebar-footer-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+}
+
+/* What the button opens is showing; pressing again closes it. */
+button.claudian-session-sidebar-footer-btn[aria-pressed="true"],
+button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
+  color: var(--text-normal);
+}
+
+/* Hiding the sidebar sits apart from the controls that open something. */
+.claudian-session-sidebar-toggle {
+  margin-inline-end: auto;
+}
+
+.claudian-session-sidebar-footer-btn svg {
+  width: var(--claudian-session-icon-size);
+  height: var(--claudian-session-icon-size);
+}
+
 .claudian-sidebar-surface-track {
   display: flex;
   flex: 1 1 auto;
@@ -103,8 +265,7 @@
 
 .claudian-session-new-control,
 .claudian-session-search-control,
-.claudian-session-scheduled-control,
-.claudian-session-archive-control {
+.claudian-session-scheduled-control {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -124,9 +285,7 @@
 .claudian-session-search-control:hover,
 .claudian-session-search-control:focus-visible,
 .claudian-session-scheduled-control:hover,
-.claudian-session-scheduled-control:focus-visible,
-.claudian-session-archive-control:hover,
-.claudian-session-archive-control:focus-visible {
+.claudian-session-scheduled-control:focus-visible {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
@@ -142,7 +301,7 @@
   color: var(--text-muted);
 }
 
-.claudian-session-archive-control {
+.claudian-session-scheduled-control {
   margin-bottom: 12px;
 }
 

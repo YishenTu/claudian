@@ -59,14 +59,11 @@ export class ViewerSlot {
    * Replaces the preview with a blank draft, optionally linked to `linkedContentPath` and seeded with
    * `projectId`. The project is validated when the draft creates its Conversation; an unknown one joins nothing.
    */
-  async startDraft(options: ViewerSlotRequest & DraftSeed = {}): Promise<void> {
-    const { linkedContentPath, projectId, sourceTab = null } = options;
-    if (sourceTab && !this.host.membership.isTabAlive(sourceTab)) return;
-    this.#assertLinkedContentExists(linkedContentPath);
+  async startDraft(seed: DraftSeed = {}): Promise<AssembledTabRuntime | null> {
+    this.#assertLinkedContentExists(seed.linkedContentPath);
 
-    await this.host.navigation.enqueue(null, async (isCurrent) => {
-      await this.#startDraft(isCurrent, { linkedContentPath, projectId });
-    });
+    // New only needs the source for its seed. Superseding a pending preview can itself close that source.
+    return await this.host.navigation.enqueue(null, isCurrent => this.#startDraft(isCurrent, seed)) ?? null;
   }
 
   /**
@@ -74,7 +71,8 @@ export class ViewerSlot {
    * selected tab's session in the preview (a blank tab's held draft, or a new one it adopts).
    * Without an explicit `selected`, the selection is read after any in-flight release settles. A
    * newer enter or release replaces a request still waiting for that.
-   * A request superseded after unloading leaves the presentation to whatever superseded it.
+   * A new session selection can supersede entry. A resize back to compact lets an entry already
+   * unloading tabs finish so release can hand the same session and focus back to its owner.
    */
   async enter(selected?: Readonly<TabIdentity> | null): Promise<void> {
     const revision = ++this.#layoutRevision;
@@ -85,6 +83,7 @@ export class ViewerSlot {
     const selection = target ? { id: target.id, conversationId: target.conversationId } : null;
     await this.host.navigation.enqueue(null, async (isCurrent) => {
       const { membership, drafts } = this.host;
+      const restoreFocus = this.host.navigation.captureComposerFocus('resize');
       for (const tab of membership.getAllTabs()) {
         if (tab.lifecycleState !== 'open' || !membership.isTabAlive(tab)) continue;
         await this.host.unloadTab(tab);
@@ -92,18 +91,19 @@ export class ViewerSlot {
       if (!isCurrent()) return;
       if (selection?.conversationId) {
         await this.#show(selection.conversationId, isCurrent);
-        return;
+      } else {
+        const saved = selection ? membership.getIdentity(selection.id) : null;
+        const held = saved && drafts.compactRuntime(saved.id);
+        const request: DraftRequest = held
+          ? { kind: 'resume', sessionKey: held.sessionKey }
+          : { kind: 'new', draftModel: saved?.draftModel ?? undefined, providerId: saved?.providerId };
+        const draft = await this.presentDraft(request, isCurrent);
+        if (saved && draft && !held && membership.isTabAlive(saved) && !membership.getTab(saved.id)) {
+          drafts.holdCompact(saved.id, draft);
+        }
       }
-      const saved = selection ? membership.getIdentity(selection.id) : null;
-      const held = saved && drafts.compactRuntime(saved.id);
-      const request: DraftRequest = held
-        ? { kind: 'resume', sessionKey: held.sessionKey }
-        : { kind: 'new', draftModel: saved?.draftModel ?? undefined, providerId: saved?.providerId };
-      const draft = await this.presentDraft(request, isCurrent);
-      if (saved && draft && !held && membership.isTabAlive(saved) && !membership.getTab(saved.id)) {
-        drafts.holdCompact(saved.id, draft);
-      }
-    });
+      if (isCurrent()) restoreFocus?.(this.#activePreview());
+    }, 'finish');
   }
 
   /**
@@ -120,7 +120,9 @@ export class ViewerSlot {
       const active = this.#activePreview();
       const narrowTab = active ? drafts.compactOwner(active.session.runtime) : null;
       if (active && narrowTab) {
+        const restoreFocus = this.host.navigation.captureComposerFocus('resize', active);
         await this.host.handOver(active.id, narrowTab.id);
+        restoreFocus?.(membership.getTab(narrowTab.id));
       } else if (active) {
         commitProvisionalTab(active);
       }
@@ -155,7 +157,7 @@ export class ViewerSlot {
   }
 
   /** Interactive New may resume a matching draft and refresh the active note link. */
-  async #startDraft(isCurrent: NavigationRequestCheck, seed: DraftSeed): Promise<void> {
+  async #startDraft(isCurrent: NavigationRequestCheck, seed: DraftSeed): Promise<AssembledTabRuntime | null> {
     const { linkedContentPath, projectId } = seed;
     this.#assertLinkedContentExists(linkedContentPath);
     const matchesSeed = (runtime: ChatSessionRuntime): boolean => (
@@ -165,14 +167,13 @@ export class ViewerSlot {
     // The shown blank draft already is the new session.
     if (active && !active.conversationId && matchesSeed(active.session.runtime)) {
       active.linkedContent.reopenAutoDraft();
-      active.composer.focus();
-      return;
+      return active;
     }
     const held = this.host.drafts.wideDraft;
     const request: DraftRequest = held && matchesSeed(held)
       ? { kind: 'resume', sessionKey: held.sessionKey, relink: 'active-note' }
       : { kind: 'new', seed };
-    await this.presentDraft(request, isCurrent);
+    return this.presentDraft(request, isCurrent);
   }
 
   /** Runs inside the navigation queue. An interrupted resume keeps its hold until its successor is admitted. */
@@ -190,7 +191,6 @@ export class ViewerSlot {
     } else {
       try {
         if (request.kind === 'resume' && request.relink) tab.linkedContent.reopenAutoDraft();
-        tab.composer.focus();
       } catch (error) {
         await this.#rollbackDraft(tab, previous[0]);
         throw error;

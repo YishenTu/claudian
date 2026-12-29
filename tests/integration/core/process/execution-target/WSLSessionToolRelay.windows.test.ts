@@ -13,8 +13,7 @@ import { LoopbackSessionToolServer } from '@/core/session-tools/LoopbackSessionT
 import { SESSION_TOOL_ROUTE_HEADER, type SessionToolRoute } from '@/core/session-tools/SessionToolEndpoint';
 import { createWSLSessionToolRelay } from '@/core/session-tools/WSLSessionToolRelay';
 
-// Windows CI uses WSL1. Transport is stdio -> Windows HTTP, with no Linux socket;
-// the same design works under WSL2 NAT, but this test does not claim a NAT run.
+// The relay uses stdio to reach Windows HTTP without a Linux socket.
 describe.skipIf(!hasNativeWSL())('Windows session tool relay through WSL interop', { timeout: 60_000 }, () => {
   let server: LoopbackSessionToolServer;
   const children: ReturnType<typeof spawn>[] = [];

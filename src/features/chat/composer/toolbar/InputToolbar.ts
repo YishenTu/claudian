@@ -15,8 +15,8 @@ export function createInputToolbar(
 } {
   const menuGroup = new ToolbarMenuGroup();
   const modelSelector = new ModelSelector(parentEl, callbacks, menuGroup);
-  // The read-only context gauge sits right after the model picker.
-  const contextUsageMeter = new ContextUsageMeter(parentEl);
+  // The context gauge sits right after the model picker.
+  const contextUsageMeter = new ContextUsageMeter(parentEl, callbacks, menuGroup);
   // Permission is the last control; CSS pushes it to the toolbar's far end.
   const permissionToggle = new PermissionToggle(parentEl, callbacks, menuGroup);
 

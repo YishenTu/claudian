@@ -6,21 +6,25 @@ import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { legacyGrokCLIBuild, legacyGrokHistoryWorkspace } from '@test/helpers/providers/grok/GrokVersionRunner';
 import { writeGrokCatalog } from '@test/helpers/providers/grokSettings';
 import { testDate } from '@test/helpers/testClock';
+import { nativeCLI, runNativeCLI } from '@test/helpers/WSLNativeCLI';
 import { provisionWSLPeer } from '@test/helpers/WSLNativePeer';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ProviderExecutionEvent } from '@/core/execution';
 import { parseEnvironmentVariables } from '@/core/process/env';
+import { runProcessProbe, WSL_PROCESS_PROBE_TIMEOUT_MS } from '@/core/process/ProcessProbe';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { GrokExecutionBackend } from '@/providers/grok/execution/GrokExecutionBackend';
 import { GrokConversationHistoryService } from '@/providers/grok/history/GrokConversationHistoryService';
 import { grokProviderRegistration } from '@/providers/grok/registration';
+import { parseGrokCLIBuild } from '@/providers/grok/runtime/GrokCLIBuildDetector';
+import { GrokModelCatalogProbe } from '@/providers/grok/runtime/GrokModelCatalogProbe';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
 
-// CI uses WSL1. The real Grok peer executes in Linux; no credentials or vendor CLI are needed.
+// The Grok peer runs in Linux without credentials or the vendor CLI.
 describe.skipIf(!hasNativeWSL())('native Grok WSL session and history', () => {
   it.each(['drive', 'distro'] as const)('launches, maps live tools and reads the Linux transcript from a %s vault', { timeout: 90_000 }, async location => {
     const peer = await provisionWSLPeer('grok', location, 'tests/helpers/providers/grok/GrokWSLPeer.ts');
@@ -73,4 +77,19 @@ describe.skipIf(!hasNativeWSL())('native Grok WSL session and history', () => {
       await fixture.dispose();
     }
   });
+});
+
+it.runIf(runNativeCLI)('discovers models through real unified Grok ACP without signing in', { timeout: 60_000 }, async () => {
+  const { env, spec } = await nativeCLI('grok');
+  const environment = { GROK_HOME: `${env.HOME}/.grok`, _GROK_CLAUDE_MARKER_OVERRIDE: '1' };
+  const version = await runProcessProbe(spec(['--version'], environment), WSL_PROCESS_PROBE_TIMEOUT_MS);
+  if (!version) throw new Error('Grok version probe failed');
+  expect(parseGrokCLIBuild(version)).toBe('unified');
+  expect(Number(version.match(/^grok (\d+)\./mu)?.[1])).toBeGreaterThanOrEqual(2);
+
+  const catalog = await new GrokModelCatalogProbe().discover({
+    ...spec(['agent', '--no-leader', 'stdio'], environment),
+    version: '1.0.0', timeoutMs: 30_000,
+  });
+  expect(catalog.models.length).toBeGreaterThan(0);
 });

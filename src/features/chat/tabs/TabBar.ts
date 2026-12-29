@@ -4,7 +4,7 @@ import { normalizeTabLabel, type TabGroup } from '@/core/bootstrap/tabManagerSta
 import { PROJECT_COLORS, type ProjectColor } from '@/core/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import { applyProjectColor, projectColorClass } from '@/features/chat/projects/projectColor';
-import { mostUrgentStatus, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
+import { mostUrgentStatus, SESSION_STATUS_LABELS, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { TabBarItem } from '@/features/chat/tabs/ChatTab';
 import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
@@ -83,10 +83,10 @@ function trayGroup(slot: TabBarSlot | undefined): TabGroup | null {
 type TabState = SessionStatusKind | 'idle';
 
 const TAB_STATES: Readonly<Record<TabState, { className: string; label: TranslationKey }>> = {
-  'action-required': { className: 'claudian-tab-badge-action-required', label: 'chat.tabNavigation.needsInput' },
-  running: { className: 'claudian-tab-badge-streaming', label: 'chat.tabNavigation.working' },
-  error: { className: 'claudian-tab-badge-review-error', label: 'chat.tabNavigation.errorReview' },
-  unread: { className: 'claudian-tab-badge-review', label: 'chat.tabNavigation.finishedReview' },
+  'action-required': { className: 'claudian-tab-badge-action-required', label: SESSION_STATUS_LABELS['action-required'] },
+  running: { className: 'claudian-tab-badge-streaming', label: SESSION_STATUS_LABELS.running },
+  error: { className: 'claudian-tab-badge-review-error', label: SESSION_STATUS_LABELS.error },
+  unread: { className: 'claudian-tab-badge-review', label: SESSION_STATUS_LABELS.unread },
   idle: { className: 'claudian-tab-badge-idle', label: 'chat.tabNavigation.idle' },
 };
 

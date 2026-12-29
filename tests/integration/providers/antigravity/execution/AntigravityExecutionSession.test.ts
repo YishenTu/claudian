@@ -502,14 +502,18 @@ describe('AntigravityExecutionSession', () => {
   }
 
   it.each([
-    ['Try', true], ['Try', false], ['/compact', true],
-  ] as const)('marks only a terminal native error as a failure after end_turn for %s (terminal %s)', async (prompt, terminal) => {
+    ['Try', true, false], ['Try', false, false], ['/compact', true, false],
+    ['Try', true, true], ['Try', false, true],
+  ] as const)('checks native errors after %s (terminal %s, usage %s)', async (prompt, terminal, withUsage) => {
     const { run, peer } = await startPrompt(prompt);
+    // agy 1.6.5 returns usage if a model streamed output before failing.
+    const errorIndex = withUsage ? 2 : 1;
     await installAntigravitySteps(path.join(vault, '.gemini', 'antigravity-cli'), 'session-new', [
-      { index: 0, type: 14 }, { index: 1, type: 17 }, ...(terminal ? [] : [planner(2, [])]),
+      { index: 0, type: 14 }, ...(withUsage ? [{ index: 1, type: 15, status: 7 }] : []),
+      { index: errorIndex, type: 17 }, ...(terminal ? [] : [planner(errorIndex + 1, [])]),
     ]);
-    peer.emit({ content: { text: 'Warning', type: 'text' }, messageId: 'step-1', sessionUpdate: 'agent_message_chunk' }, 'session-new');
-    peer.finishPrompt({ stopReason: 'end_turn' });
+    peer.emit({ content: { text: 'Warning', type: 'text' }, messageId: `step-${errorIndex}`, sessionUpdate: 'agent_message_chunk' }, 'session-new');
+    peer.finishPrompt({ stopReason: 'end_turn', usage: withUsage ? { inputTokens: 300, outputTokens: 4, totalTokens: 304 } : undefined });
     const events = await collect(run.events);
     expect(textOf(events)).toEqual(['Warning']);
     expect(events.some(event => event.type === 'context_compacted')).toBe(false);

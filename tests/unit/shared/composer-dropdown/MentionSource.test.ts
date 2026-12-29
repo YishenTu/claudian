@@ -27,6 +27,29 @@ function source(
 }
 
 describe('MentionSource', () => {
+  it('distinguishes vault file types by the final extension and keeps folder icons', () => {
+    const icons = {
+      'Note.md': 'file-text',
+      'Scan.PDF': 'book-open',
+      'Photo.raw.JpG': 'image',
+      'Recording.m4a': 'music',
+      'Clip.mp4': 'video',
+      'Board.canvas': 'layout-dashboard',
+      'Inventory.base': 'database',
+      'Data.csv': 'table',
+      'Page.html': 'file-code',
+      'Backup.md.bak': 'file',
+      'README': 'file',
+    };
+    const { source: value } = source({
+      getCachedVaultFiles: () => Object.keys(icons).map(name => file(`Media.png/${name}`)),
+      getCachedVaultFolders: () => [{ name: 'Media.png', path: 'Media.png' }],
+    });
+    const items = value.load(value.match('@', 1)!, new AbortController().signal);
+    expect(Object.fromEntries(items.map(item => [item.label, item.icon]))).toEqual({ ...icons, 'Media.png/': 'folder' });
+    value.destroy();
+  });
+
   it('ranks a large matching vault with bounded comparison work', () => {
     const count = 4096;
     const files = Array.from({ length: count }, (_, index) =>
@@ -157,19 +180,25 @@ describe('MentionSource', () => {
     value.destroy();
   });
 
-  it('lists and selects Vault files and folders', async () => {
-    const { source: value } = source();
-    const match = value.match('@alp', 4)!;
+  it('names Vault files and folders apart from their location and selects the full path', async () => {
+    const now = testDate().getTime();
+    const { source: value } = source({
+      getCachedVaultFiles: () => [
+        file('Work/Slides/Acme/slides.html', now), file('Work/Slides/Birch/slides.html', now - 1), file('Slides Builder.md', now - 2),
+      ],
+      getCachedVaultFolders: () => [{ name: 'Slides', path: 'Work\\Slides/' }, { name: 'Slides archive', path: 'Slides archive' }],
+    });
+    const match = value.match('@slides', 7)!;
     const items = await value.load(match, new AbortController().signal);
-    const fileItem = items.find(item => item.kind === 'value' && item.label === 'notes/Alpha.md');
-    expect(fileItem).toEqual(expect.objectContaining({ replacement: '@notes/Alpha.md ' }));
-    const action = value.select(fileItem as Extract<typeof fileItem, { kind: 'value' }>, match);
-    expect(action).toEqual(expect.objectContaining({ kind: 'replace', text: '@notes/Alpha.md ' }));
-
-    const rootItems = await value.load(value.match('@notes', 6)!, new AbortController().signal);
-    expect(rootItems).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: '@notes/' }),
-    ]));
+    // Same-named files stay distinguishable by folder; vault root entries have no location to show.
+    expect(items.map(item => [item.label, item.detail, item.ariaLabel, item.replacement])).toEqual([
+      ['slides.html', 'Work/Slides/Acme', 'Work/Slides/Acme/slides.html', '@Work/Slides/Acme/slides.html '],
+      ['Slides/', 'Work', 'Work/Slides/', '@Work/Slides/ '],
+      ['slides.html', 'Work/Slides/Birch', 'Work/Slides/Birch/slides.html', '@Work/Slides/Birch/slides.html '],
+      ['Slides Builder.md', undefined, 'Slides Builder.md', '@Slides Builder.md '],
+      ['Slides archive/', undefined, 'Slides archive/', '@Slides archive/ '],
+    ]);
+    expect(value.select(items[0], match)).toEqual({ kind: 'replace', text: '@Work/Slides/Acme/slides.html ' });
     value.destroy();
   });
 
@@ -199,11 +228,11 @@ it('ranks exact and prefix profiles before vault items and substring profiles af
   });
   const signal = new AbortController().signal;
   const labels = (query: string) => value.load(value.match(query, query.length)!, signal).map(item => item.label);
-  expect(labels('@rev')).toEqual(['review-notes.md', '@Reviews/', 'Team review', 'Code Reviewer']);
+  expect(labels('@rev')).toEqual(['review-notes.md', 'Reviews/', 'Team review', 'Code Reviewer']);
 
   names.push('Book Reviewer', 'Review Pro', 'Review', 'Review Lite', 'Writer');
   expect(labels('@review')).toEqual([
-    'Review', 'Review Pro', 'Review Lite', 'review-notes.md', '@Reviews/', 'Team review', 'Code Reviewer', 'Book Reviewer',
+    'Review', 'Review Pro', 'Review Lite', 'review-notes.md', 'Reviews/', 'Team review', 'Code Reviewer', 'Book Reviewer',
   ]);
   expect(labels('@').slice(0, names.length)).toEqual([
     'Code Reviewer', 'Book Reviewer', 'Review Pro', 'Review', 'Review Lite', 'Writer',

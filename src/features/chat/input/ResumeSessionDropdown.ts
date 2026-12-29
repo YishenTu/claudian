@@ -212,6 +212,8 @@ export class ResumeSessionDropdown {
         text: isCurrent ? t('chat.sessions.current') : this.#formatDate(conv.lastActivityAt, today),
       });
 
+      // Keep focus on the textbox until the pick is handed to navigation.
+      item.addEventListener('mousedown', event => event.preventDefault());
       item.addEventListener('click', () => this.#selectItem(i));
 
       // The pointer already shows the item, so hover never scrolls.

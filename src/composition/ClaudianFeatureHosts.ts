@@ -8,6 +8,7 @@ import type { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSele
 import type { EnvironmentSettingsService } from '@/app/settings/EnvironmentSettingsService';
 import type { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import type { SharedAppStorage } from '@/core/bootstrap/storage';
+import type { AccountUsage } from '@/core/providers/AccountUsage';
 import { resolveConversationModel } from '@/core/providers/conversationModel';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderId } from '@/core/providers/types';
@@ -58,8 +59,9 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
   readonly conversationLifecycle: ConversationLifecycle;
   readonly zenMode: Pick<ZenModeController, 'register'>;
   readonly projects: ProjectService;
+  readonly accountUsage: AccountUsage;
   refreshModelControls(providerId: ProviderId): void;
-  openProfilesSettings(): void;
+  openSettings(tab?: 'profiles'): void;
 }
 
 /** Feature-neutral application capabilities for settings, inline edit, and chat. */
@@ -119,6 +121,7 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
   readonly conversationLifecycle: ConversationLifecycle;
   readonly projects: ChatProjects;
   readonly scheduledPrompts: ScheduledPrompts;
+  readonly accountUsage: AccountUsage;
 
   constructor(protected readonly domains: ChatFeatureHostDomains) {
     super(domains);
@@ -127,11 +130,12 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     this.executionPersistence = domains.executionPersistence;
     this.conversationLifecycle = domains.conversationLifecycle;
     this.projects = domains.projects;
+    this.accountUsage = domains.accountUsage;
     this.scheduledPrompts = domains.sessionMessaging.scheduledPrompts;
   }
 
-  openProfilesSettings(): void {
-    this.domains.openProfilesSettings();
+  openSettings(tab?: 'profiles'): void {
+    this.domains.openSettings(tab);
   }
 
   getAgentSkillResourceGeneration(): number {

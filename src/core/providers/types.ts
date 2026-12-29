@@ -16,6 +16,7 @@ import type {
   ToolProviderPayload,
 } from '../types';
 import type { ProviderId } from '../types/provider';
+import type { ProviderAccountUsageReader } from './AccountUsage';
 import type { ProviderCommandCatalog } from './commands/ProviderCommandCatalog';
 import type { ProviderCommandDiscoveryResult } from './commands/ProviderCommandDiscoveryResult';
 import type { ProviderModelCatalog } from './models/ProviderModelCatalog';
@@ -359,6 +360,7 @@ export interface ProviderWorkspaceServices {
   settingsTabRenderer?: ProviderSettingsTabRenderer | null;
   modelCatalog?: ProviderModelCatalog;
   sessionArchive?: ProviderSessionArchive | null;
+  accountUsage?: ProviderAccountUsageReader;
   /** Best effort. Only acknowledge the viewed checkpoint if it still ends this native conversation. */
   markReplyRead?(binding: ProviderSessionBinding, assistantMessageId: string): Promise<void>;
   dispose?(): Promise<void> | void;
@@ -435,6 +437,8 @@ export interface ProviderWorkspaceRegistration<
   consumesAgentSkills?: boolean;
   /** Initialized services provide `sessionArchive`; lets callers skip initializing other providers. */
   providesSessionArchive?: boolean;
+  /** Initialized services provide `accountUsage`; lets callers list these providers without initializing any. */
+  providesAccountUsage?: boolean;
   initialize(context: ProviderWorkspaceInitContext): Promise<TServices>;
 }
 

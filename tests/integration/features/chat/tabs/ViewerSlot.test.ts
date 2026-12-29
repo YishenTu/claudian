@@ -116,6 +116,18 @@ it('replaces a closed active preview with a draft instead of a narrow tab', asyn
       expect(manager.getActiveTab()).toEqual(expect.objectContaining({ conversationId: null, lifecycleState: 'provisional' }));
     });
 
+it('accepts project New while the previous wide session is closing', async () => {
+  const { manager } = await createManager(await createPlugin(), {}, {}, { showsPreviews: () => true });
+  await manager.openConversation('original');
+  const closing = manager.closeTab(manager.getActiveTabId()!);
+  const opening = manager.createNewConversation({ kind: 'replace', seed: { projectId: 'project-2' } });
+  await Promise.all([closing, opening]);
+  const shown = manager.getActiveTab()!;
+  expect(shown.controllers.conversationController.context.projectId).toBe('project-2');
+  expect(shown.composer.isFocused()).toBe(true);
+  expect(manager.getAllTabs()).toEqual([shown]);
+});
+
 it('enters wide again after a release that overlapped the request', async () => {
       const { manager } = await createManager(await conversationPlugin());
       const narrow = await manager.createTab('conversation-1');
@@ -199,7 +211,7 @@ it('starts a project-seeded draft in the compact active tab, as New does there',
       const bound = await manager.createTab('conversation-1');
       const draftProject = () => (manager.getActiveTab()!.controllers.conversationController).context.projectId;
 
-      await manager.createNewConversation({ projectId: 'project-1' });
+      await manager.createNewConversation({ kind: 'replace', seed: { projectId: 'project-1' } });
       const tab = manager.getActiveTab()!;
       expect([manager.getTabCount(), tab.conversationId, draftProject()]).toEqual([1, null, 'project-1']);
       expect(tab.session.runtime === bound!.session.runtime).toBe(false);
@@ -217,7 +229,7 @@ it('publishes a compact project draft already seeded, so a first input cannot ou
       });
       await manager.createTab('conversation-1');
 
-      await manager.createNewConversation({ projectId: 'project-1' });
+      await manager.createNewConversation({ kind: 'replace', seed: { projectId: 'project-1' } });
       expect(seedsWhenActivated).toEqual(['project-1']);
     });
 
@@ -357,12 +369,12 @@ it('returns a saved preview to its narrow tab when restoring narrow', async () =
 
 it('replaces the preview with a focused Linked content draft', async () => {
       const { plugin } = await linkedContentPlugin(['Projects/Plan.md']);
-      const { manager } = await createManager(plugin);
+      const { manager } = await createManager(plugin, {}, {}, { showsPreviews: () => true });
       const retained = await manager.createTab('retained-conversation');
       await manager.viewerSlot.show('conversation-1');
       const preview = manager.getActiveTab()!;
 
-      await manager.viewerSlot.startDraft({ linkedContentPath: 'Projects/Plan.md' });
+      await manager.createNewConversation({ kind: 'replace', seed: { linkedContentPath: 'Projects/Plan.md' } });
 
       const draft = manager.getActiveTab()!;
       expect(manager.getAllTabs()).toEqual([retained, draft]);
@@ -473,6 +485,7 @@ it('drains and invalidates preview navigation before provisional cleanup', async
   hydration.release();
   await Promise.all([previewSelection, late, cleanup]);
   expect(manager.getAllTabs().every(tab => tab.lifecycleState !== 'provisional')).toBe(true);
+  expect(manager.getActiveTab()?.conversationId).toBe('conversation-1');
   expect(hydration.read.mock.calls.map(([id]) => id)).toEqual(['conversation-2']);
 });
 
@@ -527,7 +540,7 @@ it('seeds the draft its request created even when another tab becomes active bef
   const { manager } = await createManager();
   const bound = (await manager.createTab('conversation-1'))!;
   const other = (await manager.createTab(null, undefined, { activate: false }))!;
-  const starting = manager.createNewConversation({ projectId: 'project-1' });
+  const starting = manager.createNewConversation({ kind: 'replace', seed: { projectId: 'project-1' } });
   const switching = manager.switchToTab(other.id);
   await Promise.all([starting, switching]);
   const draft = manager.getTab(bound.id)!;
@@ -549,9 +562,10 @@ it('reattaches a remembered project draft without reseeding its frozen first-tur
   session.model.conversationController.releaseDraftContext();
 });
 
-it('leaves a usable presentation when narrowing supersedes an unloading wide entry', async () => {
+it('keeps focus on the same tab when narrowing interrupts unloading for wide mode', async () => {
   const { manager } = await createManager();
   const narrow = (await manager.createTab('conversation-1'))!;
+  narrow.composer.focus();
   const unloading = deferred<void>();
   const remove = narrow.dom.contentEl.remove.bind(narrow.dom.contentEl);
   vi.spyOn(narrow.dom.contentEl, 'remove').mockImplementationOnce(() => { unloading.resolve(); remove(); });
@@ -561,6 +575,34 @@ it('leaves a usable presentation when narrowing supersedes an unloading wide ent
   await Promise.all([entering, releasing]);
   expect(manager.getActiveTab()).toMatchObject({ id: narrow.id, conversationId: 'conversation-1', lifecycleState: 'open' });
   expect(manager.getActiveTab()?.dom.contentEl.isConnected).toBe(true);
+  expect(manager.getActiveTab()?.composer.isFocused()).toBe(true);
+});
+
+it('returns the same tab and caret when narrowing during the wide preview history check', async () => {
+  const readRevision = vi.fn(async () => 'initial');
+  const plugin = await createPlugin({}, { readNativeHistoryRevision: readRevision, retainedDetachedSessions: 1 });
+  const { manager } = await createManager(plugin, {}, {}, { showsPreviews: () => true });
+  const narrow = (await manager.createTab('first'))!;
+  await narrow.session.runtime.history.drain();
+  narrow.controllers.drafts.restore('main', { content: 'hello' });
+  narrow.composer.focus();
+  narrow.dom.inputEl.selectionStart = narrow.dom.inputEl.selectionEnd = 2;
+  const checking = deferred<void>();
+  const resume = deferred<string>();
+  readRevision.mockImplementationOnce(() => { checking.resolve(); return resume.promise; });
+
+  const entering = manager.viewerSlot.enter();
+  await checking.promise;
+  const releasing = manager.viewerSlot.release();
+  resume.resolve('initial');
+  await Promise.all([entering, releasing]);
+
+  expect(manager.getTabIdentities().map(tab => tab.id)).toEqual([narrow.id]);
+  const shown = manager.getActiveTab()!;
+  expect(shown.conversationId).toBe('first');
+  expect(shown.composer.isFocused()).toBe(true);
+  const { value, selectionStart, selectionEnd } = shown.dom.inputEl;
+  expect([value, selectionStart, selectionEnd]).toEqual(['hello', 2, 2]);
 });
 
 it('closes a draft whose Linked content disappears while it is created', async () => {
@@ -583,12 +625,7 @@ it('cleans up the draft when selecting malformed Linked content fails', async ()
   expect(root.querySelectorAll('.claudian-tab-content')).toHaveLength(1);
 });
 it('starts /new from a wide-layout tab as a slot draft, leaving the source tab as it was', async () => {
-      const { manager } = await createManager(await conversationPlugin(), {}, {}, {
-        startNew: async (sourceTab) => {
-          await manager.viewerSlot.startDraft({ sourceTab });
-          return true;
-        },
-      });
+      const { manager } = await createManager(await conversationPlugin(), {}, {}, { showsPreviews: () => true });
       const source = (await manager.createTab('conversation-1'))!;
 
       await runNew(source!);
@@ -604,14 +641,7 @@ it.each([
       ['wide', true],
       ['compact', false],
     ])('starts /new in the source session\'s project, or in none (%s)', async (_layout, wide) => {
-      const { manager } = await createManager(await conversationPlugin(), {}, {}, {
-        // As the view's policy does: the wide layout starts the draft in its slot with the inherited seed.
-        startNew: async (sourceTab, seed) => {
-          if (!wide) return false;
-          await manager.viewerSlot.startDraft({ sourceTab, ...seed });
-          return true;
-        },
-      });
+      const { manager } = await createManager(await conversationPlugin(), {}, {}, { showsPreviews: () => wide });
       const draftProject = () => (manager.getActiveTab()!.controllers.conversationController).context.projectId;
       const source = (await manager.createTab(null))!;
       source.controllers.conversationController.seedDraftProject('project-1');
@@ -714,6 +744,24 @@ it('keeps parked input when activation rolls back and consumes it once on retry'
   expect(shownDraft(manager)).toBe('first draft');
   await slot.show('second');
   expect(shownDraft(manager)).toBe('second draft');
+});
+
+it('starts the requested project even when New replaces a wide draft still being activated', async () => {
+  const activated = deferred<void>();
+  const { manager } = await createManager(await createPlugin(), {
+    onActiveTabChanged: () => {
+      if (manager.getActiveTab()?.controllers.conversationController.context.projectId === 'project-1') activated.resolve();
+    },
+  }, {}, { showsPreviews: () => true });
+  await manager.openConversation('original');
+  const first = manager.createNewConversation({ kind: 'replace', seed: { projectId: 'project-1' } });
+  await activated.promise;
+  const latest = manager.createNewConversation({ kind: 'replace', seed: { projectId: 'project-2' } });
+  await Promise.all([first, latest]);
+  expect(manager.getAllTabs()).toHaveLength(1);
+  const shown = manager.getActiveTab()!;
+  expect(shown.controllers.conversationController.context.projectId).toBe('project-2');
+  expect(shown.composer.isFocused()).toBe(true);
 });
 
 it.each(['enter', 'resume'] as const)('retains both inputs when navigation supersedes wide %s', async action => {

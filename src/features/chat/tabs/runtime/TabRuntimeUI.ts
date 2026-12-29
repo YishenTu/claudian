@@ -246,6 +246,8 @@ function buildInputToolbar(
   };
 
   const toolbarComponents = createInputToolbar(inputToolbar, {
+    accountUsageHost: plugin,
+    getProviderId: () => getSessionProviderId(core, plugin),
     getProfileRow: () => {
       if (getSelectedSideChat()) return null;
       const { profileId, changeable } = conversation.context;
@@ -280,7 +282,7 @@ function buildInputToolbar(
           const providerId = core.providerId;
           new ProfileEditor(plugin, providerId && snapshot.model ? profileSetupFromChat(providerId, snapshot) : undefined).open();
         },
-        manage: () => plugin.openProfilesSettings(),
+        manage: () => plugin.openSettings('profiles'),
       };
     },
     getUIConfig: () => {

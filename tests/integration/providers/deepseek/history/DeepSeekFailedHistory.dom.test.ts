@@ -6,7 +6,7 @@
 
 import { axe } from '@test/helpers/accessibility';
 import { nativeDefaults } from '@test/helpers/deepseek/NativeDefaults';
-import { NativePeer, rootFollow } from '@test/helpers/deepseek/NativePeer';
+import { NativePeer, type NativePeerLifecycle, rootFollow } from '@test/helpers/deepseek/NativePeer';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { testDate } from '@test/helpers/testClock';
@@ -29,6 +29,7 @@ registerProviderModules([claudeProviderRegistration, deepseekProviderRegistratio
 const time = testDate().getTime();
 let host: ProviderHost;
 let peer: NativePeer;
+let lifecycle: NativePeerLifecycle;
 let deepseek: DeepSeekHost;
 let session: ProviderExecutionSession;
 let renderer: MessageRenderer;
@@ -44,7 +45,7 @@ beforeEach(async () => {
     ? { sessionId: 'root', agentPreset: 'claudian' } : native.call(method, args);
   peer.onOpen = native.open;
   await peer.open();
-  ({ deepseek } = peer.host());
+  ({ deepseek, lifecycle } = peer.host());
   session = new DeepSeekExecutionBackend(host.getRuntimeHost('deepseek'), () => deepseek).createSession({
     lifecycle: 'persistent', nativePersistence: 'enabled', workingDirectory: '/vault',
     interactionPort: { requestApproval: vi.fn(), askUserQuestion: vi.fn(), dismissInteraction: vi.fn() },
@@ -62,14 +63,20 @@ it.each([
   { kind: 'completed', terminal: 'turn_completed', completed: true, interrupted: false },
   { kind: 'max-tokens', terminal: 'turn_completed', completed: true, interrupted: false },
   { kind: 'aborted', terminal: 'cancelled', completed: false, interrupted: true },
-])('keeps a $kind reply consistent with live completion and fork availability after reopening', async ({ kind, terminal, completed, interrupted }) => {
+  { kind: 'interrupted', terminal: 'execution_error', completed: false, interrupted: true },
+])('restores completion and fork availability after reopening a turn ending in $kind', async ({ kind, terminal, completed, interrupted }) => {
   const run = session.execute({
     input: [{ type: 'text', text: 'Please continue' }], signal: new AbortController().signal,
     configuration: { systemInstructions: { kind: 'explicit', purpose: 'title', instructions: 'Review' }, permissionMode: 'normal' },
     toolPolicy: { kind: 'provider-default' },
   });
   const events: ProviderExecutionEvent[] = [];
-  const done = (async () => { for await (const event of run.events) events.push(event); })();
+  const done = (async () => {
+    for await (const event of run.events) {
+      events.push(event);
+      if (kind === 'interrupted' && event.type === 'text_delta') lifecycle.exit();
+    }
+  })();
   await waitFor(() => expect(peer.calls.some(call => call.method === 'session/prompt')).toBe(true));
   const reason = kind === 'error' ? { kind, error: { message: 'Model request failed', code: 'NETWORK' } }
     : kind === 'aborted' ? { kind, reason: { kind: 'user' } } : { kind };
@@ -79,7 +86,9 @@ it.each([
     { seq: 6, time: time + 1_000, type: 'assistant/message', data: { turn: 1, step: 0, message: { content: [{ type: 'text', text: 'Committed partial reply' }] }, usage: { outputTokens: 7 } } },
     { seq: 7, time: time + 9_000, type: 'turn/end', data: { turn: 1, reason } },
   ].map(event => ({ type: 'event', event: { ...event, surfaceOp: 'append' } }));
-  for (const record of records) peer.send('session/follow', record, rootFollow('root'));
+  // After a Host crash only the history read supplies the interrupted turn/end.
+  const live = kind === 'interrupted' ? records.slice(0, -1) : records;
+  for (const record of live) peer.send('session/follow', record, rootFollow('root'));
   await done;
   expect(events.at(-1)).toMatchObject({ type: terminal });
   expect(events.filter(event => event.type === 'text_delta')).toEqual([
@@ -114,9 +123,9 @@ it.each([
   expect(fork.mock.calls).toEqual(completed ? [[messages[1].id]] : []);
   expect(view.getByText('Committed partial reply').closest('[hidden]') !== null).toBe(interrupted);
   expect(view.queryByRole('button', { name: /^Interrupted/ }) !== null).toBe(interrupted);
-  // Stop retains its native history checkpoint, but offers no final answer to fork.
+  // Stop has a stored checkpoint. A cold read can synthesize an interruption past the last stored event.
   expect(messages[1].assistantMessageId ?? null)
-    .toBe(completed || interrupted ? 'deepseek:seq:7' : null);
+    .toBe(completed || kind === 'aborted' ? 'deepseek:seq:7' : null);
   expect(messages[1].completedAt).toBe(completed ? time + 9_000 : undefined);
   expect(messages[1].turnStats).toEqual(completed ? { outputTokens: 7, durationMs: 9_000 } : undefined);
   expect((await axe(messagesEl)).violations).toEqual([]);

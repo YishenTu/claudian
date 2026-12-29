@@ -51,18 +51,16 @@ it('opens a labeled blank tab if a restored session disappeared before its first
   expect(Notice).toHaveBeenCalledWith('That session no longer exists.');
 });
 
-it('lets the layout open a session picked through the real tab command before rebinding the source', async () => {
-  const picked = deferred<void>();
-  const openPicked = vi.fn(async () => { picked.resolve(); return true; });
+it('opens a session picked in wide mode in the viewer without rebinding a retained source', async () => {
   const plugin = await createPlugin({ getConversationList: () => [{ ...conversationRecord('conversation-2'), messageCount: 0, preview: '' }] });
-  const { manager } = await createManager(plugin, {}, {}, { openPicked });
+  const { manager } = await createManager(plugin, {}, {}, { showsPreviews: () => true });
   const source = (await manager.createTab('conversation-1'))!;
   await source.controllers.builtInCommandController.execute(BUILT_IN_COMMANDS.find(command => command.action === 'resume')!, ProviderRegistry.getCapabilities('claude'));
-  fireEvent.click(within(source.dom.contentEl).getByText('conversation-2', { exact: true }));
-  await picked.promise;
-  await manager.waitForTabSwitchIdle();
-  expect(openPicked).toHaveBeenCalledWith('conversation-2', source);
-  expect(manager.getAllTabs()).toEqual([source]);
+  const opened = vi.spyOn(manager, 'openConversation');
+  fireEvent.click(within(source.dom.contentEl).getByRole('option', { name: /^conversation-2/ }));
+  await opened.mock.results[0].value;
+  expect(manager.getActiveTab()).toMatchObject({ conversationId: 'conversation-2', lifecycleState: 'provisional' });
+  expect(manager.getTab(source.id)).toBe(source);
   expect(source.conversationId).toBe('conversation-1');
 });
 

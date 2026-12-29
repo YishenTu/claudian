@@ -1,11 +1,13 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+// @test-ci {"inputs":["tests/helpers/providers/LocalModel.mjs"]}
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
+import { startLocalModel } from '@test/helpers/WSLNativeCLI';
+import { onTestFinished } from 'vitest';
 
 import type { ProviderSessionConfig } from '@/core/execution';
 import { OpencodeHTTPSessionKernel } from '@/providers/opencode/execution/OpencodeHTTPSessionKernel';
@@ -24,27 +26,16 @@ it.skipIf(!cli)('attaches session tools over MCP and names the calling session i
   const root = await mkdtemp(path.join(tmpdir(), 'claudian-opencode-native-'));
   const list = vi.fn(async () => ({ sessions: [{ sessionId: 'peer', title: 'Verified 中文', provider: 'opencode', status: 'idle' as const, active: false, lastActivityAt: testDate().toISOString() }] }));
   const outputs: unknown[] = [];
-  const requests: FakeLLMRequest[] = [];
-  const fakeLLM = createServer(async (req, res) => {
-    let body = ''; for await (const chunk of req) body += chunk;
-    const request = JSON.parse(body) as FakeLLMRequest;
-    requests.push(request);
-    const replied = !request.tools?.some(tool => tool.function?.name === 'claudian_sessions_claudian_list_destinations') || request.messages?.some(message => message.role === 'tool');
-    const chunk = { id: 'fake', object: 'chat.completion.chunk', model: 'fake', choices: [{ index: 0, delta: replied
-      ? { content: 'Verified result.' }
-      : { role: 'assistant', tool_calls: [{ index: 0, id: 'call_native', type: 'function', function: { name: 'claudian_sessions_claudian_list_destinations', arguments: '{}' } }] }, finish_reason: replied ? 'stop' : 'tool_calls' }] };
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
-  });
-  await new Promise<void>(resolve => fakeLLM.listen(0, '127.0.0.1', resolve));
-  const address = fakeLLM.address() as { port: number };
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
   const fixture = await createProviderHostFixture({ overrides: { workingDirectory: root, getResolvedProviderCliPath: async () => cli! } });
   const service = new OpencodeServerService(fixture.host.sessionToolEndpoint);
   const host = fixture.host.getRuntimeHost('opencode');
+  const target = await resolveOpencodeTarget(host.config, root);
+  const { url, log } = await startLocalModel(target, root, 'Verified result.');
   const env = {
     HOME: path.join(root, 'home'), XDG_CONFIG_HOME: path.join(root, 'config'), XDG_DATA_HOME: path.join(root, 'data'), XDG_CACHE_HOME: path.join(root, 'cache'),
     OPENCODE_CONFIG: '', OPENCODE_DB: path.join(root, 'native.db'), OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({ providers: { fake: { name: 'Fake', package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: `http://127.0.0.1:${address.port}/v1`, apiKey: 'test-only' }, models: { fake: { name: 'Fake', limit: { context: 32768, output: 4096 } } } } }, model: 'fake/fake' }),
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({ providers: { fake: { name: 'Fake', package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: `${url}/v1`, apiKey: 'test-only' }, models: { fake: { name: 'Fake', limit: { context: 32768, output: 4096 } } } } }, model: 'fake/fake' }),
   };
   await mkdir(env.HOME);
   Object.assign(fixture.settings.providerConfigs, { opencode: { enabled: true, environmentVariables: Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n') } });
@@ -53,7 +44,6 @@ it.skipIf(!cli)('attaches session tools over MCP and names the calling session i
   try {
     await kernel.connect({ profile: 'managed', systemPrompt: 'Call the session tool then finish.' });
     const session = await kernel.openSession();
-    const target = await resolveOpencodeTarget(host.config, root);
     const environment = await service.targetEnvironment.resolve(target, root, host.environmentText, cli!);
     const control = await service.acquire(cli!, root, environment, undefined, target);
     try {
@@ -62,6 +52,7 @@ it.skipIf(!cli)('attaches session tools over MCP and names the calling session i
     await kernel.setModel(session.sessionId, 'fake/fake');
     await kernel.prompt(session.sessionId, { text: 'List sessions', files: [], userTextLength: 13 }, { toolPolicy: { kind: 'provider-default' }, signal: AbortSignal.timeout(25_000), autoApprove: true });
     expect(list).toHaveBeenCalledTimes(1);
+    const requests = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as FakeLLMRequest);
     expect(requests.flatMap(request => request.tools ?? [])).toEqual(expect.arrayContaining([expect.objectContaining({ function: expect.objectContaining({ name: 'claudian_sessions_claudian_list_destinations' }) })]));
     expect(requests.flatMap(request => request.messages ?? [])).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'tool', content: expect.stringContaining('Verified 中文') })]));
     expect(outputs).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'tool_completed', isError: false })]));
@@ -69,8 +60,5 @@ it.skipIf(!cli)('attaches session tools over MCP and names the calling session i
     await kernel.dispose();
     await service.dispose();
     await fixture.dispose();
-    fakeLLM.closeAllConnections();
-    await new Promise<void>(resolve => fakeLLM.close(() => resolve()));
-    await rm(root, { recursive: true, force: true });
   }
 });

@@ -1,9 +1,11 @@
-// @test-ci {"inputs":["src/providers/codex/**","tests/{unit,integration}/providers/codex/**","tests/helpers/providers/codex/**","tests/helpers/testClock.ts"]}
+// @test-ci {"inputs":["tests/helpers/providers/LocalModel.mjs","src/providers/codex/**","tests/{unit,integration}/providers/codex/**","tests/helpers/providers/codex/**","tests/helpers/testClock.ts"]}
 
+import { readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
 import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { localPrompt, localReply, nativeCLI, runNativeCLI, startLocalModel } from '@test/helpers/WSLNativeCLI';
 import { provisionWSLPeer } from '@test/helpers/WSLNativePeer';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 
@@ -15,11 +17,12 @@ import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { CodexExecutionBackend } from '@/providers/codex/execution/CodexExecutionBackend';
 import { CodexConversationHistoryService } from '@/providers/codex/history/CodexConversationHistoryService';
 import { codexProviderRegistration } from '@/providers/codex/registration';
+import { CodexAppServerProcess } from '@/providers/codex/runtime/CodexAppServerProcess';
 import { CodexAppServerRuntime } from '@/providers/codex/runtime/CodexAppServerRuntime';
+import { CodexRPCTransport } from '@/providers/codex/runtime/CodexRPCTransport';
 
 registerProviderModules([claudeProviderRegistration, codexProviderRegistration]);
 
-// CI uses WSL1. This proves Windows/WSL launch and filesystem mechanics with the native peer.
 describe.skipIf(!hasNativeWSL())('native Codex WSL session and history', () => {
   it.each(['drive', 'distro'] as const)('launches, exchanges a turn and reads the Linux rollout from a %s vault', { timeout: 90_000 }, async location => {
     const peer = await provisionWSLPeer('codex', location, 'tests/helpers/providers/codex/CodexWSLPeer.ts');
@@ -70,4 +73,39 @@ describe.skipIf(!hasNativeWSL())('native Codex WSL session and history', () => {
       await fixture.dispose();
     }
   });
+});
+
+it.runIf(runNativeCLI)('completes a real Codex app-server turn against local Responses', { timeout: 90_000 }, async () => {
+  const { target, root, targetRoot, spec } = await nativeCLI('codex');
+  const { url, log } = await startLocalModel(target, root);
+  await writeFile(path.join(root, 'home', 'config.toml'), `
+model_provider = "local"
+model = "gpt-5"
+[model_providers.local]
+name = "Local"
+base_url = "${url}/v1"
+wire_api = "responses"
+requires_openai_auth = false
+`);
+  const launch = spec(['app-server', '--listen', 'stdio://'], { CODEX_HOME: `${targetRoot}/home` });
+  const server = new CodexAppServerProcess(launch);
+  server.start();
+  const rpc = new CodexRPCTransport(server);
+  try {
+    await rpc.request('initialize', { clientInfo: { name: 'claudian', version: '1.0.0' } });
+    rpc.notify('initialized', {});
+    const { thread } = await rpc.request<{ thread: { id: string } }>('thread/start', {
+      cwd: launch.targetCwd, model: 'gpt-5', modelProvider: 'local', approvalPolicy: 'never', sandbox: 'read-only',
+    });
+    const items: unknown[] = [];
+    rpc.onNotification('item/completed', params => items.push(params));
+    const completed = new Promise(resolve => rpc.onNotification('turn/completed', resolve));
+    await rpc.request('turn/start', { threadId: thread.id, input: [{ type: 'text', text: localPrompt }] });
+    expect(await completed).toMatchObject({ threadId: thread.id, turn: { status: 'completed' } });
+    expect(items).toContainEqual(expect.objectContaining({ item: expect.objectContaining({ type: 'agentMessage', text: localReply }) }));
+    expect(await readFile(log, 'utf8')).toContain(localPrompt);
+  } finally {
+    rpc.dispose();
+    await server.shutdown();
+  }
 });

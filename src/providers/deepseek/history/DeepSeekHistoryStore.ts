@@ -155,8 +155,8 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
     }
     if (record.type === 'turn/end') {
       const reason = isRecord(record.data.reason) ? record.data.reason.kind : undefined;
-      // A stopped turn is interrupted, as live execution treats it: no completion timing or stats.
-      const stopped = reason === 'aborted' || reason === 'cancelled';
+      const crashRecovery = reason === 'interrupted';
+      const stopped = crashRecovery || reason === 'aborted' || reason === 'cancelled';
       const failed = reason === 'error' || reason === 'blocked';
       // Unconsumed notices, or requested input stopped before any output, still end in a reply.
       if (turn.notices.length || (stopped && turn.reply.kind === 'requested')) ensureAssistant(record);
@@ -164,7 +164,8 @@ export async function loadDeepSeekHistory(client: DeepSeekReader, sessionId: str
       const turnId = turn.scope.phase === 'open' ? turn.scope.turnId : undefined;
       // Failed turns keep committed output, but live execution gives them no completed checkpoint.
       if (assistant && !failed) {
-        assistant.assistantMessageId = encodeDeepSeekCheckpoint(record.seq);
+        // Cold reads can synthesize an interrupted turn/end. Only stored events are valid for session/fork.
+        if (!crashRecovery) assistant.assistantMessageId = encodeDeepSeekCheckpoint(record.seq);
         if (stopped) {
           assistant.isInterrupt = true;
         } else {

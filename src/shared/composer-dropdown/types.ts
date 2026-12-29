@@ -45,6 +45,7 @@ export interface ComposerTextMatch {
 export interface ComposerDropdownValueItem {
   readonly className?: string;
   readonly detail?: string;
+  readonly detailMatch?: ComposerTextMatch;
   readonly disabled?: boolean;
   readonly icon?: string;
   readonly id: string;
@@ -54,6 +55,8 @@ export interface ComposerDropdownValueItem {
   /** Secondary name shown in parentheses after the label, such as the alias the query matched. */
   readonly labelNote?: { readonly text: string; readonly match?: ComposerTextMatch };
   readonly replacement: string;
+  /** Accessible name when the visible label and detail are in a different order. */
+  readonly ariaLabel?: string;
   readonly value?: unknown;
 }
 

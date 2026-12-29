@@ -1,12 +1,15 @@
 import { type EventRef, Menu, Notice, setIcon } from 'obsidian';
 
 import type { SessionManagerOrganization, SessionManagerSort } from '@/core/types';
+import { AccountUsagePanel } from '@/features/chat/account-usage/AccountUsagePanel';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderScheduledList } from '@/features/chat/session-manager/ScheduledList';
 import {
+  createFooterButton,
   createSessionHeaderAction,
   createSessionHeaderMenuAction,
   setControlAvailability,
+  setFooterButton,
   showMenuAt,
 } from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
@@ -28,6 +31,7 @@ import {
   scheduleDelayedFrame,
 } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
+import { ToolbarMenu, ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
 /** Typing pauses this long before the list filters; a committed IME composition filters at once. */
 const SEARCH_DEBOUNCE_MS = 75;
@@ -39,7 +43,7 @@ type SessionSearchScrollState = {
 
 export interface SessionSidebarDeps {
   plugin: ChatFeatureHost;
-  navigation: Omit<SessionSurfaceNavigation, 'openConversation'>;
+  navigation: SessionSurfaceNavigation;
   shared: SessionSurfaceShared;
   /** Whether the wide column shows; a hidden column renders when it shows again. */
   isShown(): boolean;
@@ -78,12 +82,10 @@ interface SidebarNavigation {
   readonly searchControl: HTMLElement;
   readonly scheduledIcon: HTMLElement;
   readonly scheduledLabel: HTMLElement;
-  readonly archiveIcon: HTMLElement;
-  readonly archiveLabel: HTMLElement;
 }
 
 export class SessionSidebar {
-  private view: { sidebarEl: HTMLElement; surfaceEl: HTMLElement; themeEvent: EventRef } | null = null;
+  private view: { sidebarEl: HTMLElement; surfaceEl: HTMLElement; archiveEl: HTMLElement; themeEvent: EventRef } | null = null;
   /**
    * The navigation and the list host, built by the first wide render, so a column that never shows stays empty.
    * The list renders into its host, so re-rendering keeps the navigation and the search field with its focus.
@@ -92,6 +94,7 @@ export class SessionSidebar {
   private groupToggleButtonEl: HTMLElement | null = null;
 
   private readonly list = new SessionListRender();
+  private readonly footerMenus = new ToolbarMenuGroup();
 
   /** The active search; null while the sidebar lists sessions normally. */
   #search: SearchSession | null = null;
@@ -107,13 +110,48 @@ export class SessionSidebar {
     return this.#search?.composition.phase === 'composing';
   }
 
-  /** Builds the sidebar surface inside `sidebarEl`. */
-  mount(sidebarEl: HTMLElement): void {
+  /** Builds the sidebar surface and its footer inside `sidebarEl`; returns the footer. */
+  mount(sidebarEl: HTMLElement): HTMLElement {
     const trackEl = sidebarEl.createDiv({ cls: 'claudian-sidebar-surface-track' });
     const surfaceEl = trackEl.createDiv({ cls: 'claudian-session-surface' });
     const themeEvent = this.deps.plugin.app.workspace.on('css-change', () => this.syncThemeBackground());
-    this.view = { sidebarEl, surfaceEl, themeEvent };
+    const footerEl = sidebarEl.createDiv({ cls: 'claudian-session-sidebar-footer' });
+    const archiveEl = createFooterButton(footerEl, 'claudian-session-archive-control');
+    setFooterButton(archiveEl, 'archive', t('chat.sessions.archive'));
+    archiveEl.setAttribute('aria-pressed', 'false');
+    archiveEl.addEventListener('click', () => {
+      const { shared } = this.deps;
+      shared.setView(shared.getView() === 'archived' ? 'sessions' : 'archived');
+    });
+    this.mountUsage(footerEl);
+    const settingsEl = createFooterButton(footerEl, 'claudian-session-settings-control');
+    setFooterButton(settingsEl, 'settings', t('chat.tabNavigation.openSettings'));
+    settingsEl.addEventListener('click', () => this.deps.plugin.openSettings());
+    this.view = { sidebarEl, surfaceEl, archiveEl, themeEvent };
     this.syncThemeBackground();
+    return footerEl;
+  }
+
+  /** The panel is wider than the sidebar, which clips its content, so it opens in a layer on the window's body. */
+  private mountUsage(footerEl: HTMLElement): void {
+    let layerEl: HTMLElement | null = null;
+    const menu: ToolbarMenu = new ToolbarMenu(footerEl, {
+      anchorCls: 'claudian-session-usage-control',
+      buttonCls: 'claudian-session-sidebar-footer-btn',
+      menuLabel: t('chat.accountUsage.title'),
+      popupRole: 'dialog',
+      closeOnSelect: false,
+      group: this.footerMenus,
+      floatingLayer: () => (layerEl = footerEl.ownerDocument.body.createDiv({ cls: 'claudian-inline-menu-layer' })),
+      onOpen: () => panel.open(),
+      onEscape: () => panel.back(),
+      onClose: () => {
+        panel.close();
+        layerEl?.remove();
+      },
+    });
+    const panel: AccountUsagePanel = new AccountUsagePanel(menu.menuEl, this.deps.plugin, { kind: 'all' }, () => menu.restoreFocus());
+    setFooterButton(menu.buttonEl, 'gauge', t('chat.accountUsage.title'));
   }
 
   markDirty(): void {
@@ -167,12 +205,14 @@ export class SessionSidebar {
 
   /** Leaving the wide layout ends search and rendering. */
   leave(): void {
+    this.footerMenus.destroy();
     this.closeSearch();
     this.list.cancel();
   }
 
-  /** Closes an active search for Escape; returns whether there was one. */
-  dismissSearch(): boolean {
+  /** Backs out of the usage panel or an active search for Escape; returns whether there was one. */
+  handleEscape(): boolean {
+    if (this.footerMenus.closeOpenMenu('escape')) return true;
     if (!this.#search) return false;
     this.closeSearch();
     return true;
@@ -191,6 +231,7 @@ export class SessionSidebar {
 
   dispose(): void {
     if (this.view) this.deps.plugin.app.workspace.offref(this.view.themeEvent);
+    this.footerMenus.destroy();
     this.endSearch();
     this.list.cancel();
     this.column = null;
@@ -216,7 +257,7 @@ export class SessionSidebar {
     const isArchiveView = shared.getView() === 'archived';
     shared.browser.renderHistoryDropdown(container, {
       ...sessionPanelOptions(plugin),
-      onSelectConversation: (id) => navigation.openSessionConversation(id),
+      onSelectConversation: (id) => navigation.openConversation(id),
       getConversationStatus: (id) => navigation.getConversationStatus(id),
       onRerender: () => shared.rerender(),
       preserveListState: true,
@@ -308,19 +349,11 @@ export class SessionSidebar {
       t('chat.scheduled.title'),
       () => shared.setView(shared.getView() === 'scheduled' ? 'sessions' : 'scheduled'),
     );
-    const archiveControl = createNavControl(
-      'claudian-session-archive-control',
-      'archive',
-      'Archive',
-      () => shared.setView(shared.getView() === 'archived' ? 'sessions' : 'archived'),
-    );
     return {
       newControl: newControl.control,
       searchControl: searchControl.control,
       scheduledIcon: scheduledControl.iconEl,
       scheduledLabel: scheduledControl.labelEl,
-      archiveIcon: archiveControl.iconEl,
-      archiveLabel: archiveControl.labelEl,
     };
   }
 
@@ -334,9 +367,7 @@ export class SessionSidebar {
     navigation.scheduledIcon.empty();
     setIcon(navigation.scheduledIcon, isScheduledView ? 'arrow-left' : 'calendar-clock');
     navigation.scheduledLabel.setText(isScheduledView ? t('chat.sessions.title') : t('chat.scheduled.title'));
-    navigation.archiveIcon.empty();
-    setIcon(navigation.archiveIcon, isArchiveView ? 'arrow-left' : 'archive');
-    navigation.archiveLabel.setText(isArchiveView ? t('chat.sessions.title') : 'Archive');
+    this.view?.archiveEl.setAttribute('aria-pressed', String(isArchiveView));
     const search = this.#search;
     if (search) {
       const label = isArchiveView ? 'Search archived sessions' : 'Search sessions';

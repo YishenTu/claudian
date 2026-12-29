@@ -1,6 +1,7 @@
 # Build constraints
 
 - `bun.lock` owns dependency resolution. Use `bun install` after dependency edits and `bun run check:lockfile` to verify both lockfiles. Pin bundle-critical dependencies listed in `runtimeDependencyParity.mjs` to exact versions in `package.json` and `bun.lock`. Run `bun install --omit=peer --ignore-scripts` in `scripts/mutation/` for isolated mutation tool updates so the runner shares the root Vitest.
+- The Linux-only test CLIs in `.github/wsl/` use a separate npm lockfile. Regenerate it there on Linux x64 with lifecycle scripts disabled after changing the manifest.
 - For a requested release, `bun run release patch` (or an explicit version) updates both manifests and creates a local commit and annotated tag with the bare version required by release CI.
 - Community Plugin installation does not fetch arbitrary chunks or vendor files. Preserve a self-contained distributable and avoid artifact references resembling self-update behavior. Run `check:performance` against the production build: artifact and eager-startup violations fail; timing thresholds report warnings or require review rather than failing the command.
 - Electron has browser timers alongside Node modules. Preserve desktop `ws`/Markdown resolution, SDK import-meta adaptation, and renderer-safe timer guards; headless Node success cannot prove renderer compatibility.

@@ -566,6 +566,10 @@ test('WSL suites run only for changes to WSL-related code or WSL test infrastruc
     ['tests/helpers/providers/codex/CodexWSLPeer.ts', codex],
     ['tests/helpers/providers/antigravity/AntigravityWSLPeer.ts', antigravity],
   ]) assert.ok(select([file]).wslSuites.includes(suite), `${file} must select ${suite}`);
+  const model = select(['tests/helpers/providers/LocalModel.mjs']).wslSuites;
+  for (const suite of [claude, codex, wsl, deepseek, opencode]) {
+    assert.ok(model.includes(suite), `Local model changes must exercise ${suite}`);
+  }
   for (const [helper, suite] of [['tests/helpers/WSLNativeTarget.ts', relay], ['tests/helpers/WSLNativePeer.ts', grok], ['tests/helpers/WSLClaudeFixture.ts', claude]]) {
     assert.ok(select([helper], [suite]).wslSuites.includes(suite), `${helper} must select ${suite}`);
   }
@@ -685,9 +689,19 @@ test('WSL runs only the suites a change affects', () => {
   assert.ok(affected.includes(codex));
   assert.equal(affected.includes('tests/integration/providers/deepseek/runtime/DeepSeekWSLHost.windows.test.ts'), false);
   assert.ok(affected.every(file => wslTests.includes(file)));
-  assert.deepEqual(select(['.github/wsl/provision-rootfs.sh']).wslSuites, wslTests);
   assert.deepEqual(select(['package.json']).wslSuites, wslTests);
   assert.deepEqual(select(['src/features/chat/ClaudianView.ts'], [panel]).wslSuites, []);
+});
+
+test('changing WSL provisioning inputs invalidates the disk cache and runs every WSL suite', () => {
+  const workflow = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+  const restore = workflow.jobs['wsl-native'].steps.find(step => step.uses?.startsWith('actions/cache/restore@'));
+  const pattern = restore.with.key.match(/hashFiles\('([^']+)'\)/)?.[1];
+  assert.ok(pattern);
+  for (const file of ['.github/wsl/provision-rootfs.sh', '.github/wsl/package.json', '.github/wsl/package-lock.json']) {
+    assert.ok(path.posix.matchesGlob(file, pattern), file);
+    assert.deepEqual(select([file]).wslSuites, wslTests);
+  }
 });
 
 test('CI starts independent checks immediately and runs affected WSL suites together in one job', () => {
@@ -700,6 +714,9 @@ test('CI starts independent checks immediately and runs affected WSL suites toge
   assert.ok(workflow.jobs.lint.steps.some(step => step.run === 'bun run lint'));
   const wsl = workflow.jobs['wsl-native'];
   assert.equal(wsl.strategy, undefined);
+  const imports = wsl.steps.flatMap(step => step.run?.match(/^\s*wsl --import .+$/gm) ?? []);
+  assert.ok(imports.length > 0);
+  for (const command of imports) assert.match(command, /--version 2(?:\s|$)/, 'Every CI distro must use WSL2');
   const suites = wsl.steps.find(step => step.env?.WSL_TESTS);
   assert.equal(suites.env.WSL_TESTS, "${{ join(fromJSON(needs.test-scope.outputs.wsl-suites), ' ') }}");
   assert.equal(wsl.if, "needs.test-scope.outputs.wsl-windows == 'true'");

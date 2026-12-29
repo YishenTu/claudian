@@ -6,6 +6,7 @@ import * as path from 'node:path';
 
 import { NativePeer } from '@test/helpers/deepseek/NativePeer';
 import { createWindowsHostFS } from '@test/helpers/WindowsHostFS';
+import { refuseFirstWSLConnection } from '@test/helpers/WSLLoopback';
 import { WSLProcessFixture, type WSLProcessRequest } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
 
@@ -91,6 +92,7 @@ describe.skipIf(path.sep === '\\')('DeepSeek WSL host process', () => {
 
   it('boots Linux npm dsh through Linux Node with a credential-free call relay and exits it by closing stdin', async () => {
     const deepseek = await startHost();
+    refuseFirstWSLConnection();
     const lease = await deepseek.attach();
     const launch = wsl.requests.find(isLaunch)!;
     expect(wsl.requests.map(request => [request.executable, request.argv.at(-1)])).toEqual([

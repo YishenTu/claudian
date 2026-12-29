@@ -76,8 +76,8 @@ export class ClaudianSettingTab extends PluginSettingTab {
     });
   }
 
-  openProfiles(pluginId: string): void {
-    this.activeTab = 'profiles';
+  openSettings(pluginId: string, tab?: SettingsTabId): void {
+    if (tab) this.activeTab = tab;
     // Obsidian exposes settings navigation on the desktop app outside its public typings.
     const { setting } = this.app as App & { setting: { open(): void; openTabById(id: string): void } };
     setting.open();

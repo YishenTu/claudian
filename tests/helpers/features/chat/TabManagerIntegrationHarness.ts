@@ -83,6 +83,8 @@ export async function createManager(
     closeActiveTab: () => { throw new Error('closeActiveTab is not modeled by the manager harness'); },
     canReopenClosedTab: () => { throw new Error('canReopenClosedTab is not modeled by the manager harness'); },
     reopenClosedTab: () => { throw new Error('reopenClosedTab is not modeled by the manager harness'); },
+    canToggleSessionSidebar: () => { throw new Error('canToggleSessionSidebar is not modeled by the manager harness'); },
+    toggleSessionSidebar: () => { throw new Error('toggleSessionSidebar is not modeled by the manager harness'); },
     notifyConversationListChanged: () => undefined, notifySessionStatusChanged: () => undefined, refreshModelSelector: () => undefined,
     refreshDualPaneLayout: () => undefined,
     updateHiddenCommands: () => undefined,
@@ -90,7 +92,6 @@ export async function createManager(
     invalidateProviderCommandCaches: () => undefined, invalidateProviderResources: () => undefined,
   }, viewOverrides);
   const manager = new TabManager(plugin, root, view, callbacks, new VaultMentionDataProvider(plugin.app), layoutPolicy && {
-    forkTarget: () => 'ask', openPicked: async () => false, startNew: async () => false,
     showsPreviews: () => false, ...layoutPolicy,
   });
   onTestFinished(async () => { if (manager.getTabCount() > 0) await manager.destroy(); root.remove(); view.unload(); });

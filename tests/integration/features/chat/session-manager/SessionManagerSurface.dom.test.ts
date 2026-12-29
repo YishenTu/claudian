@@ -5,7 +5,10 @@ import { axe } from '@test/helpers/accessibility';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { nextAnimationFrame } from '@test/helpers/dom/animationFrames';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
+import type { AccountUsageFake } from '@test/helpers/features/chat/AccountUsageFake';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { createObsidianWorkspace } from '@test/helpers/ObsidianWorkspace';
@@ -54,12 +57,13 @@ async function createSurface(active = false) {
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }),
       openConversation,
-      openSessionConversation: vi.fn().mockResolvedValue(undefined),
       startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
       startProjectConversation: vi.fn().mockResolvedValue(undefined),
     },
     getActiveTab: () => null,
     isWide: () => true,
+    isSidebarShown: () => true,
+    onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew,
     notifyOtherViews: vi.fn(),
@@ -232,18 +236,19 @@ it.each([false, true])('keeps session navigation named and operable without tool
   const { host, requestNew, surface } = await createSurface();
   const sidebar = within(host);
   if (archived) {
-    fireEvent.keyDown(sidebar.getByRole('button', { name: 'Archive' }), { key: 'Enter' });
+    fireEvent.click(sidebar.getByRole('button', { name: 'Archive' }));
   }
-  const archiveName = archived ? 'Sessions' : 'Archive';
   const list = host.querySelector('.claudian-history-list')!;
   expect(within(list as HTMLElement).getByText(archived ? 'Archived' : 'Sessions')).toBeTruthy();
 
-  for (const name of ['New', 'Search', archiveName]) {
+  for (const name of ['New', 'Search', 'Archive']) {
     const button = sidebar.getByRole('button', { name });
     expect(button.hasAttribute('aria-label')).toBe(false);
     expect(button.hasAttribute('title')).toBe(false);
-    // Navigation sits above the session list and its header.
-    expect(button.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Navigation sits above the session list and its header; Archive in the footer below them.
+    expect(button.compareDocumentPosition(list)).toBe(
+      name === 'Archive' ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     button.focus();
     expect(document.activeElement).toBe(button);
   }
@@ -257,16 +262,51 @@ it.each([false, true])('keeps session navigation named and operable without tool
   expect(sidebar.queryByRole('button', { name: 'Search' })).toBeNull();
   expect((await axe(host)).violations).toEqual([]);
 
-  fireEvent.keyDown(sidebar.getByRole('button', { name: archiveName }), { key: 'Enter' });
-  expect(sidebar.getByRole('button', { name: archived ? 'Archive' : 'Sessions' })).toBeTruthy();
+  fireEvent.click(sidebar.getByRole('button', { name: 'Archive' }));
+  expect(sidebar.getByRole('button', { name: 'Archive', pressed: !archived })).toBeTruthy();
   expect(sidebar.queryByRole('searchbox')).toBeNull();
 
   fireEvent.keyDown(sidebar.getByRole('button', { name: 'New' }), { key: 'Enter' });
   expect(requestNew).toHaveBeenCalledTimes(1);
   // New always returns to active sessions.
-  expect(sidebar.getByRole('button', { name: 'Archive' })).toBeTruthy();
+  expect(sidebar.getByRole('button', { name: 'Archive', pressed: false })).toBeTruthy();
 
   surface.dispose();
+});
+
+it('opens every provider\'s plan usage from the footer, between Archive and Settings', async () => {
+  const { host, plugin, surface } = await createSurface();
+  const accountUsage = plugin.accountUsage as AccountUsageFake;
+  const page = within(document.body);
+  const usage = within(host).getByRole('button', { name: 'Plan usage' });
+  const footerNames = within(usage.parentElement!.parentElement!).getAllByRole('button').map(button => button.textContent);
+  expect(footerNames).toEqual(['Archive', 'Plan usage', t('chat.tabNavigation.openSettings')]);
+
+  fireEvent.click(usage);
+  const dialog = page.getByRole('dialog', { name: 'Plan usage' });
+  // The sidebar clips its content, so the panel opens outside it.
+  expect(host.contains(dialog)).toBe(false);
+  expect((await axe(document.body)).violations).toEqual([]);
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Choose what to show' }));
+  expect(surface.handleEscape()).toBe(true);
+  expect(within(dialog).getByText('Plan usage')).toBeTruthy();
+  expect(surface.handleEscape()).toBe(true);
+  expect(page.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(usage);
+  expect(surface.handleEscape()).toBe(false);
+
+  // The view moves to another window with the panel open; its layer belongs to the first one.
+  fireEvent.click(usage);
+  createPopoutDocument().body.append(host);
+  startNodeInsertAnimations(host);
+  expect(page.queryByRole('dialog')).toBeNull();
+  document.body.append(host);
+
+  fireEvent.click(usage);
+  surface.dispose();
+  expect(page.queryByRole('dialog')).toBeNull();
+  expect(accountUsage.listenerCount).toBe(0);
 });
 
 describe('projects section', () => {
@@ -304,7 +344,6 @@ describe('projects section', () => {
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }) as const,
       openConversation: vi.fn().mockResolvedValue(undefined),
-      openSessionConversation: vi.fn().mockResolvedValue(undefined),
       startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
       startProjectConversation: vi.fn().mockResolvedValue(undefined),
     };
@@ -313,6 +352,8 @@ describe('projects section', () => {
       navigation,
       getActiveTab: () => null,
       isWide: () => wide,
+      isSidebarShown: () => wide,
+      onRefreshed: () => undefined,
       canCreateTab: () => true,
       requestNew: vi.fn(),
       notifyOtherViews: vi.fn(),

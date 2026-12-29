@@ -9,6 +9,7 @@ import { AntigravityCommandCatalog } from '../commands/AntigravityCommandCatalog
 import { AntigravityCLIResolver } from '../runtime/AntigravityCLIResolver';
 import { AntigravityModelCatalog } from '../runtime/AntigravityModelCatalog';
 import { createAntigravityModels } from '../runtime/AntigravityModels';
+import { readAntigravityAccountUsage } from '../runtime/readAntigravityAccountUsage';
 import { ANTIGRAVITY_PROVIDER_ID } from '../settings';
 import { createAntigravitySettingsTabRenderer } from '../ui/AntigravitySettingsTab';
 import { AntigravityCommandLoader } from './AntigravityCommandLoader';
@@ -59,6 +60,7 @@ export async function createAntigravityWorkspaceServices(plugin: ProviderHost): 
     modelCatalog,
     modelCatalogOwner,
     sessionForker,
+    accountUsage: { read: signal => readAntigravityAccountUsage(runtimeHost, signal) },
     settingsTabRenderer: createAntigravitySettingsTabRenderer({ cliResolver, modelCatalog }),
     async dispose() {
       unregisterTransitionHook();
@@ -70,6 +72,7 @@ export async function createAntigravityWorkspaceServices(plugin: ProviderHost): 
 
 export const antigravityWorkspaceRegistration: ProviderWorkspaceRegistration<AntigravityWorkspaceServices> = {
   consumesAgentSkills: true,
+  providesAccountUsage: true,
   initialize: async ({ plugin }) => createAntigravityWorkspaceServices(plugin),
 };
 

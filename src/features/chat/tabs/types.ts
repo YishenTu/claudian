@@ -6,6 +6,7 @@ import type { BackgroundTasksControl } from '@/features/chat/background-tasks/Ba
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
+import type { ComposerEditorElement } from '@/features/chat/composer/ComposerEditor';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import type { FileContextManager } from '@/features/chat/composer/FileContextManager';
 import type { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
@@ -32,7 +33,6 @@ import type { ChatTab, TabHydrationState } from '@/features/chat/tabs/ChatTab';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabSession } from '@/features/chat/tabs/TabSession';
 import type { StreamController } from '@/features/chat/turns/StreamController';
-import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 import type { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import type { ToolbarMenus } from '@/shared/toolbar/ToolbarMenu';
 
@@ -131,7 +131,7 @@ export interface TabDOMElements {
   /** Queued-message strip at the top of the input wrapper. */
   readonly queueIndicatorEl: HTMLElement;
   readonly inputWrapper: HTMLElement;
-  readonly inputEl: ComposerInputElement;
+  readonly inputEl: ComposerEditorElement;
 
   /** Composer-owned context tray container inside the input wrapper, for per-turn context. */
   readonly contextRowEl: HTMLElement;
@@ -177,18 +177,8 @@ export interface AssembledTabRuntime extends ChatTab {
   readonly renderer: MessageRenderer;
 }
 
-/**
- * Layout semantics the host view injects into its tab manager. Tab commands (/new, /sessions,
- * fork) consult it with the tab that issued them; a layout that declines leaves the request to
- * that tab's default behavior.
- */
+/** The view owns the current layout. The manager decides how to navigate it. */
 export interface TabLayoutPolicy {
-  /** `viewer` skips the fork target prompt because the layout shows forks in its viewer slot. */
-  forkTarget(): 'ask' | 'viewer';
-  /** Opens a session picked from `sourceTab`'s command; false leaves the pick to the source tab. */
-  openPicked(conversationId: string, sourceTab: AssembledTabRuntime): Promise<boolean>;
-  /** Starts a new conversation requested from `sourceTab` with `seed`; false clears the source tab in place. */
-  startNew(sourceTab: AssembledTabRuntime, seed: DraftSeed): Promise<boolean>;
   /** Whether a viewer slot shows previews; a restored draft preview stays provisional only then. */
   showsPreviews(): boolean;
 }

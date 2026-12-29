@@ -15,6 +15,7 @@ import { migrateSelectedModelMetadata } from './app/settings/SelectedModelMetada
 import type { SettingsCoordinator } from './app/settings/SettingsCoordinator';
 import { startApplication } from './app/startup/ApplicationStartup';
 import type { SharedStorageService } from './app/storage/SharedStorageService';
+import { AccountUsageService } from './app/usage/AccountUsageService';
 import { AgentSkillResources } from './composition/AgentSkillResources';
 import { ClaudianChatFeatureHost, ClaudianFeatureHost } from './composition/ClaudianFeatureHosts';
 import { ClaudianProviderHost } from './composition/ClaudianProviderHost';
@@ -80,6 +81,7 @@ export default class ClaudianPlugin extends Plugin {
   private nativeSessionArchives!: NativeSessionArchiveSync;
   private profiles!: ProfileService;
   private projects!: ProjectService;
+  private accountUsage!: AccountUsageService;
   private providerChatOptions!: ProviderChatOptionsReconciler;
   private inactiveSessionArchiver!: InactiveSessionArchiver;
   private conversationLifecycle!: ConversationLifecycle;
@@ -405,9 +407,15 @@ export default class ClaudianPlugin extends Plugin {
       conversations: domains.conversations,
       notifyConversationListChanged: () => this.chatViews.notifyConversationListChanged(),
     });
+    this.accountUsage = new AccountUsageService({
+      getProviderIds: () => ProviderRegistry.getBlankTabProviderIds(this.settings)
+        .filter(id => ProviderWorkspaceRegistry.providesAccountUsage(id)),
+      getReader: async id => (await ProviderWorkspaceRegistry.ensureInitialized(this.providerHost, id)).accountUsage ?? null,
+      executionLifecycle: this.executionLifecycleRegistry,
+    });
     this.chatHost = new ClaudianChatFeatureHost({
       ...featureDomains,
-      openProfilesSettings: () => this.settingsTab?.openProfiles(this.manifest.id),
+      openSettings: tab => this.settingsTab?.openSettings(this.manifest.id, tab),
       sessionRuntimes: this.sessionRuntimes,
       sessionMessaging: this.sessionMessaging,
       conversationLifecycle: this.conversationLifecycle,
@@ -415,6 +423,7 @@ export default class ClaudianPlugin extends Plugin {
       chatModelSelection: domains.chatModelSelection,
       zenMode: this.zenMode,
       projects: domains.projects,
+      accountUsage: this.accountUsage,
       refreshModelControls: providerId => this.chatViews.refreshModelSelector(providerId),
     });
     this.inactiveSessionArchiver = new InactiveSessionArchiver(this.chatHost);
@@ -446,6 +455,7 @@ export default class ClaudianPlugin extends Plugin {
       await this.nativeSessionArchives?.dispose();
       await this.profiles?.dispose();
       await this.projects?.dispose();
+      await this.accountUsage?.dispose();
     } finally {
       try {
         await this.executionLifecycleRegistry.dispose();

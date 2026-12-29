@@ -2,6 +2,7 @@ import type { TFile } from 'obsidian';
 
 import { formatVaultFileMention } from '../mention/formatMention';
 import type { FolderMentionItem } from '../mention/types';
+import { findQueryMatch } from './queryMatch';
 import type {
   ComposerDropdownSource,
   ComposerDropdownValueItem,
@@ -26,6 +27,19 @@ type SessionMentionItem = ComposerDropdownValueItem & { readonly mtime: number }
 
 function normalizeFolderPath(path: string): string {
   return path.replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+function vaultFileIcon(name: string): string {
+  if (/\.(md|markdown|txt|rtf|docx?)$/i.test(name)) return 'file-text';
+  if (/\.canvas$/i.test(name)) return 'layout-dashboard';
+  if (/\.base$/i.test(name)) return 'database';
+  if (/\.pdf$/i.test(name)) return 'book-open';
+  if (/\.(png|jpe?g|gif|webp|svg|bmp|avif|heic)$/i.test(name)) return 'image';
+  if (/\.(mp3|m4a|wav|ogg|flac|aac|opus|3gp)$/i.test(name)) return 'music';
+  if (/\.(mp4|webm|mov|mkv|m4v|ogv)$/i.test(name)) return 'video';
+  if (/\.(csv|tsv|xlsx?|ods)$/i.test(name)) return 'table';
+  if (/\.(html?|css|[jt]sx?|json|ya?ml|xml|py|sh)$/i.test(name)) return 'file-code';
+  return 'file';
 }
 
 interface IndexedFile {
@@ -120,6 +134,31 @@ function directoryMtimes(index: FileIndex): Float64Array {
   return mtimes;
 }
 
+/**
+ * The parent folder is secondary text so a long one cannot push the entry's own name out of a narrow menu.
+ * The query is marked in the name when it matches there, otherwise wherever it falls in the path.
+ */
+function vaultRowText(path: string, query: string): Pick<ComposerDropdownValueItem, 'label' | 'labelMatch' | 'detail' | 'detailMatch'> {
+  const separator = path.lastIndexOf('/');
+  const nameStart = separator + 1;
+  const label = path.slice(nameStart);
+  const nameMatch = findQueryMatch(label, query);
+  if (separator < 0) return { label, labelMatch: nameMatch };
+  const detail = path.slice(0, separator);
+  const pathMatch = nameMatch ? undefined : findQueryMatch(path, query);
+  if (!pathMatch) return { label, labelMatch: nameMatch, detail };
+  return {
+    label,
+    labelMatch: pathMatch.end > nameStart ? { start: 0, end: pathMatch.end - nameStart } : undefined,
+    detail,
+    detailMatch: { start: pathMatch.start, end: Math.min(pathMatch.end, separator) },
+  };
+}
+
+function withLabelMatch(item: ComposerDropdownValueItem, query: string): ComposerDropdownValueItem {
+  return { ...item, labelMatch: findQueryMatch(item.label, query) };
+}
+
 function containsQuery(entry: { readonly lowerName: string; readonly lowerPath: string }, query: string): boolean {
   return entry.lowerName.includes(query) || entry.lowerPath.includes(query);
 }
@@ -155,9 +194,10 @@ export class MentionSource implements ComposerDropdownSource {
     const substrings: ComposerDropdownValueItem[] = [];
     for (const item of this.options.getProfileItems?.() ?? []) {
       const name = item.label.toLocaleLowerCase();
-      if (name === query) exact.push(item);
-      else if (name.startsWith(query)) prefixes.push(item);
-      else if (name.includes(query)) substrings.push(item);
+      const marked = withLabelMatch(item, query);
+      if (name === query) exact.push(marked);
+      else if (name.startsWith(query)) prefixes.push(marked);
+      else if (name.includes(query)) substrings.push(marked);
     }
     const vault = this.#vaultItems(query, this.options.getSessionItems?.() ?? []);
     return [...exact, ...prefixes, ...vault, ...substrings];
@@ -295,23 +335,28 @@ export class MentionSource implements ComposerDropdownSource {
     return [...folders, ...fileItems, ...sessionItems]
       .sort(compare)
       .map((scored): ComposerDropdownValueItem => {
-        if (scored.item) return scored.item;
+        if (scored.item) return withLabelMatch(scored.item, query);
+        const text = vaultRowText(scored.path, query);
         if (scored.type === 'folder') {
           return {
-            className: 'is-vault-folder',
+            ...text,
+            className: 'is-vault-entry',
             icon: 'folder',
             id: `vault-folder:${scored.path}`,
             kind: 'value',
-            label: `@${scored.path}/`,
+            label: `${text.label}/`,
             replacement: `@${scored.path}/ `,
+            ariaLabel: `${scored.path}/`,
           };
         }
         return {
-          icon: 'file-text',
+          ...text,
+          className: 'is-vault-entry',
+          icon: vaultFileIcon(scored.name),
           id: `vault-file:${scored.path}`,
           kind: 'value',
-          label: scored.path,
           replacement: (this.options.formatVaultFileMention ?? formatVaultFileMention)(scored.path),
+          ariaLabel: scored.path,
         };
       });
   }

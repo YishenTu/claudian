@@ -154,9 +154,14 @@ function findComposerCommands(
   }));
 }
 
+export interface ComposerEditorElement extends ComposerInputElement {
+  /** Unlike the ordered input offsets, these preserve the direction of a selection. */
+  selection: { readonly anchor: number; readonly head: number };
+}
+
 /** Owns the editable Markdown document; wikilink presentation is derived from its text. */
 export class ComposerEditor {
-  readonly element: ComposerInputElement;
+  readonly element: ComposerEditorElement;
   private mount:
     | { phase: 'preview'; state: EditorState }
     | { phase: 'editing'; view: EditorView; inputPending: boolean }
@@ -177,7 +182,7 @@ export class ComposerEditor {
       cls: 'claudian-input claudian-composer-editor',
       attr: { role: 'textbox', 'aria-label': this.accessibleName, 'aria-multiline': 'true', tabindex: '0', dir: 'auto' },
     });
-    this.element = host as unknown as ComposerInputElement;
+    this.element = host as unknown as ComposerEditorElement;
     this.removeFileLinkHandler = registerFileLinkHandler(app, host);
     const decorations = StateField.define<DecorationSet>({
       create: state => this.decorate(state, Decoration.none),
@@ -239,6 +244,10 @@ export class ComposerEditor {
           }));
           this.apply(this.state.update({ effects: this.historyConfig.reconfigure(history()) }));
         },
+      },
+      selection: {
+        get: () => this.state.selection.main,
+        set: ({ anchor, head }: ComposerEditorElement['selection']) => this.setSelection(anchor, head),
       },
       selectionStart: {
         get: () => this.state.selection.main.from,
@@ -412,9 +421,9 @@ export class ComposerEditor {
     }).range(link.index, link.index + link.fullMatch.length)), true);
   }
 
-  private setSelection(from: number, to: number): void {
+  private setSelection(anchor: number, head: number): void {
     const clamp = (position: number) => Math.max(0, Math.min(position, this.state.doc.length));
-    this.apply(this.state.update({ selection: EditorSelection.single(clamp(from), clamp(to)) }));
+    this.apply(this.state.update({ selection: EditorSelection.single(clamp(anchor), clamp(head)) }));
   }
 
   private apply(transaction: Transaction): void {
