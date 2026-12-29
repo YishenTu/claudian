@@ -12,7 +12,7 @@ export interface ChatTabCommandsDeps {
   };
 }
 
-/** Palette commands that act on the focused chat view's tabs. */
+/** Palette commands that act on the focused chat view's tabs and session sidebar. */
 export function createChatTabCommands(deps: ChatTabCommandsDeps): Command[] {
   const { views } = deps;
 
@@ -81,6 +81,16 @@ export function createChatTabCommands(deps: ChatTabCommandsDeps): Command[] {
         const view = views.getView();
         if (!view?.canReopenClosedTab()) return false;
         if (!checking) view.reopenClosedTab();
+        return true;
+      },
+    },
+    {
+      id: 'toggle-session-sidebar',
+      name: t('chat.tabNavigation.commandToggleSidebar'),
+      checkCallback: (checking: boolean) => {
+        const view = views.getView();
+        if (!view?.canToggleSessionSidebar()) return false;
+        if (!checking) view.toggleSessionSidebar();
         return true;
       },
     },

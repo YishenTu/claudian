@@ -27,7 +27,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     get chatModelSelection() { return unconfiguredCapability(); },
     get conversationLifecycle() { return unconfiguredCapability(); },
     get executionPersistence() { return unconfiguredCapability(); },
-    openProfilesSettings: unconfiguredCapability,
+    openSettings: unconfiguredCapability,
     get projects() { return unconfiguredCapability(); },
     get scheduledPrompts() { return unconfiguredCapability(); },
     bindSessionTools: unconfiguredCapability,

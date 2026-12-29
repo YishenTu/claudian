@@ -83,6 +83,8 @@ async function createHarness(options: HarnessOptions = {}) {
     navigation,
     getActiveTab: () => null,
     isWide: () => state.wide,
+    isSidebarShown: () => state.wide,
+    onRefreshed: () => undefined,
     canCreateTab: () => state.canCreateTab,
     requestNew,
     notifyOtherViews,
@@ -169,7 +171,7 @@ afterEach(() => {
 });
 
 describe('SessionManagerSurface session header', () => {
-  it('renders New, Search, and Archive navigation above the Sessions header', async () => {
+  it('renders New and Search navigation above the Sessions header, and Archive in the footer', async () => {
     const h = await createHarness({ conversations: [conversation('first')] });
 
     h.surface.renderSidebar();
@@ -179,7 +181,7 @@ describe('SessionManagerSurface session header', () => {
     const optionsButton = actions?.querySelectorAll<HTMLElement>('button')[0];
     const newButton = container.querySelector<HTMLElement>('.claudian-session-new-control')!;
     const searchButton = container.querySelector<HTMLInputElement>('.claudian-session-search-control')!;
-    const archiveButton = container.querySelector<HTMLElement>('.claudian-session-archive-control')!;
+    const archiveButton = h.sidebarEl.querySelector<HTMLElement>('.claudian-session-archive-control')!;
     expect(sessionsHeaderLabel(container)).toBe('Sessions');
     expect(actions?.children).toHaveLength(1);
     expect(optionsButton?.getAttribute('aria-label')).toBe('Session options');
@@ -215,23 +217,22 @@ describe('SessionManagerSurface session header', () => {
     });
     h.surface.renderSidebar();
     const container = h.sessionSurfaceEl;
-    const archiveControl = container.querySelector<HTMLElement>('.claudian-session-archive-control')!;
-    expect(navLabel(archiveControl)).toBe('Archive');
+    const archiveControl = h.sidebarEl.querySelector<HTMLElement>('.claudian-session-archive-control')!;
+    expect(archiveControl.getAttribute('aria-pressed')).toBe('false');
     expect(renderedIds(container)).toEqual(['active']);
 
     archiveControl.click();
 
-    // The navigation persists across list renders and relabels in place.
-    const sessionsControl = container.querySelector<HTMLElement>('.claudian-session-archive-control')!;
-    expect(sessionsControl).toBe(archiveControl);
-    expect(navLabel(sessionsControl)).toBe('Sessions');
+    // The footer persists across list renders and marks the archive as open.
+    expect(h.sidebarEl.querySelector<HTMLElement>('.claudian-session-archive-control')!).toBe(archiveControl);
+    expect(archiveControl.getAttribute('aria-pressed')).toBe('true');
     expect(sessionsHeaderLabel(container)).toBe('Archived');
     expect(renderedIds(container)).toEqual(['archived']);
 
-    sessionsControl.click();
+    archiveControl.click();
 
-    expect(navLabel(container.querySelector<HTMLElement>('.claudian-session-archive-control')!))
-      .toBe('Archive');
+    expect(h.sidebarEl.querySelector<HTMLElement>('.claudian-session-archive-control')!.getAttribute('aria-pressed'))
+      .toBe('false');
     expect(sessionsHeaderLabel(container)).toBe('Sessions');
     expect(renderedIds(container)).toEqual(['active']);
   });
@@ -874,7 +875,7 @@ describe('SessionManagerSurface session column rendering', () => {
     expect(replacementItem).not.toBe(staleItem);
     expect(beginRename).toHaveBeenCalledWith(replacementItem);
 
-    container.querySelector<HTMLElement>('.claudian-session-archive-control')!.click();
+    h.sidebarEl.querySelector<HTMLElement>('.claudian-session-archive-control')!.click();
 
     expect(render).toHaveBeenLastCalledWith(
       listHost,
@@ -1172,7 +1173,7 @@ describe('SessionManagerSurface wide layout transitions', () => {
       conversations: [conversation('active'), conversation('archived', { isArchived: true })],
     });
     h.surface.renderSidebar();
-    h.sessionSurfaceEl.querySelector<HTMLElement>('.claudian-session-archive-control')!.click();
+    h.sidebarEl.querySelector<HTMLElement>('.claudian-session-archive-control')!.click();
     expect(renderedIds(h.sessionSurfaceEl)).toEqual(['archived']);
 
     h.state.wide = false;
@@ -1190,8 +1191,8 @@ describe('SessionManagerSurface wide layout transitions', () => {
     h.surface.renderSidebar();
 
     expect(renderedIds(h.sessionSurfaceEl)).toEqual(['active']);
-    expect(navLabel(h.sessionSurfaceEl.querySelector<HTMLElement>('.claudian-session-archive-control')!))
-      .toBe('Archive');
+    expect(h.sidebarEl.querySelector<HTMLElement>('.claudian-session-archive-control')!.getAttribute('aria-pressed'))
+      .toBe('false');
   });
 
   it('keeps Load more working when the same sidebar returns after a compact layout', async () => {

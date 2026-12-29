@@ -1,5 +1,8 @@
 import { Notice } from 'obsidian';
 
+import { setFooterButton } from '@/features/chat/session-manager/sessionControls';
+import { SESSION_STATUS_LABELS, type SessionStatusKind } from '@/features/chat/state/sessionStatus';
+import { SidebarPeek } from '@/features/chat/view/SidebarPeek';
 import { t } from '@/i18n/i18n';
 
 const ENTER_WIDE_MIN_WIDTH = 600;
@@ -19,6 +22,10 @@ export interface DualPaneLayoutElements {
   containerEl: HTMLElement;
   resizerEl: HTMLElement;
   sidebarEl: HTMLElement;
+  /** Opens the hidden sidebar from the side it is on. */
+  edgeEl: HTMLElement;
+  /** The sidebar's own control that hides and pins it. */
+  toggleEl: HTMLElement;
 }
 
 export interface DualPaneLayoutHooks {
@@ -33,6 +40,11 @@ export interface DualPaneLayoutHooks {
   onLeaveWideRequested(): void;
   /** Releases the viewer slot (retaining what must survive) before compact controls return. */
   releaseViewerSlot(): Promise<void> | void;
+  /** The wide sidebar was hidden or pinned. Interactions in a hidden one must stop; the choice outlives the view. */
+  onSidebarHiddenChanged(hidden: boolean): void;
+  isSidebarDragging(): boolean;
+  /** What needs the user among the sessions a hidden sidebar does not show. */
+  getHiddenStatus(): SessionStatusKind | null;
 }
 
 interface ResizeDrag {
@@ -49,25 +61,45 @@ interface LayoutMount extends DualPaneLayoutElements {
 type LayoutState =
   | { phase: 'unmounted'; wasWide: boolean }
   | { phase: 'compact' | 'leaving'; mount: LayoutMount }
-  | { phase: 'wide'; mount: LayoutMount; drag: ResizeDrag | null };
+  | { phase: 'wide'; mount: LayoutMount; drag: ResizeDrag | null; /** Null while pinned. */ peek: SidebarPeek | null };
+
+function maxSidebarWidth(totalWidth: number): number {
+  return Math.max(MIN_SESSION_SIDEBAR_WIDTH, totalWidth - MIN_CHAT_PANEL_WIDTH - SESSION_RESIZER_WIDTH);
+}
+
+function clampSidebarWidth(width: number, totalWidth: number): number {
+  return Math.round(Math.min(Math.max(width, MIN_SESSION_SIDEBAR_WIDTH), maxSidebarWidth(totalWidth)));
+}
 
 /**
  * Owns the dual-pane decision for one view: the measured width request, the
- * revisioned compact transition, and the session sidebar width. It is the only
- * writer of `isWide`.
+ * revisioned compact transition, and the session sidebar's width and whether it
+ * is pinned. It is the only writer of `isWide`; a hidden sidebar stays wide.
  */
 export class DualPaneLayout {
   private state: LayoutState = { phase: 'unmounted', wasWide: false };
   // Cleanup can fail after re-entering wide. Only the latest request reports a shared failure.
   private compactRequestRevision = 0;
-  // The preferred width persists across layout changes.
+  // The width the user chose, which a narrower view may not fit; it persists across layout changes.
   private sidebarWidth: number | null = null;
+  // So does the choice to hide it, which only a wide layout presents.
+  private sidebarHidden = false;
 
   constructor(private readonly hooks: DualPaneLayoutHooks) {}
 
   get isWide(): boolean {
     // The outgoing workspace still reads its final layout while saving a shutdown snapshot.
     return this.state.phase === 'unmounted' ? this.state.wasWide : this.state.phase !== 'compact';
+  }
+
+  get isSidebarHidden(): boolean {
+    return this.sidebarHidden;
+  }
+
+  /** Whether the session column is on screen, pinned beside the chat or open over it. */
+  get isSidebarShown(): boolean {
+    if (!this.isWide) return false;
+    return !this.sidebarHidden || (this.state.phase === 'wide' && this.state.peek?.isOpen === true);
   }
 
   get containerEl(): HTMLElement | null {
@@ -77,7 +109,7 @@ export class DualPaneLayout {
   /** Adopts this open's DOM and measures it without rendering the sidebar. */
   initialize(elements: DualPaneLayoutElements): void {
     this.dispose();
-    const { containerEl, resizerEl } = elements;
+    const { containerEl, resizerEl, toggleEl } = elements;
     resizerEl.setAttribute('role', 'separator');
     resizerEl.setAttribute('aria-label', t('chat.tabNavigation.resize'));
     resizerEl.setAttribute('aria-orientation', 'vertical');
@@ -86,13 +118,17 @@ export class DualPaneLayout {
     const onKeyDown = (event: KeyboardEvent) => this.handleResizeKeydown(event);
     resizerEl.addEventListener('pointerdown', onPointerDown);
     resizerEl.addEventListener('keydown', onKeyDown);
+    const onToggle = () => this.setSidebarHidden(!this.sidebarHidden);
+    toggleEl.addEventListener('click', onToggle);
     const unbind = () => {
+      toggleEl.removeEventListener('click', onToggle);
       resizerEl.removeEventListener('pointerdown', onPointerDown);
       resizerEl.removeEventListener('keydown', onKeyDown);
     };
 
     this.state = { phase: 'compact', mount: { ...elements, unbind } };
     containerEl.removeClass('claudian-wide-session-layout');
+    this.syncSidebarControls();
     this.update(containerEl.getBoundingClientRect().width, { renderSidebar: false });
   }
 
@@ -117,7 +153,40 @@ export class DualPaneLayout {
   refresh(): void {
     const { containerEl } = this;
     if (!containerEl) return;
+    this.syncSidebarControls();
     this.update(containerEl.getBoundingClientRect().width);
+  }
+
+  /** Hides the session column, leaving its edge to open it over the chat, or pins it beside the chat again. */
+  setSidebarHidden(hidden: boolean): void {
+    if (this.sidebarHidden === hidden) return;
+    this.applySidebarHidden(hidden, { armed: false });
+    this.hooks.onSidebarHiddenChanged(hidden);
+    if (!hidden || this.state.phase !== 'wide') return;
+    const { edgeEl, sidebarEl } = this.state.mount;
+    if (sidebarEl.contains(sidebarEl.ownerDocument.activeElement)) edgeEl.focus({ preventScroll: true });
+  }
+
+  /** Hides the column as the saved view had it; nothing was just dismissed, so the edge responds at once. */
+  restoreHiddenSidebar(): void {
+    if (!this.sidebarHidden) this.applySidebarHidden(true, { armed: true });
+  }
+
+  /** Escape closes a sidebar open over the chat; returns whether there was one. */
+  handleEscape(): boolean {
+    return this.state.phase === 'wide' && (this.state.peek?.dismiss() ?? false);
+  }
+
+  /** Marks the edge with what needs the user among the hidden sessions. */
+  refreshHiddenStatus(): void {
+    if (this.state.phase !== 'wide' || !this.sidebarHidden) return;
+    const { edgeEl } = this.state.mount;
+    const status = this.hooks.getHiddenStatus();
+    const title = t('chat.tabNavigation.showSidebar');
+    // Text rather than an aria-label, which Obsidian would also show as a tooltip over the opening sidebar.
+    edgeEl.setText(status ? t('chat.tabNavigation.badge', { title, status: t(SESSION_STATUS_LABELS[status]) }) : title);
+    if (status) edgeEl.dataset.status = status;
+    else delete edgeEl.dataset.status;
   }
 
   /** Supersedes any pending transition and releases observers and resize listeners. */
@@ -125,6 +194,7 @@ export class DualPaneLayout {
     if (this.state.phase === 'unmounted') return;
     const { mount } = this.state;
     this.stopResize();
+    if (this.state.phase === 'wide') this.state.peek?.dispose();
     this.state = { phase: 'unmounted', wasWide: this.isWide };
     mount.observer?.disconnect();
     mount.unbind();
@@ -143,32 +213,64 @@ export class DualPaneLayout {
     const shouldUseWideLayout = (settings?.enableDualPane ?? true)
       && width >= (this.state.phase === 'wide' ? STAY_WIDE_MIN_WIDTH : ENTER_WIDE_MIN_WIDTH);
     if (shouldUseWideLayout) {
-      if (this.state.phase === 'wide') {
-        const { drag } = this.state;
-        if (this.sidebarWidth !== null || drag) {
-          const containerWidth = containerEl.getBoundingClientRect().width;
-          // A held drag clamps to the current width even before its first move sets one.
-          if (drag) drag.containerWidth = containerWidth;
-          if (this.sidebarWidth !== null) this.setSidebarWidth(this.sidebarWidth, containerWidth);
-        }
-      } else {
+      if (this.state.phase !== 'wide') {
         const wasCompact = this.state.phase === 'compact';
-        this.state = { phase: 'wide', mount, drag: null };
+        this.state = {
+          phase: 'wide',
+          mount,
+          drag: null,
+          peek: this.sidebarHidden ? this.createPeek(mount, { armed: true }) : null,
+        };
         if (wasCompact) {
           containerEl.addClass('claudian-wide-session-layout');
           this.hooks.onWideChanged();
         }
         this.hooks.onEnterWide();
+        this.refreshHiddenStatus();
       }
+      this.fitSidebarWidth();
       if (renderSidebar) this.hooks.renderSidebar();
       return;
     }
 
     if (this.state.phase !== 'wide') return;
     this.stopResize();
+    this.state.peek?.dispose();
     this.state = { phase: 'leaving', mount };
     this.hooks.onLeaveWideRequested();
     void this.completeCompactTransition(++this.compactRequestRevision);
+  }
+
+  private applySidebarHidden(hidden: boolean, options: { armed: boolean }): void {
+    this.sidebarHidden = hidden;
+    this.stopResize();
+    if (this.state.phase === 'wide') {
+      this.state.peek?.dispose();
+      this.state.peek = hidden ? this.createPeek(this.state.mount, options) : null;
+    }
+    this.syncSidebarControls();
+    if (!hidden) this.hooks.renderSidebar();
+  }
+
+  private createPeek(mount: LayoutMount, options: { armed: boolean }): SidebarPeek {
+    return new SidebarPeek(mount, {
+      onOpen: () => this.hooks.renderSidebar(),
+      isDragging: () => this.hooks.isSidebarDragging(),
+    }, options);
+  }
+
+  private syncSidebarControls(): void {
+    if (this.state.phase === 'unmounted') return;
+    const { containerEl, toggleEl } = this.state.mount;
+    const hidden = this.sidebarHidden;
+    const side = this.hooks.getSettings()?.dualPaneSide ?? 'right';
+    containerEl.toggleClass('claudian-session-sidebar-hidden', hidden);
+    setFooterButton(
+      toggleEl,
+      `panel-${side}-${hidden ? 'open' : 'close'}`,
+      t(hidden ? 'chat.tabNavigation.pinSidebar' : 'chat.tabNavigation.hideSidebar'),
+    );
+    this.refreshHiddenStatus();
   }
 
   private async completeCompactTransition(requestRevision: number): Promise<void> {
@@ -198,7 +300,7 @@ export class DualPaneLayout {
 
     const ownerDocument = (event.currentTarget as HTMLElement).ownerDocument;
     const startX = event.clientX;
-    const startWidth = this.sidebarWidth ?? elements.sidebarEl.getBoundingClientRect().width;
+    const startWidth = this.shownSidebarWidth(elements);
 
     const handlePointerMove = (moveEvent: PointerEvent): void => {
       const direction = this.hooks.getSettings()?.dualPaneSide === 'left' ? 1 : -1;
@@ -235,7 +337,7 @@ export class DualPaneLayout {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
 
     event.preventDefault();
-    const currentWidth = this.sidebarWidth ?? elements.sidebarEl.getBoundingClientRect().width;
+    const currentWidth = this.shownSidebarWidth(elements);
     const growsToward = this.hooks.getSettings()?.dualPaneSide === 'left'
       ? 'ArrowRight'
       : 'ArrowLeft';
@@ -245,23 +347,35 @@ export class DualPaneLayout {
     this.setSidebarWidth(currentWidth + delta, elements.containerEl.getBoundingClientRect().width);
   }
 
+  /** The column's width on screen, which a narrow view can hold below the chosen one. */
+  private shownSidebarWidth({ containerEl, sidebarEl }: LayoutMount): number {
+    if (this.sidebarWidth === null) return sidebarEl.getBoundingClientRect().width;
+    return clampSidebarWidth(this.sidebarWidth, containerEl.getBoundingClientRect().width);
+  }
+
+  /** Chooses a width, no wider than fits now. */
   private setSidebarWidth(requestedWidth: number, totalWidth: number): void {
+    this.sidebarWidth = clampSidebarWidth(requestedWidth, totalWidth);
+    this.presentSidebarWidth(this.sidebarWidth, totalWidth);
+  }
+
+  /** Fits the chosen width into the current view, keeping the choice for when it fits again. */
+  private fitSidebarWidth(): void {
     if (this.state.phase !== 'wide') return;
-    const elements = this.state.mount;
+    const { drag, mount } = this.state;
+    if (this.sidebarWidth === null && !drag) return;
+    const totalWidth = mount.containerEl.getBoundingClientRect().width;
+    // A held drag clamps to the current width even before its first move sets one.
+    if (drag) drag.containerWidth = totalWidth;
+    if (this.sidebarWidth !== null) this.presentSidebarWidth(clampSidebarWidth(this.sidebarWidth, totalWidth), totalWidth);
+  }
 
-    const maxWidth = Math.max(
-      MIN_SESSION_SIDEBAR_WIDTH,
-      totalWidth - MIN_CHAT_PANEL_WIDTH - SESSION_RESIZER_WIDTH,
-    );
-    const width = Math.round(Math.min(
-      Math.max(requestedWidth, MIN_SESSION_SIDEBAR_WIDTH),
-      maxWidth,
-    ));
-
-    this.sidebarWidth = width;
-    elements.containerEl.style.setProperty('--claudian-session-sidebar-width', `${width}px`);
-    elements.resizerEl.setAttribute('aria-valuenow', String(width));
-    elements.resizerEl.setAttribute('aria-valuemin', String(MIN_SESSION_SIDEBAR_WIDTH));
-    elements.resizerEl.setAttribute('aria-valuemax', String(Math.round(maxWidth)));
+  private presentSidebarWidth(width: number, totalWidth: number): void {
+    if (this.state.phase !== 'wide') return;
+    const { containerEl, resizerEl } = this.state.mount;
+    containerEl.style.setProperty('--claudian-session-sidebar-width', `${width}px`);
+    resizerEl.setAttribute('aria-valuenow', String(width));
+    resizerEl.setAttribute('aria-valuemin', String(MIN_SESSION_SIDEBAR_WIDTH));
+    resizerEl.setAttribute('aria-valuemax', String(Math.round(maxSidebarWidth(totalWidth))));
   }
 }

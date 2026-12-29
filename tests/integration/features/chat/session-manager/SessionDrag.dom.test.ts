@@ -70,6 +70,8 @@ async function setup(conversations: ConversationMeta[] = [
     },
     getActiveTab: () => null,
     isWide: () => true,
+    isSidebarShown: () => true,
+    onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew: vi.fn(),
     notifyOtherViews: vi.fn(),

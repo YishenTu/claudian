@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "세션",
+      "archive": "보관함",
       "empty": "대화 없음",
       "noMatch": "일치하는 세션 없음",
       "resume": "대화 이어가기",
@@ -860,12 +861,17 @@
       "switchFailed": "탭을 전환하지 못했습니다",
       "closeFailed": "탭을 닫지 못했습니다",
       "resize": "대화 패널 너비 조절",
+      "hideSidebar": "사이드바 숨기기",
+      "pinSidebar": "사이드바 고정",
+      "showSidebar": "세션 표시",
+      "openSettings": "Claudian 설정",
       "previewCloseFailed": "임시 세션 미리보기를 닫지 못했습니다",
       "commandNew": "새로 만들기",
       "commandReplace": "현재 대화 바꾸기",
       "commandClose": "현재 탭 닫기",
       "commandRename": "현재 탭 이름 바꾸기",
-      "commandReopen": "닫은 탭 다시 열기"
+      "commandReopen": "닫은 탭 다시 열기",
+      "commandToggleSidebar": "세션 사이드바 전환"
     },
     "projects": {
       "header": "프로젝트",

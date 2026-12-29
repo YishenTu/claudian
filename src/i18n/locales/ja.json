@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "セッション",
+      "archive": "アーカイブ",
       "empty": "会話がありません",
       "noMatch": "一致するセッションがありません",
       "resume": "会話を再開",
@@ -860,12 +861,17 @@
       "switchFailed": "タブを切り替えられませんでした",
       "closeFailed": "タブを閉じられませんでした",
       "resize": "会話パネルの幅を調整",
+      "hideSidebar": "サイドバーを隠す",
+      "pinSidebar": "サイドバーを固定",
+      "showSidebar": "セッションを表示",
+      "openSettings": "Claudian の設定",
       "previewCloseFailed": "一時的なセッションプレビューを閉じられませんでした",
       "commandNew": "新規",
       "commandReplace": "現在の会話を置き換える",
       "commandClose": "現在のタブを閉じる",
       "commandRename": "現在のタブ名を変更",
-      "commandReopen": "閉じたタブを再度開く"
+      "commandReopen": "閉じたタブを再度開く",
+      "commandToggleSidebar": "セッションサイドバーの表示を切り替え"
     },
     "projects": {
       "header": "プロジェクト",

@@ -119,7 +119,7 @@ export class NewSessionPicker {
         const { providerId } = this.readChoice();
         new ProfileEditor(host, profileSetupFromChat(providerId, this.readSettings()), () => this.present()).open();
       },
-      manage: () => host.openProfilesSettings(),
+      manage: () => host.openSettings('profiles'),
     };
   }
 }

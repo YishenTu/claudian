@@ -393,9 +393,9 @@ describe('ClaudianView provider and presentation wiring', () => {
     expect(chip).toHaveBeenLastCalledWith(slot);
     expect(contentEl.querySelector('.claudian-active-input-slot')?.contains(tab.dom.inputComposerEl)).toBe(true);
     const panels = [...contentEl.children];
-    expect(panels.map(element => element.className)).toEqual(['claudian-chat-panel', 'claudian-session-resizer', 'claudian-session-sidebar']);
+    expect(panels.map(element => element.className)).toEqual(['claudian-chat-panel', 'claudian-session-resizer', 'claudian-session-edge', 'claudian-session-sidebar']);
     expect(panels[1].getAttribute('role')).toBe('separator');
-    expect(panels[2].querySelectorAll('.claudian-session-surface')).toHaveLength(1);
+    expect(panels[3].querySelectorAll('.claudian-session-surface')).toHaveLength(1);
     const enter = vi.spyOn(manager.viewerSlot, 'enter');
     resize(640);
     await enter.mock.results[0].value;
@@ -539,6 +539,105 @@ describe('ClaudianView session status in the open history', () => {
   });
 });
 
+describe('ClaudianView hidden session sidebar', () => {
+  const toggleCommand = (view: Awaited<ReturnType<typeof createClaudianView>>) => createChatTabCommands({
+    workspace: { getLeavesOfType: () => [] },
+    views: { getView: () => view, activateView: vi.fn() },
+  }).find(command => command.id === 'toggle-session-sidebar')!;
+
+  it('hides from the command without touching the draft, saves it with the view and restores it', async () => {
+    const { view, manager, contentEl } = await openView({ width: 640 });
+    const tab = manager.getActiveTab()!;
+    tab.composer.appendText('unsent');
+    expect(view.getState()).not.toHaveProperty('sessionSidebarHidden');
+    const save = vi.mocked(view.app.workspace.requestSaveLayout);
+    save.mockClear();
+
+    toggleCommand(view).checkCallback!(false);
+
+    expect(within(contentEl).getByRole('button', { name: 'Pin sidebar' })).toBeDefined();
+    expect(manager.getActiveTab()).toBe(tab);
+    expect(tab.dom.inputEl.value).toBe('unsent');
+    expect(save).toHaveBeenCalled();
+    const saved = structuredClone(view.getState());
+
+    const restored = await openView({ width: 640 }, saved);
+    expect(within(restored.contentEl).getByRole('button', { name: 'Pin sidebar' })).toBeDefined();
+    fireEvent.click(within(restored.contentEl).getByRole('button', { name: 'Show sessions' }));
+    fireEvent.click(within(restored.contentEl).getByRole('button', { name: 'Pin sidebar' }));
+    expect(within(restored.contentEl).getByRole('button', { name: 'Hide sidebar' })).toBeDefined();
+    expect(restored.view.getState()).not.toHaveProperty('sessionSidebarHidden');
+  });
+
+  it('offers the command only where the sidebar can be seen', async () => {
+    const { view, resize } = await openView({ width: 640 });
+    const isOffered = () => toggleCommand(view).checkCallback!(true);
+    expect(isOffered()).toBe(true);
+
+    const slot = () => document.body.createDiv();
+    const release = view.attachZenPresentation({
+      sessionsEl: slot(), historyEl: slot(), composerEl: slot(), sideChatChipEl: slot(),
+    });
+    expect(isOffered()).toBe(false);
+    release();
+    expect(isOffered()).toBe(true);
+
+    resize(400);
+    await waitFor(() => expect(isOffered()).toBe(false));
+  });
+
+  it('opens Claudian settings from the sidebar footer, without tooltips on the footer buttons', async () => {
+    const openSettings = vi.fn();
+    const { contentEl } = await openView({ width: 640, host: { openSettings } });
+    const buttons = ['Hide sidebar', 'Claudian settings'].map(name => within(contentEl).getByRole('button', { name }));
+
+    fireEvent.click(buttons[1]);
+
+    expect(openSettings).toHaveBeenCalledExactlyOnceWith();
+    // Obsidian shows an aria-label as a tooltip.
+    expect(buttons.map(button => button.closest('[aria-label]'))).toEqual([null, null]);
+    expect(await axe(buttons[0].parentElement!)).toHaveNoViolations();
+  });
+
+  it('lists sessions only while shown, and Escape closes the popup before it can stop the turn', async () => {
+    const { view, manager, contentEl } = await openView({ width: 640 });
+    const row = () => contentEl.querySelector('.claudian-session-sidebar [data-conversation-id="two"]');
+    await waitFor(() => expect(row()).not.toBeNull());
+    toggleCommand(view).checkCallback!(false);
+    const stale = row();
+    view.notifyConversationListChanged();
+    await nextAnimationFrame();
+    expect(row()).toBe(stale);
+
+    fireEvent.click(within(contentEl).getByRole('button', { name: 'Show sessions' }));
+    expect(row()).not.toBe(stale);
+
+    const release = holdResponse(manager.getActiveTab()!.session.runtime.turns);
+    view.app.keymap.pushScope(view.scope!);
+    fireEvent.keyDown(contentEl, { key: 'Escape' });
+    view.app.keymap.popScope(view.scope!);
+    expect(within(contentEl).getByRole('button', { name: 'Show sessions' }).getAttribute('aria-expanded')).toBe('false');
+    expect(manager.getActiveTab()!.session.runtime.turns.cancelRequested).toBe(false);
+    await release();
+  });
+
+  it('marks the edge when another session needs attention, but not for the one on show', async () => {
+    const { view, manager, pool, contentEl } = await openView({ width: 640 });
+    await manager.viewerSlot.show('one');
+    toggleCommand(view).checkCallback!(false);
+    manager.getActiveTab()!.session.runtime.attention.markReviewRequired('error');
+    await nextAnimationFrame();
+    expect(within(contentEl).getByRole('button', { name: 'Show sessions' })).toBeDefined();
+
+    const { attachment } = pool.acquire({ conversationId: 'two', providerId: 'claude', draftModel: null }, { reveal: vi.fn() });
+    attachment.runtime.attention.markReviewRequired('completed');
+    await waitFor(() => expect(
+      within(contentEl).getByRole('button', { name: 'Show sessions, finished, ready to review' }),
+    ).toBeDefined());
+    pool.release(attachment);
+  });
+});
+
 describe('ClaudianView linked sessions in the background-task pill', () => {
   it('follows a created session that has no tab as it is listed, works and ends', async () => {
     const { view, manager, plugin, pool, contentEl } = await openView();
@@ -606,6 +705,7 @@ describe('ClaudianView tab controls and layout', () => {
       t('chat.tabNavigation.commandClose'),
       t('chat.tabNavigation.commandRename'),
       t('chat.tabNavigation.commandReopen'),
+      t('chat.tabNavigation.commandToggleSidebar'),
     ];
     setLocale(locale);
     const inputName = t('chat.tabNavigation.tabName');
@@ -615,6 +715,7 @@ describe('ClaudianView tab controls and layout', () => {
       t('chat.tabNavigation.commandClose'),
       t('chat.tabNavigation.commandRename'),
       t('chat.tabNavigation.commandReopen'),
+      t('chat.tabNavigation.commandToggleSidebar'),
     ];
     expect(commandNames.some((commandName, index) => commandName !== englishCommandNames[index])).toBe(locale !== 'en');
     const { view, manager, contentEl, records } = await openView({ host: { settings: { locale } } }, workspaceState());
@@ -627,11 +728,11 @@ describe('ClaudianView tab controls and layout', () => {
       workspace: { getLeavesOfType: () => [] },
       views: { getView: () => view, activateView: vi.fn() },
     });
-    const [create, replace, close, rename, reopen] = commands();
-    expect([create.id, replace.id, close.id, rename.id, reopen.id]).toEqual([
-      'new-tab', 'new-session', 'close-current-tab', 'rename-current-tab', 'reopen-closed-tab',
+    const [create, replace, close, rename, reopen, toggleSidebar] = commands();
+    expect([create.id, replace.id, close.id, rename.id, reopen.id, toggleSidebar.id]).toEqual([
+      'new-tab', 'new-session', 'close-current-tab', 'rename-current-tab', 'reopen-closed-tab', 'toggle-session-sidebar',
     ]);
-    expect([create.name, replace.name, close.name, rename.name, reopen.name]).toEqual(commandNames);
+    expect([create.name, replace.name, close.name, rename.name, reopen.name, toggleSidebar.name]).toEqual(commandNames);
     const before = structuredClone(view.getState());
     const start = vi.spyOn(view, 'startNewConversation');
     const replacement = vi.spyOn(manager, 'createNewConversation');
@@ -710,7 +811,7 @@ describe('ClaudianView tab controls and layout', () => {
     });
     expect(create.name).toBe(name);
     expect(create.checkCallback!(true)).toBe(true);
-    expect(otherCommands.map(command => command.checkCallback!(true))).toEqual(width === 640 ? [false, false, false, false] : [true, true, false, false]);
+    expect(otherCommands.map(command => command.checkCallback!(true))).toEqual(width === 640 ? [false, false, false, false, true] : [true, true, false, false, false]);
     expect(start).not.toHaveBeenCalled();
     expect(create.checkCallback!(false)).toBe(true);
     await start.mock.results[0].value;

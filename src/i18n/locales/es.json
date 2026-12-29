@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "Sesiones",
+      "archive": "Archivo",
       "empty": "No hay conversaciones",
       "noMatch": "No hay sesiones coincidentes",
       "resume": "Reanudar conversación",
@@ -860,12 +861,17 @@
       "switchFailed": "No se pudo cambiar de pestaña",
       "closeFailed": "No se pudo cerrar la pestaña",
       "resize": "Ajustar el ancho de los paneles de conversación",
+      "hideSidebar": "Ocultar barra lateral",
+      "pinSidebar": "Fijar barra lateral",
+      "showSidebar": "Mostrar sesiones",
+      "openSettings": "Ajustes de Claudian",
       "previewCloseFailed": "No se pudo cerrar la vista previa provisional de la sesión",
       "commandNew": "Nueva",
       "commandReplace": "Reemplazar conversación actual",
       "commandClose": "Cerrar pestaña actual",
       "commandRename": "Cambiar nombre de la pestaña actual",
-      "commandReopen": "Reabrir pestaña cerrada"
+      "commandReopen": "Reabrir pestaña cerrada",
+      "commandToggleSidebar": "Mostrar u ocultar la barra lateral de sesiones"
     },
     "projects": {
       "header": "Proyectos",

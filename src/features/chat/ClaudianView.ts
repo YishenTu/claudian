@@ -6,7 +6,7 @@ import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
-import { SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
+import { createFooterButton, SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
@@ -39,6 +39,8 @@ type LoadableView = {
   containerEl?: HTMLElement;
   load: () => Promise<void> | void;
 };
+
+const SIDEBAR_HIDDEN_VIEW_STATE_KEY = 'sessionSidebarHidden';
 
 export class ClaudianView extends ItemView implements ZenModeSource {
   private plugin: ChatFeatureHost;
@@ -107,9 +109,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       },
       getActiveTab: () => this.getActiveTab(),
       isWide: () => this.layout.isWide,
+      isSidebarShown: () => this.layout.isSidebarShown,
       canCreateTab: () => this.tabManager?.canCreateTab() ?? null,
       requestNew: () => this.requestDualNew(),
       notifyOtherViews: () => this.notifyOtherViews(),
+      onRefreshed: () => this.layout.refreshHiddenStatus(),
     });
     this.layout = new DualPaneLayout({
       getSettings: () => this.plugin.settings,
@@ -128,6 +132,13 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       renderSidebar: () => this.sessions.renderSidebar(),
       onLeaveWideRequested: () => this.sessions.leaveWide(),
       releaseViewerSlot: () => this.tabManager?.viewerSlot.release(),
+      onSidebarHiddenChanged: (hidden) => {
+        if (hidden) this.sessions.leaveWide();
+        // Obsidian reads the choice from getState() when it saves.
+        this.app.workspace.requestSaveLayout();
+      },
+      isSidebarDragging: () => this.sessions.isDragging,
+      getHiddenStatus: () => this.sessions.hiddenStatus,
     });
     this.presentation = new ChatPresentationPlacement({
       getActiveTab: () => this.getActiveTab(),
@@ -171,10 +182,17 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   getState(): Record<string, unknown> {
-    return this.tabWorkspace.getState();
+    return {
+      ...this.tabWorkspace.getState(),
+      ...(this.layout.isSidebarHidden ? { [SIDEBAR_HIDDEN_VIEW_STATE_KEY]: true } : {}),
+    };
   }
 
   async setState(state: unknown, _result: ViewStateResult): Promise<void> {
+    // Once restored, the live view owns its layout, as it does its tabs.
+    if (!this.tabWorkspace.isReady && (state as Record<string, unknown> | null)?.[SIDEBAR_HIDDEN_VIEW_STATE_KEY] === true) {
+      this.layout.restoreHiddenSidebar();
+    }
     await this.tabWorkspace.setState(state);
   }
 
@@ -432,10 +450,13 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.presentation.mount(chatPanelEl);
 
     const resizerEl = containerEl.createDiv({ cls: 'claudian-session-resizer' });
+    const edgeEl = containerEl.createEl('button', { cls: 'claudian-session-edge', attr: { type: 'button' } });
     const sidebarEl = containerEl.createDiv({ cls: 'claudian-session-sidebar' });
-    this.sessions.mountSidebar(sidebarEl);
+    const footerEl = this.sessions.mountSidebar(sidebarEl);
+    const toggleEl = createFooterButton(footerEl, 'claudian-session-sidebar-toggle');
+    footerEl.prepend(toggleEl);
     // Measure before restoration so restored tabs and the nav row see the final layout.
-    this.layout.initialize({ containerEl, resizerEl, sidebarEl });
+    this.layout.initialize({ containerEl, resizerEl, sidebarEl, edgeEl, toggleEl });
     return { tabContentEl };
   }
 
@@ -580,6 +601,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     return !this.layout.isWide && (this.tabManager?.getTabCount() ?? 0) >= 2;
   }
 
+  canToggleSessionSidebar(): boolean {
+    // Zen shows the chat while the view, and its sidebar, are out of sight.
+    return this.layout.isWide && !this.presentation.isZenAttached;
+  }
+
+  toggleSessionSidebar(): void {
+    this.layout.setSidebarHidden(!this.layout.isSidebarHidden);
+  }
+
   refreshDualPaneLayout(): void {
     if (!this.layout.containerEl) return;
     this.presentation.updateChip();
@@ -718,6 +748,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         return false;
       }
       if (this.sessions.handleEscape()) return false;
+      if (this.layout.handleEscape()) return false;
       if (this.tabBar?.handleEscape()) return false;
       if (activeTab?.ui.navigationSidebar.handleEscape()) return false;
       // An open agent view or a focused task list backs out before Escape can cancel the turn.

@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "Sessões",
+      "archive": "Arquivo",
       "empty": "Nenhuma conversa",
       "noMatch": "Nenhuma sessão correspondente",
       "resume": "Retomar conversa",
@@ -860,12 +861,17 @@
       "switchFailed": "Não foi possível trocar de aba",
       "closeFailed": "Não foi possível fechar a aba",
       "resize": "Ajustar a largura dos painéis de conversa",
+      "hideSidebar": "Ocultar barra lateral",
+      "pinSidebar": "Fixar barra lateral",
+      "showSidebar": "Mostrar sessões",
+      "openSettings": "Configurações do Claudian",
       "previewCloseFailed": "Não foi possível fechar a prévia provisória da sessão",
       "commandNew": "Nova",
       "commandReplace": "Substituir conversa atual",
       "commandClose": "Fechar aba atual",
       "commandRename": "Renomear aba atual",
-      "commandReopen": "Reabrir aba fechada"
+      "commandReopen": "Reabrir aba fechada",
+      "commandToggleSidebar": "Alternar barra lateral de sessões"
     },
     "projects": {
       "header": "Projetos",

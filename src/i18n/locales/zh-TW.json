@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "工作階段",
+      "archive": "封存",
       "empty": "尚無對話",
       "noMatch": "沒有符合的工作階段",
       "resume": "繼續對話",
@@ -860,12 +861,17 @@
       "switchFailed": "無法切換分頁",
       "closeFailed": "無法關閉分頁",
       "resize": "調整對話區域大小",
+      "hideSidebar": "隱藏側邊欄",
+      "pinSidebar": "固定側邊欄",
+      "showSidebar": "顯示工作階段",
+      "openSettings": "Claudian 設定",
       "previewCloseFailed": "無法關閉暫時的工作階段預覽",
       "commandNew": "新增",
       "commandReplace": "取代目前的對話",
       "commandClose": "關閉目前的分頁",
       "commandRename": "重新命名目前的分頁",
-      "commandReopen": "重新開啟已關閉的分頁"
+      "commandReopen": "重新開啟已關閉的分頁",
+      "commandToggleSidebar": "切換工作階段側邊欄"
     },
     "projects": {
       "header": "專案",

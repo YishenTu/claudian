@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "Sitzungen",
+      "archive": "Archiv",
       "empty": "Keine Unterhaltungen",
       "noMatch": "Keine passenden Sitzungen",
       "resume": "Unterhaltung fortsetzen",
@@ -860,12 +861,17 @@
       "switchFailed": "Tab konnte nicht gewechselt werden",
       "closeFailed": "Tab konnte nicht geschlossen werden",
       "resize": "Größe der Sitzungsbereiche anpassen",
+      "hideSidebar": "Seitenleiste ausblenden",
+      "pinSidebar": "Seitenleiste anheften",
+      "showSidebar": "Sitzungen anzeigen",
+      "openSettings": "Claudian-Einstellungen",
       "previewCloseFailed": "Vorläufige Sitzungsvorschau konnte nicht geschlossen werden",
       "commandNew": "Neu",
       "commandReplace": "Aktuelle Unterhaltung ersetzen",
       "commandClose": "Aktuellen Tab schließen",
       "commandRename": "Aktuellen Tab umbenennen",
-      "commandReopen": "Geschlossenen Tab wieder öffnen"
+      "commandReopen": "Geschlossenen Tab wieder öffnen",
+      "commandToggleSidebar": "Sitzungsseitenleiste umschalten"
     },
     "projects": {
       "header": "Projekte",

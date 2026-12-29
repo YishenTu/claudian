@@ -4,9 +4,11 @@ import type { SessionManagerOrganization, SessionManagerSort } from '@/core/type
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { renderScheduledList } from '@/features/chat/session-manager/ScheduledList';
 import {
+  createFooterButton,
   createSessionHeaderAction,
   createSessionHeaderMenuAction,
   setControlAvailability,
+  setFooterButton,
   showMenuAt,
 } from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
@@ -78,12 +80,10 @@ interface SidebarNavigation {
   readonly searchControl: HTMLElement;
   readonly scheduledIcon: HTMLElement;
   readonly scheduledLabel: HTMLElement;
-  readonly archiveIcon: HTMLElement;
-  readonly archiveLabel: HTMLElement;
 }
 
 export class SessionSidebar {
-  private view: { sidebarEl: HTMLElement; surfaceEl: HTMLElement; themeEvent: EventRef } | null = null;
+  private view: { sidebarEl: HTMLElement; surfaceEl: HTMLElement; archiveEl: HTMLElement; themeEvent: EventRef } | null = null;
   /**
    * The navigation and the list host, built by the first wide render, so a column that never shows stays empty.
    * The list renders into its host, so re-rendering keeps the navigation and the search field with its focus.
@@ -107,13 +107,25 @@ export class SessionSidebar {
     return this.#search?.composition.phase === 'composing';
   }
 
-  /** Builds the sidebar surface inside `sidebarEl`. */
-  mount(sidebarEl: HTMLElement): void {
+  /** Builds the sidebar surface and its footer inside `sidebarEl`; returns the footer. */
+  mount(sidebarEl: HTMLElement): HTMLElement {
     const trackEl = sidebarEl.createDiv({ cls: 'claudian-sidebar-surface-track' });
     const surfaceEl = trackEl.createDiv({ cls: 'claudian-session-surface' });
     const themeEvent = this.deps.plugin.app.workspace.on('css-change', () => this.syncThemeBackground());
-    this.view = { sidebarEl, surfaceEl, themeEvent };
+    const footerEl = sidebarEl.createDiv({ cls: 'claudian-session-sidebar-footer' });
+    const archiveEl = createFooterButton(footerEl, 'claudian-session-archive-control');
+    setFooterButton(archiveEl, 'archive', t('chat.sessions.archive'));
+    archiveEl.setAttribute('aria-pressed', 'false');
+    archiveEl.addEventListener('click', () => {
+      const { shared } = this.deps;
+      shared.setView(shared.getView() === 'archived' ? 'sessions' : 'archived');
+    });
+    const settingsEl = createFooterButton(footerEl, 'claudian-session-settings-control');
+    setFooterButton(settingsEl, 'settings', t('chat.tabNavigation.openSettings'));
+    settingsEl.addEventListener('click', () => this.deps.plugin.openSettings());
+    this.view = { sidebarEl, surfaceEl, archiveEl, themeEvent };
     this.syncThemeBackground();
+    return footerEl;
   }
 
   markDirty(): void {
@@ -308,19 +320,11 @@ export class SessionSidebar {
       t('chat.scheduled.title'),
       () => shared.setView(shared.getView() === 'scheduled' ? 'sessions' : 'scheduled'),
     );
-    const archiveControl = createNavControl(
-      'claudian-session-archive-control',
-      'archive',
-      'Archive',
-      () => shared.setView(shared.getView() === 'archived' ? 'sessions' : 'archived'),
-    );
     return {
       newControl: newControl.control,
       searchControl: searchControl.control,
       scheduledIcon: scheduledControl.iconEl,
       scheduledLabel: scheduledControl.labelEl,
-      archiveIcon: archiveControl.iconEl,
-      archiveLabel: archiveControl.labelEl,
     };
   }
 
@@ -334,9 +338,7 @@ export class SessionSidebar {
     navigation.scheduledIcon.empty();
     setIcon(navigation.scheduledIcon, isScheduledView ? 'arrow-left' : 'calendar-clock');
     navigation.scheduledLabel.setText(isScheduledView ? t('chat.sessions.title') : t('chat.scheduled.title'));
-    navigation.archiveIcon.empty();
-    setIcon(navigation.archiveIcon, isArchiveView ? 'arrow-left' : 'archive');
-    navigation.archiveLabel.setText(isArchiveView ? t('chat.sessions.title') : 'Archive');
+    this.view?.archiveEl.setAttribute('aria-pressed', String(isArchiveView));
     const search = this.#search;
     if (search) {
       const label = isArchiveView ? 'Search archived sessions' : 'Search sessions';

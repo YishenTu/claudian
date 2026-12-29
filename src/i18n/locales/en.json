@@ -269,6 +269,7 @@
     },
     "sessions": {
       "title": "Sessions",
+      "archive": "Archive",
       "empty": "No conversations",
       "noMatch": "No matching sessions",
       "resume": "Resume conversation",
@@ -860,12 +861,17 @@
       "switchFailed": "Failed to switch tab",
       "closeFailed": "Failed to close tab",
       "resize": "Resize conversation sessions",
+      "hideSidebar": "Hide sidebar",
+      "pinSidebar": "Pin sidebar",
+      "showSidebar": "Show sessions",
+      "openSettings": "Claudian settings",
       "previewCloseFailed": "Failed to close the provisional session preview",
       "commandNew": "New",
       "commandReplace": "Replace current conversation",
       "commandClose": "Close current tab",
       "commandRename": "Rename current tab",
-      "commandReopen": "Reopen closed tab"
+      "commandReopen": "Reopen closed tab",
+      "commandToggleSidebar": "Toggle sessions sidebar"
     },
     "projects": {
       "header": "Projects",

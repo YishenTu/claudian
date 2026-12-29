@@ -60,6 +60,8 @@ async function createSurface(active = false) {
     },
     getActiveTab: () => null,
     isWide: () => true,
+    isSidebarShown: () => true,
+    onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew,
     notifyOtherViews: vi.fn(),
@@ -232,18 +234,19 @@ it.each([false, true])('keeps session navigation named and operable without tool
   const { host, requestNew, surface } = await createSurface();
   const sidebar = within(host);
   if (archived) {
-    fireEvent.keyDown(sidebar.getByRole('button', { name: 'Archive' }), { key: 'Enter' });
+    fireEvent.click(sidebar.getByRole('button', { name: 'Archive' }));
   }
-  const archiveName = archived ? 'Sessions' : 'Archive';
   const list = host.querySelector('.claudian-history-list')!;
   expect(within(list as HTMLElement).getByText(archived ? 'Archived' : 'Sessions')).toBeTruthy();
 
-  for (const name of ['New', 'Search', archiveName]) {
+  for (const name of ['New', 'Search', 'Archive']) {
     const button = sidebar.getByRole('button', { name });
     expect(button.hasAttribute('aria-label')).toBe(false);
     expect(button.hasAttribute('title')).toBe(false);
-    // Navigation sits above the session list and its header.
-    expect(button.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Navigation sits above the session list and its header; Archive in the footer below them.
+    expect(button.compareDocumentPosition(list)).toBe(
+      name === 'Archive' ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     button.focus();
     expect(document.activeElement).toBe(button);
   }
@@ -257,14 +260,14 @@ it.each([false, true])('keeps session navigation named and operable without tool
   expect(sidebar.queryByRole('button', { name: 'Search' })).toBeNull();
   expect((await axe(host)).violations).toEqual([]);
 
-  fireEvent.keyDown(sidebar.getByRole('button', { name: archiveName }), { key: 'Enter' });
-  expect(sidebar.getByRole('button', { name: archived ? 'Archive' : 'Sessions' })).toBeTruthy();
+  fireEvent.click(sidebar.getByRole('button', { name: 'Archive' }));
+  expect(sidebar.getByRole('button', { name: 'Archive', pressed: !archived })).toBeTruthy();
   expect(sidebar.queryByRole('searchbox')).toBeNull();
 
   fireEvent.keyDown(sidebar.getByRole('button', { name: 'New' }), { key: 'Enter' });
   expect(requestNew).toHaveBeenCalledTimes(1);
   // New always returns to active sessions.
-  expect(sidebar.getByRole('button', { name: 'Archive' })).toBeTruthy();
+  expect(sidebar.getByRole('button', { name: 'Archive', pressed: false })).toBeTruthy();
 
   surface.dispose();
 });
@@ -313,6 +316,8 @@ describe('projects section', () => {
       navigation,
       getActiveTab: () => null,
       isWide: () => wide,
+      isSidebarShown: () => wide,
+      onRefreshed: () => undefined,
       canCreateTab: () => true,
       requestNew: vi.fn(),
       notifyOtherViews: vi.fn(),
