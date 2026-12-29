@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { axe } from '@test/helpers/accessibility';
+import { triggerResize } from '@test/helpers/dom/ResizeObserver';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, within } from '@testing-library/dom';
 import type { TFile } from 'obsidian';
@@ -77,49 +78,80 @@ it('shows vault mentions on the keystroke that requests them and updates the ren
   }
 });
 
-it('releases the tooltip of a hovered row that is removed or destroyed, and no other tooltip', () => {
+it('wraps only the selected vault name and folder on opening, keyboard navigation, hover and typing', async () => {
+  const style = document.head.createEl('style');
+  style.textContent = readFileSync(path.resolve('src/style/components/composer-dropdown.css'), 'utf8');
   const container = document.body.createDiv();
   const input = container.createEl('textarea', { attr: { 'aria-label': 'Message' } });
   const mention = new MentionSource({
-    getCachedVaultFiles: () => [file('Alpha one.md', 1), file('Alpha two.md', 2)],
-    getCachedVaultFolders: () => [],
+    getCachedVaultFiles: () => [file('Work/Archive/Report.md', 1), file('Home/Archive/Report.md', 2)],
+    getCachedVaultFolders: () => [{ name: 'Reports', path: 'Home/Reports' }],
   });
   const controller = new ComposerDropdownController(container, input, [mention]);
-  const type = (value: string): void => {
-    input.value = value;
-    input.selectionStart = input.selectionEnd = value.length;
-    controller.handleInputChange();
-  };
-  const options = (): HTMLElement[] => within(container).getAllByRole('option');
-  // Obsidian keeps a tooltip up until a pointerout from a labelled element reaches the body.
-  let released: EventTarget[] = [];
-  const onPointerOut = (event: Event): void => { released.push(event.target!); };
-  document.body.addEventListener('pointerout', onPointerOut);
-  const releasedBy = (action: () => void): EventTarget[] => {
-    released = [];
-    action();
-    return released;
-  };
+  input.addEventListener('keydown', event => controller.handleKeydown(event));
+  const ui = within(container);
+  const wrapping = () => ui.getAllByRole('option').map(row =>
+    [...row.querySelectorAll('.claudian-composer-dropdown-label, .claudian-composer-dropdown-detail')]
+      .map(line => getComputedStyle(line).whiteSpace));
+  const compact = ['nowrap', 'nowrap'];
+  const expanded = ['pre-wrap', 'pre-wrap'];
   try {
-    type('@');
-    const [first, second] = options();
+    input.value = '@Rep';
+    controller.handleInputChange();
+    expect(wrapping()).toEqual([expanded, compact, compact]);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    const second = ui.getByRole('option', { name: 'Home/Archive/Report.md', selected: true });
+    expect(input.getAttribute('aria-activedescendant')).toBe(second.id);
+    expect(wrapping()).toEqual([compact, expanded, compact]);
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(ui.getByRole('option', { name: 'Home/Reports/', selected: true })).toBeDefined();
+    expect(wrapping()).toEqual([compact, compact, expanded]);
+    // A layout change alone can put a different row under the pointer.
     fireEvent.mouseEnter(second);
-    expect(releasedBy(() => type('@Alpha t'))).toEqual([second]);
-    expect(second.isConnected).toBe(false);
-
-    // The pointer has moved on, so any tooltip now showing belongs to something else.
-    fireEvent.mouseEnter(first);
-    fireEvent.mouseLeave(first);
-    expect(releasedBy(() => type('@Alpha'))).toEqual([]);
-
-    const hovered = options()[1];
-    fireEvent.mouseEnter(hovered);
-    expect(releasedBy(() => controller.destroy())).toEqual([hovered]);
+    expect(wrapping()).toEqual([compact, compact, expanded]);
+    fireEvent.mouseMove(second);
+    expect(ui.getByRole('option', { selected: true })).toBe(second);
+    expect(wrapping()).toEqual([compact, expanded, compact]);
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(wrapping()).toEqual([expanded, compact, compact]);
+    fireEvent.mouseMove(second);
+    input.value = '@Report';
+    controller.handleInputChange();
+    expect(wrapping()).toEqual([expanded, compact, compact]);
   } finally {
-    document.body.removeEventListener('pointerout', onPointerOut);
     controller.destroy();
     mention.destroy();
     container.remove();
+    style.remove();
+  }
+});
+
+it('keeps full path names accessible without Obsidian or browser hover text', () => {
+  const style = document.head.createEl('style');
+  style.textContent = readFileSync(path.resolve('src/style/components/composer-dropdown.css'), 'utf8');
+  const container = document.body.createDiv();
+  const input = container.createEl('textarea', { attr: { 'aria-label': 'Message' } });
+  const mention = new MentionSource({
+    getCachedVaultFiles: () => [file('Work/Notes/Report.md', 1)],
+    getCachedVaultFolders: () => [{ name: 'Notes', path: 'Work/Notes' }],
+  });
+  const controller = new ComposerDropdownController(container, input, [mention]);
+  try {
+    input.value = '@';
+    controller.handleInputChange();
+    for (const name of ['Work/Notes/Report.md', 'Work/Notes/']) {
+      const row = within(container).getByRole('option', { name });
+      fireEvent.mouseMove(row);
+      // Obsidian reads this property before using an aria-label as hover text.
+      expect(getComputedStyle(row).getPropertyValue('--no-tooltip').trim()).toBe('true');
+      expect(row.hasAttribute('title')).toBe(false);
+    }
+  } finally {
+    controller.destroy();
+    mention.destroy();
+    container.remove();
+    style.remove();
   }
 });
 
@@ -401,7 +433,7 @@ describe.each([false, true])('local suggestion scrolling (fixed: %s)', fixed => 
     const input = container.createEl('textarea', { attr: { 'aria-label': 'Message' } });
     input.getBoundingClientRect = () => new DOMRect(0, 154, 300, 40);
     const mention = new MentionSource({
-      getCachedVaultFiles: () => [file('Alpha.md', 1), file('Beta.md', 2), file('Gamma.md', 3)],
+      getCachedVaultFiles: () => [file('Alpha.md', 1), file('Projects/Archive/Research/Experiments/Beta.md', 2), file('Gamma.md', 3)],
       getCachedVaultFolders: () => [],
     });
     const controller = new ComposerDropdownController(container, input, [mention], { fixed });
@@ -448,13 +480,37 @@ describe.each([false, true])('local suggestion scrolling (fixed: %s)', fixed => 
     } finally { h.dispose(); }
   });
 
+  it('reveals the selection when its path wraps in a narrower menu of the same height', () => {
+    const h = render();
+    try {
+      h.controller.handleKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      const resize = (width: number, rowHeight: number) => {
+        const rect = new DOMRect(0, 50, width, 100);
+        h.list.getBoundingClientRect = () => rect;
+        h.options[1].getBoundingClientRect = () => new DOMRect(0, 100 - h.list.scrollTop, width, rowHeight);
+        h.input.getBoundingClientRect = () => new DOMRect(0, 154, width, 40);
+        triggerResize(fixed ? h.input : h.list, {
+          contentRect: fixed ? h.input.getBoundingClientRect() : rect,
+          borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [],
+        });
+        expect(h.list.style.getPropertyValue('--claudian-fixed-dropdown-width')).toBe(fixed ? `${width}px` : '');
+      };
+      resize(400, 50);
+      expect(h.list.scrollTop).toBe(0);
+      resize(280, 80);
+      expect(h.list.scrollTop).toBe(30);
+      expect(h.workspace.scrollTop).toBe(120);
+    } finally { h.dispose(); }
+  });
+
   it('selects a hovered edge row without moving either scroller', () => {
     const h = render();
     try {
-      fireEvent.mouseEnter(h.options[2]);
+      h.list.scrollTop = 20;
+      fireEvent.mouseMove(h.options[2], { clientY: 140 });
       expect(h.options[2].getAttribute('aria-selected')).toBe('true');
       expect(h.input.getAttribute('aria-activedescendant')).toBe(h.options[2].id);
-      expect(h.list.scrollTop).toBe(0);
+      expect(h.list.scrollTop).toBe(20);
       expect(h.workspace.scrollTop).toBe(120);
       fireEvent.click(h.options[2]);
       expect(h.input.value).toBe('@Gamma.md ');
@@ -580,14 +636,7 @@ it('marks the typed text where a mention matched: its name first, otherwise its 
     expect(rows('zmir/t')).toEqual(['[T]rip.md | İ[zmir]']);
     // The file's row is rewritten for a profile, dropping its marks and its full-path label.
     const [reused] = within(container).getAllByRole('option', { name: 'İzmir/Trip.md' });
-    // Obsidian releases a tooltip only on a pointerout from an element that still has its label.
-    const releasedLabels: Array<string | null> = [];
-    const onPointerOut = (event: Event): void => { releasedLabels.push((event.target as Element).getAttribute('aria-label')); };
-    document.body.addEventListener('pointerout', onPointerOut);
-    onTestFinished(() => document.body.removeEventListener('pointerout', onPointerOut));
-    fireEvent.mouseEnter(reused);
     expect(rows('')[0]).toBe('Slide Writer | Writes slides');
-    expect(releasedLabels).toEqual(['İzmir/Trip.md']);
     expect(within(container).getAllByRole('option')[0]).toBe(reused);
     expect(reused.hasAttribute('aria-label')).toBe(false);
   } finally {

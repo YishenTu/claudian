@@ -55,8 +55,8 @@ export interface ComposerDropdownValueItem {
   /** Secondary name shown in parentheses after the label, such as the alias the query matched. */
   readonly labelNote?: { readonly text: string; readonly match?: ComposerTextMatch };
   readonly replacement: string;
-  /** Full text of a row whose visible text can be clipped; shown on hover and used as its accessible name. */
-  readonly tooltip?: string;
+  /** Accessible name when the visible label and detail are in a different order. */
+  readonly ariaLabel?: string;
   readonly value?: unknown;
 }
 

@@ -27,6 +27,29 @@ function source(
 }
 
 describe('MentionSource', () => {
+  it('distinguishes vault file types by the final extension and keeps folder icons', () => {
+    const icons = {
+      'Note.md': 'file-text',
+      'Scan.PDF': 'book-open',
+      'Photo.raw.JpG': 'image',
+      'Recording.m4a': 'music',
+      'Clip.mp4': 'video',
+      'Board.canvas': 'layout-dashboard',
+      'Inventory.base': 'database',
+      'Data.csv': 'table',
+      'Page.html': 'file-code',
+      'Backup.md.bak': 'file',
+      'README': 'file',
+    };
+    const { source: value } = source({
+      getCachedVaultFiles: () => Object.keys(icons).map(name => file(`Media.png/${name}`)),
+      getCachedVaultFolders: () => [{ name: 'Media.png', path: 'Media.png' }],
+    });
+    const items = value.load(value.match('@', 1)!, new AbortController().signal);
+    expect(Object.fromEntries(items.map(item => [item.label, item.icon]))).toEqual({ ...icons, 'Media.png/': 'folder' });
+    value.destroy();
+  });
+
   it('ranks a large matching vault with bounded comparison work', () => {
     const count = 4096;
     const files = Array.from({ length: count }, (_, index) =>
@@ -168,7 +191,7 @@ describe('MentionSource', () => {
     const match = value.match('@slides', 7)!;
     const items = await value.load(match, new AbortController().signal);
     // Same-named files stay distinguishable by folder; vault root entries have no location to show.
-    expect(items.map(item => [item.label, item.detail, item.tooltip, item.replacement])).toEqual([
+    expect(items.map(item => [item.label, item.detail, item.ariaLabel, item.replacement])).toEqual([
       ['slides.html', 'Work/Slides/Acme', 'Work/Slides/Acme/slides.html', '@Work/Slides/Acme/slides.html '],
       ['Slides/', 'Work', 'Work/Slides/', '@Work/Slides/ '],
       ['slides.html', 'Work/Slides/Birch', 'Work/Slides/Birch/slides.html', '@Work/Slides/Birch/slides.html '],

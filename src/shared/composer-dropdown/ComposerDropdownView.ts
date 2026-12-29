@@ -1,4 +1,4 @@
-import { setIcon, setTooltip } from 'obsidian';
+import { setIcon } from 'obsidian';
 
 import { t } from '@/i18n/i18n';
 
@@ -15,14 +15,27 @@ export interface ComposerDropdownViewOptions {
 let nextListboxId = 0;
 
 /** Builds through the parent so rows in a pop-out window own their nodes. */
-function appendMarkedText(parent: HTMLElement, text: string, match: ComposerTextMatch | undefined): void {
+function appendMarkedText(parent: HTMLElement, text: string, match: ComposerTextMatch | undefined, wrapPath = false): void {
+  function append(target: HTMLElement, part: string): void {
+    if (!part) return;
+    if (!wrapPath) {
+      target.appendText(part);
+      return;
+    }
+    // Prefer a break after a slash without changing the path or the query's character offsets.
+    for (const segment of part.split(/(?<=\/)/)) {
+      target.appendText(segment);
+      if (segment.endsWith('/')) target.createEl('wbr');
+    }
+  }
+
   if (!match || match.end <= match.start) {
-    parent.appendText(text);
+    append(parent, text);
     return;
   }
-  parent.appendText(text.slice(0, match.start));
-  parent.createSpan({ cls: 'claudian-composer-dropdown-match', text: text.slice(match.start, match.end) });
-  parent.appendText(text.slice(match.end));
+  append(parent, text.slice(0, match.start));
+  append(parent.createSpan({ cls: 'claudian-composer-dropdown-match' }), text.slice(match.start, match.end));
+  append(parent, text.slice(match.end));
 }
 
 interface ItemRow {
@@ -44,13 +57,11 @@ interface DropdownList {
 type DropdownMount =
   | { phase: 'unmounted' }
   | { phase: 'hidden'; list: DropdownList }
-  | { phase: 'visible'; list: DropdownList; positioningWindow: Window | null };
+  | { phase: 'visible'; list: DropdownList; positioningWindow: Window | null; resizeObserver: ResizeObserver | null };
 
 export class ComposerDropdownView {
   #mount: DropdownMount = { phase: 'unmounted' };
   private readonly listboxId = `claudian-composer-listbox-${++nextListboxId}`;
-  /** Row under the pointer, until the rows are next rendered. */
-  #hoveredRowEl: HTMLElement | null = null;
   /** Textbox relationships this menu wrote; another popup may have replaced them since. */
   private readonly writtenAttributes = new Map<string, string>();
 
@@ -68,7 +79,6 @@ export class ComposerDropdownView {
     const { list } = this.#mount;
     const wasVisible = this.isVisible();
     this.#stopPositioning();
-    this.#dismissRowTooltip();
     this.#mount = { phase: 'unmounted' };
     for (const attribute of [...this.writtenAttributes.keys()]) this.#releaseInputAttribute(attribute);
     list.dropdown.remove();
@@ -96,7 +106,6 @@ export class ComposerDropdownView {
     const { dropdown, rows } = list;
     const wasVisible = this.isVisible();
     this.#releaseInputAttribute('aria-activedescendant');
-    this.#dismissRowTooltip();
 
     // Rewrite rows in place across keystrokes; rebuilding each row and its icon dominates large lists.
     let rebuilt = items.length !== rows.length;
@@ -114,7 +123,16 @@ export class ComposerDropdownView {
 
     if (!wasVisible) {
       const positioningWindow = this.options.fixed ? this.options.inputEl.ownerDocument.defaultView : null;
-      this.#mount = { phase: 'visible', list, positioningWindow };
+      // Pane resizing can wrap a path without resizing the window. Fixed menus take their width from the input.
+      const widthSource = this.options.fixed ? this.options.inputEl : dropdown;
+      const Resize = widthSource.ownerDocument.defaultView?.ResizeObserver;
+      const resizeObserver = Resize ? new Resize(() => {
+        if (this.options.fixed) return this.#positionFixed();
+        const selected = dropdown.querySelector<HTMLElement>('.is-vault-entry.is-selected');
+        if (selected) this.#revealInList(selected);
+      }) : null;
+      this.#mount = { phase: 'visible', list, positioningWindow, resizeObserver };
+      resizeObserver?.observe(widthSource);
       dropdown.addClass('is-visible');
       positioningWindow?.addEventListener('scroll', this.#positionFixed, true);
       positioningWindow?.addEventListener('resize', this.#positionFixed);
@@ -123,14 +141,6 @@ export class ComposerDropdownView {
     this.updateSelection(selectedIndex, !this.options.fixed);
     this.#positionFixed();
     if (!wasVisible) this.options.onVisibilityChange?.();
-  }
-
-  /** Obsidian hides a tooltip when the pointer leaves its element, which a rewritten or removed row never reports. */
-  #dismissRowTooltip(): void {
-    const el = this.#hoveredRowEl;
-    this.#hoveredRowEl = null;
-    const view = el?.ownerDocument.defaultView;
-    if (el && view) el.dispatchEvent(new view.MouseEvent('pointerout', { bubbles: true }));
   }
 
   #createRow(dropdown: HTMLElement, item: ComposerDropdownItem, index: number, selected: boolean): ItemRow {
@@ -148,12 +158,22 @@ export class ComposerDropdownView {
       icon: undefined,
       selectable: false,
     };
-    el.addEventListener('mouseenter', () => {
-      this.#hoveredRowEl = el;
-      if (row.selectable) this.options.onHover(index);
-    });
-    el.addEventListener('mouseleave', () => {
-      this.#hoveredRowEl = null;
+    // Expanding or scrolling can move a different row under a stationary pointer.
+    el.addEventListener('mousemove', event => {
+      if (!row.selectable || el.hasClass('is-selected')) return;
+      const before = el.getBoundingClientRect();
+      this.options.onHover(index);
+      // When a taller neighbour collapses, preserve the hit area and compensate
+      // for scroll anchoring so the next click still lands on this row.
+      const { top, bottom, height } = el.getBoundingClientRect();
+      const gap = Math.max(top - event.clientY, event.clientY - bottom);
+      // Mouse coordinates are integral, but row edges can fall between pixels.
+      if (gap >= -1 && top !== before.top) {
+        dropdown.setCssProps({ '--claudian-hover-height': `${height + gap + 2}px` });
+        const target = el.getBoundingClientRect();
+        dropdown.scrollTop += target.top + target.height / 2 - event.clientY;
+      }
+      if (height > before.height) this.#revealInList(el);
     });
     el.addEventListener('click', event => {
       if (!row.selectable) return;
@@ -174,8 +194,7 @@ export class ComposerDropdownView {
     ].filter(Boolean).join(' ');
     if (row.selectable) row.el.removeAttribute('aria-disabled');
     else row.el.setAttribute('aria-disabled', 'true');
-    const tooltip = item.kind === 'status' ? undefined : item.tooltip;
-    if (tooltip) setTooltip(row.el, tooltip, { placement: 'top', classes: ['claudian-composer-dropdown-tooltip'] });
+    if (item.kind === 'value' && item.ariaLabel) row.el.setAttribute('aria-label', item.ariaLabel);
     else row.el.removeAttribute('aria-label');
     const icon = item.kind === 'status' ? undefined : item.icon;
     if (row.iconEl && icon && icon !== row.icon) {
@@ -197,23 +216,27 @@ export class ComposerDropdownView {
     }
     if (row.detailEl) {
       row.detailEl.empty();
-      appendMarkedText(row.detailEl, item.detail ?? '', item.kind === 'value' ? item.detailMatch : undefined);
+      const match = item.kind === 'value' ? item.detailMatch : undefined;
+      appendMarkedText(row.detailEl, item.detail ?? '', match, item.className === 'is-vault-entry');
     }
   }
 
   updateSelection(selectedIndex: number, reveal = true): void {
     if (this.#mount.phase !== 'visible') return;
-    const { rows } = this.#mount.list;
+    const { dropdown, rows } = this.#mount.list;
+    dropdown.style.removeProperty('--claudian-hover-height');
     this.#releaseInputAttribute('aria-activedescendant');
     for (let index = 0; index < rows.length; index++) {
       const itemEl = rows[index].el;
       const selected = index === selectedIndex;
       itemEl.toggleClass('is-selected', selected);
       itemEl.setAttribute('aria-selected', String(selected));
-      if (selected) {
-        this.#setInputAttribute('aria-activedescendant', itemEl.id);
-        if (reveal) this.#revealInList(itemEl);
-      }
+    }
+    // Measure after the previous selection has collapsed, including when moving up.
+    const selected = rows[selectedIndex];
+    if (selected) {
+      this.#setInputAttribute('aria-activedescendant', selected.el.id);
+      if (reveal) this.#revealInList(selected.el);
     }
   }
 
@@ -263,7 +286,8 @@ export class ComposerDropdownView {
 
   #stopPositioning(): void {
     if (this.#mount.phase !== 'visible') return;
-    const { positioningWindow } = this.#mount;
+    const { positioningWindow, resizeObserver } = this.#mount;
+    resizeObserver?.disconnect();
     positioningWindow?.removeEventListener('scroll', this.#positionFixed, true);
     positioningWindow?.removeEventListener('resize', this.#positionFixed);
   }
