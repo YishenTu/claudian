@@ -449,7 +449,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       properties: {
         action: {
           type: 'string',
-          description: 'get returns your role, session and parent IDs, orchestratorId, chat title and folderPath. participants lists members and session IDs for messaging. If incomplete is true, some members may be missing. Retry to refresh. artifacts lists files and backlink notes. Only the orchestrator may use set_folder or rename. Both return the updated context.',
+          description: 'get returns your role, session and parent IDs, orchestratorId, chat title and folderPath. participants lists members and session IDs for messaging. If incomplete is true, some members may be missing. Retry to refresh. artifacts lists task folder files, files referenced directly by Task.md and notes linking to task folder files. Only the orchestrator may use set_folder or rename. Both return the updated context.',
         },
         path: { type: 'string', description: 'Required only for set_folder. Existing vault-relative task folder. This registers the folder without creating or moving files.' },
         title: { type: 'string', description: 'Required only for rename. New display name for the chat. User-chosen names are protected.' },

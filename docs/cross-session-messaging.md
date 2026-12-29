@@ -117,11 +117,13 @@ Only the orchestrator and its workers can use `claudian_context`. Each call take
 |---|---|---|
 | `get` | Orchestrator and workers | The caller's role and session ID, its parent if any, the orchestrator's ID, the chat title and the registered folder path. |
 | `participants` | Orchestrator and workers | Members and their roles, session IDs and parent sessions. Agents can use those IDs to read sessions or send messages. If `incomplete` is true, some sessions could not be read. Retry to refresh the list. |
-| `artifacts` | Orchestrator and workers | Files in the folder and its subfolders, plus external Markdown notes that link directly to those files. |
+| `artifacts` | Orchestrator and workers | Files in the task folder and its subfolders, files referenced directly by its `Task.md`, and external Markdown notes linking to files inside the folder. Each file appears once. |
 | `set_folder` | Orchestrator | Registers an existing folder using its vault-relative `path`, such as `Japan trip`. Files stay in place. |
 | `rename` | Orchestrator | Changes the chat's display `title`. A title you set yourself takes precedence. The folder keeps its name. |
 
 Brief exchanges need no folder. For ongoing work the orchestrator chooses or creates a folder and registers it. Claudian saves the path in the orchestrator's session metadata and follows folder renames in Obsidian. Writing a `Task.md` note alone doesn't register a folder. If a project already uses that note for memory, choose another folder or change the project's memory path.
+
+Experimental Chat starts without a primary file, even when you have a note open. A file mentioned with `@` supplies context for that request. To keep an external file in Artifacts, you or an agent can link to it directly from the registered folder's `Task.md`. Claudian follows only those direct links.
 
 ## How messages are delivered
 

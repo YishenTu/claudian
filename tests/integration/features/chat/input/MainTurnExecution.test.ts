@@ -276,6 +276,9 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage();
       const prompt = systemInstructions(fixture, 0).instructions;
       expect(prompt).toContain('## Worker');
+      expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
+      expect(prompt).toContain('[[vault-relative-path|display-name]]');
+      expect(prompt).toContain('directly from `Task.md`');
       expect(prompt).toContain('Event/Task.md');
       expect(prompt).toContain(record.memoryPath);
     });
@@ -298,6 +301,10 @@ describe('MainTurnExecution', () => {
       expect(prompt).toMatch(/Custom voice\.[\s\S]*Use plain English\.[\s\S]*## Experimental Chat/);
       expect(prompt).toContain('<context_profile');
       expect(prompt).toContain('<context_session');
+      expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
+      expect(prompt).toContain('<editor_selection');
+      expect(prompt).toContain('[[vault-relative-path|display-name]]');
+      expect(prompt).toContain('directly from `Task.md`');
       expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
       expect(prompt).toContain('## Orchestrator');
       expect(prompt).toContain('claudian_context');
@@ -326,6 +333,7 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'Continue outside the project' });
       const standalone = systemInstructions(fixture, 2).instructions;
       expect(standalone).toContain('## Orchestrator');
+      expect(standalone).not.toMatch(/linked[ _]content|primary file/i);
       expect(standalone).toContain('Task.md');
       expect(standalone).not.toContain('## Project');
       expect(standalone).not.toContain('record it once in project memory');
@@ -350,6 +358,7 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'after deletion' });
       const prompts = [0, 1, 2].map(index => systemInstructions(fixture, index).instructions);
       expect(prompts[0]).not.toContain('## Experimental Chat');
+      expect(prompts[0]).toContain('<linked_content');
       expect(prompts[0]).not.toContain('Task.md');
       expect(prompts[0]).toMatch(/Custom voice\.[\s\S]*Write clearly\.[\s\S]*Ship the beta\./);
       expect(prompts[1]).toContain('Check spelling.');

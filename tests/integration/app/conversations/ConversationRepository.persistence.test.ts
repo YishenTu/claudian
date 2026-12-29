@@ -321,12 +321,16 @@ test('never assigns a task folder from transcript edits, including nested worker
 test('stores a registered folder only on the orchestrator and follows vault renames across restart', async () => {
   const root = await repository.create({ chatRole: 'orchestrator', linkedContentPath: 'Other.md' });
   const delegate = (conversationId: string) => repository.create({
-    chatRole: 'worker', origin: { kind: 'session-tool', conversationId },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId }, linkedContentPath: 'Other.md',
   });
   const worker = await delegate(root.id);
   const nested = await delegate(worker.id);
   await repository.updateChatContext(root.id, { taskFolderPath: 'Plans/Japan trip' });
-  expect(await readMetadata(root.id)).toMatchObject({ linkedContentPath: 'Other.md', taskFolderPath: 'Plans/Japan trip' });
+  expect((await readMetadata(root.id)).taskFolderPath).toBe('Plans/Japan trip');
+  for (const session of [root, worker, nested]) {
+    expect(session.linkedContentPath).toBeUndefined();
+    expect(await readMetadata(session.id)).not.toHaveProperty('linkedContentPath');
+  }
   expect(await readMetadata(nested.id)).not.toHaveProperty('taskFolderPath');
   await repository.rewriteLinkedContentPaths('Plans', 'Travel', { includeDescendants: true });
   await repository.update(nested.id, { messages: [] });
@@ -378,11 +382,12 @@ test.each([
 test.each(['targeted', 'scan'])('releases a synced task folder that conflicts with memory on %s load', async mode => {
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' });
   const before = await vault.read(project.memoryPath);
-  const owner = await repository.create({ chatRole: 'orchestrator', projectId: project.id, linkedContentPath: 'Related' });
+  const owner = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
   const worker = await repository.create({
     chatRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id },
   });
-  await store.saveMetadata({ ...await readMetadata(owner.id), taskFolderPath: 'research' });
+  // Older experimental drafts could persist the active note. Keep the raw record intact when correcting the folder.
+  await store.saveMetadata({ ...await readMetadata(owner.id), linkedContentPath: 'Related', taskFolderPath: 'research' });
   const conflict = vi.fn();
   const reopened = createRepository({}, conflict);
   const loader = createLoader(reopened);
@@ -394,6 +399,8 @@ test.each(['targeted', 'scan'])('releases a synced task folder that conflicts wi
       expect(reopened.getSummary(id)?.chatMembership?.taskFolderPath).toBeUndefined();
     }
     expect(conflict).toHaveBeenCalledExactlyOnceWith(project.memoryPath);
+    expect(reopened.getMetadataSync(owner.id)!.linkedContentPath).toBeUndefined();
+    expect(reopened.list().find(row => row.id === owner.id)!.linkedContentPath).toBeUndefined();
     const saved = await readMetadata(owner.id);
     expect(saved.linkedContentPath).toBe('Related');
     expect(saved).not.toHaveProperty('taskFolderPath');
@@ -407,7 +414,8 @@ test.each(['live', 'before loading'])('a conflicting folder rename %s leaves the
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' });
   await vault.app.vault.adapter.rename('Research', 'Archive');
   await vault.mkdir('Draft');
-  const root = await repository.create({ chatRole: 'orchestrator', linkedContentPath: 'Draft' });
+  const root = await repository.create({ chatRole: 'orchestrator' });
+  const ordinary = await repository.create({ linkedContentPath: 'Draft' });
   await repository.updateChatContext(root.id, { taskFolderPath: 'Draft' });
   const worker = await repository.create({
     chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
@@ -418,7 +426,7 @@ test.each(['live', 'before loading'])('a conflicting folder rename %s leaves the
   if (timing === 'before loading') await adoptStored(target);
   expect(target.getSummary(root.id)?.chatMembership?.taskFolderPath).toBeUndefined();
   expect(target.getSummary(worker.id)?.chatMembership?.taskFolderPath).toBeUndefined();
-  expect(await readMetadata(root.id)).toMatchObject({ linkedContentPath: 'Research' });
+  expect(await readMetadata(ordinary.id)).toMatchObject({ linkedContentPath: 'Research' });
   expect(await readMetadata(root.id)).not.toHaveProperty('taskFolderPath');
   expect(await vault.exists(project.memoryPath)).toBe(false);
   await projects.recreateMemory(project.id);

@@ -493,6 +493,7 @@ export class ConversationRepository {
       settings,
       options?.selectedModel ?? providerSettings.model,
     ) ?? undefined;
+    const membership = this.#creationMembership(options);
     const conversation: ConversationRecord = {
       id,
       providerId,
@@ -504,9 +505,10 @@ export class ConversationRepository {
       selectedModel,
       ...conversationSelections(getChatSettingsSnapshot(settings, providerId, selectedModel, options)),
       messages: [],
-      ...(options?.linkedContentPath !== undefined && { linkedContentPath: assertLinkedContentPath(options.linkedContentPath) }),
+      ...(!membership.chatRole && options?.linkedContentPath !== undefined
+        && { linkedContentPath: assertLinkedContentPath(options.linkedContentPath) }),
       ...(options?.profileId ? { profileId: options.profileId } : {}),
-      ...this.#creationMembership(options),
+      ...membership,
       ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
     };
 
@@ -1232,8 +1234,9 @@ export class ConversationRepository {
 
   #projectView(record: ConversationRecord): Conversation {
     if (!record.chatRole) return record;
+    // Early experimental drafts could store a primary path. Leave it on disk, out of the chat's effective context.
     const {
-      chatRole: _role, orchestratorId: _id, taskFolderPath: _folder, projectId: _project, ...rest
+      chatRole: _role, orchestratorId: _id, taskFolderPath: _folder, projectId: _project, linkedContentPath: _link, ...rest
     } = record;
     return { ...rest, ...this.#context(record) };
   }
@@ -1341,7 +1344,8 @@ export class ConversationRepository {
     return this.conversations.filter(matches).map(conversation => this.#toMeta(conversation));
   }
 
-  #toMeta(conversation: ConversationRecord): ConversationMeta {
+  #toMeta(record: ConversationRecord): ConversationMeta {
+    const conversation = this.#projectView(record);
     return {
       id: conversation.id,
       providerId: conversation.providerId,
@@ -1351,7 +1355,8 @@ export class ConversationRepository {
       lastActivityAt: conversation.lastActivityAt,
       linkedContentPath: conversation.linkedContentPath,
       profileId: conversation.profileId,
-      ...this.#context(conversation),
+      ...(conversation.projectId && { projectId: conversation.projectId }),
+      ...(conversation.chatMembership && { chatMembership: conversation.chatMembership }),
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,

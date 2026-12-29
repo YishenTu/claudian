@@ -3,7 +3,7 @@ import { type ChatMessage, hasChosenTitle, isCanonicalUserMessage } from '@/core
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ConversationController, ConversationCreationOptions } from '@/features/chat/conversation/ConversationController';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
-import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
+import type { LinkedContentController } from '@/features/chat/linked-content';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import type { ChatTurnRequest } from '@/features/chat/state/types';
 
@@ -20,7 +20,7 @@ export interface FirstTurnAdmissionDeps {
 /** One main turn's admission into its Conversation, from creation through Linked content binding. */
 export interface TurnAdmission {
   /**
-   * Creates the Conversation this turn starts, freezing the Linked content and draft context captured at begin.
+   * Creates the Conversation this turn starts using the draft context captured at begin.
    * The target is resolved only when a Conversation must be created.
    */
   ensureConversation(resolveTarget: () => ConversationCreationOptions): Promise<void>;
@@ -45,21 +45,21 @@ export class FirstTurnAdmission {
     });
   }
 
-  /** Starts admission before the turn's user message joins the transcript. */
+  /** Freeze the draft before publishing the first user message. Only ordinary chats bind a primary path. */
   begin(transcriptBeforeTurn: readonly ChatMessage[], isCompact: boolean): TurnAdmission {
     const { state } = this.deps;
     const linkedContent = this.deps.getLinkedContentController();
-    const creation = state.currentConversationId ? null : linkedContent.beginSubmission();
-    // The draft context freezes with the Linked content at first input.
-    const context = creation ? this.deps.conversationController.freezeDraftContext() : null;
+    const context = state.currentConversationId ? null : this.deps.conversationController.freezeDraftContext();
+    const link = context && !context.chatRole ? linkedContent.beginSubmission() : null;
+    const firstInput = !isCompact && !transcriptBeforeTurn.some(isCanonicalUserMessage);
 
     return {
       ensureConversation: async resolveTarget => {
         if (state.currentConversationId) return;
-        if (!creation) {
-          throw new Error('Missing Linked content submission for new Conversation');
+        if (!context) {
+          throw new Error('Missing draft context for new Conversation');
         }
-        await this.deps.conversationController.createConversation(creation, {
+        await this.deps.conversationController.createConversation(link, {
           ...resolveTarget(),
           ...context,
         });
@@ -72,33 +72,20 @@ export class FirstTurnAdmission {
         await this.titles.titleFirstTurn(state.currentConversationId, firstUserMessage);
       },
       rollbackIfUncreated: () => {
-        if (creation && !state.currentConversationId) {
-          linkedContent.rollbackSubmission(creation);
+        if (context && !state.currentConversationId) {
+          if (link) linkedContent.rollbackSubmission(link);
           this.deps.conversationController.releaseDraftContext();
         }
       },
-      bind: request => this.#bindLinkedContent(request, { isCompact, creation, transcriptBeforeTurn }),
+      bind: request => {
+        // A new draft uses only its captured path. A retry after creation uses the locked conversation path.
+        const path = context ? link?.path : linkedContent.getSnapshot().path ?? undefined;
+        return this.#bindLinkedContent(request, firstInput ? path : undefined);
+      },
     };
   }
 
-  /**
-   * The first admitted canonical input of a Conversation carries its frozen Linked content: the
-   * path captured when this turn created the Conversation, or the path locked into the existing
-   * Conversation when an earlier first attempt failed after creation.
-   */
-  #bindLinkedContent(
-    request: ChatTurnRequest,
-    admission: {
-      isCompact: boolean;
-      creation: LinkedContentSubmissionToken | null;
-      transcriptBeforeTurn: readonly ChatMessage[];
-    },
-  ): ChatTurnRequest {
-    const isFirstTurn = !admission.isCompact && !admission.transcriptBeforeTurn.some(isCanonicalUserMessage);
-    const frozenPath = admission.creation
-      ? admission.creation.path
-      : this.deps.getLinkedContentController().getSnapshot().path;
-    const linkedContentPath = isFirstTurn ? frozenPath ?? undefined : undefined;
+  #bindLinkedContent(request: ChatTurnRequest, linkedContentPath: string | undefined): ChatTurnRequest {
     if (request.linkedContentPath === linkedContentPath) return request;
 
     const admittedRequest = { ...request };

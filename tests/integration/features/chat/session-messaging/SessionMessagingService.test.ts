@@ -1023,7 +1023,7 @@ it('allows only the orchestrator to choose an existing vault folder and rename t
   expect(await member({ action: 'get' })).toMatchObject({ title: 'My trip', folderPath: 'Trip' });
 });
 
-it('reads live task files and direct backlink notes for either agent without hydrating transcripts', async () => {
+it('reads folder files, direct Task.md references and backlinks for either agent without expanding the link graph', async () => {
   const h = await setup();
   const history = vi.spyOn(h.repository, 'loadHistory');
   const root = await h.repository.create({ chatRole: 'orchestrator' });
@@ -1036,14 +1036,18 @@ it('reads live task files and direct backlink notes for either agent without hyd
   const map = createFile('Trip/Maps/Kyoto.html');
   const task = createFile('Trip/Task.md');
   const related = createFile('Daily/Today.md');
+  const referenced = createFile('Outside.md');
+  const attachment = createFile('Shared.pdf');
+  const indirect = createFile('Other.md');
   nested.children.push(map);
   folder.children.push(task, nested);
-  const files = [folder, nested, task, map, related, createFile('Trip extras/Task.md'), createFile('Outside.md')];
+  const files = [folder, nested, task, map, related, referenced, attachment, indirect, createFile('Trip extras/Task.md')];
   vault.getAllLoadedFiles = () => files;
   metadataCache.resolvedLinks = {
-    [task.path]: { 'Outside.md': 1, [map.path]: 1 },
+    [task.path]: { [referenced.path]: 2, [map.path]: 1, [attachment.path]: 1, 'Gone.md': 1 },
     [related.path]: { [map.path]: 2, [task.path]: 1 },
-    'Outside.md': { [related.path]: 1, 'Trip extras/Task.md': 1 },
+    [referenced.path]: { [task.path]: 1, 'Trip extras/Task.md': 1 },
+    [indirect.path]: { [referenced.path]: 1 },
     'Gone.md': { [map.path]: 1 },
   };
   const orchestrator = contextTool(h, root.id);
@@ -1052,12 +1056,14 @@ it('reads live task files and direct backlink notes for either agent without hyd
   expect(await orchestrator({ action: 'artifacts' })).toEqual({ folderPath: null, files: [], backlinks: [] });
   expect(await member({ action: 'artifacts' })).toEqual({ folderPath: null, files: [], backlinks: [] });
   await orchestrator({ action: 'set_folder', path: './Trip' });
-  const expected = { folderPath: 'Trip', files: [map.path, task.path], backlinks: [related.path] };
+  const expected = { folderPath: 'Trip', files: [referenced.path, attachment.path, map.path, task.path], backlinks: [related.path] };
   expect(await orchestrator({ action: 'artifacts' })).toEqual(expected);
   expect(await member({ action: 'artifacts' })).toEqual(expected);
   const replacement = createFile('Trip/Calendar.md');
   folder.children.splice(1, 1, replacement);
   files.push(replacement);
+  delete metadataCache.resolvedLinks[task.path];
+  delete metadataCache.resolvedLinks[referenced.path];
   delete metadataCache.resolvedLinks[related.path];
   const updated = { folderPath: 'Trip', files: [replacement.path, task.path], backlinks: [] };
   expect(await member({ action: 'artifacts' })).toEqual(updated);
