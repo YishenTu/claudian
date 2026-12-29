@@ -672,9 +672,8 @@
   display: none;
 }
 
-/* The gauge hides its number in zen and @ menu paths can be cut off, so their tooltips stay on. */
-.claudian-zen .claudian-zen-composer .claudian-context-meter,
-.claudian-zen .claudian-composer-dropdown-item.is-vault-entry {
+/* The gauge hides its number in zen, so its tooltip stays on. */
+.claudian-zen .claudian-zen-composer .claudian-context-meter {
   --no-tooltip: false;
 }
 

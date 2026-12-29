@@ -29,6 +29,19 @@ function normalizeFolderPath(path: string): string {
   return path.replace(/\\/g, '/').replace(/\/+$/, '');
 }
 
+function vaultFileIcon(name: string): string {
+  if (/\.(md|markdown|txt|rtf|docx?)$/i.test(name)) return 'file-text';
+  if (/\.canvas$/i.test(name)) return 'layout-dashboard';
+  if (/\.base$/i.test(name)) return 'database';
+  if (/\.pdf$/i.test(name)) return 'book-open';
+  if (/\.(png|jpe?g|gif|webp|svg|bmp|avif|heic)$/i.test(name)) return 'image';
+  if (/\.(mp3|m4a|wav|ogg|flac|aac|opus|3gp)$/i.test(name)) return 'music';
+  if (/\.(mp4|webm|mov|mkv|m4v|ogv)$/i.test(name)) return 'video';
+  if (/\.(csv|tsv|xlsx?|ods)$/i.test(name)) return 'table';
+  if (/\.(html?|css|[jt]sx?|json|ya?ml|xml|py|sh)$/i.test(name)) return 'file-code';
+  return 'file';
+}
+
 interface IndexedFile {
   readonly file: TFile;
   readonly lowerName: string;
@@ -333,17 +346,17 @@ export class MentionSource implements ComposerDropdownSource {
             kind: 'value',
             label: `${text.label}/`,
             replacement: `@${scored.path}/ `,
-            tooltip: `${scored.path}/`,
+            ariaLabel: `${scored.path}/`,
           };
         }
         return {
           ...text,
           className: 'is-vault-entry',
-          icon: 'file-text',
+          icon: vaultFileIcon(scored.name),
           id: `vault-file:${scored.path}`,
           kind: 'value',
           replacement: (this.options.formatVaultFileMention ?? formatVaultFileMention)(scored.path),
-          tooltip: scored.path,
+          ariaLabel: scored.path,
         };
       });
   }

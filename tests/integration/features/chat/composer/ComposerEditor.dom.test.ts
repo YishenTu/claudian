@@ -1043,6 +1043,7 @@ it('keeps completion relationships on the current textbox through mount and edit
     expect(second.getAttribute('aria-selected')).toBe('true');
     expectRelationships(textbox, second);
     fireEvent.mouseEnter(option);
+    fireEvent.mouseMove(option);
     expect(option.getAttribute('aria-selected')).toBe('true');
     expectRelationships(textbox, option);
     // Editor updates must not strip relationships written by the menu.
