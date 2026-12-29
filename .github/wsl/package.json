@@ -1,0 +1,10 @@
+{
+  "name": "claudian-wsl-clis",
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/claude-code-linux-x64": "2.1.358",
+    "@deepseek-ai/dsh": "0.4.0-rc.2",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@openai/codex": "0.180.0"
+  }
+}

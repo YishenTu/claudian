@@ -1,6 +1,6 @@
 #!/bin/sh
 # Provisions the ubuntu-base rootfs for the native WSL2 tests.
-# CI caches the exported result keyed on this file's hash, so any edit rebuilds it.
+# CI caches the stopped distro's disk keyed on the provisioning files in .github/wsl.
 set -eu
 
 # Keep the cached rootfs small by skipping indexes and files the tests never read.
@@ -25,11 +25,10 @@ rm -f "$archive"
 
 # Install outside PATH so the fixture suites still control CLI discovery.
 mkdir -p /opt/claudian-clis
+cp .github/wsl/package.json .github/wsl/package-lock.json /opt/claudian-clis/
 cd /opt/claudian-clis
-node /opt/claudian-wsl-node/lib/node_modules/npm/bin/npm-cli.js install --prefix "$PWD" --cache /tmp/claudian-npm \
-  --ignore-scripts --no-audit --no-fund \
-  @anthropic-ai/claude-code-linux-x64@2.1.358 @openai/codex@0.180.0 \
-  @earendil-works/pi-coding-agent@1.12.0 @deepseek-ai/dsh@0.4.0-rc.2
+node /opt/claudian-wsl-node/lib/node_modules/npm/bin/npm-cli.js ci --cache /tmp/claudian-npm \
+  --ignore-scripts --no-audit --no-fund
 rm -rf /tmp/claudian-npm /opt/claudian-wsl-node/lib
 ln -s node_modules/@anthropic-ai/claude-code-linux-x64/claude claude
 for cli in codex pi dsh; do ln -s "node_modules/.bin/$cli" "$cli"; done
