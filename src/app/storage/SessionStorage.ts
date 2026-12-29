@@ -46,8 +46,8 @@ export interface SessionMetadataReadOptions {
 }
 
 export interface SessionMetadataReader {
-  /** Missing and invalid records return null. Repeated I/O failure rejects. */
-  load(id: string): Promise<SessionMetadataReadResult | null>;
+  /** Missing records return null. Membership checks must distinguish malformed files from deletion. */
+  load(id: string, options?: { rejectInvalid: boolean }): Promise<SessionMetadataReadResult | null>;
   revalidate(records: readonly SessionMetadataReadResult[]): Promise<SessionMetadataRevalidation[]>;
   scan(options?: SessionMetadataReadOptions): Promise<SessionMetadataReadScanResult>;
 }
@@ -73,23 +73,26 @@ export class SessionStorage implements SessionMetadataReader {
     return `${SESSIONS_PATH}/${id}${METADATA_SUFFIX}`;
   }
 
-  async load(id: string): Promise<SessionMetadataReadResult | null> {
+  async load(id: string, options?: { rejectInvalid: boolean }): Promise<SessionMetadataReadResult | null> {
     if (!isValidSessionMetadataId(id)) {
       return null;
     }
 
     // A synced file can be between versions or authorities. Retry once before deciding.
     const first = await this.loadOnce(id).catch(() => null);
-    return first ?? this.loadOnce(id);
+    return first ?? this.loadOnce(id, options?.rejectInvalid);
   }
 
-  private async loadOnce(id: string): Promise<SessionMetadataReadResult | null> {
+  private async loadOnce(id: string, rejectInvalid = false): Promise<SessionMetadataReadResult | null> {
     const candidates = [
       { path: this.getMetadataPath(id), source: 'device' },
       { path: this.getUnscopedMetadataPath(id), source: 'unscoped' },
     ] as const;
     for (const { path, source } of candidates) {
-      if (await this.adapter.exists(path)) return this.readMetadata(path, id, source);
+      if (!await this.adapter.exists(path)) continue;
+      const record = await this.readMetadata(path, id, source);
+      if (!record && rejectInvalid) throw new Error('Invalid session metadata');
+      return record;
     }
     return null;
   }
@@ -117,7 +120,7 @@ export class SessionStorage implements SessionMetadataReader {
         }
       }
       try {
-        const current = await this.load(id);
+        const current = await this.load(id, { rejectInvalid: true });
         if (!current) return { status: 'absent', id };
         return equalPlainData(record, current)
           ? { status: 'unchanged', record }

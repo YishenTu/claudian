@@ -87,14 +87,19 @@ export class SessionMetadataLoader {
     );
     const checked = await this.options.sessions.revalidate(scan.records);
     if (this.isStopped()) return;
-    const complete = scan.complete && !checked.some(result => result.status === 'unreadable');
-    const { added, changed } = await publication.finalize(checked, complete);
+    let complete = scan.complete && !checked.some(result => result.status === 'unreadable');
+    // A malformed file is skipped by the scan. Only an unresolved owner makes that relevant to membership.
+    const canInferAbsence = complete && scan.invalidMetadataCount === 0;
+    const { added, changed } = await publication.finalize(checked, canInferAbsence);
     if (this.isStopped()) return;
-    if (!complete) {
-      // Either read can leave an owner unpublished. Distinguish an unreadable owner from a deleted one.
-      const owners = conversations.missingOrchestrators(scan.records.map(record => record.metadata.id));
-      if (owners.length) await this.loadMissing(owners);
-      if (this.isStopped()) return;
+    if (!canInferAbsence) {
+      const ids = scan.records.map(record => record.metadata.id);
+      const owners = conversations.missingOrchestrators(ids);
+      if (owners.length) {
+        await this.loadMissing(owners);
+        if (this.isStopped()) return;
+        if (conversations.missingOrchestrators(ids).length) complete = false;
+      }
     }
     StartupProfiler.recordCount('background-session-metadata-count', added);
     const recoveredModels = await conversations
@@ -152,16 +157,18 @@ export class SessionMetadataLoader {
     if (this.isStopped()) return;
     // Loading a worker alone needs only its orchestrator, never the whole chain of parents.
     const owners = conversations.missingOrchestrators(conversationIds).filter(id => !missing.has(id));
-    if (owners.length) await this.loadMissing(owners);
+    // A failed owner migration leaves that worker pending. Other tabs and mailbox recipients can still resume.
+    await Promise.allSettled(owners.map(id => this.loadMissing([id])));
   }
 
   private async loadMissing(ids: readonly string[]): Promise<void> {
-    const results = await Promise.allSettled(ids.map(id => this.options.sessions.load(id)));
+    const results = await Promise.allSettled(ids.map(id => this.options.sessions.load(id, { rejectInvalid: true })));
     if (this.isStopped()) return;
     const records: SessionMetadataReadResult[] = [];
     for (const [index, result] of results.entries()) {
-      if (result.status === 'fulfilled' && result.value) records.push(result.value);
-      else this.options.conversations.recordMissingMetadata(ids[index], result.status === 'rejected' ? 'unreadable' : 'absent');
+      if (result.status === 'rejected') continue;
+      if (result.value) records.push(result.value);
+      else this.options.conversations.recordAbsentMetadata(ids[index]);
     }
     if (records.length) await this.options.conversations.adoptStoredMetadata(records);
   }
