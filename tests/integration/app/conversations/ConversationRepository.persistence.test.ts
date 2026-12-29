@@ -606,6 +606,15 @@ test('only a committed orchestrator deletion ends membership and surviving chats
   const loader = createLoader(reopened);
   try {
     await loader.ensureLoaded([id]);
+    expect(reopened.getSummary(id)?.chatMembership).toBeUndefined();
+    const exists = vi.spyOn(vault.app.vault.adapter, 'exists').mockImplementation(file =>
+      file === `${devicePath}/${owner.id}.meta.json` ? Promise.reject(new Error('Vault unavailable')) : vault.exists(file));
+    await loader.ensureLoaded([id]);
+    expect(exists).not.toHaveBeenCalledWith(`${devicePath}/${owner.id}.meta.json`);
+    // A direct lookup can check for a newly synced file. A read failure cannot reverse a confirmed deletion.
+    await loader.ensureLoaded([owner.id]);
+    expect(exists).toHaveBeenCalledWith(`${devicePath}/${owner.id}.meta.json`);
+    expect(reopened.getSummary(id)?.projectId).toBe(project.id);
   } finally {
     await loader.dispose();
   }
@@ -659,31 +668,64 @@ test('a targeted worker load keeps membership pending from publication until the
 test.each([
   { mode: 'targeted restore', load: (loader: SessionMetadataLoader, ids: string[]) => loader.ensureLoaded(ids) },
   { mode: 'startup scan', load: (loader: SessionMetadataLoader) => expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded') },
-])('an unreadable owner during $mode keeps its worker attached and other chats available', async ({ load }) => {
-  const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
-  const root = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
-  await repository.updateChatContext(root.id, { taskFolderPath: 'Work' });
-  const worker = await repository.create({
-    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+].flatMap(testCase => ['read error', 'invalid JSON'].map(failure => ({ ...testCase, failure }))))(
+  'an owner with $failure during $mode keeps its worker attached and other chats available', async ({ load, failure }) => {
+    const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
+    const root = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
+    await repository.updateChatContext(root.id, { taskFolderPath: 'Work' });
+    const worker = await repository.create({
+      chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    });
+    const other = await repository.create();
+    const reopened = createRepository();
+    const reader = vi.spyOn(vault.app.vault.adapter, 'read').mockImplementation(async file => {
+      if (file !== `${devicePath}/${root.id}.meta.json`) return vault.read(file);
+      if (failure === 'invalid JSON') return '{"id":';
+      throw new Error('Cannot read owner');
+    });
+    const loader = createLoader(reopened);
+    try {
+      await load(loader, [worker.id, other.id]);
+      expect(reopened.getSummary(other.id)?.id).toBe(other.id);
+      expect(reopened.getSummary(worker.id)?.chatMembership?.role).toBe('worker');
+      await expect(reopened.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
+      await expect(reopened.create({
+        chatRole: 'worker', origin: { kind: 'fork', conversationId: worker.id },
+      })).rejects.toThrow(/orchestrator/i);
+      await reopened.rename(worker.id, 'Still connected');
+      reader.mockRestore();
+      await loader.ensureLoaded([worker.id]);
+      expect(reopened.getSummary(worker.id)).toMatchObject({ projectId: project.id, chatMembership: { taskFolderPath: 'Work' }, title: 'Still connected' });
+      expect((await readMetadata(worker.id)).orchestratorId).toBe(root.id);
+    } finally {
+      await loader.dispose();
+    }
+  },
+);
+
+test('a failed owner normalization leaves the worker pending without blocking unrelated restores', async () => {
+  const selectedModel = 'claude-sonnet-4-5';
+  const reopened = createRepository({ providerConfigs: { claude: claudeCatalogFixture([selectedModel]) } });
+  const owner = await repository.create({ chatRole: 'orchestrator' });
+  const worker = await repository.create({ chatRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id } });
+  const healthy = await repository.create({ chatRole: 'orchestrator' });
+  const other = await repository.create({ chatRole: 'worker', origin: { kind: 'session-tool', conversationId: healthy.id } });
+  await store.saveMetadata({ ...await readMetadata(owner.id), selectedModel });
+  const save = store.saveMetadata.bind(store);
+  const write = vi.spyOn(store, 'saveMetadata').mockImplementation(async (metadata, target) => {
+    if (metadata.id === owner.id) throw new Error('Cannot persist normalized owner');
+    await save(metadata, target);
   });
-  const other = await repository.create();
-  const reopened = createRepository();
-  const reader = vi.spyOn(vault.app.vault.adapter, 'read').mockImplementation(file =>
-    file === `${devicePath}/${root.id}.meta.json` ? Promise.reject(new Error('Cannot read owner')) : vault.read(file));
   const loader = createLoader(reopened);
   try {
-    await load(loader, [worker.id, other.id]);
-    expect(reopened.getSummary(other.id)?.id).toBe(other.id);
-    expect(reopened.getSummary(worker.id)?.chatMembership?.role).toBe('worker');
-    await expect(reopened.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
-    await expect(reopened.create({
-      chatRole: 'worker', origin: { kind: 'fork', conversationId: worker.id },
-    })).rejects.toThrow(/orchestrator/i);
-    await reopened.rename(worker.id, 'Still connected');
-    reader.mockRestore();
+    await loader.ensureLoaded([worker.id, other.id]);
+    expect(reopened.getSummary(other.id)?.chatMembership).toMatchObject({ phase: 'ready', orchestratorId: healthy.id });
+    expect(reopened.getSummary(worker.id)?.chatMembership).toEqual({ phase: 'pending', role: 'worker' });
+    expect((await readMetadata(owner.id)).selectedModel).toBe(selectedModel);
+    write.mockRestore();
     await loader.ensureLoaded([worker.id]);
-    expect(reopened.getSummary(worker.id)).toMatchObject({ projectId: project.id, chatMembership: { taskFolderPath: 'Work' }, title: 'Still connected' });
-    expect((await readMetadata(worker.id)).orchestratorId).toBe(root.id);
+    expect(reopened.getSummary(worker.id)?.chatMembership).toMatchObject({ phase: 'ready', orchestratorId: owner.id });
+    expect((await readMetadata(owner.id)).selectedModel).toBe(`claude-code/${selectedModel}`);
   } finally {
     await loader.dispose();
   }

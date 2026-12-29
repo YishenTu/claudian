@@ -888,7 +888,6 @@ it('keeps mail queued while a worker cannot read its owner and retries once it r
     ...h.record('recipient'), chatRole: 'worker', orchestratorId: owner.id,
     origin: { kind: 'session-tool', conversationId: owner.id },
   }]);
-  h.repository.recordMissingMetadata(owner.id, 'unreadable');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await h.binding.port.send({ sessionId: 'recipient', text: 'Continue' }, signal());
@@ -917,7 +916,6 @@ async function setupPendingWorker() {
     ...h.record('sender'), chatRole: 'worker', orchestratorId: owner.id,
     origin: { kind: 'session-tool', conversationId: owner.id },
   }]);
-  h.repository.recordMissingMetadata(owner.id, 'unreadable');
   return { h, project, recover: () => h.records.set(owner.id, owner) };
 }
 
