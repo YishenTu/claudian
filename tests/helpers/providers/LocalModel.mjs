@@ -5,16 +5,16 @@ import process from 'node:process';
 // Run beside the CLI. In WSL, the Linux loopback address is independent of the Windows host.
 const [, , log, reply, created] = process.argv;
 const server = createServer(async (req, res) => {
+  const endpoint = req.url.split('?')[0];
+  if (req.method !== 'POST' || !['/v1/messages', '/v1/responses', '/v1/chat/completions'].includes(endpoint)) {
+    res.writeHead(404).end();
+    return;
+  }
   let text = '';
   req.setEncoding('utf8');
   for await (const chunk of req) text += chunk;
   const request = JSON.parse(text);
   appendFileSync(log, JSON.stringify(request) + '\n');
-  const endpoint = req.url.split('?')[0];
-  if (!['/v1/messages', '/v1/responses', '/v1/chat/completions'].includes(endpoint)) {
-    res.writeHead(404).end();
-    return;
-  }
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const event = (type, data = {}) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
   if (endpoint === '/v1/messages') {
