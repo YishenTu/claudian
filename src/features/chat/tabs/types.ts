@@ -6,6 +6,7 @@ import type { BackgroundTasksControl } from '@/features/chat/background-tasks/Ba
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
+import type { ComposerEditorElement } from '@/features/chat/composer/ComposerEditor';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import type { FileContextManager } from '@/features/chat/composer/FileContextManager';
 import type { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
@@ -32,7 +33,6 @@ import type { ChatTab, TabHydrationState } from '@/features/chat/tabs/ChatTab';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabSession } from '@/features/chat/tabs/TabSession';
 import type { StreamController } from '@/features/chat/turns/StreamController';
-import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 import type { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import type { ToolbarMenus } from '@/shared/toolbar/ToolbarMenu';
 
@@ -131,7 +131,7 @@ export interface TabDOMElements {
   /** Queued-message strip at the top of the input wrapper. */
   readonly queueIndicatorEl: HTMLElement;
   readonly inputWrapper: HTMLElement;
-  readonly inputEl: ComposerInputElement;
+  readonly inputEl: ComposerEditorElement;
 
   /** Composer-owned context tray container inside the input wrapper, for per-turn context. */
   readonly contextRowEl: HTMLElement;

@@ -71,7 +71,8 @@ export class ViewerSlot {
    * selected tab's session in the preview (a blank tab's held draft, or a new one it adopts).
    * Without an explicit `selected`, the selection is read after any in-flight release settles. A
    * newer enter or release replaces a request still waiting for that.
-   * A request superseded after unloading leaves the presentation to whatever superseded it.
+   * A new session selection can supersede entry. A resize back to compact lets an entry already
+   * unloading tabs finish so release can hand the same session and focus back to its owner.
    */
   async enter(selected?: Readonly<TabIdentity> | null): Promise<void> {
     const revision = ++this.#layoutRevision;
@@ -102,7 +103,7 @@ export class ViewerSlot {
         }
       }
       if (isCurrent()) restoreFocus?.(this.#activePreview());
-    });
+    }, 'finish');
   }
 
   /**

@@ -91,7 +91,7 @@ export function createTabComposerPort(
 
 /** Placement over a tab's own composer and transcript nodes; nothing is rebuilt or cloned. */
 export function createTabPlacementPort(
-  dom: Pick<TabDOMElements, 'contentEl' | 'inputComposerEl' | 'messagesWrapperEl' | 'inputEl'>,
+  dom: Pick<TabDOMElements, 'contentEl' | 'inputComposerEl' | 'messagesWrapperEl'> & { readonly inputEl: HTMLElement },
   hosts: Pick<TabPlacementPort, 'setChipHost' | 'setBackgroundTasksPanelHost' | 'setBackgroundTasksPresented' | 'setFullHeightHost'>,
 ): TabPlacementPort {
   const { contentEl, inputComposerEl: composerEl, messagesWrapperEl: transcriptEl } = dom;

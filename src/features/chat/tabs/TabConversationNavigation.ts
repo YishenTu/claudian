@@ -21,6 +21,8 @@ export type OpenConversationOptions = {
 /** Revalidates a queued request after each await: false once it was superseded or lost its source. */
 export type NavigationRequestCheck = () => boolean;
 
+type NavigationRequest = { onRelease: 'cancel' | 'finish' };
+
 /** Manager-owned membership operations that navigation drives and revalidates after every await. */
 export interface TabConversationNavigationHost {
   readonly plugin: ChatFeatureHost;
@@ -39,7 +41,7 @@ export interface TabConversationNavigationHost {
  * refuses new navigation until it finishes. The viewer slot shares this queue.
  */
 export class TabConversationNavigation {
-  #requestRevision = 0;
+  #latest: NavigationRequest | null = null;
   readonly #queue = new SerialQueue();
   #fence: Promise<void> | null = null;
 
@@ -47,7 +49,7 @@ export class TabConversationNavigation {
 
   /**
    * Capture focus before a navigation can unmount its source. Explicit New requests focus,
-   * commands carry it from the composer, and resizing also preserves the same session's selection.
+   * commands carry it from the composer, and resizing also preserves the same draft's selection.
    * A later user focus change wins, even if the destination is still loading.
    */
   captureComposerFocus(
@@ -56,18 +58,21 @@ export class TabConversationNavigation {
   ): ((target: AssembledTabRuntime | null) => void) | undefined {
     if (intent !== 'request' && !source?.composer.isFocused()) return;
     const origin = source?.dom.inputEl.ownerDocument.activeElement;
-    const selection = intent === 'resize' && source
-      ? { runtime: source.session.runtime, start: source.dom.inputEl.selectionStart, end: source.dom.inputEl.selectionEnd }
-      : null;
+    const selection = intent === 'resize' && source ? {
+      drafts: source.controllers.drafts,
+      destination: source.controllers.drafts.destination,
+      range: source.dom.inputEl.selection,
+    } : null;
     return target => {
       if (!target || target !== this.#getActiveTab() || !this.host.membership.isTabAlive(target)) return;
       const input = target.dom.inputEl;
       const { activeElement, body } = input.ownerDocument;
       if (origin && activeElement !== origin && activeElement !== body) return;
       if (selection) {
-        if (target.session.runtime !== selection.runtime) return;
-        input.selectionStart = selection.start;
-        input.selectionEnd = selection.end;
+        // Reattaching a session collapses its side chat, so the same session may show a different draft.
+        const { drafts } = target.controllers;
+        if (drafts !== selection.drafts || drafts.destination !== selection.destination) return;
+        input.selection = selection.range;
       }
       target.composer.focus();
     };
@@ -93,11 +98,12 @@ export class TabConversationNavigation {
   /**
    * Runs `operation` after every earlier request settles. It is skipped once a newer request is
    * queued, the manager is destroyed, or `sourceTab` stops being live; `isCurrent` repeats that
-   * check after the operation's own awaits.
+   * check after the operation's own awaits. Only a running layout handover finishes on release.
    */
   async enqueue<T>(
     sourceTab: AssembledTabRuntime | null,
     operation: (isCurrent: NavigationRequestCheck) => Promise<T>,
+    onRelease: NavigationRequest['onRelease'] = 'cancel',
   ): Promise<T | undefined> {
     const { membership } = this.host;
     if (
@@ -105,13 +111,16 @@ export class TabConversationNavigation {
       || this.#fence
       || (sourceTab && !membership.isTabAlive(sourceTab))
     ) return;
-    const requestRevision = ++this.#requestRevision;
-    const isCurrent = (): boolean => this.#isCurrent(requestRevision, sourceTab);
-    return this.#queue.run(() => isCurrent() ? operation(isCurrent) : undefined);
+    const request = { onRelease };
+    this.#latest = request;
+    const isCurrent = (): boolean => this.#latest === request
+      && !membership.isDestroyed()
+      && (!sourceTab || membership.isTabAlive(sourceTab));
+    return this.#queue.run(() => !this.#fence && isCurrent() ? operation(isCurrent) : undefined);
   }
 
   /**
-   * Supersedes and drains queued navigation, then runs `operation` while new navigation is
+   * Drains the running request, then runs `operation` while new navigation is
    * refused. An overlapping call joins the running fence, propagating its failure.
    */
   async fence(operation: () => Promise<void>): Promise<void> {
@@ -119,10 +128,8 @@ export class TabConversationNavigation {
       await this.#fence;
       return;
     }
-    const run = (async () => {
-      await this.invalidateAndDrain();
-      await operation();
-    })();
+    if (this.#latest?.onRelease === 'cancel') this.#latest = null;
+    const run = this.#queue.settled().then(operation);
     this.#fence = run;
     try {
       await run;
@@ -138,7 +145,7 @@ export class TabConversationNavigation {
 
   /** Supersedes every queued request and waits for the in-flight one to settle. */
   async invalidateAndDrain(): Promise<void> {
-    this.#requestRevision += 1;
+    this.#latest = null;
     await this.#queue.settled();
   }
 
@@ -204,16 +211,6 @@ export class TabConversationNavigation {
     await targetManager.focusTab(crossViewResult.tabId);
     if (!isCurrent()) return true;
     return ownsConversation();
-  }
-
-  #isCurrent(
-    requestRevision: number,
-    sourceTab: AssembledTabRuntime | null,
-  ): boolean {
-    const { membership } = this.host;
-    return !membership.isDestroyed()
-      && requestRevision === this.#requestRevision
-      && (!sourceTab || membership.isTabAlive(sourceTab));
   }
 
   #getActiveTab(): AssembledTabRuntime | null {

@@ -53,7 +53,7 @@ export interface ChatTabManagerHost {
   getActiveTab(): ChatTab | null;
   getActiveTabId(): TabId | null;
   /** Replaces the active tab's conversation with a blank draft. */
-  createNewConversation(): Promise<ChatTab | null>;
+  createNewConversation(): Promise<void>;
   isTabWorking(tabId: TabId): boolean;
   /** Owned, without an admitted close, and the manager is live: the tab may receive new work. */
   isTabLive(tabId: TabId): boolean;

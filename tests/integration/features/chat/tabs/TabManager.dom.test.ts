@@ -21,6 +21,7 @@ import { SessionManagerSurface } from '@/features/chat/session-manager/SessionMa
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { TabManager } from '@/features/chat/tabs/TabManager';
+import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
@@ -104,18 +105,53 @@ it('holds a pending approval when its retained tab becomes visible', async () =>
   } finally { await manager.destroy(); }
 });
 
+async function startSideChat(tab: AssembledTabRuntime, backend: FakeSideBackend) {
+  tab.state.messages = [
+    { id: 'user', role: 'user', content: 'Parent task', timestamp: testDate().getTime() },
+    { id: 'answer', role: 'assistant', content: 'Parent answer', assistantMessageId: 'checkpoint', timestamp: testDate().getTime() },
+  ];
+  const request = backend.nextRequest(() => true);
+  const starting = tab.controllers.sideChatController.handleCommandSubmission('Explain the answer', []);
+  await request;
+  return { starting, native: backend.latest };
+}
+
+it.each(['enter', 'release'] as const)('leaves side chat focus and selection out of the main draft on wide %s', async direction => {
+  const { backend, manager, root } = await setup();
+  try {
+    await manager.createTab('conversation');
+    if (direction === 'release') await manager.viewerSlot.enter();
+    const source = manager.getActiveTab()!;
+    const { native, starting } = await startSideChat(source, backend);
+    native.complete();
+    await starting;
+    source.controllers.drafts.restore('main', { content: 'main draft' });
+    source.controllers.drafts.restore('side', { content: 'side draft' });
+    within(root).getByRole('textbox', { name: 'Side chat message' }).focus();
+    const side = source.dom.inputEl;
+    side.selectionStart = 1;
+    side.selectionEnd = 6;
+    expect(side.value).toBe('side draft');
+    expect(source.composer.isFocused()).toBe(true);
+
+    await manager.viewerSlot[direction]();
+
+    const target = manager.getActiveTab()!;
+    const main = within(root).getByRole('textbox', { name: 'Message' });
+    expect(target.dom.inputEl.value).toBe('main draft');
+    expect(target.controllers.drafts.capture('side').content).toBe('side draft');
+    expect(target.composer.isFocused()).toBe(false);
+    expect(target.dom.inputEl.selectionStart).toBe(target.dom.inputEl.selectionEnd);
+    expect(await axe(main)).toHaveNoViolations();
+  } finally { await manager.destroy(); }
+});
+
 it('badges the tab and holds only the visible side chat approval when switching back', async () => {
   const { backend, manager, onTabAttentionChanged } = await setup();
   try {
     const tab = (await manager.createTab('conversation'))!;
     await waitFor(() => expect(tab.hydrationState).toBe('ready'));
-    tab.state.messages = [
-      { id: 'user', role: 'user', content: 'Parent task', timestamp: testDate().getTime() },
-      { id: 'answer', role: 'assistant', content: 'Parent answer', assistantMessageId: 'checkpoint', timestamp: testDate().getTime() },
-    ];
-    const starting = tab.controllers.sideChatController.handleCommandSubmission('Explain the answer', []);
-    await waitFor(() => expect(backend.sessions[0]?.requests).toHaveLength(1));
-    const native = backend.latest;
+    const { starting, native } = await startSideChat(tab, backend);
     expect(manager.getTabBarItems()[0].attention).toBeNull();
 
     const second = (await manager.createTab('second'))!;
@@ -393,8 +429,8 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
       getConversationStatus: id => navigation.getConversationStatus(id),
       contentExists: path => navigation.contentExists(path),
       openConversation: id => manager.openConversation(id),
-      startLinkedContentConversation: async path => { await manager.createNewConversation({ kind: 'replace', seed: { linkedContentPath: path } }); },
-      startProjectConversation: async id => { await manager.createNewConversation({ kind: 'replace', seed: { projectId: id } }); },
+      startLinkedContentConversation: path => manager.createNewConversation({ kind: 'replace', seed: { linkedContentPath: path } }),
+      startProjectConversation: id => manager.createNewConversation({ kind: 'replace', seed: { projectId: id } }),
     },
     getActiveTab: () => manager.getActiveTab(), isWide: () => wide,
     canCreateTab: () => manager.canCreateTab(), requestNew: () => { void manager.createTab(); },

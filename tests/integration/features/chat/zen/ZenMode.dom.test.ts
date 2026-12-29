@@ -1788,7 +1788,7 @@ describe('dragging the preview line into the composer', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('claudian-zen-composer-frame') ? composer : new DOMRect();
     });
-    const createNew = vi.spyOn(fixture.view['tabManager']!, 'createNewConversation').mockResolvedValue(null);
+    const createNew = vi.spyOn(fixture.view['tabManager']!, 'createNewConversation').mockResolvedValue();
     fixture.setCollapsed(fixture.rightSplit, true);
     const panel = zenPanel()!;
     const line = within(panel).getByRole('button', { name: 'Show conversation' });

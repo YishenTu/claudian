@@ -21,7 +21,7 @@ import {
   sendTabInputMessageFromExplicitEnterShortcut,
 } from '@/features/chat/tabs/TabInputEvents';
 import { TabManager } from '@/features/chat/tabs/TabManager';
-import type { AssembledTabRuntime, DraftSeed } from '@/features/chat/tabs/types';
+import type { DraftSeed } from '@/features/chat/tabs/types';
 import {
   cancelScheduledAnimationFrame,
   scheduleAnimationFrame,
@@ -485,7 +485,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private requestNewTab(): void {
-    void this.createNewTab().catch(() => new Notice(t('chat.tabNavigation.createTabFailed')));
+    void this.startNewConversation().catch(() => new Notice(t('chat.tabNavigation.createTabFailed')));
   }
 
   private requestNewConversation(): void {
@@ -495,7 +495,6 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private async replaceConversation(seed?: DraftSeed): Promise<void> {
     if (!this.tabManager) throw new Error('Chat tabs are unavailable');
     await this.tabManager.createNewConversation({ kind: 'replace', seed });
-    this.sessions.invalidate();
   }
 
   /**
@@ -522,7 +521,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   /** The New tab command uses the viewer slot when the layout has no tab bar. */
   async startNewConversation(): Promise<void> {
-    await this.createNewTab();
+    await this.tabManager?.createNewConversation({ kind: 'new-tab' });
+    this.updateTabBarVisibility();
   }
 
   getCompactTabManager(): TabManager | null {
@@ -588,13 +588,6 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     if (!this.tabManager || !this.tabBar) return false;
     this.tabBar.update(this.tabManager.getTabBarItems());
     return this.tabBar.beginRename(key);
-  }
-
-  async createNewTab(): Promise<AssembledTabRuntime | null> {
-    const tab = await this.tabManager?.createNewConversation({ kind: 'new-tab' });
-    if (!tab) return null;
-    this.updateTabBarVisibility();
-    return tab;
   }
 
   private updateTabBar(): void {

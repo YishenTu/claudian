@@ -485,6 +485,7 @@ it('drains and invalidates preview navigation before provisional cleanup', async
   hydration.release();
   await Promise.all([previewSelection, late, cleanup]);
   expect(manager.getAllTabs().every(tab => tab.lifecycleState !== 'provisional')).toBe(true);
+  expect(manager.getActiveTab()?.conversationId).toBe('conversation-1');
   expect(hydration.read.mock.calls.map(([id]) => id)).toEqual(['conversation-2']);
 });
 
@@ -561,9 +562,10 @@ it('reattaches a remembered project draft without reseeding its frozen first-tur
   session.model.conversationController.releaseDraftContext();
 });
 
-it('leaves a usable presentation when narrowing supersedes an unloading wide entry', async () => {
+it('keeps focus on the same tab when narrowing interrupts unloading for wide mode', async () => {
   const { manager } = await createManager();
   const narrow = (await manager.createTab('conversation-1'))!;
+  narrow.composer.focus();
   const unloading = deferred<void>();
   const remove = narrow.dom.contentEl.remove.bind(narrow.dom.contentEl);
   vi.spyOn(narrow.dom.contentEl, 'remove').mockImplementationOnce(() => { unloading.resolve(); remove(); });
@@ -573,6 +575,34 @@ it('leaves a usable presentation when narrowing supersedes an unloading wide ent
   await Promise.all([entering, releasing]);
   expect(manager.getActiveTab()).toMatchObject({ id: narrow.id, conversationId: 'conversation-1', lifecycleState: 'open' });
   expect(manager.getActiveTab()?.dom.contentEl.isConnected).toBe(true);
+  expect(manager.getActiveTab()?.composer.isFocused()).toBe(true);
+});
+
+it('returns the same tab and caret when narrowing during the wide preview history check', async () => {
+  const readRevision = vi.fn(async () => 'initial');
+  const plugin = await createPlugin({}, { readNativeHistoryRevision: readRevision, retainedDetachedSessions: 1 });
+  const { manager } = await createManager(plugin, {}, {}, { showsPreviews: () => true });
+  const narrow = (await manager.createTab('first'))!;
+  await narrow.session.runtime.history.drain();
+  narrow.controllers.drafts.restore('main', { content: 'hello' });
+  narrow.composer.focus();
+  narrow.dom.inputEl.selectionStart = narrow.dom.inputEl.selectionEnd = 2;
+  const checking = deferred<void>();
+  const resume = deferred<string>();
+  readRevision.mockImplementationOnce(() => { checking.resolve(); return resume.promise; });
+
+  const entering = manager.viewerSlot.enter();
+  await checking.promise;
+  const releasing = manager.viewerSlot.release();
+  resume.resolve('initial');
+  await Promise.all([entering, releasing]);
+
+  expect(manager.getTabIdentities().map(tab => tab.id)).toEqual([narrow.id]);
+  const shown = manager.getActiveTab()!;
+  expect(shown.conversationId).toBe('first');
+  expect(shown.composer.isFocused()).toBe(true);
+  const { value, selectionStart, selectionEnd } = shown.dom.inputEl;
+  expect([value, selectionStart, selectionEnd]).toEqual(['hello', 2, 2]);
 });
 
 it('closes a draft whose Linked content disappears while it is created', async () => {

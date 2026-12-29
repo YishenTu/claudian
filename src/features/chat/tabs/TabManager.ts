@@ -181,7 +181,7 @@ export class TabManager implements TabManagerInterface {
       providerPresence: this.providerPresence,
       forkTargetHost,
       openPicked: (id, sourceTab) => this.openConversation(id, {}, sourceTab),
-      startNew: async sourceTab => { await this.createNewConversation({ kind: 'command', sourceTab }); },
+      startNew: sourceTab => this.createNewConversation({ kind: 'command', sourceTab }),
     };
     this.viewerSlot = new ViewerSlot({
       app: plugin.app,
@@ -966,7 +966,7 @@ export class TabManager implements TabManagerInterface {
    * Explicit New controls focus the draft. /new and the palette replacement command carry focus
    * from the source composer, leaving a focused note alone. Only compact New tab adds a tab.
    */
-  async createNewConversation(request: NewConversationRequest = { kind: 'command' }): Promise<AssembledTabRuntime | null> {
+  async createNewConversation(request: NewConversationRequest = { kind: 'command' }): Promise<void> {
     const source = request.kind === 'command' && request.sourceTab ? request.sourceTab : this.getActiveTab();
     const seed = request.kind === 'replace' && request.seed
       ? request.seed : inheritedDraftSeed(this.plugin.projects, source);
@@ -977,11 +977,10 @@ export class TabManager implements TabManagerInterface {
     } else if (request.kind === 'new-tab') {
       draft = await this.createTab(null, undefined, { seed });
     } else {
-      if (!source) return null;
+      if (!source) return;
       draft = await this.navigation.enqueue(source, isCurrent => this.rebindTab(source, null, isCurrent, { seed })) ?? null;
     }
     focus?.(draft);
-    return draft;
   }
 
   invalidateProviderCommandCaches(providerIds?: ProviderId | ProviderId[]): void {
