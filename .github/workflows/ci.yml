@@ -359,79 +359,79 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
       # Bump the key's base version together with the Ubuntu URL below.
-      - name: Restore provisioned WSL2 rootfs
-        id: rootfs
+      - name: Restore provisioned WSL2 disk
+        id: disk
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/claudian-wsl-rootfs.tar
-          key: wsl2-rootfs-ubuntu-base-24.04.5-${{ hashFiles('.github/wsl/provision-rootfs.sh') }}
+          path: &wsl-disk ${{ runner.temp }}/claudian-wsl/ext4.vhdx
+          key: wsl2-vhdx-ubuntu-base-24.04.5-${{ hashFiles('.github/wsl/*') }}
 
-      # Windows dependencies and the WSL distro are independent, so install them concurrently.
-      - name: Install dependencies and import WSL2 distro
+      - name: Provision WSL2 on cache miss
+        if: steps.disk.outputs.cache-hit != 'true'
         shell: pwsh
-        env:
-          ROOTFS_HIT: ${{ steps.rootfs.outputs.cache-hit }}
         run: |
-          $bunLog = Join-Path $env:RUNNER_TEMP 'bun-ci.log'
-          $bunErr = Join-Path $env:RUNNER_TEMP 'bun-ci.err.log'
-          $bun = Start-Process -FilePath bun.exe -ArgumentList ci -NoNewWindow -PassThru -RedirectStandardOutput $bunLog -RedirectStandardError $bunErr
-          # Without a cached handle, ExitCode is unavailable after the process exits.
-          $null = $bun.Handle
           $distro = 'claudian-ci'
-          $rootfs = Join-Path $env:RUNNER_TEMP 'claudian-wsl-rootfs.tar'
           $location = Join-Path $env:RUNNER_TEMP 'claudian-wsl'
-          $provision = $env:ROOTFS_HIT -ne 'true'
-          $archive = $rootfs
-          if ($provision) {
-            $archive = Join-Path $env:RUNNER_TEMP 'ubuntu-base.tar.gz'
-            curl.exe --fail --silent --show-error --location --retry 3 -o $archive https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'E77B6F10C2590CEF872B33EE9F635A0E3FD1F57FB074C0E52B5C7F56147A0C86') { throw 'ubuntu-base checksum mismatch' }
-          }
+          $archive = Join-Path $env:RUNNER_TEMP 'ubuntu-base.tar.gz'
+          curl.exe --fail --silent --show-error --location --retry 3 -o $archive https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'E77B6F10C2590CEF872B33EE9F635A0E3FD1F57FB074C0E52B5C7F56147A0C86') { throw 'ubuntu-base checksum mismatch' }
           wsl --import $distro $location $archive --version 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($provision) {
-            # Windows checkouts may use CRLF line endings; strip them before sh parses the script.
-            Get-Content -Raw .github/wsl/provision-rootfs.sh | wsl --distribution $distro --exec /bin/sh -c "tr -d '\r' | /bin/sh"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            wsl --export $distro $rootfs
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          wsl --set-default $distro
+          # Windows checkouts may use CRLF line endings; strip them before sh parses the script.
+          Get-Content -Raw .github/wsl/provision-rootfs.sh | wsl --distribution $distro --exec /bin/sh -c "tr -d '\r' | /bin/sh"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          wsl --list --verbose
+          # Flush and detach the disk before caching it, before running any of the CLIs.
+          wsl --shutdown
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          @'
+
+      - name: Save provisioned WSL2 disk
+        if: steps.disk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: *wsl-disk
+          key: ${{ steps.disk.outputs.cache-primary-key }}
+
+      # Register the disk and check the Linux tools while Windows restores its dependencies.
+      - name: Start WSL2 and check tools
+        shell: bash
+        env:
+          DISK_HIT: ${{ steps.disk.outputs.cache-hit }}
+          # Pass Linux paths and arguments through Git Bash without translating them.
+          MSYS_NO_PATHCONV: '1'
+        run: |
+          (
+            trap 'echo "$?" > "$RUNNER_TEMP/wsl.status"' EXIT
+            if [[ "$DISK_HIT" == true ]]; then
+              wsl.exe --import-in-place claudian-ci "$RUNNER_TEMP/claudian-wsl/ext4.vhdx"
+            fi
+            wsl.exe --set-default claudian-ci
+            wsl.exe --list --verbose
+            wsl.exe --exec /bin/sh -e <<'EOF'
           for c in bash zsh csh tcsh fish python3 node; do command -v "$c"; done
           node --version
+          # Start Windows PowerShell once over interop before multiple relay probes race its first launch.
+          powershell.exe -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()' </dev/null
           cd /tmp
           for cli in claude codex pi dsh grok agy opencode; do
             printf '%s ' "$cli"
             /opt/claudian-clis/"$cli" --version
           done
-          '@ | wsl --exec /bin/sh -c "tr -d '\r' | /bin/sh -e"
-          $wslExit = $LASTEXITCODE
-          $bun.WaitForExit()
-          Get-Content $bunLog, $bunErr
-          if ($wslExit -ne 0) { exit $wslExit }
-          if ($bun.ExitCode -ne 0) { exit $bun.ExitCode }
+          EOF
+          ) > "$RUNNER_TEMP/wsl.log" 2>&1 &
 
-      - name: Save provisioned WSL2 rootfs
-        if: steps.rootfs.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/claudian-wsl-rootfs.tar
-          key: ${{ steps.rootfs.outputs.cache-primary-key }}
+      - name: Set up Node and dependencies
+        uses: ./.github/actions/setup-dependencies
+
+      - name: Wait for WSL2 tools
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          # Print startup diagnostics even if the background process stalls.
+          until [[ -s "$RUNNER_TEMP/wsl.status" || $SECONDS -ge 110 ]]; do sleep 0.2; done
+          cat "$RUNNER_TEMP/wsl.log"
+          test "$(cat "$RUNNER_TEMP/wsl.status")" = 0
 
       - name: Exercise native Windows to WSL2 execution
         shell: pwsh
@@ -441,7 +441,7 @@ jobs:
           # Space-separated repository paths of the affected WSL suites.
           WSL_TESTS: ${{ join(fromJSON(needs.test-scope.outputs.wsl-suites), ' ') }}
         # PowerShell, unlike Git Bash, passes the POSIX CLI path through unconverted.
-        run: bun run test:unit --maxWorkers=3 @($env:WSL_TESTS -split ' ')
+        run: bun run test:unit --maxWorkers=4 @($env:WSL_TESTS -split ' ')
 
   build-artifacts:
     needs: test-scope

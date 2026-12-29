@@ -21,15 +21,20 @@ import { DeepSeekHostProcess } from '@/providers/deepseek/runtime/DeepSeekHostPr
 import { isRecord } from '@/utils/plainData';
 
 // Pass-through observers at the OS process boundary report discovery/launch outcomes when startup fails.
-const { spawned, observe } = vi.hoisted(() => {
-  const spawned: Array<{ args: readonly string[]; child: childProcess.ChildProcess; stderr: string }> = [];
+type StartupLog = Array<{ args: readonly string[]; child: childProcess.ChildProcess; stderr: string }>;
+const { startup, observe } = await vi.hoisted(async () => {
+  const { AsyncLocalStorage } = await import('node:async_hooks');
+  // A drive launch and a distro launch can be probing different executables at the same time.
+  const startup = new AsyncLocalStorage<StartupLog>();
   const observe = (args: readonly string[], child: childProcess.ChildProcess): childProcess.ChildProcess => {
+    const spawned = startup.getStore();
+    if (!spawned) return child;
     const entry = { args, child, stderr: '' };
     child.stderr?.on('data', (chunk: Buffer) => { entry.stderr += chunk.toString(); });
     spawned.push(entry);
     return child;
   };
-  return { spawned, observe };
+  return { startup, observe };
 });
 vi.mock('cross-spawn', async importOriginal => {
   const actual = (await importOriginal<{ default: typeof crossSpawn }>()).default;
@@ -47,7 +52,7 @@ interface FixtureInspection {
 
 // Real dsh's authenticated profile and ephemeral storage semantics require separate manual verification.
 describe.skipIf(!hasNativeWSL())('DeepSeek fixture Host in native WSL', { timeout: 120_000 }, () => {
-  it.each(['drive', 'unc'])('launches from a %s vault with Linux artifacts, authenticated transport and call relay', async location => {
+  it.concurrent.each(['drive', 'unc'])('launches from a %s vault with Linux artifacts, authenticated transport and call relay', async location => {
     const target = await resolveExecutionTargetAsync({ settings: { installationMethod: 'wsl', wslDistroOverride: '' } });
     const mapper = createExecutionPathMapper(target);
     const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
@@ -77,11 +82,12 @@ describe.skipIf(!hasNativeWSL())('DeepSeek fixture Host in native WSL', { timeou
       });
       const execution = await resolveDeepSeekExecutionContext(target, hostCwd, env, '');
       host = new DeepSeekHost(async () => ({ cliPath, cwd: hostCwd, environment: env, execution }), async (options, signal) => {
-        const from = spawned.length;
+        const spawned: StartupLog = [];
         try {
-          started = await DeepSeekHostProcess.start(options, signal); return started;
+          started = await startup.run(spawned, () => DeepSeekHostProcess.start(options, signal));
+          return started;
         } catch (error) {
-          throw new Error(`DeepSeek WSL fixture startup failed: ${String(error)}; discovery/launch processes: ${JSON.stringify(spawned.slice(from).map(({ args, child, stderr }) => ({ args, code: child.exitCode, signal: child.signalCode, stderr })))}`, { cause: error });
+          throw new Error(`DeepSeek WSL fixture startup failed: ${String(error)}; discovery/launch processes: ${JSON.stringify(spawned.map(({ args, child, stderr }) => ({ args, code: child.exitCode, signal: child.signalCode, stderr })))}`, { cause: error });
         }
       }, undefined, server);
       const lease = await host.attach();
