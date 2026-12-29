@@ -227,7 +227,7 @@ describe('Codex read state', () => {
 describe('plan usage', () => {
   const window = (usedPercent: number, windowDurationMins: number, resetsAt: number | null = null) => ({ usedPercent, windowDurationMins, resetsAt });
   const snapshot = (overrides: Record<string, unknown>) => ({
-    limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, planType: 'plus', ...overrides,
+    limitId: 'codex', limitName: null, primary: null, secondary: null, credits: null, ...overrides,
   });
 
   async function readUsage(account: { type: string } | null, limits?: Record<string, unknown>) {
@@ -251,7 +251,7 @@ describe('plan usage', () => {
       rateLimits: main,
       rateLimitsByLimitId: { spark: snapshot({ limitId: 'spark', limitName: 'Spark', primary: window(5, 300) }), codex: main },
     })).toEqual({
-      kind: 'limits', plan: 'plus', credits: 6760.8,
+      kind: 'limits', credits: 6760.8,
       groups: [
         { name: null, limits: [
           { id: 'codex:300', windowMinutes: 300, usedPercent: 100, resetsAt: resetsAt * 1000 },

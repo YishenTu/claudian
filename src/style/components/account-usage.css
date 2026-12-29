@@ -56,7 +56,6 @@
   white-space: nowrap;
 }
 
-.claudian-usage-plan,
 .claudian-usage-updated,
 .claudian-usage-group,
 .claudian-usage-credits,
@@ -75,29 +74,7 @@
   white-space: nowrap;
 }
 
-.claudian-usage-reached {
-  color: var(--text-normal);
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 4px;
-  font-size: calc(11 * var(--claudian-font-px));
-  font-weight: 500;
-}
-
-.claudian-usage-reached-icon {
-  display: flex;
-}
-
-.claudian-usage-reached-icon svg {
-  width: 11px;
-  height: 11px;
-}
-
 .claudian-usage-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   margin-top: 4px;
 }
 
@@ -167,11 +144,6 @@
 
 .claudian-usage-row--loading .claudian-usage-bar {
   grid-column: 2 / -1;
-}
-
-/* No room for both; the empty space keeps the refresh button at the end. */
-.claudian-usage-reached ~ .claudian-usage-updated {
-  visibility: hidden;
 }
 
 .claudian-usage-popover button.claudian-usage-icon-button,

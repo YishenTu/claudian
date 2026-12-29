@@ -16,7 +16,6 @@ interface CodexRateLimitSnapshot {
   primary: CodexRateLimitWindow | null;
   secondary: CodexRateLimitWindow | null;
   credits: { hasCredits: boolean; unlimited: boolean; balance: string | null } | null;
-  planType: string | null;
 }
 
 interface CodexRateLimits {
@@ -62,7 +61,6 @@ export async function readCodexAccountUsage(
     snapshots.sort(([a], [b]) => Number(b === MAIN_LIMIT_ID) - Number(a === MAIN_LIMIT_ID));
     return {
       kind: 'limits',
-      plan: rateLimits.planType,
       groups: snapshots.map(([id, snapshot]) => toGroup(id, snapshot)).filter(group => group.limits.length),
       credits: toCredits(rateLimits.credits),
     };

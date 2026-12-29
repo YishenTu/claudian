@@ -289,7 +289,7 @@ describe('Antigravity plan usage', () => {
         { id: '3p-5h', window: '5h' },
       ] },
     ])).toEqual({
-      kind: 'limits', plan: null, credits: null,
+      kind: 'limits', credits: null,
       groups: [
         { name: 'Gemini Models', limits: [
           { id: 'gemini-weekly', windowMinutes: 10_080, usedPercent: 75, resetsAt },

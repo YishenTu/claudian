@@ -22,8 +22,6 @@ export interface AccountUsageGroup {
 export type AccountUsageReport =
   | {
     readonly kind: 'limits';
-    /** The provider's raw plan name. */
-    readonly plan: string | null;
     readonly groups: readonly AccountUsageGroup[];
     /** Purchased credits left; null when the account has none. */
     readonly credits: number | 'unlimited' | null;

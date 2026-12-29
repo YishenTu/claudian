@@ -22,7 +22,7 @@ const FIVE_HOURS = 300;
 const WEEK = 10_080;
 
 const claude: AccountUsageReport = {
-  kind: 'limits', plan: 'max', credits: null,
+  kind: 'limits', credits: null,
   groups: [{ name: null, limits: [
     // 90 of 300 minutes are left, so 70% of the time has passed.
     { id: 'five-hour', windowMinutes: FIVE_HOURS, usedPercent: 40, resetsAt: testDate({ minutes: 90 }).getTime() },
@@ -30,16 +30,16 @@ const claude: AccountUsageReport = {
   ] }],
 };
 const codex = {
-  kind: 'limits', plan: 'plus', credits: 6760.8,
+  kind: 'limits', credits: 6760.8,
   groups: [{ name: null, limits: [{ id: 'codex:300', windowMinutes: FIVE_HOURS, usedPercent: 100, resetsAt: null }] }],
 } satisfies AccountUsageReport;
-const antigravity = {
-  kind: 'limits', plan: null, credits: null,
+const antigravity: AccountUsageReport = {
+  kind: 'limits', credits: null,
   groups: ['Gemini', 'Claude and GPT'].map(name => ({ name, limits: [
     { id: `${name}-5h`, windowMinutes: FIVE_HOURS, usedPercent: 10, resetsAt: null },
     { id: `${name}-weekly`, windowMinutes: WEEK, usedPercent: 20, resetsAt: null },
   ] })),
-} satisfies AccountUsageReport;
+};
 
 async function openPanel(reports: Partial<Record<ProviderId, AccountUsageReport>>) {
   const { host, coordinator } = await createFeatureHostFixture();
@@ -84,7 +84,7 @@ it('shows each limit\'s use, with its elapsed time and reset only in the bar\'s 
     '5-hour: 100% used',
   ]);
   expect(ui.queryByText(/resets in/)).toBeNull();
-  expect(ui.getAllByText('Limit reached')).toHaveLength(1);
+  expect(ui.getByText('Just now')).toBeDefined();
   expect(ui.getByText('6,760 left')).toBeDefined();
   expect((await axe(menuEl)).violations).toEqual([]);
 });
@@ -148,14 +148,6 @@ it('keeps every limit hidden once the last one is hidden too, but shows one the 
     name: 'Spark', limits: [{ id: 'spark:300', windowMinutes: FIVE_HOURS, usedPercent: 5, resetsAt: null }],
   }] });
   expect(bars()).toContain('5-hour: 5% used');
-});
-
-it('marks only the group whose shared limit is used up', async () => {
-  const [gemini, others] = antigravity.groups;
-  const { ui } = await openPanel({ antigravity: { ...antigravity, groups: [
-    gemini, { ...others, limits: others.limits.map(limit => ({ ...limit, usedPercent: 100 })) },
-  ] } });
-  expect(ui.getByText('Limit reached').closest('div')!.textContent).toBe('Claude and GPTLimit reached');
 });
 
 it('restores a checkbox whose choice could not be saved', async () => {

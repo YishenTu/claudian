@@ -25,18 +25,12 @@ export function formatTimeLeft(milliseconds: number): string {
   return t('chat.accountUsage.daysLeft', { days: Math.floor(minutes / DAY), hours: Math.floor((minutes % DAY) / HOUR) });
 }
 
+/** "Just now" or "2 min. ago". */
 export function formatUpdated(readAt: number, now: number): string {
   const minutes = Math.floor((now - readAt) / 60_000);
   if (minutes < 1) return t('chat.accountUsage.updatedNow');
   const [value, unit] = minutes < HOUR ? [minutes, 'minute'] as const : [Math.floor(minutes / HOUR), 'hour'] as const;
-  const time = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'always', style: 'short' }).format(-value, unit);
-  return t('chat.accountUsage.updated', { time });
-}
-
-/** Providers report plan names as lowercase identifiers. */
-export function formatPlan(plan: string): string {
-  const words = plan.replaceAll('_', ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return new Intl.RelativeTimeFormat(getLocale(), { numeric: 'always', style: 'short' }).format(-value, unit);
 }
 
 export function formatCredits(credits: number | 'unlimited'): string {

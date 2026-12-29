@@ -126,7 +126,7 @@ it('opens the current provider\'s plan usage beside this chat\'s context', async
   gauge.click();
   expect(accountUsage.refreshes).toEqual([{ providerId: 'codex', force: false }]);
   accountUsage.report('codex', {
-    kind: 'limits', plan: 'plus', credits: null,
+    kind: 'limits', credits: null,
     groups: [{ name: null, limits: [{ id: 'codex:300', windowMinutes: 300, usedPercent: 30, resetsAt: null }] }],
   });
   const panel = within(within(host).getByRole('dialog', { name: 'Plan usage' }));

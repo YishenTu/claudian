@@ -32,5 +32,5 @@ export function toClaudeAccountUsage(usage: SDKControlGetUsageResponse): Account
   for (const model of plan.model_scoped ?? []) addModel(model.display_name, model);
   addModel('Opus', plan.seven_day_opus);
   addModel('Sonnet', plan.seven_day_sonnet);
-  return { kind: 'limits', plan: usage.subscription_type, groups: [{ name: null, limits: [...limits.values()] }], credits: null };
+  return { kind: 'limits', groups: [{ name: null, limits: [...limits.values()] }], credits: null };
 }

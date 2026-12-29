@@ -1,13 +1,12 @@
 import { Notice, setIcon, setTooltip } from 'obsidian';
 
-import type { AccountUsageGroup, AccountUsageLimit } from '@/core/providers/AccountUsage';
+import type { AccountUsageLimit } from '@/core/providers/AccountUsage';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import type { HiddenAccountUsage } from '@/core/types/settings';
 import {
   formatCredits,
   formatPercent,
-  formatPlan,
   formatTimeLeft,
   formatUpdated,
   limitLabel,
@@ -32,11 +31,6 @@ export type AccountUsageScope =
 
 /** How often an open panel brings its times up to date. */
 const CLOCK_MS = 60_000;
-
-/** Whether a limit shared by the whole group is used up; a model's own limit stops only that model. */
-function isReached(group: AccountUsageGroup): boolean {
-  return group.limits.some(limit => !limit.scope && limit.usedPercent >= 100);
-}
 
 type PanelState =
   | { phase: 'closed' }
@@ -188,16 +182,10 @@ export class AccountUsagePanel {
     const sectionEl = this.#contentEl.createDiv({ cls: 'claudian-usage-section' });
     const headerEl = sectionEl.createDiv({ cls: 'claudian-usage-provider' });
     this.#renderProviderName(headerEl, id);
-    if (shown?.plan) headerEl.createSpan({ cls: 'claudian-usage-plan', text: formatPlan(shown.plan) });
-    if (shown?.groups.some(group => !group.name && isReached(group))) this.#renderReached(headerEl);
     if (this.scope.kind === 'chat') this.#renderControls(headerEl, [id]);
 
     for (const group of shown?.groups ?? []) {
-      if (group.name) {
-        const groupEl = sectionEl.createDiv({ cls: 'claudian-usage-group' });
-        groupEl.createSpan({ text: group.name });
-        if (isReached(group)) this.#renderReached(groupEl);
-      }
+      if (group.name) sectionEl.createDiv({ cls: 'claudian-usage-group', text: group.name });
       for (const limit of group.limits) this.#renderLimit(sectionEl, limit);
     }
     if (shown && shown.credits !== null) {
@@ -221,12 +209,6 @@ export class AccountUsagePanel {
       }
     }
     return true;
-  }
-
-  #renderReached(parentEl: HTMLElement): void {
-    const reachedEl = parentEl.createSpan({ cls: 'claudian-usage-reached' });
-    setIcon(reachedEl.createSpan({ cls: 'claudian-usage-reached-icon' }), 'circle-alert');
-    reachedEl.createSpan({ text: t('chat.accountUsage.limitReached') });
   }
 
   #renderProviderName(parentEl: HTMLElement, id: ProviderId): void {

@@ -36,7 +36,6 @@ export function decodeAntigravityAccountUsage(output: string): AccountUsageRepor
   if (!Array.isArray(groups)) return null;
   return {
     kind: 'limits',
-    plan: null,
     groups: groups.map((value): AccountUsageGroup => {
       const group = recordOrEmpty(value);
       return { name: stringOrNull(group.name), limits: Array.isArray(group.buckets) ? group.buckets.flatMap(toLimit) : [] };
