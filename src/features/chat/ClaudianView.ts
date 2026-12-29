@@ -120,7 +120,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       onLeaveWideRequested: () => this.sessions.leaveWide(),
       releaseViewerSlot: () => this.tabManager?.viewerSlot.release(),
       onSidebarHiddenChanged: (hidden) => {
-        if (hidden) this.sessions.leaveWide();
+        if (hidden) {
+          this.getActiveTab()?.composer.closeOpenMenu();
+          this.sessions.leaveWide();
+        }
         // Obsidian reads the choice from getState() when it saves.
         this.app.workspace.requestSaveLayout();
       },
@@ -593,7 +596,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   refreshChatContext(): void {
     this.updateNewChatChoice();
-    this.tabManager?.getActiveTab()?.composer.refreshNoteShortcut();
+    this.getActiveTab()?.composer.refreshNoteShortcut();
     this.presentation.updateContext();
     this.sessions.refreshFiles();
   }
@@ -731,14 +734,14 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         expanded.hidePopover();
         return false;
       }
+      // A picker can sit over a sidebar peek. Dismiss the picker first even if the keymap gets Escape first.
+      if (activeTab?.composer.closeOpenMenu('escape')) return false;
       if (this.sessions.handleEscape()) return false;
       if (this.layout.handleEscape()) return false;
       if (this.tabBar?.handleEscape()) return false;
       if (activeTab?.ui.navigationSidebar.handleEscape()) return false;
       // An open agent view or a focused task list backs out before Escape can cancel the turn.
       if (activeTab?.controllers.backgroundTasks.handleEscape()) return false;
-      // Menus also consume Escape in the capture phase; this covers a keymap that sees it first.
-      if (activeTab?.composer.closeOpenMenu('escape')) return false;
       if (activeTab?.ui.contextTray.closePreview()) return false;
       if (!e.defaultPrevented && activeTab) {
         if (!handleComposerMenuKeydown(activeTab, e)) cancelSelectedDestinationTurn(activeTab);
@@ -810,9 +813,9 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   notifyConversationListChanged(): void {
+    this.getActiveTab()?.chatContext.refresh();
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.composer.invalidateSessionMentions();
-      tab.chatContext.refresh();
       tab.controllers.backgroundTasks.refresh();
     }
     // A held draft session may have created its conversation while its blank tab was unloaded.

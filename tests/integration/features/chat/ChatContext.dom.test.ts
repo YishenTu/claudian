@@ -2,12 +2,16 @@
 
 import { axe } from '@test/helpers/accessibility';
 import { nextAnimationFrame, useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { chat, member, NARROW, openContextView, WIDE } from '@test/helpers/features/chat/ChatContextViewFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
+import { Scope } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
+import { ZenModePanel } from '@/features/chat/zen/ZenModePanel';
 
 type View = Awaited<ReturnType<typeof openContextView>>;
 
@@ -287,8 +291,10 @@ describe('where the chat context shows', () => {
     check('draft');
     await h.resize(NARROW);
     check('footer');
+    projectButton(h).focus();
     await h.fixture.host.mutateSettings(s => { s.narrowChatContextPlacement = 'header'; });
     check('header');
+    expect(document.activeElement).toBe(projectButton(h));
     await h.fixture.host.mutateSettings(s => { s.narrowChatContextPlacement = 'footer'; });
     await h.open('quick');
     check('footer');
@@ -427,6 +433,154 @@ describe('files', () => {
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('closes the project picker in the old window when its chat moves to a popout', async () => {
+    const h = await openContextView();
+    const button = projectButton(h);
+    fireEvent.click(button);
+    const menu = within(document.body).getByRole('menu');
+    const popout = createPopoutDocument();
+    popout.body.append(h.contentEl);
+    startNodeInsertAnimations(h.contentEl);
+    expect(menu.isConnected).toBe(false);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button);
+    expect(within(popout.body).getByRole('menu')).toBeDefined();
+  });
+
+  it('dismisses the link picker before its sidebar peek and restores focus', async () => {
+    const h = await openContextView({ width: WIDE, files, activeFile: 'Notes/Brief.md' });
+    h.view.toggleSessionSidebar();
+    const edge = within(h.contentEl).getByRole('button', { name: 'Show sessions' });
+    fireEvent.click(edge);
+    const trigger = within(h.sidebar()).getByRole('button', { name: 'Linked content: Notes/Brief.md' });
+    h.view.app.keymap.pushScope(h.view.scope!);
+    try {
+      fireEvent.click(trigger);
+      const picker = within(document.body).getByRole('combobox', { name: 'Linked content:' });
+      fireEvent.keyDown(picker, { key: 'Escape' });
+      expect(picker.isConnected).toBe(false);
+      expect(edge.getAttribute('aria-expanded')).toBe('true');
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.keyDown(trigger, { key: 'Escape' });
+      expect(edge.getAttribute('aria-expanded')).toBe('false');
+      h.openNote('Notes/Other.md');
+      fireEvent.click(edge);
+      expect(rowNames(section(h, 'Context')!)).toEqual(['Other']);
+    } finally {
+      h.view.app.keymap.popScope(h.view.scope!);
+    }
+  });
+
+  it('dismisses a stale picker and focuses the new sidebar trigger after the automatic link is excluded', async () => {
+    const h = await openContextView({ width: WIDE, files, activeFile: 'Notes/Brief.md' });
+    let tags: string[] = [];
+    h.plugin.app.metadataCache.getFileCache = () => ({ frontmatter: { tags } }) as never;
+    await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });
+    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'Linked content: Notes/Brief.md' }));
+    const remove = within(document.body).getByRole('button', { name: 'Remove link' });
+    tags = ['private'];
+    h.plugin.app.metadataCache.trigger('resolved');
+    expect(remove.isConnected).toBe(false);
+    const trigger = within(h.sidebar()).getByRole('button', { name: 'Link content' });
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    const search = within(document.body).getByRole('combobox', { name: 'Linked content:' });
+    fireEvent.input(search, { target: { value: 'other' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(document.activeElement).toBe(within(h.sidebar()).getByRole('button', { name: 'Linked content: Notes/Other.md' }));
+  });
+
+  it('closes a sidebar picker when the hide command removes its trigger', async () => {
+    const h = await openContextView({ width: WIDE, files, activeFile: 'Notes/Brief.md' });
+    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'Linked content: Notes/Brief.md' }));
+    const dialog = within(document.body).getByRole('dialog', { name: 'Link content' });
+    h.view.toggleSessionSidebar();
+    expect(dialog.isConnected).toBe(false);
+  });
+
+  it('refreshes backlinks when a sidebar peek opens again without a session change', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), files, chats: [owner()] });
+    await h.open('owner');
+    await waitFor(() => expect(section(h, 'Artifacts')).not.toBeNull());
+    h.view.toggleSessionSidebar();
+    const edge = within(h.contentEl).getByRole('button', { name: 'Show sessions' });
+    fireEvent.click(edge);
+    expect(rowNames(section(h, 'Artifacts')!)).not.toContain('Brief');
+    h.view.app.keymap.pushScope(h.view.scope!);
+    try {
+      fireEvent.keyDown(edge, { key: 'Escape' });
+      expect(edge.getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      h.view.app.keymap.popScope(h.view.scope!);
+    }
+    h.plugin.app.metadataCache.resolvedLinks['Notes/Brief.md'] = { 'Swap/Task.md': 1 };
+    h.plugin.app.metadataCache.trigger('resolved');
+    fireEvent.click(edge);
+    expect(rowNames(section(h, 'Artifacts')!)).toContain('Brief');
+  });
+
+  async function watchBacklinkScans(width: number) {
+    const h = await openContextView({ width, settings: experiment(true), files, chats: [owner()] });
+    const cache = h.plugin.app.metadataCache;
+    const scans = vi.fn(Reflect.ownKeys);
+    cache.resolvedLinks = new Proxy<typeof cache.resolvedLinks>(cache.resolvedLinks, { ownKeys: scans });
+    await h.open('owner');
+    await nextAnimationFrame();
+    return { h, scans, addBacklink: () => {
+      cache.resolvedLinks['Notes/Brief.md'] = { 'Swap/Task.md': 1 };
+      cache.trigger('resolved');
+    } };
+  }
+
+  it('skips backlink scans for status-only changes to the visible sidebar', async () => {
+    const { h, scans, addBacklink } = await watchBacklinkScans(WIDE);
+    await waitFor(() => expect(section(h, 'Artifacts')).not.toBeNull());
+    expect(scans).toHaveBeenCalled();
+    scans.mockClear();
+    h.publisher.notifySessionStatusChanged();
+    await nextAnimationFrame();
+    expect(scans).not.toHaveBeenCalled();
+    addBacklink();
+    expect(rowNames(section(h, 'Artifacts')!)).toContain('Brief');
+  });
+
+  it('defers narrow backlink scans until the artifact menu opens', async () => {
+    const { h, scans, addBacklink } = await watchBacklinkScans(NARROW);
+    h.publisher.notifyConversationListChanged();
+    await nextAnimationFrame();
+    addBacklink();
+    expect(scans).not.toHaveBeenCalled();
+    fireEvent.click(within(h.panel()).getByRole('button', { name: 'Artifacts' }));
+    expect(within(document.body).getByRole('menuitem', { name: 'Notes/Brief.md' })).toBeDefined();
+    expect(scans).toHaveBeenCalled();
+  });
+
+  it('dismisses the artifacts menu when a worker loses its owner', async () => {
+    const helper = worker();
+    const h = await openContextView({ settings: experiment(true), files, chats: [owner(), helper] });
+    await h.open('worker');
+    const button = within(h.panel()).getByRole('button', { name: 'Artifacts' });
+    fireEvent.click(button);
+    const item = within(document.body).getByRole('menuitem', { name: 'Swap/Task.md' });
+    h.chats[1] = { ...helper, chatMembership: undefined };
+    h.publisher.notifyConversationListChanged();
+    await waitFor(() => expect(within(h.panel()).queryByRole('button', { name: 'Artifacts' })).toBeNull());
+    expect(item.isConnected).toBe(false);
+  });
+
+  it('dismisses the artifacts menu when its files disappear', async () => {
+    const h = await openContextView({ settings: experiment(true), files: ['Swap/Task.md'], chats: [owner()] });
+    await h.open('owner');
+    fireEvent.click(within(h.panel()).getByRole('button', { name: 'Artifacts' }));
+    const item = within(document.body).getByRole('menuitem', { name: 'Swap/Task.md' });
+    const folder = h.entries.find(entry => entry.path === 'Swap')!;
+    if (!('children' in folder)) throw new Error('Expected the task folder');
+    folder.children.length = 0;
+    h.publisher.notifyConversationListChanged();
+    await waitFor(() => expect(within(h.panel()).queryByRole('button', { name: 'Artifacts' })).toBeNull());
+    expect(item.isConnected).toBe(false);
+  });
+
   it('shows files added to the task folder without reopening the chat', async () => {
     const h = await openContextView({ width: WIDE, settings: experiment(true), files: ['Swap/Task.md'], chats: [owner()] });
     await h.open('owner');
@@ -478,28 +632,34 @@ describe('files', () => {
     expect(within(document.body).queryByRole('combobox', { name: 'Linked content:' })).toBeNull();
   });
 
-  it.each([WIDE, NARROW])('keeps the note picker in Zen for ordinary drafts at width %i', async width => {
+  it.each([WIDE, NARROW])('keeps the linked note without showing its picker in Zen at width %i', async width => {
     const h = await openContextView({ width, settings: experiment(true), files, activeFile: 'Notes/Brief.md' });
-    const slots = {
-      historyEl: document.body.createDiv(), composerEl: document.body.createDiv(),
-      sideChatChipEl: document.body.createDiv(), sessionsEl: document.body.createDiv(),
-    };
-    const history = within(slots.historyEl);
+    const panel = new ZenModePanel(document.body.createDiv(), {
+      keymap: null, parentScope: new Scope(), historyExpanded: false, position: null, historyHeight: null,
+      onHistoryExpandedChange() {}, onPositionChange() {}, onHistoryHeightChange() {}, onNewConversation() {},
+    });
+    const { slots } = panel;
+    const composer = within(slots.composerEl);
     const release = h.view.attachZenPresentation(slots);
     try {
+      panel.bind(h.view.getZenPresentation(), h.view.getZenProviderId());
       expect(slots.historyEl.contains(h.welcome())).toBe(true);
       expect(h.context().chatRole).toBe('orchestrator');
-      expect(history.queryByRole('button', { name: /Link content|Linked content/ })).toBeNull();
+      expect(composer.getByRole('textbox', { name: 'Message' })).toBeDefined();
+      expect(composer.queryByRole('button', { name: /Link content|Linked content/ })).toBeNull();
       await h.manager.viewerSlot.startDraft({});
+      panel.bind(h.view.getZenPresentation(), h.view.getZenProviderId());
       expect(h.context().chatRole).toBeUndefined();
-      const button = history.getByRole('button', { name: 'Linked content: Notes/Brief.md' });
-      fireEvent.click(button);
-      fireEvent.click(within(document.body).getByRole('button', { name: 'Remove link' }));
-      expect(document.activeElement).toBe(history.getByRole('button', { name: 'Link content' }));
+      expect(h.manager.getActiveTab()!.chatContext.editableLink).toBe('Notes/Brief.md');
+      expect(composer.getByRole('textbox', { name: 'Message' })).toBeDefined();
+      for (const host of [slots.composerEl, slots.historyEl]) {
+        expect(within(host).queryByRole('button', { name: /Link content|Linked content/ })).toBeNull();
+      }
     } finally {
       release();
+      panel.destroy();
     }
-    await waitFor(() => expect(within(h.panel()).getByRole('button', { name: 'Link content' })).toBeDefined());
+    await waitFor(() => expect(within(h.panel()).getByRole('button', { name: 'Linked content: Notes/Brief.md' })).toBeDefined());
   });
 
   it.each([
@@ -587,6 +747,44 @@ describe('the current note in the composer', () => {
     expect(press(h, init)).toBe(true);
     expect(input(h).value).toBe('');
     expect(press(h)).toBe(false);
+  });
+
+  it('keeps a draft’s own note through changes to layout, enabled chat kinds and unrelated exclusions', async () => {
+    const h = await start({ settings: experiment(false) });
+    const tab = h.manager.getActiveTab()!;
+    await h.manager.createTab();
+    h.openNote('Notes/Other.md');
+    await h.manager.switchToTab(tab.id);
+    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    h.plugin.app.metadataCache.getFileCache = () => ({ tags: [] });
+    await h.fixture.host.mutateSettings(settings => { settings.narrowChatContextPlacement = 'header'; });
+    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    await h.fixture.host.mutateSettings(settings => { settings.enableExperimentalChat = true; });
+    await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });
+    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+  });
+
+  it.each([
+    { choice: 'automatic', inactive: false, expected: undefined },
+    { choice: 'automatic', inactive: true, expected: undefined },
+    { choice: 'explicit', inactive: false, expected: 'Notes/Brief.md' },
+  ])('rechecks $choice draft links and the Tab hint when excluded tags change (inactive $inactive)', async ({ choice, inactive, expected }) => {
+    const h = await start({ settings: experiment(false) });
+    const tab = h.manager.getActiveTab()!;
+    h.plugin.app.metadataCache.getFileCache = () => ({ frontmatter: { tags: ['private'] } }) as never;
+    if (choice === 'explicit') tab.linkedContent.selectExplicit('Notes/Brief.md');
+    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(input(h).placeholder).toBe(HINT);
+    if (inactive) await h.manager.createTab();
+    await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });
+    if (inactive) await h.manager.switchToTab(tab.id);
+    expect(input(h).placeholder).toBe(ORDINARY);
+    const create = vi.spyOn(h.plugin, 'createConversation').mockRejectedValue(new Error('Stop before writing'));
+    input(h).value = 'Continue';
+    fireEvent.input(input(h));
+    await tab.controllers.inputController.sendMessage().catch(() => undefined);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]?.linkedContentPath).toBe(expected);
   });
 
   it('follows the open note, and offers nothing without an eligible one', async () => {

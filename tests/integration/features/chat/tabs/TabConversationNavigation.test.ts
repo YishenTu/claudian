@@ -34,13 +34,17 @@ it.each(['current', 'new', 'preview'])('keeps the layout if a requested %s tab d
 it('opens a labeled blank tab if a restored session disappeared before its first activation', async () => {
   let removed = false;
   const lookup = (id: string) => removed && id === 'cold' ? null : conversationRecord(id);
-  const plugin = await createPlugin({ getConversationMetadata: lookup, getConversationById: async id => lookup(id) });
+  const plugin = await createPlugin({
+    settings: { enableExperimentalChat: true },
+    getConversationMetadata: lookup, getConversationById: async id => lookup(id),
+  });
   const { manager } = await createManager(plugin);
   await manager.restoreState({
     openTabs: [{ tabId: 'open', conversationId: null }, { tabId: 'inactive', conversationId: 'cold', label: 'Notes' }],
     activeTabId: 'open',
   });
   expect(manager.getPersistedState().openTabs[1]?.conversationId).toBe('cold');
+  expect(manager.getActiveTab()?.controllers.conversationController.context.chatRole).toBe('orchestrator');
   removed = true;
   manager.reconcileUnloadedSessions();
   vi.mocked(Notice).mockClear();
@@ -48,6 +52,7 @@ it('opens a labeled blank tab if a restored session disappeared before its first
 
   expect(manager.getActiveTab()).toMatchObject({ id: 'inactive', conversationId: null, label: 'Notes' });
   expect(manager.getPersistedState().openTabs[1]).toMatchObject({ tabId: 'inactive', conversationId: null, label: 'Notes' });
+  expect(manager.getActiveTab()?.controllers.conversationController.context.chatRole).toBe('orchestrator');
   expect(Notice).toHaveBeenCalledWith('That session no longer exists.');
 });
 

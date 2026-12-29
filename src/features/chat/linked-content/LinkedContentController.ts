@@ -1,11 +1,10 @@
-import type { App, TFile } from 'obsidian';
+import { type App, TFile } from 'obsidian';
 
 import {
   assertLinkedContentPath,
   normalizeLinkedContentPath,
 } from '@/core/path/LinkedContentPath';
 import { isEligibleNote } from '@/features/chat/linked-content/activeNote';
-import { type LinkedContentPickerItem, LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 
 export type LinkedContentMode = 'auto-draft' | 'explicit-draft' | 'submitting' | 'locked';
 
@@ -39,8 +38,6 @@ export interface LinkedContentControllerOptions {
    */
   readonly isSupported?: () => boolean;
   readonly getExcludedTags: () => readonly string[];
-  readonly getCachedVaultFiles: () => readonly TFile[];
-  readonly getCachedVaultFolders: () => readonly { readonly name: string; readonly path: string }[];
 }
 
 interface DraftCheckpoint {
@@ -81,7 +78,6 @@ function rewritePath(
 export class LinkedContentController {
   private readonly app: App;
   private readonly options: LinkedContentControllerOptions;
-  private readonly pickerSource: LinkedContentPickerSource;
   private state: LinkedContentState = { mode: 'auto-draft', path: null };
   /** The attached presentation's refresh. The snapshot outlives every presentation. */
   private onChanged: (() => void) | null = null;
@@ -90,10 +86,6 @@ export class LinkedContentController {
   constructor(options: LinkedContentControllerOptions) {
     this.options = options;
     this.app = options.app;
-    this.pickerSource = new LinkedContentPickerSource({
-      getCachedVaultFiles: options.getCachedVaultFiles,
-      getCachedVaultFolders: options.getCachedVaultFolders,
-    });
   }
 
   get #isSupported(): boolean {
@@ -106,7 +98,14 @@ export class LinkedContentController {
 
   private get path(): string | null {
     if (!this.#isSupported) return null;
-    return this.state.mode === 'submitting' ? this.state.submission.token.path ?? null : this.state.path;
+    const { state } = this;
+    if (state.mode === 'submitting') return state.submission.token.path ?? null;
+    if (state.mode !== 'auto-draft' || state.path === null) return state.path;
+    // A background draft keeps its own note. Tags can change while it has no presentation.
+    const excluded = this.options.getExcludedTags();
+    if (!excluded.length) return state.path;
+    const file = this.app.vault.getAbstractFileByPath(state.path);
+    return file instanceof TFile && isEligibleNote(this.app, file, excluded) ? state.path : null;
   }
 
   getSnapshot(): LinkedContentSnapshot {
@@ -121,15 +120,9 @@ export class LinkedContentController {
     return this.#isSupported && (this.mode === 'auto-draft' || this.mode === 'explicit-draft');
   }
 
-  /** What a draft can link, from the vault's cached index. */
-  listChoices(): readonly LinkedContentPickerItem[] {
-    return this.pickerSource.list();
-  }
-
   resetAutoDraft(): void {
     this.#assertLive();
-    this.state = { mode: 'auto-draft', path: this.#eligibleActiveFilePath(this.app.workspace.getActiveFile()) };
-    this.publish();
+    this.#followNote(this.app.workspace.getActiveFile());
   }
 
   /** New returning to a draft drops any explicit choice and links the active Note again. */
@@ -151,20 +144,24 @@ export class LinkedContentController {
     this.publish();
   }
 
-  get #followsActiveNote(): boolean {
-    return !this.destroyed && this.mode === 'auto-draft' && this.#isSupported;
+  #followNote(file: TFile | null): void {
+    // Capture only the Markdown candidate. The current exclusions apply when reading or submitting it.
+    const path = isEligibleNote(this.app, file, []) ? normalizeLinkedContentPath(file.path) : null;
+    this.state = { mode: 'auto-draft', path };
+    this.publish();
+  }
+
+  get #autoDraft(): DraftCheckpoint | null {
+    return !this.destroyed && this.state.mode === 'auto-draft' && this.#isSupported ? this.state : null;
   }
 
   handleActiveFileChanged(file: TFile | null, isActiveOwner: boolean): void {
-    if (!isActiveOwner || !this.#followsActiveNote) return;
-    this.#reconcileAutoDraftPath(file);
+    if (isActiveOwner && this.#autoDraft) this.#followNote(file);
   }
 
   handleActiveFileMetadataChanged(file: TFile | null): void {
-    if (!this.#followsActiveNote) return;
-    const activeFile = this.app.workspace.getActiveFile();
-    if (file !== null && activeFile?.path !== file.path) return;
-    this.#reconcileAutoDraftPath(activeFile);
+    const path = this.#autoDraft?.path;
+    if (path && (!file || file.path === path) && this.options.getExcludedTags().length) this.publish();
   }
 
   lock(path: string | undefined): void {
@@ -280,17 +277,6 @@ export class LinkedContentController {
     if (mode === 'locked') return true;
     this.state = { mode: 'explicit-draft', path: null };
     return true;
-  }
-
-  #reconcileAutoDraftPath(file: TFile | null): void {
-    const nextPath = this.#eligibleActiveFilePath(file);
-    if (nextPath === this.path) return;
-    this.state = { mode: 'auto-draft', path: nextPath };
-    this.publish();
-  }
-
-  #eligibleActiveFilePath(file: TFile | null): string | null {
-    return isEligibleNote(this.app, file, this.options.getExcludedTags()) ? normalizeLinkedContentPath(file.path) : null;
   }
 
   private publish(): void {

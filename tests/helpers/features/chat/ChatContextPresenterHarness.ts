@@ -7,7 +7,7 @@ import type { ProjectRecord } from '@/core/types';
 import {
   type ChatContextPlacement, ChatContextPresenter, type ChatContextPresenterDeps,
 } from '@/features/chat/chat-context/ChatContextPresenter';
-import { LinkedContentController } from '@/features/chat/linked-content/LinkedContentController';
+import { LinkedContentController, LinkedContentPickerSource } from '@/features/chat/linked-content';
 
 type ComposerContext = ChatContextPresenterDeps['conversation']['context'];
 
@@ -27,8 +27,6 @@ export function createChatContextHarness(options: {
     app,
     isSupported: () => !context.chatRole,
     getExcludedTags: () => [],
-    getCachedVaultFiles: () => filesOf(TFile),
-    getCachedVaultFolders: () => filesOf(TFolder),
   });
   const projects = createProjectsFake(options.projects ?? []);
   let context: ComposerContext = options.context ?? { projectId: undefined, phase: 'editable' };
@@ -44,6 +42,10 @@ export function createChatContextHarness(options: {
       selectProject(projectId) { context = { ...context, projectId: projectId ?? undefined }; },
     },
     linkedContent,
+    pickerSource: new LinkedContentPickerSource({
+      getCachedVaultFiles: () => filesOf(TFile),
+      getCachedVaultFolders: () => filesOf(TFolder),
+    }),
     getConversationId: () => null,
     rowEl: footerEl.createDiv(),
     footerEl,

@@ -39,7 +39,7 @@ it('opens a file in a new tab, and reports one that is missing', async () => {
 
   await openVaultContent(h.app, 'Missing/Plan.md');
   expect(h.openFile).toHaveBeenCalledTimes(1);
-  expect(noticeMessages()).toEqual(['Linked content is missing: Missing/Plan.md']);
+  expect(noticeMessages()).toEqual(['Could not find Missing/Plan.md']);
 });
 
 it('hands a type Obsidian has no view for to the current leaf, which passes it to the system', async () => {
@@ -94,5 +94,5 @@ it.each([
   const h = setup([createFolder('Projects')]);
   fail(h, new Error('Folder reveal failed'));
   await expect(openVaultContent(h.app, 'Projects')).resolves.toBeUndefined();
-  expect(noticeMessages()).toEqual(['Failed to open Linked content: Folder reveal failed']);
+  expect(noticeMessages()).toEqual(['Could not open Projects. Folder reveal failed']);
 });

@@ -299,8 +299,8 @@
       "missing": "Missing content",
       "path": "Linked content: {path}",
       "missingPath": "Linked content: {path}. Missing content",
-      "missingNotice": "Linked content is missing: {path}",
-      "openFailed": "Failed to open Linked content: {error}",
+      "missingNotice": "Could not find {path}",
+      "openFailed": "Could not open {path}. {error}",
       "updatePathsFailed": "Failed to update Linked content paths",
       "updatePinnedFailed": "Failed to update pinned Linked content"
     },

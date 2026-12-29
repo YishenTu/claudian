@@ -4,12 +4,14 @@ import { ChatContextRow, type ChatFilesControl } from '@/features/chat/chat-cont
 import { chatFileText, linkedFileName, renderChatFileRows } from '@/features/chat/chat-context/chatFileRows';
 import { type ChatFiles, readArtifactFiles, readLinkedFiles } from '@/features/chat/chat-context/ChatFiles';
 import type { ChatFeatureHost, NewChatKind } from '@/features/chat/ChatFeatureHost';
+import { hasChatArtifacts } from '@/features/chat/conversation/ChatArtifacts';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
-import type { LinkedContentController } from '@/features/chat/linked-content';
+import type { LinkedContentController, LinkedContentPickerSource } from '@/features/chat/linked-content';
 import { LinkedContentPicker } from '@/features/chat/linked-content/LinkedContentPicker';
 import { openVaultContent } from '@/features/chat/linked-content/openVaultContent';
 import { ContextPopover, type ContextPopoverOptions } from '@/features/chat/utils/ContextPopover';
 import { t } from '@/i18n/i18n';
+import { equalPlainData } from '@/utils/plainData';
 
 /**
  * Where a chat's project and files show. A single pane has one row, above the transcript or under the composer.
@@ -26,6 +28,7 @@ export interface ChatContextPresenterDeps {
     'app' | 'settings' | 'projects' | 'conversationLifecycle' | 'getConversationSummary'>;
   readonly conversation: Pick<ConversationController, 'context' | 'selectProject'>;
   readonly linkedContent: LinkedContentController;
+  readonly pickerSource: Pick<LinkedContentPickerSource, 'list'>;
   getConversationId(): string | null;
   readonly rowEl: HTMLElement;
   /** The composer container hosts the wide draft row or the narrow footer. */
@@ -38,8 +41,7 @@ export interface ChatContextPresenterDeps {
 export class ChatContextPresenter {
   readonly #row: ChatContextRow;
   #placement: ChatContextPlacement = { kind: 'footer' };
-  #welcome: HTMLElement | null = null;
-  #popover: ContextPopover | null = null;
+  #popover: { panel: ContextPopover; files?: ChatFiles } | null = null;
 
   constructor(private readonly deps: ChatContextPresenterDeps) {
     const { plugin, conversation } = deps;
@@ -63,6 +65,7 @@ export class ChatContextPresenter {
     const current = this.#placement;
     if (current.kind !== placement.kind || (placement.kind === 'header' && rowEl.parentElement !== placement.hostEl)) {
       this.closePopover();
+      const focused = rowEl.querySelector<HTMLElement>(':focus');
       this.#placement = placement;
       if (placement.kind === 'zen') rowEl.remove();
       else if (placement.kind === 'sidebar') this.#row.setPlacement('draft');
@@ -70,22 +73,24 @@ export class ChatContextPresenter {
         (placement.kind === 'header' ? placement.hostEl : footerEl).appendChild(rowEl);
         this.#row.setPlacement(placement.kind);
       }
+      if (focused?.isConnected) focused.focus({ preventScroll: true });
     }
     this.refresh();
-  }
-
-  /** Zen keeps its picker in the welcome area, which is rebuilt with the transcript. */
-  mountWelcome(slotEl: HTMLElement | null): void {
-    this.#welcome = slotEl;
-    this.#refreshWelcome();
   }
 
   /** Re-reads the project, title, kind and files from their owners. */
   refresh(): void {
     const { conversation, footerEl, rowEl } = this.deps;
     if (conversation.context.phase === 'frozen') this.closePopover();
-    this.#refreshWelcome();
     if (this.#placement.kind === 'zen') return;
+    // Open pickers and menus capture the paths and the selection they displayed.
+    const shown = this.#popover?.files;
+    if (shown) {
+      const files = this.readFiles();
+      if (!equalPlainData(shown, files)) {
+        this.closePopover(files.kind === 'context' ? this.deps.linkedContent.isEditable : files.files.length > 0);
+      }
+    }
     if (this.#placement.kind === 'sidebar') {
       if (conversation.context.phase !== 'editable') {
         rowEl.remove();
@@ -104,9 +109,12 @@ export class ChatContextPresenter {
   readFiles(): ChatFiles {
     const { plugin, conversation, linkedContent } = this.deps;
     if (!conversation.context.chatRole) return readLinkedFiles(plugin.app, linkedContent.getSnapshot().path);
-    const conversationId = this.deps.getConversationId();
-    const membership = conversationId ? plugin.getConversationSummary(conversationId)?.chatMembership : undefined;
-    return readArtifactFiles(plugin.app, membership?.taskFolderPath);
+    return readArtifactFiles(plugin.app, this.#taskFolderPath);
+  }
+
+  get #taskFolderPath(): string | undefined {
+    const id = this.deps.getConversationId();
+    return id ? this.deps.plugin.getConversationSummary(id)?.chatMembership?.taskFolderPath : undefined;
   }
 
   /** The file a draft can still relink; null offers to link one. Undefined once nothing can change. */
@@ -149,10 +157,10 @@ export class ChatContextPresenter {
     if (linkedPath === undefined) return;
     const popover = this.#togglePopover({
       role: 'dialog', label: t('chat.context.link'), cls: 'claudian-linked-content-picker', anchor,
-    });
+    }, this.readFiles());
     if (!popover) return;
     new LinkedContentPicker(popover, {
-      items: this.deps.linkedContent.listChoices(),
+      items: this.deps.pickerSource.list(),
       linkedPath,
       // The first turn can freeze the choice while the picker is open.
       onSelect: path => { if (this.deps.linkedContent.isEditable) this.deps.linkedContent.selectExplicit(path); },
@@ -160,27 +168,28 @@ export class ChatContextPresenter {
   }
 
   /** A second press closes the same picker. A different trigger switches in one press. */
-  #togglePopover(options: ContextPopoverOptions): ContextPopover | null {
+  #togglePopover(options: ContextPopoverOptions, files?: ChatFiles): ContextPopover | null {
     const anchor = options.anchor();
     if (!anchor) return null;
-    const same = this.#popover?.isOpen && this.#popover.anchor === anchor;
+    const same = this.#popover?.panel.anchor === anchor;
     this.closePopover(same);
     if (same) return null;
-    this.#popover = new ContextPopover(anchor, { aboveComposer: this.#placement.kind === 'sidebar', ...options });
-    return this.#popover;
+    const panel = new ContextPopover(anchor, { aboveComposer: this.#placement.kind === 'sidebar', ...options }, () => {
+      this.#popover = null;
+    });
+    this.#popover = { panel, files };
+    return panel;
   }
 
   /** Returns whether one was open. */
   closePopover(restoreFocus = false): boolean {
-    const wasOpen = this.#popover?.isOpen ?? false;
-    this.#popover?.close(restoreFocus);
-    this.#popover = null;
-    return wasOpen;
+    if (!this.#popover) return false;
+    this.#popover.panel.close(restoreFocus);
+    return true;
   }
 
   destroy(): void {
     this.closePopover();
-    this.mountWelcome(null);
     this.deps.rowEl.remove();
   }
 
@@ -195,22 +204,15 @@ export class ChatContextPresenter {
     return t(this.#isQuick ? 'chat.context.quickChat' : 'chat.context.newChat');
   }
 
-  #refreshWelcome(): void {
-    if (!this.#welcome) return;
-    this.#welcome.hidden = this.#placement.kind !== 'zen' || !this.deps.linkedContent.isEditable;
-    if (this.#welcome.hidden) return;
-    if (this.#row.filesEl.parentElement !== this.#welcome) this.#welcome.appendChild(this.#row.filesEl);
-    this.#row.renderFiles(this.#filesControl());
-  }
-
   #filesControl(): ChatFilesControl | null {
-    const { kind, files } = this.readFiles();
-    if (kind === 'artifacts') {
+    if (this.deps.conversation.context.chatRole) {
+      const folder = this.#taskFolderPath;
+      if (!folder || !hasChatArtifacts(this.deps.plugin.app, folder)) return null;
       const label = t('chat.context.artifacts');
-      return files.length > 0 ? { icon: 'files', label, name: label, opens: 'menu' } : null;
+      return { icon: 'files', label, name: label, opens: 'menu' };
     }
     const { isEditable } = this.deps.linkedContent;
-    const linked = files.at(0);
+    const linked = this.readFiles().files.at(0);
     if (this.#placement.kind === 'sidebar' && isEditable) {
       return {
         icon: 'link',
@@ -222,7 +224,7 @@ export class ChatContextPresenter {
     }
     if (!linked) {
       const name = t('chat.context.link');
-      return isEditable ? { icon: 'file-plus', name, label: this.#placement.kind === 'zen' ? name : undefined, opens: 'dialog' } : null;
+      return isEditable ? { icon: 'file-plus', name, opens: 'dialog' } : null;
     }
     return {
       icon: linked.icon, label: chatFileText(linked), name: linkedFileName(linked), missing: linked.missing,
@@ -240,7 +242,7 @@ export class ChatContextPresenter {
   #toggleArtifacts(files: ChatFiles): void {
     const popover = this.#togglePopover({
       aboveComposer: true, role: 'menu', label: t('chat.context.artifacts'), cls: 'claudian-chat-files-menu', anchor: () => this.#row.filesEl,
-    });
+    }, files);
     if (!popover) return;
     const items = renderChatFileRows(popover.el, files, {
       role: 'menuitem',

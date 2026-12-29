@@ -278,13 +278,11 @@ export function buildTabRuntimeControllers(
       },
       selections: composerSelections, builtInCommands: builtInCommandController,
       suggestions: ui.promptSuggestion,
-      vaultIndex: ui.fileContextManager,
       side: { component, composerEl: dom.inputComposerEl, inputWrapperEl: dom.inputWrapper, getInputEl: () => dom.inputEl, fullHeight },
       getInputEl: () => dom.inputEl,
       getWelcomeEl: () => dom.welcomeEl,
       setWelcomeEl: element => {
         dom.welcomeEl = element;
-        ui.chatContext.mountWelcome(element?.querySelector<HTMLElement>('.claudian-welcome-project') ?? null);
       },
       getPromptParentEl: () => dom.inputContainerEl.parentElement,
       getSuppressedEl: () => dom.inputContainerEl,

@@ -12,7 +12,7 @@ export async function openVaultContent(app: App, path: string): Promise<void> {
     else new Notice(t('chat.linkedContent.missingNotice', { path }));
   } catch (error) {
     new Notice(
-      t('chat.linkedContent.openFailed', { error: error instanceof Error ? error.message : String(error) }),
+      t('chat.linkedContent.openFailed', { path, error: error instanceof Error ? error.message : String(error) }),
     );
   }
 }

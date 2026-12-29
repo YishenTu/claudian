@@ -42,18 +42,15 @@ it('renders and replaces translated picker greetings while preserving caller dat
   expect(welcome.querySelectorAll('.claudian-welcome-brand')).toHaveLength(1);
   expect(welcome.querySelector('.claudian-welcome-brand')?.textContent).toBe('Claudian');
   expect(welcome.querySelectorAll('.claudian-welcome-greeting')).toHaveLength(1);
-  expect(welcome.querySelectorAll('.claudian-welcome-project')).toHaveLength(1);
 
   renderWelcomeContent(welcome, pickWelcomeGreeting('Archive', monday, 3.5 / 11));
   expect(within(welcome).getByText(coffee)).toBeDefined();
   expect(welcome.querySelectorAll('.claudian-welcome-brand')).toHaveLength(1);
-  expect(welcome.querySelectorAll('.claudian-welcome-project')).toHaveLength(1);
 
   for (const greeting of ['Good morning', 'Welcome back', 'Archive?!']) {
     renderWelcomeContent(welcome, greeting);
     expect(welcome.querySelector('.claudian-welcome-greeting')?.textContent).toBe(greeting);
     expect(welcome.querySelectorAll('.claudian-welcome-brand')).toHaveLength(1);
-    expect(welcome.querySelectorAll('.claudian-welcome-project')).toHaveLength(1);
   }
   expect((await axe(welcome, { runOnly: ['aria-valid-attr', 'aria-valid-attr-value'] })).violations).toEqual([]);
 });

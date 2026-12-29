@@ -31,6 +31,16 @@ function openPicker() {
   };
 }
 
+it('announces an empty vault without exposing an empty list of choices', async () => {
+  createChatContextHarness({});
+  const view = within(document.body);
+  fireEvent.click(view.getByRole('button', { name: 'Link content' }));
+  const dialog = view.getByRole('dialog', { name: 'Link content' });
+  expect(await axe(dialog, AXE_RULES)).toHaveNoViolations();
+  expect(within(dialog).getByRole('status').textContent).toBe('No matching files or folders');
+  expect(within(dialog).queryByRole('listbox')).toBeNull();
+});
+
 it('lists every choice at once, filters and moves by keyboard, and returns focus after choosing', async () => {
   const { h, view, link, search, choice, dialog, activeChoice } = openPicker();
   expect(document.activeElement).toBe(search);
@@ -48,11 +58,16 @@ it('lists every choice at once, filters and moves by keyboard, and returns focus
   expect(activeChoice()).toBe(choice('Plans'));
   fireEvent.input(search, { target: { value: 'No matching content' } });
   expect(view.queryAllByRole('option')).toEqual([]);
+  expect(await axe(dialog()!, AXE_RULES)).toHaveNoViolations();
+  expect(view.getByRole('status').textContent).toBe('No matching files or folders');
+  expect(search.getAttribute('aria-expanded')).toBe('false');
   expect(activeChoice()).toBeNull();
   fireEvent.keyDown(search, { key: 'Enter' });
   expect(dialog()).not.toBeNull();
 
   fireEvent.input(search, { target: { value: 'proj' } });
+  expect(search.getAttribute('aria-expanded')).toBe('true');
+  expect(view.queryByRole('status')).toBeNull();
   expect(view.getAllByRole('option')).toEqual([choice('Projects')]);
   fireEvent.keyDown(search, { key: 'Enter' });
   expect(h.linkedContent.getSnapshot()).toEqual({ mode: 'explicit-draft', path: 'Projects' });

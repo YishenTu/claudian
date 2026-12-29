@@ -166,7 +166,12 @@ export class SessionSidebar {
 
   render(): void {
     const surfaceEl = this.view?.surfaceEl;
-    if (!surfaceEl || !this.list.dirty || !this.deps.isShown()) return;
+    if (!surfaceEl || !this.deps.isShown()) return;
+    // A peek can reopen after only the active note or the vault's link index changed.
+    if (!this.list.dirty) {
+      this.refreshFiles();
+      return;
+    }
     // The list waits for the query a composition commits.
     if (this.#search?.composition.phase === 'composing') return;
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.render())) return;
@@ -198,7 +203,6 @@ export class SessionSidebar {
    * have moved on, which renders the list whole.
    */
   refresh(): void {
-    this.refreshFiles();
     const listEl = this.column?.listEl;
     if (!this.view?.surfaceEl || !this.deps.isShown()) {
       // A hidden column renders when it shows again.
@@ -211,6 +215,7 @@ export class SessionSidebar {
       return;
     }
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.refresh())) return;
+    this.column?.files.follow(this.deps.getActiveTab()?.chatContext ?? null);
     // Session status does not show among scheduled prompts.
     if (this.deps.shared.getView() === 'scheduled' || this.deps.shared.browser.refreshStatus(listEl)) return;
     this.list.invalidate();
@@ -221,6 +226,7 @@ export class SessionSidebar {
   leave(): void {
     this.footerMenus.destroy();
     this.closeSearch();
+    this.column?.files.clear();
     this.list.cancel();
   }
 

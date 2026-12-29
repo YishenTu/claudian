@@ -25,12 +25,11 @@ describe('chat context styles', () => {
         <span class="claudian-quick-chat-mark" hidden></span>
         <button class="claudian-chat-files" hidden><span class="claudian-chat-files-label"></span></button>
       </div>
-      <div class="claudian-welcome-project" hidden><button></button></div>
       <div class="claudian-session-new-row"><button class="claudian-session-quick-chat" hidden></button></div>
       <div class="claudian-chat-files-section" hidden></div>
     `;
     const hidden = [
-      '.claudian-quick-chat-mark', '.claudian-chat-files', '.claudian-welcome-project', '.claudian-session-quick-chat',
+      '.claudian-quick-chat-mark', '.claudian-chat-files', '.claudian-session-quick-chat',
       '.claudian-chat-files-section',
     ];
     expect(hidden.map(display)).toEqual(hidden.map(() => 'none'));

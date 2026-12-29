@@ -89,8 +89,7 @@ describe('Composer input styles', () => {
     const rules = Array.from(document.head.querySelector('style')!.sheet!.cssRules)
       .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
     for (const control of [
-      // The project and files under the input box share this rule with the welcome area's project.
-      'claudian-welcome-project',
+      'claudian-chat-context',
       'claudian-queue-indicator-action',
       'claudian-queue-indicator-icon-action',
     ]) {

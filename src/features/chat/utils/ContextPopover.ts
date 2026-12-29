@@ -17,9 +17,13 @@ export interface ContextPopoverOptions {
 export class ContextPopover {
   readonly el: HTMLElement;
   readonly #view: Window;
-  #open = true;
+  #stopFollowing: (() => void) | null;
 
-  constructor(anchorEl: HTMLElement, private readonly options: ContextPopoverOptions) {
+  constructor(
+    anchorEl: HTMLElement,
+    private readonly options: ContextPopoverOptions,
+    private readonly onClose: () => void,
+  ) {
     const doc = anchorEl.ownerDocument;
     this.#view = doc.defaultView ?? window;
     this.el = doc.body.createDiv({
@@ -32,10 +36,7 @@ export class ContextPopover {
     // Window capture runs ahead of Obsidian's keymap, whose view scope cancels a running turn on Escape.
     this.#view.addEventListener('keydown', this.#onKeydown, true);
     this.#view.addEventListener('resize', this.#onResize);
-  }
-
-  get isOpen(): boolean {
-    return this.#open;
+    this.#stopFollowing = anchorEl.onWindowMigrated(() => this.close(false));
   }
 
   get anchor(): HTMLElement | null {
@@ -86,8 +87,9 @@ export class ContextPopover {
   }
 
   close(restoreFocus: boolean): void {
-    if (!this.#open) return;
-    this.#open = false;
+    if (!this.#stopFollowing) return;
+    this.#stopFollowing();
+    this.#stopFollowing = null;
     this.el.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     this.el.ownerDocument.removeEventListener('focusin', this.#onOutside, true);
     this.#view.removeEventListener('keydown', this.#onKeydown, true);
@@ -95,6 +97,7 @@ export class ContextPopover {
     const anchorEl = this.anchor;
     anchorEl?.setAttribute('aria-expanded', 'false');
     this.el.remove();
+    this.onClose();
     if (restoreFocus) anchorEl?.focus({ preventScroll: true });
   }
 

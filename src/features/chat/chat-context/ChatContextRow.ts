@@ -3,7 +3,7 @@ import { setIcon } from 'obsidian';
 import { ChatProjectButton, type ChatProjectButtonDeps } from '@/features/chat/projects/ChatProjectButton';
 import { t } from '@/i18n/i18n';
 
-/** The files button in the context row or Zen welcome area. */
+/** The files button in the context row. */
 export interface ChatFilesControl {
   readonly icon: string;
   /** Omitted while there is only an offer to link something. */
@@ -24,7 +24,7 @@ export interface ChatContextRowState {
  * Its elements persist across refreshes, so keyboard focus and open menus stay where they are.
  */
 export class ChatContextRow {
-  readonly project: ChatProjectButton;
+  readonly #project: ChatProjectButton;
   readonly filesEl: HTMLButtonElement;
   readonly #markEl: HTMLElement;
   readonly #titleEl: HTMLElement;
@@ -34,7 +34,7 @@ export class ChatContextRow {
   constructor(private readonly rowEl: HTMLElement, project: ChatProjectButtonDeps, onFiles: () => void) {
     rowEl.setAttribute('role', 'group');
     rowEl.setAttribute('aria-label', t('chat.context.label'));
-    this.project = new ChatProjectButton(rowEl, project);
+    this.#project = new ChatProjectButton(rowEl, project);
     rowEl.createSpan({ cls: 'claudian-chat-context-separator', text: '/', attr: { 'aria-hidden': 'true' } });
     this.#markEl = rowEl.createSpan({
       cls: 'claudian-quick-chat-mark', attr: { role: 'img', 'aria-label': t('chat.context.quickChat') },
@@ -52,22 +52,20 @@ export class ChatContextRow {
     this.rowEl.toggleClass('claudian-chat-context--header', placement === 'header');
     this.rowEl.toggleClass('claudian-chat-context--footer', placement === 'footer');
     this.#titleEl.hidden = placement !== 'header';
-    // Zen can lend the files button to the greeting. Return it before positioning the feather.
-    if (this.filesEl.parentElement !== this.rowEl) this.rowEl.appendChild(this.filesEl);
     if (placement === 'header') this.rowEl.insertBefore(this.#markEl, this.#titleEl);
     else this.rowEl.appendChild(this.#markEl);
     this.fit();
   }
 
   render({ title, isQuick, files }: ChatContextRowState): void {
-    this.project.refresh();
+    this.#project.refresh();
     this.#markEl.hidden = !isQuick;
     this.#titleEl.setText(title);
-    this.renderFiles(files);
+    this.#renderFiles(files);
     this.fit();
   }
 
-  renderFiles(files: ChatFilesControl | null): void {
+  #renderFiles(files: ChatFilesControl | null): void {
     this.filesEl.hidden = files === null;
     if (files) {
       this.#filesIconEl.empty();

@@ -7,6 +7,19 @@ export interface ChatArtifacts {
   readonly backlinks: readonly string[];
 }
 
+function* taskFiles(folder: TFolder): Generator<string> {
+  for (const entry of folder.children) {
+    if (entry instanceof TFolder) yield* taskFiles(entry);
+    else if (entry instanceof TFile) yield entry.path;
+  }
+}
+
+/** Backlinks and external references both require a file in the task folder first. */
+export function hasChatArtifacts({ vault }: Pick<App, 'vault'>, folderPath: string): boolean {
+  const folder = vault.getAbstractFileByPath(folderPath);
+  return folder instanceof TFolder && !taskFiles(folder).next().done;
+}
+
 /** Read the current vault tree and link index. No transcript access or per-file registry is needed. */
 export function readChatArtifacts(
   { vault, metadataCache }: Pick<App, 'vault' | 'metadataCache'>,
@@ -15,14 +28,8 @@ export function readChatArtifacts(
   const folder = vault.getAbstractFileByPath(folderPath);
   if (!(folder instanceof TFolder)) return null;
 
-  const folderFiles = new Set<string>();
-  const collect = (directory: TFolder): void => {
-    for (const entry of directory.children) {
-      if (entry instanceof TFolder) collect(entry);
-      else if (entry instanceof TFile) folderFiles.add(entry.path);
-    }
-  };
-  collect(folder);
+  const folderFiles = new Set(taskFiles(folder));
+  if (!folderFiles.size) return { folderPath, files: [], backlinks: [] };
 
   // Only Task.md curates outside files. A reference never expands the set of backlink targets.
   const task = `${folder.path}/Task.md`;
