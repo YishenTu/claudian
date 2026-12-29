@@ -596,7 +596,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   refreshChatContext(): void {
     this.updateNewChatChoice();
-    this.getActiveTab()?.composer.refreshNoteShortcut();
+    this.handleLinkedContentMetadataChanged(null);
     this.presentation.updateContext();
     this.sessions.refreshFiles();
   }

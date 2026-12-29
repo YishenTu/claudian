@@ -303,20 +303,30 @@ describe('LinkedContentController', () => {
     });
   });
 
-  it('still links the next note when the deleted candidate had been excluded', () => {
-    const hidden = createFile('Private.md');
-    const next = createFile('Public.md');
-    const h = createHarness([hidden, next]);
-    (h.app.metadataCache.getFileCache as Mock).mockImplementation(file =>
-      file === hidden ? { tags: [{ tag: '#private' }] } : { tags: [] });
-    const controller = new LinkedContentController({ app: h.app as never, getExcludedTags: () => ['private'] });
-    controller.handleActiveFileChanged(hidden, true);
-    expect(controller.getSnapshot()).toEqual({ mode: 'auto-draft', path: null });
-    h.entries.delete(hidden.path);
-    controller.handleDeleted(hidden.path);
-    controller.handleActiveFileChanged(next, true);
-    expect(controller.getSnapshot()).toEqual({ mode: 'auto-draft', path: next.path });
-  });
+  it.each([
+    { tags: ['private'], excluded: ['private'], expected: { mode: 'auto-draft', path: 'Next.md' } },
+    { tags: [], excluded: ['private'], expected: { mode: 'explicit-draft', path: null } },
+    { tags: [], excluded: [], expected: { mode: 'explicit-draft', path: null } },
+  ].flatMap(item => [false, true].map(rollback => ({ ...item, rollback }))))(
+    'preserves the automatic link decision after deletion with $tags and exclusions $excluded (rollback $rollback)',
+    ({ tags, excluded, rollback, expected }) => {
+      const current = createFile('Current.md');
+      const next = createFile('Next.md');
+      const h = createHarness([current, next]);
+      (h.app.metadataCache.getFileCache as Mock).mockImplementation(file => ({
+        frontmatter: { tags: file === current ? tags : [] },
+      }));
+      const controller = new LinkedContentController({ app: h.app as never, getExcludedTags: () => excluded });
+      controller.handleActiveFileChanged(current, true);
+      expect(controller.getSnapshot().path).toBe(tags.length ? null : current.path);
+      const token = rollback ? controller.beginSubmission() : null;
+      h.entries.delete(current.path);
+      controller.handleDeleted(current.path);
+      if (token) controller.rollbackSubmission(token);
+      controller.handleActiveFileChanged(next, true);
+      expect(controller.getSnapshot()).toEqual(expected);
+    },
+  );
 
   it('turns a directly deleted draft target into sticky explicit None', () => {
     const harness = createHarness([createFolder('Projects')]);

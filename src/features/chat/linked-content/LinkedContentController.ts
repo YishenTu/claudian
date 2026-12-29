@@ -40,10 +40,10 @@ export interface LinkedContentControllerOptions {
   readonly getExcludedTags: () => readonly string[];
 }
 
-interface DraftCheckpoint {
-  readonly mode: 'auto-draft' | 'explicit-draft';
-  readonly path: string | null;
-}
+/** A withheld candidate can become eligible. Its deletion must not clear a link the user never had. */
+type DraftCheckpoint =
+  | { readonly mode: 'auto-draft' | 'explicit-draft'; readonly path: string | null }
+  | { readonly mode: 'withheld'; readonly path: string };
 
 interface ActiveSubmission {
   readonly token: LinkedContentSubmissionToken;
@@ -93,19 +93,13 @@ export class LinkedContentController {
   }
 
   private get mode(): LinkedContentMode {
-    return this.state.mode;
+    return this.state.mode === 'withheld' ? 'auto-draft' : this.state.mode;
   }
 
   private get path(): string | null {
-    if (!this.#isSupported) return null;
     const { state } = this;
-    if (state.mode === 'submitting') return state.submission.token.path ?? null;
-    if (state.mode !== 'auto-draft' || state.path === null) return state.path;
-    // A background draft keeps its own note. Tags can change while it has no presentation.
-    const excluded = this.options.getExcludedTags();
-    if (!excluded.length) return state.path;
-    const file = this.app.vault.getAbstractFileByPath(state.path);
-    return file instanceof TFile && isEligibleNote(this.app, file, excluded) ? state.path : null;
+    if (!this.#isSupported || state.mode === 'withheld') return null;
+    return state.mode === 'submitting' ? state.submission.token.path ?? null : state.path;
   }
 
   getSnapshot(): LinkedContentSnapshot {
@@ -120,9 +114,10 @@ export class LinkedContentController {
     return this.#isSupported && (this.mode === 'auto-draft' || this.mode === 'explicit-draft');
   }
 
-  resetAutoDraft(): void {
+  resetAutoDraft(file: TFile | null = this.app.workspace.getActiveFile()): void {
     this.#assertLive();
-    this.#followNote(this.app.workspace.getActiveFile());
+    this.state = this.#automaticLink(file);
+    this.publish();
   }
 
   /** New returning to a draft drops any explicit choice and links the active Note again. */
@@ -144,24 +139,36 @@ export class LinkedContentController {
     this.publish();
   }
 
-  #followNote(file: TFile | null): void {
-    // Capture only the Markdown candidate. The current exclusions apply when reading or submitting it.
-    const path = isEligibleNote(this.app, file, []) ? normalizeLinkedContentPath(file.path) : null;
-    this.state = { mode: 'auto-draft', path };
-    this.publish();
+  #automaticLink(file: TFile | null): DraftCheckpoint {
+    const path = normalizeLinkedContentPath(file?.path);
+    if (path && !isEligibleNote(this.app, file, this.options.getExcludedTags())) return { mode: 'withheld', path };
+    return { mode: 'auto-draft', path };
   }
 
   get #autoDraft(): DraftCheckpoint | null {
-    return !this.destroyed && this.state.mode === 'auto-draft' && this.#isSupported ? this.state : null;
+    const { state } = this;
+    return !this.destroyed && this.#isSupported && (state.mode === 'auto-draft' || state.mode === 'withheld') ? state : null;
   }
 
   handleActiveFileChanged(file: TFile | null, isActiveOwner: boolean): void {
-    if (isActiveOwner && this.#autoDraft) this.#followNote(file);
+    if (isActiveOwner && this.#autoDraft) this.resetAutoDraft(file);
+  }
+
+  /** Recheck the draft's own candidate, even when another note is now active. */
+  #recheckLink(file: TFile | null = null): boolean {
+    const draft = this.#autoDraft;
+    if (!draft?.path || (file && file.path !== draft.path)) return false;
+    const note = file ?? this.app.vault.getAbstractFileByPath(draft.path);
+    // The deletion event uses the last eligibility decision, including during a submission rollback.
+    if (!(note instanceof TFile)) return false;
+    const next = this.#automaticLink(note);
+    if (next.mode === draft.mode) return false;
+    this.state = next;
+    return true;
   }
 
   handleActiveFileMetadataChanged(file: TFile | null): void {
-    const path = this.#autoDraft?.path;
-    if (path && (!file || file.path === path) && this.options.getExcludedTags().length) this.publish();
+    if (this.#recheckLink(file)) this.publish();
   }
 
   lock(path: string | undefined): void {
@@ -172,7 +179,8 @@ export class LinkedContentController {
 
   beginSubmission(): LinkedContentSubmissionToken {
     this.#assertLive();
-    if (this.state.mode !== 'auto-draft' && this.state.mode !== 'explicit-draft') {
+    this.#recheckLink();
+    if (this.state.mode === 'locked' || this.state.mode === 'submitting') {
       throw new Error('Linked content submission requires an editable draft');
     }
     const checkpoint = this.state;
@@ -196,6 +204,7 @@ export class LinkedContentController {
     const submission = this.#requireSubmission(token);
     this.state = submission.checkpoint;
     for (const event of submission.queuedEvents) this.#applyPathEvent(event);
+    this.#recheckLink();
     this.publish();
   }
 
@@ -234,6 +243,7 @@ export class LinkedContentController {
   attachPresentation(onChanged: () => void): void {
     this.#assertLive();
     this.onChanged = onChanged;
+    this.#recheckLink();
     onChanged();
   }
 
@@ -275,8 +285,7 @@ export class LinkedContentController {
     }
     if (!isSameOrDescendant(path, event.path, event.includeDescendants)) return false;
     if (mode === 'locked') return true;
-    // Deleting a candidate that never linked must not opt an automatic draft out of following notes.
-    this.state = { mode: mode === 'auto-draft' && this.path === null ? 'auto-draft' : 'explicit-draft', path: null };
+    this.state = { mode: mode === 'withheld' ? 'auto-draft' : 'explicit-draft', path: null };
     return true;
   }
 

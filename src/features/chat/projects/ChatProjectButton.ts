@@ -52,7 +52,8 @@ export class ChatProjectButton {
   async #toggleMenu(): Promise<void> {
     const { projects, conversation } = this.deps;
     if (conversation.context.phase === 'pending') {
-      if (!await conversation.retryPendingContext() || !this.el.isConnected) return;
+      this.el.focus({ preventScroll: true });
+      if (!await conversation.retryPendingContext() || this.el.ownerDocument.activeElement !== this.el) return;
     }
     const popover = this.deps.togglePopover({
       role: 'menu', label: t('chat.projects.header'), cls: 'claudian-chat-project-picker', anchor: () => this.el,
