@@ -784,7 +784,7 @@ describe('ClaudianPlugin', () => {
       const files = fixture.installVaultFiles({ '.claudian/claudian-settings.json': JSON.stringify(settings) });
       vi.spyOn(SessionStorage.prototype, 'scan').mockImplementation(async (options) => {
         options?.onBatch?.(deviceMetadataRecords(...seeded));
-        return { records: deviceMetadataRecords(...seeded), complete: true, invalidMetadataCount: 0 };
+        return { records: deviceMetadataRecords(...seeded), complete: true, invalidMetadataIds: [] };
       });
       mockMetadataSources(...seeded);
       await fixture.plugin.onload();

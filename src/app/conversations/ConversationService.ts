@@ -232,7 +232,7 @@ export class ConversationService {
   }
 
   async loadChatParticipants(callerId: string): Promise<ChatParticipants> {
-    const complete = await this.ensureAllConversationMetadataLoaded().then(() => true, () => false);
+    const complete = await this.deps.sessionMetadata.ensureAllLoaded('participants').then(() => true, () => false);
     return { complete, participants: this.deps.repository.listChatParticipants(callerId) };
   }
 

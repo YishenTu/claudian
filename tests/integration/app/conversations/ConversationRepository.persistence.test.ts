@@ -45,10 +45,10 @@ function createRepository(settings: Record<string, unknown> = {}, onTaskFolderCo
   });
 }
 
-function createLoader(conversations: ConversationRepository): SessionMetadataLoader {
+function createLoader(conversations: ConversationRepository, onConversationListChanged = (): void => undefined): SessionMetadataLoader {
   return new SessionMetadataLoader({
     sessions: store.metadataReader, conversations,
-    isUnloading: () => false, whenLayoutReady: () => undefined, onConversationListChanged: () => undefined,
+    isUnloading: () => false, whenLayoutReady: () => undefined, onConversationListChanged,
   });
 }
 
@@ -702,6 +702,38 @@ test.each([
     }
   },
 );
+
+test.each([
+  { outcome: 'restored', target: 'worker', expected: 'Event' },
+  { outcome: 'restored', target: 'owner', expected: 'Event' },
+  { outcome: 'removed', target: 'worker', expected: 'ordinary' },
+  { outcome: 'removed', target: 'scan', expected: 'ordinary' },
+])('publishes a pending worker’s effective context when its owner is $outcome on retry ($target)', async ({ outcome, target, expected }) => {
+  const owner = await repository.create({ chatRole: 'orchestrator' });
+  await repository.updateChatContext(owner.id, { taskFolderPath: 'Event' });
+  const worker = await repository.create({ chatRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id } });
+  const path = `${devicePath}/${owner.id}.meta.json`;
+  const original = await vault.read(path);
+  await vault.write(path, '{"id":');
+  const reopened = createRepository();
+  const published: string[] = [];
+  const loader = createLoader(reopened, () => {
+    const membership = reopened.getSummary(worker.id)?.chatMembership;
+    published.push(membership?.taskFolderPath ?? membership?.phase ?? 'ordinary');
+  });
+  try {
+    await expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded');
+    expect(published).toEqual(['pending']);
+    if (outcome === 'restored') await vault.write(path, original);
+    else await store.deleteCurrentMetadata(owner.id);
+    if (target === 'scan') await loader.ensureAllLoaded();
+    else await loader.ensureLoaded([target === 'owner' ? owner.id : worker.id]);
+    await loader.ensureLoaded([worker.id]);
+    expect(published).toEqual(['pending', expected]);
+  } finally {
+    await loader.dispose();
+  }
+});
 
 test('a failed owner normalization leaves the worker pending without blocking unrelated restores', async () => {
   const selectedModel = 'claude-sonnet-4-5';

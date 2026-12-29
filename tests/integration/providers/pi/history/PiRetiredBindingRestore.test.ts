@@ -65,7 +65,7 @@ function fixture(conversations: Conversation[]) {
       metadataReader: {
         revalidate: vi.fn().mockResolvedValue([]),
         load: vi.fn().mockResolvedValue(null),
-        scan: vi.fn().mockResolvedValue({ records: [], complete: true, invalidMetadataCount: 0 }),
+        scan: vi.fn().mockResolvedValue({ records: [], complete: true, invalidMetadataIds: [] }),
       },
       saveMetadata,
       deleteCurrentMetadata: vi.fn().mockResolvedValue(undefined),
