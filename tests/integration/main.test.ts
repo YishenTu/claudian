@@ -620,7 +620,7 @@ describe('ClaudianPlugin', () => {
       type EmptyMetadataScan = {
         records: [];
         complete: true;
-        invalidMetadataCount: 0;
+        invalidMetadataIds: [];
       };
       let finishHistoryScan!: (value: EmptyMetadataScan) => void;
       const historyScan = new Promise<EmptyMetadataScan>((resolve) => {
@@ -644,7 +644,7 @@ describe('ClaudianPlugin', () => {
 
       // Keep the scan blocked until onload resolves. Awaiting it during startup would deadlock.
       try { await fixture.plugin.onload(); }
-      finally { finishHistoryScan({ records: [], complete: true, invalidMetadataCount: 0 }); }
+      finally { finishHistoryScan({ records: [], complete: true, invalidMetadataIds: [] }); }
       const cachedConversation = fixture.host.getConversationMetadata(restoredMetadata.id);
       const didLoadRestoredMetadata = loadSourceSpy.mock.calls.some(
         ([id]) => id === restoredMetadata.id,
@@ -693,7 +693,7 @@ describe('ClaudianPlugin', () => {
         .mockResolvedValue({
           records: deviceMetadataRecords(backgroundMetadata),
           complete: true,
-          invalidMetadataCount: 0,
+          invalidMetadataIds: [],
         });
       const loadSourceSpy = mockMetadataSources(backgroundMetadata);
 
@@ -717,7 +717,7 @@ describe('ClaudianPlugin', () => {
         layoutCallbacks.push(callback);
       });
       const scanSpy = vi.spyOn(SessionStorage.prototype, 'scan')
-        .mockResolvedValue({ records: [], complete: true, invalidMetadataCount: 0 });
+        .mockResolvedValue({ records: [], complete: true, invalidMetadataIds: [] });
 
       await fixture.plugin.onload();
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -748,7 +748,7 @@ describe('ClaudianPlugin', () => {
           return {
             records: deviceMetadataRecords(deferredMetadata),
             complete: true,
-            invalidMetadataCount: 0,
+            invalidMetadataIds: [],
           };
         });
       const loadSourceSpy = mockMetadataSources(deferredMetadata);
@@ -786,7 +786,7 @@ describe('ClaudianPlugin', () => {
         entered.resolve();
         await release.promise;
         options?.onBatch?.(records.slice(1));
-        return { records, complete: true, invalidMetadataCount: 0 };
+        return { records, complete: true, invalidMetadataIds: [] };
       });
       mockMetadataSources(...rows);
       await fixture.plugin.onload();
@@ -815,7 +815,7 @@ describe('ClaudianPlugin', () => {
       const row = { id: 'known', providerId: 'claude' as const, title: 'Known', createdAt: now, lastActivityAt: now, sessionId: null };
       mockMetadataSources(row);
       vi.spyOn(SessionStorage.prototype, 'scan').mockResolvedValue({
-        records: deviceMetadataRecords(row), complete: true, invalidMetadataCount: 0,
+        records: deviceMetadataRecords(row), complete: true, invalidMetadataIds: [],
       });
       await fixture.plugin.onload();
       const compacting = deferred<void>();
@@ -854,7 +854,7 @@ describe('ClaudianPlugin', () => {
       mockMetadataSources(...rows);
       vi.spyOn(SessionStorage.prototype, 'scan')
         .mockRejectedValueOnce(new Error('Listing failed'))
-        .mockResolvedValueOnce({ records: deviceMetadataRecords(...rows), complete: true, invalidMetadataCount: 0 });
+        .mockResolvedValueOnce({ records: deviceMetadataRecords(...rows), complete: true, invalidMetadataIds: [] });
       await fixture.plugin.onload();
       await fixture.host.ensureConversationMetadataLoaded(['known']);
       await allowPluginAPI();
@@ -873,8 +873,8 @@ describe('ClaudianPlugin', () => {
       } as const;
       mockMetadataSources(owner, worker);
       vi.spyOn(SessionStorage.prototype, 'scan')
-        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner), complete: false, invalidMetadataCount: 0 })
-        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner, worker), complete: true, invalidMetadataCount: 0 });
+        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner), complete: false, invalidMetadataIds: [] })
+        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner, worker), complete: true, invalidMetadataIds: [] });
       await fixture.plugin.onload();
       const binding = fixture.host.bindSessionTools(owner.id);
       onTestFinished(() => binding.dispose());
@@ -888,13 +888,43 @@ describe('ClaudianPlugin', () => {
       });
     });
 
+    it.each(['repaired', 'removed'])('retries a malformed participant file until it is %s', async outcome => {
+      const now = testClock()().getTime();
+      const common = { providerId: 'claude', selectedModel: 'sonnet', createdAt: now, lastActivityAt: now, sessionId: null };
+      const owner = { ...common, id: 'owner', title: 'Plan', collaborationRole: 'orchestrator' };
+      const worker = {
+        ...common, id: 'worker', title: 'Research', collaborationRole: 'worker', orchestratorId: owner.id,
+        origin: { kind: 'session-tool', conversationId: owner.id },
+      };
+      const dir = getDeviceSessionsPath(getHostnameKey());
+      const ownerPath = `${dir}/owner.meta.json`;
+      const workerPath = `${dir}/worker.meta.json`;
+      const files = fixture.installVaultFiles({ [dir]: '', [ownerPath]: JSON.stringify(owner), [workerPath]: '{"id":' });
+      fixture.app.vault.adapter.list.mockImplementation(async (path: string) => ({
+        files: path === dir ? [ownerPath, workerPath] : [], folders: [],
+      }));
+      await fixture.plugin.onload();
+      const binding = fixture.host.bindSessionTools(owner.id);
+      onTestFinished(() => binding.dispose());
+      const participants = () => binding.port.context({ action: 'participants' }, new AbortController().signal);
+      const self = expect.objectContaining({ sessionId: owner.id, self: true });
+      await expect(participants()).resolves.toEqual({ participants: [self], incomplete: true });
+      // Valid records remain available to ordinary consumers while the file is incomplete.
+      await fixture.plugin['sessionMetadata'].ensureAllLoaded();
+      expect(fixture.host.getConversationSummary(owner.id)?.title).toBe('Plan');
+      if (outcome === 'repaired') files.set(workerPath, JSON.stringify(worker));
+      else files.delete(workerPath);
+      const repaired = expect.arrayContaining([self, expect.objectContaining({ sessionId: worker.id })]);
+      await expect(participants()).resolves.toEqual({ participants: outcome === 'repaired' ? repaired : [self] });
+    });
+
     it('recovers missing model metadata after the background session scan', async () => {
       await fixture.plugin.onload();
       const scanSpy = vi.spyOn(SessionStorage.prototype, 'scan')
         .mockResolvedValue({
           records: [],
           complete: true,
-          invalidMetadataCount: 0,
+          invalidMetadataIds: [],
         });
       const repository = fixture.repository;
       const recoverySpy = vi.spyOn(repository, 'recoverMissingSelectedModels')
@@ -923,7 +953,7 @@ describe('ClaudianPlugin', () => {
         .mockResolvedValue({
           records: deviceMetadataRecords(metadata),
           complete: true,
-          invalidMetadataCount: 0,
+          invalidMetadataIds: [],
         });
       const loadSpy = mockMetadataSources(metadata);
       const repository = fixture.repository;
@@ -1009,7 +1039,7 @@ describe('ClaudianPlugin', () => {
           return {
             records: deviceMetadataRecords(restoredMetadata, deferredMetadata),
             complete: true,
-            invalidMetadataCount: 0,
+            invalidMetadataIds: [],
           };
         });
       const loadSourceSpy = mockMetadataSources(
@@ -1053,7 +1083,7 @@ describe('ClaudianPlugin', () => {
           return {
             records: deviceMetadataRecords(tombstonedMetadata),
             complete: true,
-            invalidMetadataCount: 0,
+            invalidMetadataIds: [],
           };
         });
       const loadSpy = vi.spyOn(SessionStorage.prototype, 'load')
@@ -1086,7 +1116,7 @@ describe('ClaudianPlugin', () => {
           return {
             records: deviceMetadataRecords(tombstonedMetadata),
             complete: true,
-            invalidMetadataCount: 0,
+            invalidMetadataIds: [],
           };
         });
       const loadSpy = vi.spyOn(SessionStorage.prototype, 'load')
@@ -1815,7 +1845,7 @@ describe('ClaudianPlugin', () => {
     const scan = vi.spyOn(SessionStorage.prototype, 'scan').mockImplementation(async options => {
       const records = deviceMetadataRecords(owner);
       options?.onBatch?.(records);
-      return { records, complete: true, invalidMetadataCount: 0 };
+      return { records, complete: true, invalidMetadataIds: [] };
     });
     mockMetadataSources(owner);
     const vault = await DesktopVault.create();
