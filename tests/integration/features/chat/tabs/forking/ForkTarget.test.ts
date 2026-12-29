@@ -18,7 +18,7 @@ import { handleForkRequest } from '@/features/chat/sessions/SessionForkSource';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
 
-const VIEWER_FORKS = { forkTarget: () => 'viewer' as const };
+const VIEWER_FORKS = { showsPreviews: () => true };
 let provider: ReturnType<typeof registerChatTestProvider>;
 beforeEach(() => {
   vi.clearAllMocks();

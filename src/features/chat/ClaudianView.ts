@@ -11,7 +11,6 @@ import { SessionNavigation } from '@/features/chat/session-manager/SessionNaviga
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import type { ChatTab } from '@/features/chat/tabs/ChatTab';
-import { inheritedDraftSeed } from '@/features/chat/tabs/draftSeed';
 import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorkspaceLifecycle';
 import { TabBar } from '@/features/chat/tabs/TabBar';
 import { TabCloseUndo } from '@/features/chat/tabs/TabCloseUndo';
@@ -22,7 +21,7 @@ import {
   sendTabInputMessageFromExplicitEnterShortcut,
 } from '@/features/chat/tabs/TabInputEvents';
 import { TabManager } from '@/features/chat/tabs/TabManager';
-import type { AssembledTabRuntime, DraftSeed, TabLayoutPolicy } from '@/features/chat/tabs/types';
+import type { AssembledTabRuntime, DraftSeed } from '@/features/chat/tabs/types';
 import {
   cancelScheduledAnimationFrame,
   scheduleAnimationFrame,
@@ -84,31 +83,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       plugin,
       navigation: {
         getConversationStatus: id => this.sessionNavigation.getConversationStatus(id),
-        // Zen offers the history menu in either layout.
         openConversation: (id, options) => this.openSession(id, options),
-        openSessionConversation: async (id) => {
-          await this.tabManager?.viewerSlot.show(id);
-        },
-        startLinkedContentConversation: async (contentPath) => {
-          if (!this.tabManager) throw new Error('Chat tabs are unavailable');
-          await this.tabManager.viewerSlot.startDraft({ linkedContentPath: contentPath });
-        },
-        startProjectConversation: async (projectId) => {
-          const tabManager = this.tabManager;
-          if (!tabManager) throw new Error('Chat tabs are unavailable');
-          if (this.layout.isWide) {
-            await tabManager.viewerSlot.startDraft({ projectId });
-            return;
-          }
-          // Compact: the active tab starts a new conversation, as New does there, and its draft joins the project.
-          await tabManager.createNewConversation({ projectId });
-        },
+        startLinkedContentConversation: linkedContentPath => this.replaceConversation({ linkedContentPath }),
+        startProjectConversation: projectId => this.replaceConversation({ projectId }),
         contentExists: contentPath => this.sessionNavigation.contentExists(contentPath),
       },
       getActiveTab: () => this.getActiveTab(),
       isWide: () => this.layout.isWide,
       canCreateTab: () => this.tabManager?.canCreateTab() ?? null,
-      requestNew: () => this.requestDualNew(),
+      requestNew: () => this.requestNewConversation(),
       notifyOtherViews: () => this.notifyOtherViews(),
     });
     this.layout = new DualPaneLayout({
@@ -363,7 +346,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         },
       },
       this.mentionDataProvider,
-      this.createLayoutPolicy(() => tabManager),
+      { showsPreviews: () => this.layout.isWide },
     );
     this.tabManager = tabManager;
     this.releaseMentionCacheEvents?.();
@@ -506,33 +489,13 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   private requestNewConversation(): void {
-    void (async () => {
-      await this.tabManager?.createNewConversation();
-      this.sessions.invalidate();
-    })().catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
+    void this.replaceConversation().catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
   }
 
-  private requestDualNew(): void {
-    void this.startNewConversation()
-      .catch(() => new Notice(t('chat.tabNavigation.startConversationFailed')));
-  }
-
-  /** Wide: tab commands open sessions and start drafts in the viewer slot; compact: in the tab. */
-  private createLayoutPolicy(getTabManager: () => TabManager): TabLayoutPolicy {
-    return {
-      forkTarget: () => (this.layout.isWide ? 'viewer' : 'ask'),
-      openPicked: async (conversationId, sourceTab) => {
-        if (!this.layout.isWide) return false;
-        await getTabManager().viewerSlot.show(conversationId, { sourceTab });
-        return true;
-      },
-      startNew: async (sourceTab, seed) => {
-        if (!this.layout.isWide) return false;
-        await getTabManager().viewerSlot.startDraft({ sourceTab, ...seed });
-        return true;
-      },
-      showsPreviews: () => this.layout.isWide,
-    };
+  private async replaceConversation(seed?: DraftSeed): Promise<void> {
+    if (!this.tabManager) throw new Error('Chat tabs are unavailable');
+    await this.tabManager.createNewConversation({ kind: 'replace', seed });
+    this.sessions.invalidate();
   }
 
   /**
@@ -542,8 +505,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   async openSession(conversationId: string, options?: OpenConversationOptions): Promise<void> {
     const tabManager = this.tabManager;
     if (!tabManager) throw new Error('Chat tabs are unavailable');
-    if (this.layout.isWide) await tabManager.viewerSlot.show(conversationId);
-    else await tabManager.openConversation(conversationId, options);
+    await tabManager.openConversation(conversationId, options);
   }
 
   async openBackgroundTab(conversationId: string): Promise<void> {
@@ -558,17 +520,9 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     await this.tabManager.openDraft(options);
   }
 
-  /** New from the view (sidebar New, compact New tab) stays in the shown session's project. */
+  /** The New tab command uses the viewer slot when the layout has no tab bar. */
   async startNewConversation(): Promise<void> {
-    if (this.layout.isWide) {
-      await this.tabManager?.viewerSlot.startDraft(this.inheritedDraftSeed());
-      return;
-    }
     await this.createNewTab();
-  }
-
-  private inheritedDraftSeed(): DraftSeed {
-    return inheritedDraftSeed(this.plugin.projects, this.tabManager?.getActiveTab());
   }
 
   getCompactTabManager(): TabManager | null {
@@ -637,10 +591,9 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   async createNewTab(): Promise<AssembledTabRuntime | null> {
-    const tab = await this.tabManager?.createTab(null, undefined, { seed: this.inheritedDraftSeed() });
+    const tab = await this.tabManager?.createNewConversation({ kind: 'new-tab' });
     if (!tab) return null;
     this.updateTabBarVisibility();
-    tab.composer.focus();
     return tab;
   }
 
@@ -868,12 +821,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   /** Zen has no tab bar, so New takes the shown tab's place instead of opening one out of reach. */
   startZenConversation(): void {
-    void (async () => {
-      if (this.layout.isWide) await this.startNewConversation();
-      else await this.tabManager?.createNewConversation();
-      this.sessions.invalidate();
-      this.focusActiveInput();
-    })().catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
+    this.requestNewConversation();
   }
 
   private notifyZenPresentationChanged(): void {

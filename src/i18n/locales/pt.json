@@ -856,7 +856,6 @@
       "showWideFailed": "Não foi possível exibir a sessão no layout amplo",
       "createTabFailed": "Não foi possível criar a aba",
       "createConversationFailed": "Não foi possível criar a conversa",
-      "startConversationFailed": "Não foi possível iniciar uma nova conversa",
       "switchFailed": "Não foi possível trocar de aba",
       "closeFailed": "Não foi possível fechar a aba",
       "resize": "Ajustar a largura dos painéis de conversa",

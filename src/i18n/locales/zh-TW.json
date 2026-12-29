@@ -856,7 +856,6 @@
       "showWideFailed": "無法在寬版配置中顯示工作階段",
       "createTabFailed": "無法建立分頁",
       "createConversationFailed": "無法建立對話",
-      "startConversationFailed": "無法開始新對話",
       "switchFailed": "無法切換分頁",
       "closeFailed": "無法關閉分頁",
       "resize": "調整對話區域大小",

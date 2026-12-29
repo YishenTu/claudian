@@ -856,7 +856,6 @@
       "showWideFailed": "Impossible d’afficher la session dans la disposition large",
       "createTabFailed": "Impossible de créer l’onglet",
       "createConversationFailed": "Impossible de créer la conversation",
-      "startConversationFailed": "Impossible de démarrer une nouvelle conversation",
       "switchFailed": "Impossible de changer d’onglet",
       "closeFailed": "Impossible de fermer l’onglet",
       "resize": "Redimensionner les panneaux de conversation",

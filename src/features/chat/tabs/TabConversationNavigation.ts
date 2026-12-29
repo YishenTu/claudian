@@ -45,6 +45,34 @@ export class TabConversationNavigation {
 
   constructor(private readonly host: TabConversationNavigationHost) {}
 
+  /**
+   * Capture focus before a navigation can unmount its source. Explicit New requests focus,
+   * commands carry it from the composer, and resizing also preserves the same session's selection.
+   * A later user focus change wins, even if the destination is still loading.
+   */
+  captureComposerFocus(
+    intent: 'request' | 'preserve' | 'resize',
+    source = this.#getActiveTab(),
+  ): ((target: AssembledTabRuntime | null) => void) | undefined {
+    if (intent !== 'request' && !source?.composer.isFocused()) return;
+    const origin = source?.dom.inputEl.ownerDocument.activeElement;
+    const selection = intent === 'resize' && source
+      ? { runtime: source.session.runtime, start: source.dom.inputEl.selectionStart, end: source.dom.inputEl.selectionEnd }
+      : null;
+    return target => {
+      if (!target || target !== this.#getActiveTab() || !this.host.membership.isTabAlive(target)) return;
+      const input = target.dom.inputEl;
+      const { activeElement, body } = input.ownerDocument;
+      if (origin && activeElement !== origin && activeElement !== body) return;
+      if (selection) {
+        if (target.session.runtime !== selection.runtime) return;
+        input.selectionStart = selection.start;
+        input.selectionEnd = selection.end;
+      }
+      target.composer.focus();
+    };
+  }
+
   /** Opens a conversation, reusing an existing owner before creating or rebinding a tab. */
   open(
     conversationId: string,

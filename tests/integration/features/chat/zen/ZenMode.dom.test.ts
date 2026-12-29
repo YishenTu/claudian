@@ -1788,7 +1788,7 @@ describe('dragging the preview line into the composer', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('claudian-zen-composer-frame') ? composer : new DOMRect();
     });
-    const createNew = vi.spyOn(fixture.view['tabManager']!, 'createNewConversation').mockResolvedValue();
+    const createNew = vi.spyOn(fixture.view['tabManager']!, 'createNewConversation').mockResolvedValue(null);
     fixture.setCollapsed(fixture.rightSplit, true);
     const panel = zenPanel()!;
     const line = within(panel).getByRole('button', { name: 'Show conversation' });
@@ -1807,7 +1807,7 @@ describe('dragging the preview line into the composer', () => {
   }
 
   it('starts a new conversation on a drop, and only offers it while dragging', async () => {
-    const { tab, line, createNew, press, move, release, offer, isExpanded } = await openPanel();
+    const { line, createNew, press, move, release, offer, isExpanded } = await openPanel();
     expect(offer()).toBeNull();
 
     press();
@@ -1823,7 +1823,6 @@ describe('dragging the preview line into the composer', () => {
     expect(createNew).toHaveBeenCalledTimes(1);
     expect(offer()).toBeNull();
     expect(isExpanded()).toBe(false);
-    await waitFor(() => expect((tab.dom.inputEl as unknown as HTMLElement).contains(document.activeElement)).toBe(true));
   });
 
   it('returns the line on a release elsewhere, and keeps clicks opening the transcript', async () => {

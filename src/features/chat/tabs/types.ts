@@ -177,18 +177,8 @@ export interface AssembledTabRuntime extends ChatTab {
   readonly renderer: MessageRenderer;
 }
 
-/**
- * Layout semantics the host view injects into its tab manager. Tab commands (/new, /sessions,
- * fork) consult it with the tab that issued them; a layout that declines leaves the request to
- * that tab's default behavior.
- */
+/** The view owns the current layout. The manager decides how to navigate it. */
 export interface TabLayoutPolicy {
-  /** `viewer` skips the fork target prompt because the layout shows forks in its viewer slot. */
-  forkTarget(): 'ask' | 'viewer';
-  /** Opens a session picked from `sourceTab`'s command; false leaves the pick to the source tab. */
-  openPicked(conversationId: string, sourceTab: AssembledTabRuntime): Promise<boolean>;
-  /** Starts a new conversation requested from `sourceTab` with `seed`; false clears the source tab in place. */
-  startNew(sourceTab: AssembledTabRuntime, seed: DraftSeed): Promise<boolean>;
   /** Whether a viewer slot shows previews; a restored draft preview stays provisional only then. */
   showsPreviews(): boolean;
 }

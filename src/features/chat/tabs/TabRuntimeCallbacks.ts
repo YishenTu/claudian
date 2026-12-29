@@ -1,10 +1,9 @@
 import { type ForkTargetHost, openForkTarget } from '@/features/chat/tabs/forking/ForkTarget';
 import type { TabCommandDiscovery } from '@/features/chat/tabs/TabCommandDiscovery';
-import type { TabConversationNavigation } from '@/features/chat/tabs/TabConversationNavigation';
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
 import type { TabProviderPresence } from '@/features/chat/tabs/TabProviderPresence';
 import type { TabRuntimeFactoryOptions } from '@/features/chat/tabs/TabRuntimeFactory';
-import type { AssembledTabRuntime, DraftSeed, TabLayoutPolicy, TabManagerCallbacks } from '@/features/chat/tabs/types';
+import type { AssembledTabRuntime, TabManagerCallbacks } from '@/features/chat/tabs/types';
 
 /** Manager collaborators that runtime events reach; liveness is revalidated through `membership`. */
 export interface TabRuntimeCallbackHost {
@@ -12,13 +11,9 @@ export interface TabRuntimeCallbackHost {
   readonly callbacks: TabManagerCallbacks;
   readonly commandDiscovery: TabCommandDiscovery;
   readonly providerPresence: TabProviderPresence;
-  readonly navigation: TabConversationNavigation;
-  readonly layoutPolicy: TabLayoutPolicy;
   readonly forkTargetHost: ForkTargetHost;
-  /** Rebinds the tab to a new blank draft carrying `seed`. */
-  startNew(tab: AssembledTabRuntime, seed?: DraftSeed): Promise<void>;
-  /** What New started from `tab` begins with: its project, if any. */
-  inheritedSeed(tab: AssembledTabRuntime): DraftSeed;
+  openPicked(conversationId: string, sourceTab: AssembledTabRuntime): Promise<void>;
+  startNew(sourceTab: AssembledTabRuntime): Promise<void>;
 }
 
 export type TabRuntimeCallbacks = Omit<
@@ -50,19 +45,11 @@ export function createTabRuntimeCallbacks(
     },
     openConversation: async (id) => {
       const sourceTab = liveRuntime();
-      if (!sourceTab) return;
-      // The active layout may give session selection its own semantics (the wide viewer slot).
-      if (await host.layoutPolicy.openPicked(id, sourceTab)) return;
-      if (!membership.isTabAlive(sourceTab)) return;
-      await host.navigation.open(id, {}, sourceTab);
+      if (sourceTab) await host.openPicked(id, sourceTab);
     },
     startNewConversation: async () => {
       const sourceTab = liveRuntime();
-      if (!sourceTab) return;
-      const seed = host.inheritedSeed(sourceTab);
-      if (await host.layoutPolicy.startNew(sourceTab, seed)) return;
-      if (!membership.isTabAlive(sourceTab)) return;
-      await host.startNew(sourceTab, seed);
+      if (sourceTab) await host.startNew(sourceTab);
     },
     onStreamingChanged: (runtime, isStreaming) => {
       if (membership.isTabStateMutable(runtime)) callbacks.onTabStreamingChanged?.(runtime.id, isStreaming);

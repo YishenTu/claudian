@@ -354,18 +354,18 @@ describe('ResumeSessionDropdown', () => {
   });
 
   describe('click selection', () => {
-    it('calls onSelect when clicking a non-current item', () => {
+    it('keeps the composer focused through a mouse press and selects the clicked session', () => {
       const dropdown = createDropdown(
         containerEl, inputEl, conversations, 'conv-1', callbacks
       );
 
-      const dropdownEl = containerEl.querySelector<HTMLElement>('.claudian-resume-dropdown')!;
-      const items = within(dropdownEl).getAllByRole('option');
-      // Find a non-current item (conv-2 is first, conv-1 is current)
-      const nonCurrentItem = items.find(item => within(item).queryByText('Current session') === null);
-      fireEvent.click(nonCurrentItem!);
-
-      expect(callbacks.onSelect).toHaveBeenCalled();
+      inputEl.focus();
+      const option = within(containerEl).getByRole('option', { name: /^Second Chat/ });
+      // jsdom omits Chromium's default blur on pressing a non-focusable option.
+      if (fireEvent.mouseDown(option)) inputEl.blur();
+      fireEvent.click(option);
+      expect(document.activeElement).toBe(inputEl);
+      expect(callbacks.onSelect).toHaveBeenCalledWith('conv-2');
 
       dropdown.destroy();
     });

@@ -52,6 +52,11 @@ import type { VaultMentionDataProvider } from '@/shared/mention/VaultMentionData
 
 type CreateTabOptions = Omit<Extract<DraftRequest, { kind: 'new' }>, 'kind'> & { activate?: boolean };
 
+type NewConversationRequest =
+  | { kind: 'new-tab' }
+  | { kind: 'replace'; seed?: DraftSeed }
+  | { kind: 'command'; sourceTab?: AssembledTabRuntime };
+
 type AdmissionOptions = {
   activate?: boolean;
   lifecycleState?: Extract<AssembledTabRuntime['lifecycleState'], 'provisional' | 'open'>;
@@ -71,14 +76,6 @@ function returnPreviewToNarrowTab(state: AppTabManagerState): AppTabManagerState
 
 /** New groups rotate through the colors no tab state uses, so a fresh tint never reads as a status. */
 const AUTOMATIC_GROUP_COLORS: readonly ProjectColor[] = ['blue', 'purple', 'pink', 'gray'];
-
-/** The compact default: tab commands keep their in-tab behavior and no viewer slot shows previews. */
-const DEFAULT_LAYOUT_POLICY: TabLayoutPolicy = {
-  forkTarget: () => 'ask',
-  openPicked: () => Promise.resolve(false),
-  startNew: () => Promise.resolve(false),
-  showsPreviews: () => false,
-};
 
 /**
  * TabManager orchestrates tab admission, restoration, and shutdown. Per-tab state lives in
@@ -111,7 +108,7 @@ export class TabManager implements TabManagerInterface {
     view: TabManagerViewHost,
     callbacks: TabManagerCallbacks,
     private readonly mentionDataProvider: VaultMentionDataProvider,
-    private readonly layoutPolicy: TabLayoutPolicy = DEFAULT_LAYOUT_POLICY,
+    private readonly layoutPolicy: TabLayoutPolicy = { showsPreviews: () => false },
   ) {
     this.plugin = plugin;
     this.containerEl = containerEl;
@@ -130,7 +127,7 @@ export class TabManager implements TabManagerInterface {
           .find(tab => tab.conversationId === conversationId && membership.isTabAlive(tab)) ?? null;
       },
       discardTab: tabId => this.discardTab(tabId),
-      forkTarget: () => layoutPolicy.forkTarget(),
+      forkTarget: () => layoutPolicy.showsPreviews() ? 'viewer' : 'ask',
       rebind: (tab, id, isCurrent) => this.rebindTab(tab, id, isCurrent),
     };
     this.providerPresence = new TabProviderPresence(
@@ -182,15 +179,9 @@ export class TabManager implements TabManagerInterface {
       callbacks,
       commandDiscovery: this.commandDiscovery,
       providerPresence: this.providerPresence,
-      navigation: this.navigation,
-      layoutPolicy,
       forkTargetHost,
-      inheritedSeed: tab => inheritedDraftSeed(this.plugin.projects, tab),
-      startNew: (tab, seed) => this.navigation.enqueue(tab, async (isCurrent) => {
-        const hadFocus = tab.composer.isFocused();
-        const draft = await this.rebindTab(tab, null, isCurrent, { seed });
-        if (hadFocus && draft && this.getActiveTab() === draft) draft.composer.focus();
-      }),
+      openPicked: (id, sourceTab) => this.openConversation(id, {}, sourceTab),
+      startNew: async sourceTab => { await this.createNewConversation({ kind: 'command', sourceTab }); },
     };
     this.viewerSlot = new ViewerSlot({
       app: plugin.app,
@@ -236,14 +227,13 @@ export class TabManager implements TabManagerInterface {
       await this.view.reveal();
       if (!isCurrent()) return false;
       const draft: DraftRequest = { kind: 'fresh', options, isCurrent };
-      if (this.layoutPolicy.showsPreviews()) {
-        const preview = await this.viewerSlot.presentDraft(draft, isCurrent);
-        return !!preview && isCurrent() && this.getActiveTab() === preview;
-      }
-      const tab = await this.#createTab(null, undefined, { draft });
+      const preview = this.layoutPolicy.showsPreviews();
+      const tab = preview
+        ? await this.viewerSlot.presentDraft(draft, isCurrent)
+        : await this.#createTab(null, undefined, { draft });
       if (!tab) return false;
       if (!isCurrent() || this.getActiveTab() !== tab) {
-        if (!tab.session.isUserClaimed && !tab.conversationId) await this.#discardSuperseded(tab.id);
+        if (!preview && !tab.session.isUserClaimed && !tab.conversationId) await this.#discardSuperseded(tab.id);
         return false;
       }
       tab.composer.focus();
@@ -959,27 +949,39 @@ export class TabManager implements TabManagerInterface {
   // Conversation Management
   // ============================================
 
-  /**
-   * Opens a conversation in a new tab or existing tab.
-   * @param conversationId The conversation to open.
-   * @param options Controls tab creation behavior.
-   */
+  /** History and /sessions share placement. Only a pick from the composer transfers its focus. */
   async openConversation(
     conversationId: string,
     options: OpenConversationOptions = {},
+    sourceTab: AssembledTabRuntime | null = null,
   ): Promise<void> {
-    await this.navigation.open(conversationId, options, null);
+    const focus = this.navigation.captureComposerFocus('preserve', sourceTab);
+    if (this.layoutPolicy.showsPreviews()) await this.viewerSlot.show(conversationId, { sourceTab });
+    else await this.navigation.open(conversationId, options, sourceTab);
+    const shown = this.getActiveTab();
+    if (shown?.conversationId === conversationId) focus?.(shown);
   }
 
   /**
-   * Creates a new conversation in the active tab; its blank draft carries `seed` from before it is published. By
-   * default New stays in the active session's project.
+   * Explicit New controls focus the draft. /new and the palette replacement command carry focus
+   * from the source composer, leaving a focused note alone. Only compact New tab adds a tab.
    */
-  async createNewConversation(seed?: DraftSeed): Promise<void> {
-    const activeTab = this.getActiveTab();
-    if (activeTab) {
-      await this.runtimeCallbackHost.startNew(activeTab, seed ?? inheritedDraftSeed(this.plugin.projects, activeTab));
+  async createNewConversation(request: NewConversationRequest = { kind: 'command' }): Promise<AssembledTabRuntime | null> {
+    const source = request.kind === 'command' && request.sourceTab ? request.sourceTab : this.getActiveTab();
+    const seed = request.kind === 'replace' && request.seed
+      ? request.seed : inheritedDraftSeed(this.plugin.projects, source);
+    const focus = this.navigation.captureComposerFocus(request.kind === 'command' ? 'preserve' : 'request', source);
+    let draft: AssembledTabRuntime | null;
+    if (this.layoutPolicy.showsPreviews()) {
+      draft = await this.viewerSlot.startDraft(seed);
+    } else if (request.kind === 'new-tab') {
+      draft = await this.createTab(null, undefined, { seed });
+    } else {
+      if (!source) return null;
+      draft = await this.navigation.enqueue(source, isCurrent => this.rebindTab(source, null, isCurrent, { seed })) ?? null;
     }
+    focus?.(draft);
+    return draft;
   }
 
   invalidateProviderCommandCaches(providerIds?: ProviderId | ProviderId[]): void {

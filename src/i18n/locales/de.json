@@ -856,7 +856,6 @@
       "showWideFailed": "Die Sitzung konnte nicht im breiten Layout angezeigt werden",
       "createTabFailed": "Tab konnte nicht erstellt werden",
       "createConversationFailed": "Unterhaltung konnte nicht erstellt werden",
-      "startConversationFailed": "Neue Unterhaltung konnte nicht gestartet werden",
       "switchFailed": "Tab konnte nicht gewechselt werden",
       "closeFailed": "Tab konnte nicht geschlossen werden",
       "resize": "Größe der Sitzungsbereiche anpassen",

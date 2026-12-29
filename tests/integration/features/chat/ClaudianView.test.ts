@@ -10,6 +10,7 @@ import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { createClaudianView } from '@test/helpers/features/chat/ClaudianViewHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { testDate } from '@test/helpers/testClock';
@@ -23,7 +24,6 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { createClaudianAPI } from '@/features/chat/session-messaging/ClaudianAPI';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import { TabManager } from '@/features/chat/tabs/TabManager';
-import type { TabLayoutPolicy } from '@/features/chat/tabs/types';
 import { ViewerSlot } from '@/features/chat/tabs/ViewerSlot';
 import { createChatTabCommands } from '@/features/chat/workspace/ChatTabCommands';
 import { SUPPORTED_LOCALES } from '@/i18n/constants';
@@ -408,28 +408,67 @@ describe('ClaudianView provider and presentation wiring', () => {
     expect(contentEl.querySelector('.claudian-active-input-slot')?.contains(active.dom.inputComposerEl)).toBe(true);
   });
 
-  it('routes picked sessions and /new through the real viewer only while wide', async () => {
+  it('leaves the note focused when a blank chat widens and returns to compact', async () => {
+    const { manager, resize } = await openView();
+    const editor = document.body.createEl('textarea');
+    editor.focus();
+    const enter = vi.spyOn(manager.viewerSlot, 'enter');
+    const release = vi.spyOn(manager.viewerSlot, 'release');
+    resize(640);
+    await enter.mock.results[0].value;
+    expect(manager.getActiveTab()?.lifecycleState).toBe('provisional');
+    expect(document.activeElement === editor).toBe(true);
+    resize(400);
+    await release.mock.results[0].value;
+    expect(manager.getActiveTab()?.lifecycleState).toBe('open');
+    expect(document.activeElement === editor).toBe(true);
+  });
+
+  it.each([null, 'one'])('keeps focus and selection when replacing the composer for %s on resize', async id => {
+    const { view, manager, contentEl, resize } = await openView();
+    if (id) await view.openSession(id);
+    const textbox = () => within(contentEl).getByRole('textbox', { name: 'Message' });
+    const tab = manager.getActiveTab()!;
+    tab.controllers.drafts.restore('main', { content: 'hello' });
+    textbox().focus();
+    tab.dom.inputEl.selectionStart = 1;
+    tab.dom.inputEl.selectionEnd = 3;
+    const enter = vi.spyOn(manager.viewerSlot, 'enter');
+    const release = vi.spyOn(manager.viewerSlot, 'release');
+    for (const [width, transition] of [[640, enter], [400, release]] as const) {
+      resize(width);
+      await transition.mock.results[0].value;
+      const current = manager.getActiveTab()!;
+      expect(current.conversationId).toBe(id);
+      expect(current.lifecycleState).toBe(width === 640 ? 'provisional' : 'open');
+      const { value, selectionStart, selectionEnd } = current.dom.inputEl;
+      expect([document.activeElement === textbox(), value, selectionStart, selectionEnd]).toEqual([true, 'hello', 1, 3]);
+    }
+    expect(manager.getActiveTabId()).toBe(tab.id);
+  });
+
+  it('uses the viewer for session picks and New only while wide', async () => {
     const enter = vi.spyOn(ViewerSlot.prototype, 'enter');
-    const { manager, resize, contentEl } = await openView({ width: 640 });
+    const { manager, view, resize, contentEl } = await openView({ width: 640 });
     // Cold restoration enters the real viewer once; the view must not enter it a second time.
     expect(enter).toHaveBeenCalledTimes(1);
-    const policy = (manager as unknown as { layoutPolicy: TabLayoutPolicy }).layoutPolicy;
-    expect(policy.forkTarget()).toBe('viewer');
-    const source = manager.getActiveTab()!;
-    expect(await policy.openPicked('two', source)).toBe(true);
-    expect(manager.getActiveTab()!.conversationId).toBe('two');
-    expect(await policy.startNew(manager.getActiveTab()!, {})).toBe(true);
-    expect(manager.getActiveTab()!.conversationId).toBeNull();
+    await view.openSession('two');
+    expect(manager.getActiveTab()).toMatchObject({ conversationId: 'two', lifecycleState: 'provisional' });
+    const start = within(contentEl).getByRole('button', { name: 'New' });
+    start.focus();
+    const create = vi.spyOn(manager, 'createNewConversation');
+    fireEvent.keyDown(start, { key: 'Enter' });
+    await settledCall(create, 0);
+    expect(manager.getActiveTab()).toMatchObject({ conversationId: null, lifecycleState: 'provisional' });
+    expect(manager.getActiveTab()?.composer.isFocused()).toBe(true);
     const release = vi.spyOn(manager.viewerSlot, 'release');
     resize(400);
     await release.mock.results[0].value;
     await Promise.resolve();
     expect(contentEl.classList.contains('claudian-wide-session-layout')).toBe(false);
-    expect(policy.forkTarget()).toBe('ask');
-    const current = manager.getActiveTab();
-    expect(await policy.openPicked('one', current!)).toBe(false);
-    expect(await policy.startNew(current!, {})).toBe(false);
-    expect(manager.getActiveTab()).toBe(current);
+    const id = manager.getActiveTabId();
+    await view.openSession('one');
+    expect(manager.getActiveTab()).toMatchObject({ id, conversationId: 'one', lifecycleState: 'open' });
     resize(640);
     expect(enter).toHaveBeenCalledTimes(2);
     await enter.mock.results[1].value;
@@ -489,31 +528,86 @@ describe('ClaudianView provider and presentation wiring', () => {
     }
   });
 
-  it.each([
+  const surfaces = [
     ['sidebar', 400], ['zen', 400],
     ['sidebar', 640], ['zen', 640],
-  ] as const)('keeps focus after /new in the %s composer at width %i', async (location, width) => {
-    const { manager, view, contentEl } = await openView({ width });
+  ] as const;
+
+  it.each(surfaces)('focuses a project draft from the %s at width %i', async (location, width) => {
+    const projects = createProjectsFake([projectRecord({ id: 'work', name: 'Work' })]);
+    const { manager, view, contentEl } = await openView({ width, host: { projects } });
     await view.openSession('one');
     const slots = location === 'zen' ? createZenSlots() : null;
     const release = slots && view.attachZenPresentation(slots);
     try {
-      const surface = within(slots?.composerEl ?? contentEl);
-      const textbox = () => surface.getByRole('textbox', { name: 'Message' });
-      const source = manager.getActiveTab()!;
-      expect(source.conversationId).toBe('one');
-      textbox().focus();
-      source.dom.inputEl.value = '/new';
-      const send = vi.spyOn(source.controllers.inputController, 'sendMessage');
-      fireEvent.keyDown(textbox(), { key: 'Enter' });
-      await send.mock.results[0].value;
-
-      expect(manager.getActiveTab()!.conversationId).toBeNull();
-      expect(document.activeElement).toBe(textbox());
-      expect(await axe(textbox())).toHaveNoViolations();
+      const controls = within(slots?.sessionsEl ?? contentEl);
+      const history = slots || width === 400 ? controls.getByRole('button', { name: 'Chat history' }) : null;
+      if (history) fireEvent.click(history);
+      const start = await controls.findByRole('button', { name: 'New session in Work' });
+      start.focus();
+      const navigation = vi.spyOn(manager, 'createNewConversation');
+      fireEvent.click(start);
+      await settledCall(navigation, 0);
+      if (history) await controls.findByRole('button', { name: 'Chat history', expanded: false });
+      expect(manager.getActiveTab()?.controllers.conversationController.context.projectId).toBe('work');
+      const textbox = within(slots?.composerEl ?? contentEl).getByRole('textbox', { name: 'Message' });
+      expect(document.activeElement === textbox).toBe(true);
+      expect(await axe(textbox)).toHaveNoViolations();
     } finally {
       release?.();
     }
+  });
+
+  async function submitCommand(manager: TabManager, textbox: HTMLElement, command: string) {
+    const source = manager.getActiveTab()!;
+    textbox.focus();
+    source.dom.inputEl.value = command;
+    const send = vi.spyOn(source.controllers.inputController, 'sendMessage');
+    fireEvent.keyDown(textbox, { key: 'Enter' });
+    await send.mock.results[0].value;
+  }
+
+  describe.each([['/new', null], ['/sessions', 'one']] as const)('after %s', (command, destination) => {
+    it.each(surfaces)('keeps focus in the %s composer at width %i', async (location, width) => {
+      const { manager, view, contentEl } = await openView({ width });
+      await view.openSession('two');
+      const slots = location === 'zen' ? createZenSlots() : null;
+      const release = slots && view.attachZenPresentation(slots);
+      try {
+        const surface = within(slots?.composerEl ?? contentEl);
+        const textbox = () => surface.getByRole('textbox', { name: 'Message' });
+        expect(manager.getActiveTab()?.conversationId).toBe('two');
+        await submitCommand(manager, textbox(), command);
+        if (command === '/sessions') {
+          surface.getByRole('option', { name: /^one/, selected: true });
+          const opened = vi.spyOn(manager, 'openConversation');
+          fireEvent.keyDown(textbox(), { key: 'Enter' });
+          await settledCall(opened, 0);
+        }
+        expect(manager.getActiveTab()?.conversationId).toBe(destination);
+        expect(document.activeElement).toBe(textbox());
+        expect(await axe(textbox())).toHaveNoViolations();
+      } finally {
+        release?.();
+      }
+    });
+  });
+
+  it.each([400, 640])('respects a move to the note while /sessions loads at width %i', async width => {
+    const { manager, view, contentEl, plugin } = await openView({ width });
+    await view.openSession('two');
+    const history = holdHistory(plugin, 'one');
+    const editor = document.body.createEl('textarea');
+    const textbox = () => within(contentEl).getByRole('textbox', { name: 'Message' });
+    await submitCommand(manager, textbox(), '/sessions');
+    const opened = vi.spyOn(manager, 'openConversation');
+    fireEvent.keyDown(textbox(), { key: 'Enter' });
+    await history.started;
+    editor.focus();
+    history.release();
+    await settledCall(opened, 0);
+    expect(manager.getActiveTab()?.conversationId).toBe('one');
+    expect(document.activeElement === editor).toBe(true);
   });
 
   it('notifies other open views when the real session publishes work or attention changes', async () => {
@@ -615,9 +709,11 @@ describe('ClaudianView tab controls and layout', () => {
     await manager.openConversation('two');
     expect(manager.getActiveTab()).toMatchObject({ id: tab.id, conversationId: 'two' });
     const replacement = vi.spyOn(manager, 'createNewConversation');
+    newConversation.focus();
     fireEvent.click(newConversation);
     await replacement.mock.results[0].value;
     expect(manager.getActiveTab()).toMatchObject({ id: tab.id, conversationId: null });
+    expect(manager.getActiveTab()!.composer.isFocused()).toBe(true);
     expect(manager.getTab(first.id)?.conversationId).toBe('one');
     fireEvent.click(history);
     expect(contentEl.querySelector('.claudian-history-menu')?.classList.contains('visible')).toBe(true);
@@ -727,8 +823,7 @@ describe('ClaudianView tab controls and layout', () => {
     const name = t('chat.tabNavigation.commandNew');
     expect(name !== englishName).toBe(locale !== 'en');
     const { view, manager, contentEl } = await openView({ width, host: { settings: { locale } } });
-    if (width === 640) await manager.viewerSlot.show('two');
-    else await manager.openConversation('two');
+    await view.openSession('two');
     expect(manager.getActiveTab()?.conversationId).toBe('two');
     const compactIds = () => manager.getTabIdentities().filter(tab => tab.lifecycleState === 'open').map(tab => tab.id);
     const before = compactIds();
