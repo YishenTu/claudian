@@ -929,6 +929,7 @@
       "newProjectAction": "새 프로젝트",
       "chipLabel": "프로젝트: {name}",
       "noProject": "프로젝트 없음",
+      "unavailable": "사용할 수 없음",
       "menu": {
         "edit": "프로젝트 편집",
         "openMemory": "프로젝트 메모리 열기",

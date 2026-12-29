@@ -26,7 +26,7 @@ export type ChatContextPlacement =
 export interface ChatContextPresenterDeps {
   readonly plugin: Pick<ChatFeatureHost,
     'app' | 'settings' | 'projects' | 'conversationLifecycle' | 'getConversationSummary'>;
-  readonly conversation: Pick<ConversationController, 'context' | 'selectProject'>;
+  readonly conversation: Pick<ConversationController, 'context' | 'selectProject' | 'retryPendingContext'>;
   readonly linkedContent: LinkedContentController;
   readonly pickerSource: Pick<LinkedContentPickerSource, 'list'>;
   getConversationId(): string | null;

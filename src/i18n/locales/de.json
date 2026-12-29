@@ -929,6 +929,7 @@
       "newProjectAction": "Neues Projekt",
       "chipLabel": "Projekt: {name}",
       "noProject": "Kein Projekt",
+      "unavailable": "Nicht verfügbar",
       "menu": {
         "edit": "Projekt bearbeiten",
         "openMemory": "Projektgedächtnis öffnen",

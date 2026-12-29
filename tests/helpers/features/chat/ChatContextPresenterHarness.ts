@@ -39,7 +39,10 @@ export function createChatContextHarness(options: {
     },
     conversation: {
       get context() { return context; },
-      selectProject(projectId) { context = { ...context, projectId: projectId ?? undefined }; },
+      async retryPendingContext() { return false; },
+      selectProject(projectId) {
+        if (context.phase === 'editable') context = { ...context, projectId: projectId ?? undefined };
+      },
     },
     linkedContent,
     pickerSource: new LinkedContentPickerSource({
