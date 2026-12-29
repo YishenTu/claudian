@@ -426,7 +426,7 @@ jobs:
           # Space-separated repository paths of the affected WSL suites.
           WSL_TESTS: ${{ join(fromJSON(needs.test-scope.outputs.wsl-suites), ' ') }}
         # PowerShell, unlike Git Bash, passes the POSIX CLI path through unconverted.
-        run: bun run test:unit --maxWorkers=3 @($env:WSL_TESTS -split ' ')
+        run: bun run test:unit --maxWorkers=4 @($env:WSL_TESTS -split ' ')
 
   build-artifacts:
     needs: test-scope

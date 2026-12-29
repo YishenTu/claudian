@@ -295,7 +295,8 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
     } finally { await launch('rm', ['-rf', root]); }
   });
 
-  for (const shell of shells) it.skipIf(!installedShells.has(shell))(`preserves the real ${shell} environment, argv and protocol stdout`, async () => {
+  // Each shell gets a private Linux home and startup files. Only the read-only working directory is shared.
+  for (const shell of shells) it.skipIf(!installedShells.has(shell)).concurrent(`preserves the real ${shell} environment, argv and protocol stdout`, async () => {
     const launch = (command: string, args: string[]) => probe(buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command, args }));
     const root = (await launch('mktemp', ['-d', '/tmp/claudian-shell-XXXXXX']))!.trim();
     try {
