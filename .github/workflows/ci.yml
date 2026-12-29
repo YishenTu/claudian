@@ -411,6 +411,8 @@ jobs:
             wsl.exe --exec /bin/sh -e <<'EOF'
           for c in bash zsh csh tcsh fish python3 node; do command -v "$c"; done
           node --version
+          # Start Windows PowerShell once over interop before multiple relay probes race its first launch.
+          powershell.exe -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()' </dev/null
           cd /tmp
           for cli in claude codex pi dsh grok agy opencode; do
             printf '%s ' "$cli"
@@ -426,7 +428,8 @@ jobs:
         timeout-minutes: 2
         shell: bash
         run: |
-          until [[ -s "$RUNNER_TEMP/wsl.status" ]]; do sleep 0.2; done
+          # Print startup diagnostics even if the background process stalls.
+          until [[ -s "$RUNNER_TEMP/wsl.status" || $SECONDS -ge 110 ]]; do sleep 0.2; done
           cat "$RUNNER_TEMP/wsl.log"
           test "$(cat "$RUNNER_TEMP/wsl.status")" = 0
 
