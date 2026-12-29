@@ -2,16 +2,32 @@ import { readFileRevision } from '@/utils/fileRevision';
 import { findLastJSONLLine } from '@/utils/jsonlTail';
 import { isRecord } from '@/utils/plainData';
 
-import { parseClaudeTaskNotification } from '../normalization/claudeTaskNotification';
+import { parseClaudeTaskPrompt } from '../normalization/claudeTaskNotification';
 
 /** Only identifiers, never hook output or task content, travel with a revision. */
-interface NotificationRevision {
+type NotificationRevision = {
   /** This notification and its linked hooks, newest first. */
   entries: string[];
   base: string;
   sessionId: string;
   taskId: string;
-  runId: string;
+} & (
+  | { kind: 'completion'; runId: string }
+  | { kind: 'event'; runId?: string }
+);
+
+function notificationRevision(record: Record<string, unknown>, entries: string[]): NotificationRevision | null {
+  if (record.type !== 'user' || typeof record.sessionId !== 'string' || !isRecord(record.message)
+    || !isRecord(record.origin) || record.origin.kind !== 'task-notification') return null;
+  const prompt = parseClaudeTaskPrompt(record.message.content);
+  if (!prompt) return null;
+  const { runId, producer } = record.origin;
+  const group = { entries, base: '', sessionId: record.sessionId, taskId: prompt.taskId };
+  if (prompt.kind === 'completion') {
+    return typeof runId === 'string' ? { ...group, kind: 'completion', runId } : null;
+  }
+  if (producer !== 'session-task' || (runId !== undefined && typeof runId !== 'string')) return null;
+  return { ...group, kind: 'event', runId };
 }
 
 /**
@@ -49,16 +65,11 @@ export async function readSDKSessionRevision(sessionPath: string): Promise<strin
     parent = record.parentUuid;
     if (record.type === 'attachment' && isRecord(record.attachment)
       && typeof record.attachment.type === 'string' && record.attachment.type.startsWith('hook_')) return null;
-    if (record.type === 'user' && typeof record.sessionId === 'string' && isRecord(record.message)
-      && isRecord(record.origin) && record.origin.kind === 'task-notification' && typeof record.origin.runId === 'string') {
-      const notification = parseClaudeTaskNotification(record.message.content);
-      if (notification) {
-        groups.push({ entries, base: '', sessionId: record.sessionId, taskId: notification.taskId, runId: record.origin.runId });
-        entries = [];
-        return null;
-      }
-    }
-    return finish();
+    const notification = notificationRevision(record, entries);
+    if (!notification) return finish();
+    groups.push(notification);
+    entries = [];
+    return null;
   });
   if (!search) return null;
   if (search.kind === 'found') return search.value;

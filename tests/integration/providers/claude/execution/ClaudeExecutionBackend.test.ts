@@ -3906,6 +3906,67 @@ it('attributes only the pending local task notification and its linked hooks to 
   }
 });
 
+it('attributes interim events and linked hooks only to a live Monitor in the same session', async () => {
+  const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig());
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-monitor-'));
+  const file = path.join(directory, 'session-1.jsonl');
+  const anchor = { type: 'assistant', uuid: 'last-reply' };
+  const monitor = { task_id: 'watch', task_type: 'monitor', description: 'Watch log', run_id: 'run-1' };
+  const level = (tasks: sdkModule.SDKBackgroundTasksChangedMessage['tasks']) => session.handleNativeMessage(buildSDKMessage({
+    type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks,
+  }), 1);
+  const prompt = {
+    type: 'user', uuid: 'event', parentUuid: anchor.uuid, sessionId: 'session-1',
+    origin: { kind: 'task-notification', producer: 'session-task' },
+    message: { role: 'user', content: '<task-notification>\n<task-id>watch</task-id>\n'
+      + '<summary>Monitor event: "Watch log"</summary>\n<event>line added</event>\n</task-notification>' },
+  };
+  const hook = { type: 'attachment', attachment: { type: 'hook_success' }, uuid: 'hook', parentUuid: prompt.uuid };
+  try {
+    const sample = async (...entries: object[]) => {
+      await fs.writeFile(file, [anchor, ...entries].map(entry => JSON.stringify(entry) + '\n').join(''));
+      return (await readSDKSessionRevision(file))!;
+    };
+    const baseline = await sample();
+    const classify = (current: string, previous = baseline) => {
+      const check = session.beginNativeHistoryCheck();
+      try { return check.classify(previous, current); } finally { check.dispose(); }
+    };
+    const event = await sample(prompt);
+    const withHook = await sample(prompt, hook);
+    await level([{ ...monitor, task_type: 'local_bash' }]);
+    expect(classify(event)).toBe('external');
+    await level([monitor]);
+    expect(classify(event)).toBe('local');
+    await session.handleNativeMessage(buildSDKMessage({ type: 'system', subtype: 'task_started', session_id: 'session-1', ...monitor }), 1);
+    expect(classify(withHook)).toBe('local');
+    expect(classify(withHook, event)).toBe('local');
+    expect(classify(await sample({ ...prompt, origin: { ...prompt.origin, runId: monitor.run_id } }))).toBe('local');
+    for (const entry of [
+      { ...prompt, sessionId: 'other-session' },
+      { ...prompt, origin: { ...prompt.origin, producer: 'other' } },
+      { ...prompt, origin: { ...prompt.origin, runId: 'other-run' } },
+      { ...prompt, message: { content: prompt.message.content.replace('<event>line added</event>', '') } },
+      { ...prompt, message: consumedTaskNotification('watch').message },
+    ]) {
+      expect(classify(await sample(entry))).toBe('external');
+    }
+    const foreign = { ...prompt, uuid: 'other', message: { content: prompt.message.content.replace('watch', 'other') } };
+    expect(classify(await sample(foreign, { ...prompt, parentUuid: foreign.uuid }))).toBe('external');
+    expect(classify(await sample(prompt, hook, { type: 'assistant', uuid: 'outside', parentUuid: hook.uuid }))).toBe('external');
+    await level([]);
+    expect(classify(event)).toBe('external');
+    await level([monitor]);
+    await session.handleNativeMessage(buildSDKMessage({
+      type: 'system', subtype: 'task_notification', session_id: 'session-1', task_id: monitor.task_id, run_id: monitor.run_id, summary: 'Finished',
+    }), 1);
+    expect(classify(event)).toBe('external');
+  } finally {
+    await session.dispose();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('blocks idle release while Claude Code reports a live background task', async () => {
   const session = new ClaudeExecutionSession((await createHost()).host.getRuntimeHost('claude'), createConfig());
   const tasksChanged = (tasks: sdkModule.SDKBackgroundTasksChangedMessage['tasks']) => buildSDKMessage({ type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', tasks });
