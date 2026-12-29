@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { nextAnimationFrame, useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
 import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
@@ -114,6 +115,28 @@ describe('New and Quick Chat', () => {
     expect(h.manager.getActiveTab()).toBe(tab);
     expect(tab.dom.inputEl.value).toBe('Keep this draft');
     expect(vi.mocked(Notice).mock.calls.map(([text]) => text)).toEqual([expect.stringContaining('orchestrator')]);
+  });
+
+  it('does not open a delayed project menu over another tab', async () => {
+    const worker = chat('worker', { chatMembership: { phase: 'pending', role: 'worker' } });
+    const h = await openContextView({ settings: experiment(true), chats: [worker] });
+    const first = h.manager.getActiveTab()!;
+    await h.manager.createTab('worker');
+    const retry = deferred<void>();
+    const load = vi.fn(async () => {
+      await retry.promise;
+      h.chats[0] = chat('worker', { projectId: 'launch', chatMembership: member('owner', 'worker') });
+      h.publisher.notifyConversationListChanged();
+    });
+    h.plugin.ensureConversationMetadataLoaded = load;
+    fireEvent.click(projectButton(h));
+    expect(load).toHaveBeenCalledWith(['worker']);
+    await h.manager.switchToTab(first.id);
+    retry.resolve();
+    await nextAnimationFrame();
+    expect(h.manager.getActiveTab()).toBe(first);
+    expect(within(document.body).queryByRole('menuitemradio', { name: 'No project' })).toBeNull();
+    expect(h.store.setConversationsPlacement).not.toHaveBeenCalled();
   });
 
   it('only offers project moves after a pending worker recovers its project', async () => {
