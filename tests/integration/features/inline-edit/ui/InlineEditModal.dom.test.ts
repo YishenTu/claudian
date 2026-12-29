@@ -310,10 +310,10 @@ it('refreshes file and folder suggestions when the same inline session reopens i
   const session = h.createSession();
   session.show();
   typeInstruction('@OldF');
-  expect(await screen.findByRole('option', { name: '@OldFolder/' })).toBeDefined();
+  expect(await screen.findByRole('option', { name: 'OldFolder/' })).toBeDefined();
   typeInstruction('@');
   const labels = () => within(screen.getByRole('listbox')).getAllByRole('option').map(option => option.textContent).sort();
-  expect(labels()).toEqual(['@OldFolder/', 'Old.md']);
+  expect(labels()).toEqual(['Old.md', 'OldFolder/']);
   typeInstruction('No trigger');
   expect(screen.getByRole('listbox').hasClass('is-visible')).toBe(false);
   expect(input().hasAttribute('aria-activedescendant')).toBe(false);
@@ -326,13 +326,13 @@ it('refreshes file and folder suggestions when the same inline session reopens i
   h.app.vault.trigger('create', newFolder);
   typeInstruction('@');
   expect(input()).toBe(currentInput);
-  expect(labels()).toEqual(['@NewFolder/', '@OldFolder/', 'New.md']);
+  expect(labels()).toEqual(['New.md', 'NewFolder/', 'OldFolder/']);
   expect(screen.queryByRole('option', { name: 'Old.md' })).toBeNull();
   expect(h.settled).not.toHaveBeenCalled();
   session.close();
   const later = h.createSession();
   later.show(); typeInstruction('@');
-  expect(labels()).toEqual(['@NewFolder/', '@OldFolder/', 'New.md']);
+  expect(labels()).toEqual(['New.md', 'NewFolder/', 'OldFolder/']);
   later.close();
 });
 

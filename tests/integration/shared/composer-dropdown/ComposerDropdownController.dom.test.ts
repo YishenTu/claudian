@@ -53,6 +53,7 @@ it('shows vault mentions on the keystroke that requests them and updates the ren
     const iconCalls = vi.mocked(setIcon).mock.calls.length;
     type('@Alpha t');
     expect(options().map(option => option.textContent)).toEqual(['Alpha two.md']);
+    expect(options()[0].getAttribute('aria-label')).toBe('Alpha two.md');
     // Narrowing a query rewrites existing rows instead of rebuilding them and their icons.
     expect(options()[0]).toBe(firstRow);
     expect(vi.mocked(setIcon).mock.calls.length).toBe(iconCalls);
@@ -70,6 +71,52 @@ it('shows vault mentions on the keystroke that requests them and updates the ren
     gamma.click();
     expect(input.value).toBe('@Gamma.md ');
   } finally {
+    controller.destroy();
+    mention.destroy();
+    container.remove();
+  }
+});
+
+it('releases the tooltip of a hovered row that is removed or destroyed, and no other tooltip', () => {
+  const container = document.body.createDiv();
+  const input = container.createEl('textarea', { attr: { 'aria-label': 'Message' } });
+  const mention = new MentionSource({
+    getCachedVaultFiles: () => [file('Alpha one.md', 1), file('Alpha two.md', 2)],
+    getCachedVaultFolders: () => [],
+  });
+  const controller = new ComposerDropdownController(container, input, [mention]);
+  const type = (value: string): void => {
+    input.value = value;
+    input.selectionStart = input.selectionEnd = value.length;
+    controller.handleInputChange();
+  };
+  const options = (): HTMLElement[] => within(container).getAllByRole('option');
+  // Obsidian keeps a tooltip up until a pointerout from a labelled element reaches the body.
+  let released: EventTarget[] = [];
+  const onPointerOut = (event: Event): void => { released.push(event.target!); };
+  document.body.addEventListener('pointerout', onPointerOut);
+  const releasedBy = (action: () => void): EventTarget[] => {
+    released = [];
+    action();
+    return released;
+  };
+  try {
+    type('@');
+    const [first, second] = options();
+    fireEvent.mouseEnter(second);
+    expect(releasedBy(() => type('@Alpha t'))).toEqual([second]);
+    expect(second.isConnected).toBe(false);
+
+    // The pointer has moved on, so any tooltip now showing belongs to something else.
+    fireEvent.mouseEnter(first);
+    fireEvent.mouseLeave(first);
+    expect(releasedBy(() => type('@Alpha'))).toEqual([]);
+
+    const hovered = options()[1];
+    fireEvent.mouseEnter(hovered);
+    expect(releasedBy(() => controller.destroy())).toEqual([hovered]);
+  } finally {
+    document.body.removeEventListener('pointerout', onPointerOut);
     controller.destroy();
     mention.destroy();
     container.remove();
@@ -491,6 +538,61 @@ it.each([
     controller.destroy();
     slash.destroy();
     discovery.dispose();
+    container.remove();
+  }
+});
+
+it('marks the typed text where a mention matched: its name first, otherwise its folder', () => {
+  const container = document.body.createDiv();
+  const input = container.createEl('textarea', { attr: { 'aria-label': 'Message' } });
+  const mention = new MentionSource({
+    getCachedVaultFiles: () => [file('Work/Slides/slides.html', 1), file('Work/Slides/Notes.md', 2), file('İzmir/Trip.md', 3)],
+    getCachedVaultFolders: () => [{ name: 'Slides', path: 'Work/Slides' }],
+  }, {
+    getProfileItems: () => [{ id: 'profile:1', kind: 'value', label: 'Slide Writer', icon: 'user-round', detail: 'Writes slides', replacement: 'p ' }],
+    getSessionItems: () => [{ id: 'session:1', kind: 'value', label: 'Fix slides', replacement: 's ', mtime: testDate({ minutes: -4 }).getTime() }],
+  });
+  const controller = new ComposerDropdownController(container, input, [mention]);
+  /** Each row as label and folder or description, with marked text in brackets. */
+  const rows = (query: string): string[] => {
+    input.value = `@${query}`;
+    input.selectionStart = input.selectionEnd = input.value.length;
+    controller.handleInputChange();
+    return within(container).getAllByRole('option').map(option =>
+      [...option.querySelectorAll('.claudian-composer-dropdown-label, .claudian-composer-dropdown-detail')].map(line => {
+        const copy = line.cloneNode(true) as HTMLElement;
+        for (const mark of copy.querySelectorAll('.claudian-composer-dropdown-match')) mark.textContent = `[${mark.textContent}]`;
+        return copy.textContent;
+      }).join(' | '));
+  };
+  try {
+    expect(rows('SLIDE')).toEqual([
+      '[Slide] Writer | Writes slides',
+      '[slide]s.html | Work/Slides',
+      '[Slide]s/ | Work',
+      'Notes.md | Work/[Slide]s',
+      'Fix [slide]s',
+    ]);
+    // A path query can end in the name or cover only the folder.
+    expect(rows('work/slides/n')).toEqual(['[N]otes.md | [Work/Slides]']);
+    expect(rows('work/sl')).toEqual(['slides.html | [Work/Sl]ides', '[Sl]ides/ | [Work]', 'Notes.md | [Work/Sl]ides']);
+    // Lowercasing İ lengthens it; the mark still covers the original characters.
+    expect(rows('zmir/t')).toEqual(['[T]rip.md | İ[zmir]']);
+    // The file's row is rewritten for a profile, dropping its marks and its full-path label.
+    const [reused] = within(container).getAllByRole('option', { name: 'İzmir/Trip.md' });
+    // Obsidian releases a tooltip only on a pointerout from an element that still has its label.
+    const releasedLabels: Array<string | null> = [];
+    const onPointerOut = (event: Event): void => { releasedLabels.push((event.target as Element).getAttribute('aria-label')); };
+    document.body.addEventListener('pointerout', onPointerOut);
+    onTestFinished(() => document.body.removeEventListener('pointerout', onPointerOut));
+    fireEvent.mouseEnter(reused);
+    expect(rows('')[0]).toBe('Slide Writer | Writes slides');
+    expect(releasedLabels).toEqual(['İzmir/Trip.md']);
+    expect(within(container).getAllByRole('option')[0]).toBe(reused);
+    expect(reused.hasAttribute('aria-label')).toBe(false);
+  } finally {
+    controller.destroy();
+    mention.destroy();
     container.remove();
   }
 });
