@@ -311,6 +311,17 @@ export class AntigravityNativeProcess {
     return this.child;
   }
 
+  /** `agy usage --json` (agy 1.6.5): one JSON line, or exit 1 with only stderr when signed out. */
+  accountUsage(groups: unknown[] | null): ChildProcessWithoutNullStreams {
+    setImmediate(() => {
+      if (groups) this.child.stdout.push(`${JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups } } })}\n`);
+      const code = groups ? 0 : 1;
+      this.child.emit('exit', code, null);
+      this.child.emit('close', code, null);
+    });
+    return this.child;
+  }
+
   /** `agy conversations clean --yes <id...>` (verified on agy 1.6.2): one unknown id refuses the whole request. */
   cleanConversations(args: readonly string[]): ChildProcessWithoutNullStreams {
     const [group, command, confirm, ...ids] = args;

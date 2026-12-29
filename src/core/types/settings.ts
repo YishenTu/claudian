@@ -108,6 +108,9 @@ export interface StoredInlineEditModelSelection extends StoredChatModelSelection
   reasoning?: string;
 }
 
+/** Per provider, `all` hides it from the combined usage panel; a list hides those limits wherever usage shows. */
+export type HiddenAccountUsage = Readonly<Record<string, 'all' | readonly string[]>>;
+
 /**
  * Application settings stored in .claudian/claudian-settings.json.
  *
@@ -203,6 +206,8 @@ export interface ClaudianSettings {
   expandedProjectIds?: string[];
   pinnedLinkedContentPaths?: string[];
   sessionAutoArchiveAfter?: SessionAutoArchiveAfter;
+  /** Plan usage the user chose not to see; anything new a provider reports shows until hidden. */
+  hiddenAccountUsage: HiddenAccountUsage;
   /** Whether auto-archive also applies to sessions in a project; off keeps project sessions. */
   sessionAutoArchiveProjectSessions?: boolean;
 

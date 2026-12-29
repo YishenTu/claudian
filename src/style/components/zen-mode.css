@@ -672,15 +672,14 @@
   display: none;
 }
 
-/* The gauge hides its number in zen, so its tooltip stays on. */
-.claudian-zen .claudian-zen-composer .claudian-context-meter {
-  --no-tooltip: false;
-}
-
 /* The controls sit at the pill's end, so their menus open from their button's end edge, inside the pill. */
 .claudian-zen-composer .claudian-toolbar-popover {
   inset-inline-start: auto;
   inset-inline-end: 0;
+}
+
+.claudian-zen--opens-below .claudian-zen-composer .claudian-context-meter > .claudian-toolbar-popover {
+  top: calc(100% + 4px);
 }
 
 .claudian-zen-composer .claudian-composer-editor .cm-scroller {

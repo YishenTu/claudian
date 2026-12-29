@@ -36,6 +36,7 @@
 @import url("./toolbar/thinking-selector.css");
 @import url("./toolbar/permission-toggle.css");
 @import url("./toolbar/service-tier-toggle.css");
+@import url("./components/account-usage.css");
 
 /* Features */
 @import url("./features/file-link.css");

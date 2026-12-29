@@ -830,6 +830,11 @@ export const loadPrism = vi.fn().mockResolvedValue({
 
 export const setIcon = vi.fn((_element: HTMLElement, _iconId: string) => {});
 
+/** Obsidian shows an element's `aria-label` as its hover tooltip. */
+export const setTooltip: typeof import('obsidian').setTooltip = (element, tooltip) => {
+  element.setAttribute('aria-label', tooltip);
+};
+
 /** A sample of Obsidian's registered icon ids; real hosts list every Lucide icon with its `lucide-` prefix. */
 export const getIconIds = vi.fn((): string[] => ['lucide-folder', 'lucide-folder-open', 'lucide-rocket', 'lucide-rotate-ccw', 'lucide-star']);
 

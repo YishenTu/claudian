@@ -4,6 +4,7 @@ import {
   AntigravityNativeProcess,
   antigravitySessionModels,
 } from '@test/helpers/providers/antigravity/AntigravityNativeProcess';
+import { testDate, testTime } from '@test/helpers/testClock';
 import spawn from 'cross-spawn';
 import type { Mock } from 'vitest';
 
@@ -262,5 +263,44 @@ describe('Antigravity catalog for a WSL installation', () => {
     // A discovery session would mean the live report was attributed to another distro.
     expect(spawn).not.toHaveBeenCalled();
     expect(services.modelCatalog!.getSnapshot().models.map(model => model.id)).toContain('gemini-4-argon');
+  });
+});
+
+describe('Antigravity plan usage', () => {
+  const read = (groups: unknown[] | null) => {
+    vi.mocked(spawn).mockImplementation((_command, args) => {
+      if (args?.join(' ') !== 'usage --json') throw new Error(`Unexpected agy command: ${args?.join(' ')}`);
+      return native.accountUsage(groups);
+    });
+    return services.accountUsage!.read(new AbortController().signal);
+  };
+
+  it('turns what remains into what is used, including an exhausted limit whose zero agy omits', async () => {
+    const reset = testTime({ hours: 2 });
+    const resetsAt = testDate({ hours: 2 }).getTime();
+    expect(await read([
+      { name: 'Gemini Models', buckets: [
+        { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.25, reset_time: reset },
+        { id: 'gemini-5h', window: '5h', reset_time: reset },
+      ] },
+      { name: 'Claude and GPT models', buckets: [
+        // Nothing used yet: agy's reset is only a full window from now.
+        { id: '3p-weekly', window: 'weekly', remaining_fraction: 1, reset_time: reset },
+        { id: '3p-5h', window: '5h' },
+      ] },
+    ])).toEqual({
+      kind: 'limits', plan: null, credits: null,
+      groups: [
+        { name: 'Gemini Models', limits: [
+          { id: 'gemini-weekly', windowMinutes: 10_080, usedPercent: 75, resetsAt },
+          { id: 'gemini-5h', windowMinutes: 300, usedPercent: 100, resetsAt },
+        ] },
+        { name: 'Claude and GPT models', limits: [{ id: '3p-weekly', windowMinutes: 10_080, usedPercent: 0, resetsAt: null }] },
+      ],
+    });
+  });
+
+  it('fails when agy is signed out', async () => {
+    await expect(read(null)).rejects.toThrow('did not report account usage');
   });
 });

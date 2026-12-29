@@ -24,6 +24,7 @@ import {
 } from '../runtime/CodexModelCatalogCoordinator';
 import { CodexModelDiscoveryService } from '../runtime/CodexModelDiscoveryService';
 import { createCodexModels } from '../runtime/CodexModels';
+import { readCodexAccountUsage } from '../runtime/readCodexAccountUsage';
 import { CodexSkillListingService } from '../skills/CodexSkillListingService';
 import { createCodexSettingsTabRenderer } from '../ui/CodexSettingsTab';
 
@@ -113,6 +114,7 @@ export async function createCodexWorkspaceServices(
     settingsTabRenderer: createCodexSettingsTabRenderer({ cliResolver, modelCatalog }),
     modelCatalog,
     sessionArchive,
+    accountUsage: { read: signal => readCodexAccountUsage(runtime, signal) },
     markReplyRead: (binding, assistantMessageId) => markCodexReplyRead(runtime, binding, assistantMessageId),
     dispose() {
       return disposal.run(async () => {
@@ -135,6 +137,7 @@ export async function createCodexWorkspaceServices(
 export const codexWorkspaceRegistration: ProviderWorkspaceRegistration<CodexWorkspaceServices> = {
   consumesAgentSkills: true,
   providesSessionArchive: true,
+  providesAccountUsage: true,
   initialize: async ({ plugin }) => createCodexWorkspaceServices(plugin),
 };
 

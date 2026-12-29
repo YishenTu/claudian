@@ -26,6 +26,10 @@ export class ProviderWorkspaceRegistry {
     return this.boundary.providesSessionArchive(providerId);
   }
 
+  static providesAccountUsage(providerId: ProviderId): boolean {
+    return this.boundary.providesAccountUsage(providerId);
+  }
+
   static getAgentSkillProviderIds(): ProviderId[] {
     return this.boundary.getAgentSkillProviderIds();
   }

@@ -1,4 +1,4 @@
-import type { ModelInfo, Options, Query, SDKControlInitializeResponse, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelInfo, Options, Query, SDKControlGetUsageResponse, SDKControlInitializeResponse, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { deferred } from '@test/helpers/async';
 import type { Mock } from 'vitest';
 
@@ -23,6 +23,7 @@ let mockSupportedCommandsImplementation: (() => Promise<Array<{
 let mockSupportedModels: ModelInfo[] = [];
 let mockOutputStyles: string[] = [];
 let mockContextUsage: { rawMaxTokens: number } | null = null;
+let mockUsage: Partial<SDKControlGetUsageResponse> | null = null;
 let mockRewindFiles: Query['rewindFiles'] = async () => ({ canRewind: true, filesChanged: [] });
 type MockQueryResponse = AsyncGenerator<unknown> & {
   interrupt: Mock<Query['interrupt']>;
@@ -34,6 +35,7 @@ type MockQueryResponse = AsyncGenerator<unknown> & {
   initializationResult: Mock<Query['initializationResult']>;
   close: Mock<Query['close']>;
   getContextUsage: Mock;
+  usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: Mock;
   rewindFiles: Mock<Query['rewindFiles']>;
 };
 let lastResponse: MockQueryResponse | null = null;
@@ -58,6 +60,7 @@ export function resetMockMessages() {
   mockSupportedModels = [];
   mockOutputStyles = [];
   mockContextUsage = null;
+  mockUsage = null;
   mockRewindFiles = async () => ({ canRewind: true, filesChanged: [] });
   lastResponse = null;
   queryCallCount = 0;
@@ -90,6 +93,11 @@ export function setMockOutputStyles(styles: string[]) {
 
 export function setMockContextUsage(contextUsage: { rawMaxTokens: number } | null) {
   mockContextUsage = contextUsage;
+}
+
+/** Claude Code's answer to a plan usage request; null fails it, as when the usage endpoint is unreachable. */
+export function setMockUsage(usage: Partial<SDKControlGetUsageResponse> | null) {
+  mockUsage = usage;
 }
 
 /**
@@ -193,6 +201,10 @@ export function query({ prompt, options }: { prompt: string | AsyncIterable<SDKU
       ? Promise.resolve(mockContextUsage)
       : Promise.reject(new Error('Context usage unavailable'))
   ));
+  gen.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET = vi.fn().mockImplementation(async () => {
+    if (!mockUsage) throw new Error('Usage unavailable');
+    return mockUsage;
+  });
   gen.rewindFiles = vi.fn<Query['rewindFiles']>().mockImplementation((...args) => mockRewindFiles(...args));
   lastResponse = gen;
 

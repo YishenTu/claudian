@@ -1,5 +1,6 @@
 import type { SDKControlInitializeResponse } from '@anthropic-ai/claude-agent-sdk';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { testDate, testTime } from '@test/helpers/testClock';
 
 const native = await vi.importActual<typeof import('@test/__mocks__/claude-agent-sdk')>('@anthropic-ai/claude-agent-sdk');
 
@@ -237,5 +238,48 @@ describe('ClaudeWorkspaceServices', () => {
     expect(beforeTransition).not.toHaveBeenCalled();
 
     await registry.dispose();
+  });
+
+  describe('plan usage', () => {
+    async function readUsage(usage: Parameters<typeof native.setMockUsage>[0]) {
+      const { host: plugin, lifecycle: registry } = await runtimeProbeHost();
+      native.setMockUsage(usage);
+      const services = await createClaudeWorkspaceServices(plugin);
+      onTestFinished(async () => {
+        await services.dispose();
+        await registry.dispose();
+      });
+      return services.accountUsage!.read(new AbortController().signal);
+    }
+
+    it('reads the plan limits and each model\'s own, without a prompt, the user\'s MCP servers or a saved session', async () => {
+      const resets = { fiveHour: { hours: 2 }, weekly: { days: 3 } };
+      expect(await readUsage({
+        subscription_type: 'max',
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: 40, resets_at: testTime(resets.fiveHour) },
+          seven_day: { utilization: 11, resets_at: testTime(resets.weekly) },
+          seven_day_opus: null,
+          model_scoped: [{ display_name: 'Fable', utilization: 0, resets_at: null }],
+        },
+      })).toEqual({
+        kind: 'limits', plan: 'max', credits: null,
+        groups: [{ name: null, limits: [
+          { id: 'five-hour', windowMinutes: 300, usedPercent: 40, resetsAt: testDate(resets.fiveHour).getTime() },
+          { id: 'weekly', windowMinutes: 10_080, usedPercent: 11, resetsAt: testDate(resets.weekly).getTime() },
+          { id: 'weekly:fable', scope: 'Fable', windowMinutes: 10_080, usedPercent: 0, resetsAt: null },
+        ] }],
+      });
+      expect(native.getReceivedMessages()).toEqual([]);
+      expect(native.getLastOptions()).toMatchObject({ persistSession: false, strictMcpConfig: true });
+      expect(native.getLastResponse()!.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells an account without a plan from a plan it could not read', async () => {
+      expect(await readUsage({ rate_limits_available: false, rate_limits: null })).toEqual({ kind: 'no-plan' });
+      await expect(readUsage({ rate_limits_available: true, rate_limits: null })).rejects.toThrow('could not read');
+      await expect(readUsage(null)).rejects.toThrow();
+    });
   });
 });

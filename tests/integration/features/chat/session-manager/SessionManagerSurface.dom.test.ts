@@ -5,7 +5,10 @@ import { axe } from '@test/helpers/accessibility';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { nextAnimationFrame } from '@test/helpers/dom/animationFrames';
+import { startNodeInsertAnimations } from '@test/helpers/dom/nodeInsertion';
+import { createPopoutDocument } from '@test/helpers/dom/popoutDocument';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
+import type { AccountUsageFake } from '@test/helpers/features/chat/AccountUsageFake';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { createObsidianWorkspace } from '@test/helpers/ObsidianWorkspace';
@@ -269,6 +272,41 @@ it.each([false, true])('keeps session navigation named and operable without tool
   expect(sidebar.getByRole('button', { name: 'Archive', pressed: false })).toBeTruthy();
 
   surface.dispose();
+});
+
+it('opens every provider\'s plan usage from the footer, between Archive and Settings', async () => {
+  const { host, plugin, surface } = await createSurface();
+  const accountUsage = plugin.accountUsage as AccountUsageFake;
+  const page = within(document.body);
+  const usage = within(host).getByRole('button', { name: 'Plan usage' });
+  const footerNames = within(usage.parentElement!.parentElement!).getAllByRole('button').map(button => button.textContent);
+  expect(footerNames).toEqual(['Archive', 'Plan usage', t('chat.tabNavigation.openSettings')]);
+
+  fireEvent.click(usage);
+  const dialog = page.getByRole('dialog', { name: 'Plan usage' });
+  // The sidebar clips its content, so the panel opens outside it.
+  expect(host.contains(dialog)).toBe(false);
+  expect((await axe(document.body)).violations).toEqual([]);
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Choose what to show' }));
+  expect(surface.handleEscape()).toBe(true);
+  expect(within(dialog).getByText('Plan usage')).toBeTruthy();
+  expect(surface.handleEscape()).toBe(true);
+  expect(page.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(usage);
+  expect(surface.handleEscape()).toBe(false);
+
+  // The view moves to another window with the panel open; its layer belongs to the first one.
+  fireEvent.click(usage);
+  createPopoutDocument().body.append(host);
+  startNodeInsertAnimations(host);
+  expect(page.queryByRole('dialog')).toBeNull();
+  document.body.append(host);
+
+  fireEvent.click(usage);
+  surface.dispose();
+  expect(page.queryByRole('dialog')).toBeNull();
+  expect(accountUsage.listenerCount).toBe(0);
 });
 
 describe('projects section', () => {

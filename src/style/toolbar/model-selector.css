@@ -3,6 +3,7 @@
  * Shared chip and menu styles live here; each control's file adds its own modifiers.
  */
 .claudian-input-toolbar {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   flex-wrap: nowrap;

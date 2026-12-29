@@ -169,7 +169,10 @@ export class SidebarPeek {
   }
 
   #hasOpenMenu(): boolean {
-    return this.elements.sidebarEl.ownerDocument.querySelector('.menu') !== null;
+    const { sidebarEl } = this.elements;
+    // Obsidian's menus, and the sidebar's own popovers, open outside it.
+    return sidebarEl.ownerDocument.querySelector('.menu') !== null
+      || sidebarEl.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]') !== null;
   }
 
   #schedule(run: () => void, delay: number): () => void {

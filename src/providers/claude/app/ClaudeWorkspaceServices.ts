@@ -13,6 +13,7 @@ import {
   type CommandProbe,
 } from '../commands/ClaudeCommandCatalog';
 import { probeRuntimeCommands } from '../commands/probeRuntimeCommands';
+import { toClaudeAccountUsage } from '../runtime/claudeAccountUsage';
 import { ClaudeCLIResolver } from '../runtime/ClaudeCLIResolver';
 import {
   applySessionClaudeCatalog,
@@ -21,6 +22,7 @@ import {
   discoverClaudeModels,
 } from '../runtime/ClaudeModels';
 import { type ClaudeRuntimeCatalog, probeClaudeCatalog } from '../runtime/probeClaudeModels';
+import { probeClaudeUsage } from '../runtime/probeClaudeRuntime';
 import { createClaudeSettingsTabRenderer } from '../ui/ClaudeSettingsTab';
 
 export interface ClaudeWorkspaceServices extends ProviderWorkspaceServices {
@@ -71,6 +73,7 @@ export async function createClaudeWorkspaceServices(
     commandCatalog,
     settingsTabRenderer: createClaudeSettingsTabRenderer({ cliResolver, modelCatalog }),
     modelCatalog,
+    accountUsage: { read: async signal => toClaudeAccountUsage(await probeClaudeUsage(runtimeHost, signal)) },
     async publishSessionCatalog(catalog) {
       // A session reporting across an environment transition may describe the old runtime.
       await applySessionClaudeCatalog(runtimeHost, catalog, () => modelCatalog.acceptsSessionReports);
@@ -85,6 +88,7 @@ export async function createClaudeWorkspaceServices(
 }
 
 export const claudeWorkspaceRegistration: ProviderWorkspaceRegistration<ClaudeWorkspaceServices> = {
+  providesAccountUsage: true,
   initialize: async ({ plugin }) => createClaudeWorkspaceServices(plugin),
 };
 

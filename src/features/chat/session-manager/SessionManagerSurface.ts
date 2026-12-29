@@ -177,7 +177,7 @@ export class SessionManagerSurface {
   /** Handles Escape for inline rename, search, and the open dropdown; returns whether it was consumed. */
   handleEscape(): boolean {
     if (this.browser.cancelInlineRename()) return true;
-    return this.sidebar.dismissSearch() || this.dropdown.handleEscape();
+    return this.sidebar.handleEscape() || this.dropdown.handleEscape();
   }
 
   /** Shows New only while another tab can be created. */
