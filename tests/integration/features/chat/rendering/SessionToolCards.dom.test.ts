@@ -65,7 +65,7 @@ it('displays the registered task folder, artifact files and backlink notes witho
       { id: 'artifacts', name: 'claudian_context', input: { action: 'artifacts' }, status: 'completed',
         result: JSON.stringify({ folderPath: 'Trip', files: ['Trip/Map.html'], backlinks: ['Today.md'] }) },
     ])], () => '');
-    const overview = expand(h.messagesEl, /Collaboration context/);
+    const overview = expand(h.messagesEl, /Chat context/);
     expect(within(overview).getByText('Travel')).toBeTruthy();
     expect(within(overview).getByText('Trip')).toBeTruthy();
     expect(overview.textContent).not.toContain(CALLER);
@@ -152,7 +152,7 @@ it('notes the provider catalog without listing it, and tolerates listings withou
 });
 
 it.each([
-  ['claudian_context', { action: 'rename', title: 'New name' }, /Rename collaboration/],
+  ['claudian_context', { action: 'rename', title: 'New name' }, /Rename chat/],
   ['claudian_list_destinations', { limit: 10 }, /List destinations/],
   ['claudian_send_message', { sessionId: RECIPIENT, text: MESSAGE }, /Message session/],
 ])('shows the error text of a failed %s call', (name, input, header) => {

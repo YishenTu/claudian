@@ -362,11 +362,11 @@
       "planComplete": "Plano concluído",
       "messageAgent": "Enviar mensagem ao Agent",
       "listProfiles": "Listar perfis",
-      "collaborationContext": "Contexto da colaboração",
+      "chatContext": "Contexto do chat",
       "setTaskFolder": "Definir pasta da tarefa",
       "listParticipants": "Listar participantes",
       "listArtifacts": "Listar artefatos",
-      "renameCollaboration": "Renomear colaboração",
+      "renameChat": "Renomear chat",
       "createSession": "Criar sessão",
       "listTasks": "Listar tarefas",
       "scheduleTask": "Agendar tarefa",
@@ -680,7 +680,7 @@
       "unavailable": "A execução do Agent não está disponível. Recarregue o plugin.",
       "sessionUnavailable": "A sessão nativa desta conversa não está disponível na configuração atual da CLI. Inicie um novo chat para continuar.",
       "unsentFallback": "A mensagem não foi enviada. Tente novamente.",
-      "orchestratorUnavailable": "O Claudian não conseguiu carregar o orquestrador da colaboração. Tente novamente quando a sessão dele estiver disponível.",
+      "orchestratorUnavailable": "O Claudian não conseguiu carregar o coordenador deste chat. Tente novamente quando a sessão dele estiver disponível.",
       "providerRetry": "Tentando novamente após um erro do provedor (tentativa {attempt}): {message}"
     },
     "images": {
@@ -1207,9 +1207,9 @@
       "name": "Restaurar abas ao iniciar",
       "desc": "Ao iniciar o Obsidian ou reabrir o Claudian, restaurar todas as abas no modo de painel único ou apenas a última aba ativa no modo de painel duplo."
     },
-    "enableCollaborationMode": {
-      "name": "Modo de colaboração (experimental)",
-      "desc": "Permite iniciar colaborações em que os agentes delegam trabalho e compartilham arquivos em uma pasta da tarefa. As conversas e os projetos existentes permanecem inalterados."
+    "enableExperimentalChat": {
+      "name": "Chat experimental",
+      "desc": "Permite que os agentes deleguem tarefas e compartilhem arquivos em uma pasta de trabalho. Os chats e projetos existentes permanecem inalterados."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que outros plugins usem a API de plugins",

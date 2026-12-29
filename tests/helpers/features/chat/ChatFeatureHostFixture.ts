@@ -42,7 +42,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     setLinkedContentPinned: unconfiguredCapability,
     getWorkspaceConversationIds: () => new Set(),
     updateConversation: unconfiguredCapability,
-    updateCollaboration: unconfiguredCapability,
+    updateChatContext: unconfiguredCapability,
     getConversationById: async () => null,
     // The fake keeps one history source: sessions and binding readers see what `getConversationById` returns.
     loadConversationForSession(id) { return this.getConversationById(id); },
@@ -58,7 +58,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     getConversationList: () => [],
     findConversations(matches) { return this.getConversationList().filter(matches); },
     async loadConversationList() { return this.getConversationList(); },
-    loadCollaborationParticipants: unconfiguredCapability,
+    loadChatParticipants: unconfiguredCapability,
     ensureConversationMetadataLoaded: unconfiguredCapability,
     registerZenModeSource: unconfiguredCapability,
     getView: () => null,

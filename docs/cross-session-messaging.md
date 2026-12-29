@@ -15,7 +15,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
-| `claudian_context` | Reads or updates the [current collaboration](#collaboration-context-experimental). |
+| `claudian_context` | Reads or updates the chat context in [Experimental Chat](#experimental-chat). |
 
 ### Listing sessions
 
@@ -98,25 +98,28 @@ A reasoning level chosen by an agent is saved with that session and leaves your 
 - A loaded session, in a tab or in the background, is read live; any other session is read from its stored history.
 - Archived sessions can be read by id.
 
-## Collaboration context (experimental)
+## Experimental Chat
 
-In a collaboration, the main session is the orchestrator. Sessions it delegates work to are workers, as are their workers. They share the collaboration's task folder and, when applicable, its [project context](projects.md#collaborations-in-a-project-experimental). Omitting `projectId` or specifying the current project keeps the worker in the collaboration. Choosing a different project starts an independent session there. Only collaboration members can use `claudian_context`.
+In **Experimental Chat**, you work with a main agent called the orchestrator. The orchestrator can delegate work to other sessions called workers. Workers can delegate further. All of these sessions share the chat's task folder and, when applicable, its [project context](projects.md#experimental-chat-in-a-project).
 
-The experimental setting controls new collaboration drafts. Turning it off leaves existing collaborations, delegation and forks working. A fork of the orchestrator starts a separate collaboration with no registered folder. A fork of a worker stays in the same collaboration.
+The **Experimental Chat** setting applies to new drafts. Existing sessions and projects stay unchanged. Turning the setting off leaves existing experimental chats, delegation and forks working.
 
-Deleting a worker leaves its workers and forks connected to the orchestrator. Deleting the orchestrator ends the collaboration. Its workers remain as ordinary chats, lose the inherited project and can join projects independently. Their pins, conversation history and vault files stay in place. Archiving the orchestrator keeps the collaboration intact.
+- When delegating, omit `projectId` or specify the current project to keep the worker in the same chat. Choosing a different project starts an independent session there.
+- A fork of the orchestrator starts a separate experimental chat with no registered folder. A fork of a worker stays with its orchestrator.
+- Deleting a worker leaves its workers and forks connected to the orchestrator. Archiving the orchestrator keeps the group intact.
+- Deleting the orchestrator makes each worker an independent session. Workers lose their inherited project and can join projects individually. Pins, conversation history and vault files stay in place.
 
-If Claudian temporarily cannot read the orchestrator, workers stay in the collaboration. Your unsent message stays in the composer. Try again when the orchestrator is available. Queued messages retry automatically.
+If Claudian temporarily cannot read the orchestrator, workers stay attached. Your unsent message stays in the composer. Try again when the orchestrator is available. Queued messages retry automatically.
 
-The tool always acts on the caller's collaboration, even if you switch tabs. Each call takes an `action`.
+Only the orchestrator and its workers can use `claudian_context`. Each call takes an `action` and applies to the caller's chat, even if you switch tabs.
 
 | Action | Who can use it | Result |
 |---|---|---|
-| `get` | Everyone in the collaboration | The caller's role and session ID, its parent if any, the orchestrator's ID, the collaboration title and the registered folder path. |
-| `participants` | Everyone in the collaboration | Members and their roles, session IDs and parent sessions. Agents can use those IDs to read sessions or send messages. If `incomplete` is true, some sessions could not be read. Retry to refresh the list. |
-| `artifacts` | Everyone in the collaboration | Files in the folder and its subfolders, plus external Markdown notes that link directly to those files. |
+| `get` | Orchestrator and workers | The caller's role and session ID, its parent if any, the orchestrator's ID, the chat title and the registered folder path. |
+| `participants` | Orchestrator and workers | Members and their roles, session IDs and parent sessions. Agents can use those IDs to read sessions or send messages. If `incomplete` is true, some sessions could not be read. Retry to refresh the list. |
+| `artifacts` | Orchestrator and workers | Files in the folder and its subfolders, plus external Markdown notes that link directly to those files. |
 | `set_folder` | Orchestrator | Registers an existing folder using its vault-relative `path`, such as `Japan trip`. Files stay in place. |
-| `rename` | Orchestrator | Changes the collaboration's display `title`. A title you set yourself takes precedence. The folder keeps its name. |
+| `rename` | Orchestrator | Changes the chat's display `title`. A title you set yourself takes precedence. The folder keeps its name. |
 
 Brief exchanges need no folder. For ongoing work the orchestrator chooses or creates a folder and registers it. Claudian saves the path in the orchestrator's session metadata and follows folder renames in Obsidian. Writing a `Task.md` note alone doesn't register a folder. If a project already uses that note for memory, choose another folder or change the project's memory path.
 
@@ -151,7 +154,7 @@ The agent sees the message wrapped in `<session_message from="â€¦" session_id="â
 | Create session | A link to the new session, the requested profile or model options and the task. |
 | Message session | The recipient, any send time, requested model and reasoning, the delivery mode and the full message. A stop without a message is titled **Stop session**. |
 | Read session | The session and the returned turn range. The transcript itself stays with the agent. |
-| Collaboration context | The title and task folder, artifact paths and backlinks, or a participant list with links to other sessions. |
+| Chat context | The title and task folder, artifact paths and backlinks, or a participant list with links to other sessions. |
 
 ## Pointing an agent at a session or profile
 

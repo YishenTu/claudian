@@ -1775,18 +1775,18 @@ describe('ClaudianPlugin', () => {
     });
   });
 
-  it('registers a collaboration folder and name through the bound session without enabling the plugin API', async () => {
+  it('registers a task folder and chat title through the bound session without enabling the plugin API', async () => {
     fixture.installVaultFiles({});
     await fixture.plugin.onload();
     const { host, app } = fixture;
     vi.spyOn(app.vault, 'getAllLoadedFiles').mockReturnValue([createFolder('Research')]);
-    const root = await host.createConversation({ collaborationRole: 'orchestrator' });
+    const root = await host.createConversation({ chatRole: 'orchestrator' });
     const binding = host.bindSessionTools(root.id);
     onTestFinished(() => binding.dispose());
     const signal = new AbortController().signal;
     await binding.port.context({ action: 'set_folder', path: 'Research' }, signal);
     await binding.port.context({ action: 'rename', title: 'Wildflowers' }, signal);
-    expect(host.getConversationSummary(root.id)).toMatchObject({ title: 'Wildflowers', collaboration: { taskFolderPath: 'Research' } });
+    expect(host.getConversationSummary(root.id)).toMatchObject({ title: 'Wildflowers', chatMembership: { taskFolderPath: 'Research' } });
     await host.renameConversation(root.id, 'My garden');
     await expect(binding.port.context({ action: 'rename', title: 'Plants' }, signal)).rejects.toThrow(/user/i);
     expect(host.getConversationSummary(root.id)?.title).toBe('My garden');
@@ -1796,12 +1796,12 @@ describe('ClaudianPlugin', () => {
     const project = projectRecord({ id: 'planning', memoryPath: 'Research/Task.md', isArchived: true });
     vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
     await fixture.plugin.onload();
-    const root = await fixture.host.createConversation({ collaborationRole: 'orchestrator' });
-    await fixture.host.updateCollaboration(root.id, { taskFolderPath: 'Draft' });
+    const root = await fixture.host.createConversation({ chatRole: 'orchestrator' });
+    await fixture.host.updateChatContext(root.id, { taskFolderPath: 'Draft' });
     vi.mocked(Notice).mockClear();
     await fixture.plugin['vaultContentEvents'].handleRename(createFolder('Research'), 'Draft');
     expect(Notice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(project.memoryPath));
-    expect(fixture.host.getConversationSummary(root.id)?.collaboration?.taskFolderPath).toBeUndefined();
+    expect(fixture.host.getConversationSummary(root.id)?.chatMembership?.taskFolderPath).toBeUndefined();
   });
 
   it.each(['create', 'move'])('protects a registered task note before it exists when projects %s a memory file', async operation => {

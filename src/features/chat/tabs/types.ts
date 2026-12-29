@@ -237,5 +237,5 @@ export interface TabManagerCallbacks {
 export interface DraftSeed {
   linkedContentPath?: string;
   projectId?: string;
-  collaborationRole?: 'orchestrator';
+  chatRole?: 'orchestrator';
 }

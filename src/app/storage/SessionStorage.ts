@@ -256,8 +256,8 @@ export class SessionStorage implements SessionMetadataReader {
     const origin = parseConversationOrigin(rawOrigin);
     const orchestratorId = rawRole === 'worker' && typeof rawOwnerId === 'string'
       && rawOwnerId !== expectedId && isValidSessionMetadataId(rawOwnerId) ? rawOwnerId : undefined;
-    const collaborationRole = rawRole === 'orchestrator' ? rawRole : orchestratorId ? 'worker' : undefined;
-    const taskFolderPath = collaborationRole === 'orchestrator' ? normalizeLinkedContentPath(rawTaskFolder) ?? undefined : undefined;
+    const chatRole = rawRole === 'orchestrator' ? rawRole : orchestratorId ? 'worker' : undefined;
+    const taskFolderPath = chatRole === 'orchestrator' ? normalizeLinkedContentPath(rawTaskFolder) ?? undefined : undefined;
     const profileId = typeof rawProfileId === 'string' && isValidSessionMetadataId(rawProfileId) ? rawProfileId : undefined;
     const projectId = typeof rawProjectId === 'string' && isValidSessionMetadataId(rawProjectId)
       ? rawProjectId
@@ -282,7 +282,7 @@ export class SessionStorage implements SessionMetadataReader {
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       ...(linkedContent.path ? { linkedContentPath: linkedContent.path } : {}),
       ...(profileId !== undefined ? { profileId } : {}),
-      ...(collaborationRole ? { collaborationRole } : {}),
+      ...(chatRole ? { collaborationRole: chatRole } : {}),
       ...(orchestratorId ? { orchestratorId } : {}),
       ...(taskFolderPath ? { taskFolderPath } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
@@ -295,7 +295,7 @@ export class SessionStorage implements SessionMetadataReader {
       || (rawSelectedModel !== undefined && selectedModel === undefined)
       || (rawModelRecoverySource !== undefined && modelRecoverySource === undefined)
       || (rawProfileId !== undefined && profileId === undefined)
-      || (rawRole !== undefined && collaborationRole === undefined)
+      || (rawRole !== undefined && chatRole === undefined)
       || rawOwnerId !== orchestratorId
       || rawTaskFolder !== taskFolderPath
       || (rawProjectId !== undefined && projectId === undefined)

@@ -1,11 +1,11 @@
 import type { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import type { ProviderHistoryPathContext, ProviderId } from '@/core/providers/types';
-import type { Conversation, SessionMetadata } from '@/core/types';
+import type { ChatRole, Conversation, SessionMetadata } from '@/core/types';
 
 /** The repository stores flat session fields. Its public reads resolve the owner's current context. */
-export type ConversationRecord = Omit<Conversation, 'collaboration'> &
-  Pick<SessionMetadata, 'collaborationRole' | 'orchestratorId' | 'taskFolderPath'>;
+export type ConversationRecord = Omit<Conversation, 'chatMembership'> &
+  Pick<SessionMetadata, 'orchestratorId' | 'taskFolderPath'> & { chatRole?: ChatRole };
 
 /** Provider catalog lookups the conversation repository depends on. */
 export type ConversationProviderCatalog = Pick<

@@ -362,11 +362,11 @@
       "planComplete": "规划完成",
       "messageAgent": "向 Agent 发送消息",
       "listProfiles": "列出配置档",
-      "collaborationContext": "协作上下文",
+      "chatContext": "对话上下文",
       "setTaskFolder": "设置任务文件夹",
       "listParticipants": "列出参与者",
       "listArtifacts": "列出成果",
-      "renameCollaboration": "重命名协作",
+      "renameChat": "重命名对话",
       "createSession": "创建会话",
       "listTasks": "列出任务",
       "scheduleTask": "安排任务",
@@ -680,7 +680,7 @@
       "unavailable": "Agent 执行不可用。请重新加载插件。",
       "sessionUnavailable": "此对话的原生会话在当前 CLI 配置下不可用。请新建对话以继续。",
       "unsentFallback": "消息未发送。请重试。",
-      "orchestratorUnavailable": "无法加载协作的主智能体。请在其会话可用后重试。",
+      "orchestratorUnavailable": "无法加载此对话的主智能体。请在其会话可用后重试。",
       "providerRetry": "提供方出错，正在重试（第 {attempt} 次）：{message}"
     },
     "images": {
@@ -1207,9 +1207,9 @@
       "name": "启动时恢复标签页",
       "desc": "启动 Obsidian 或重新打开 Claudian 时，单栏模式下恢复所有标签页，双栏模式下仅恢复上次使用的标签页。"
     },
-    "enableCollaborationMode": {
-      "name": "协作模式（实验性）",
-      "desc": "允许发起新的协作，让智能体分配工作并在任务文件夹中共享文件。现有对话和项目保持不变。"
+    "enableExperimentalChat": {
+      "name": "实验性对话",
+      "desc": "允许智能体分配工作并在任务文件夹中共享文件。现有对话和项目保持不变。"
     },
     "allowPluginAPIActions": {
       "name": "允许其他插件使用插件 API",

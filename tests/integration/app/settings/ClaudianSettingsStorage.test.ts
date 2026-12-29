@@ -45,7 +45,7 @@ test('loads and saves canonical settings without reading or deleting retired sto
     userName: DEFAULT_CLAUDIAN_SETTINGS.userName,
     requireCommandOrControlEnterToSend: false, titleGenerationLocale: '', lastSelectedChatModel: null,
     enableDualPane: true, dualPaneSide: 'right', restoreTabsOnStartup: true, enableZenMode: true,
-    enableCollaborationMode: false,
+    enableExperimentalChat: false,
   });
   expect(read).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
@@ -59,10 +59,18 @@ test('loads and saves canonical settings without reading or deleting retired sto
   expect(remove).not.toHaveBeenCalled();
 });
 
-test('only an explicit opt-in enables collaboration mode', async () => {
+test('Experimental Chat keeps the saved opt-in and only accepts a boolean', async () => {
   const { storage } = fixture();
   await vault.write(CLAUDIAN_SETTINGS_PATH, JSON.stringify({ enableCollaborationMode: 'true' }));
-  expect((await storage.load()).enableCollaborationMode).toBe(false);
+  expect((await storage.load()).enableExperimentalChat).toBe(false);
+  await vault.write(CLAUDIAN_SETTINGS_PATH, JSON.stringify({ enableCollaborationMode: true }));
+  const settings = await storage.load();
+  expect(settings.enableExperimentalChat).toBe(true);
+  expect(settings).not.toHaveProperty('enableCollaborationMode');
+  await storage.save({ ...settings, enableExperimentalChat: false });
+  const saved = JSON.parse(await vault.read(CLAUDIAN_SETTINGS_PATH));
+  expect(saved.enableCollaborationMode).toBe(false);
+  expect(saved).not.toHaveProperty('enableExperimentalChat');
 });
 
 test('a canonical write failure rolls back memory without touching retired storage', async () => {

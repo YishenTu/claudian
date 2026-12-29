@@ -166,8 +166,8 @@ test('protects identity and placement from generic patches and detached snapshot
   for (const patch of [
     { linkedContentPath: 'Other' }, { linkedContentPath: undefined }, { projectId: 'project-a' }, { projectId: undefined },
     { profileId: 'new-profile' }, { profileId: undefined },
-    { collaboration: { phase: 'pending', role: 'worker' } }, { collaboration: undefined },
-    { collaborationRole: 'orchestrator' }, { collaborationRole: undefined },
+    { chatMembership: { phase: 'pending', role: 'worker' } }, { chatMembership: undefined },
+    { chatRole: 'orchestrator' }, { chatRole: undefined },
     { orchestratorId: 'other' }, { orchestratorId: undefined },
     { taskFolderPath: 'Unrelated' }, { taskFolderPath: undefined },
     { origin: { kind: 'fork', conversationId: 'other' } }, { origin: undefined },
@@ -284,24 +284,24 @@ test('persists the creation origin through save and reload, and keeps it out of 
   expect(reloaded.list().find(({ id }) => id === plain.id)).not.toHaveProperty('origin');
 });
 
-test('keeps explicit collaboration roles across saves and startup without promoting ordinary child sessions', async () => {
-  const root = await repository.create({ collaborationRole: 'orchestrator' });
+test('keeps explicit chat roles across saves and startup without promoting ordinary child sessions', async () => {
+  const root = await repository.create({ chatRole: 'orchestrator' });
   const origin = { kind: 'session-tool', conversationId: root.id } as const;
-  const worker = await repository.create({ origin, collaborationRole: 'worker' });
+  const worker = await repository.create({ origin, chatRole: 'worker' });
   const ordinary = await repository.create({ origin });
   await repository.rename(worker.id, 'Research');
   const reopened = createRepository();
   await adoptStored(reopened);
-  expect(reopened.getSummary(root.id)?.collaboration?.role).toBe('orchestrator');
-  expect(reopened.getSummary(worker.id)?.collaboration?.role).toBe('worker');
-  expect(reopened.getSummary(ordinary.id)).not.toHaveProperty('collaboration');
-  expect(reopened.list().find(item => item.id === worker.id)).toMatchObject({ origin, collaboration: { role: 'worker' } });
+  expect(reopened.getSummary(root.id)?.chatMembership?.role).toBe('orchestrator');
+  expect(reopened.getSummary(worker.id)?.chatMembership?.role).toBe('worker');
+  expect(reopened.getSummary(ordinary.id)).not.toHaveProperty('chatMembership');
+  expect(reopened.list().find(item => item.id === worker.id)).toMatchObject({ origin, chatMembership: { role: 'worker' } });
 });
 
-test('never assigns a collaboration folder from transcript edits, including nested worker calls', async () => {
-  const root = await repository.create({ collaborationRole: 'orchestrator' });
+test('never assigns a task folder from transcript edits, including nested worker calls', async () => {
+  const root = await repository.create({ chatRole: 'orchestrator' });
   const worker = await repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
   });
   const write = { name: 'Write', status: 'completed', input: { file_path: 'Other/Task.md' } } as const;
   for (const { id } of [root, worker]) {
@@ -313,19 +313,19 @@ test('never assigns a collaboration folder from transcript edits, including nest
         { id: 'script', name: 'exec', status: 'completed', input: {}, scriptToolCalls: [write] },
       ],
     }] });
-    expect(repository.getSummary(root.id)?.collaboration?.taskFolderPath).toBeUndefined();
+    expect(repository.getSummary(root.id)?.chatMembership?.taskFolderPath).toBeUndefined();
     expect(await readMetadata(id)).not.toHaveProperty('taskFolderPath');
   }
 });
 
 test('stores a registered folder only on the orchestrator and follows vault renames across restart', async () => {
-  const root = await repository.create({ collaborationRole: 'orchestrator', linkedContentPath: 'Other.md' });
+  const root = await repository.create({ chatRole: 'orchestrator', linkedContentPath: 'Other.md' });
   const delegate = (conversationId: string) => repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId },
   });
   const worker = await delegate(root.id);
   const nested = await delegate(worker.id);
-  await repository.updateCollaboration(root.id, { taskFolderPath: 'Plans/Japan trip' });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Plans/Japan trip' });
   expect(await readMetadata(root.id)).toMatchObject({ linkedContentPath: 'Other.md', taskFolderPath: 'Plans/Japan trip' });
   expect(await readMetadata(nested.id)).not.toHaveProperty('taskFolderPath');
   await repository.rewriteLinkedContentPaths('Plans', 'Travel', { includeDescendants: true });
@@ -333,18 +333,18 @@ test('stores a registered folder only on the orchestrator and follows vault rena
   const reopened = createRepository();
   await adoptStored(reopened);
   for (const { id } of [root, worker, nested]) {
-    expect(reopened.getSummary(id)?.collaboration?.taskFolderPath).toBe('Travel/Japan trip');
+    expect(reopened.getSummary(id)?.chatMembership?.taskFolderPath).toBe('Travel/Japan trip');
   }
   expect((await readMetadata(root.id)).taskFolderPath).toBe('Travel/Japan trip');
 });
 
 test.each([
-  ['project', 'create'], ['collaboration', 'create'], ['project', 'relocate'], ['collaboration', 'relocate'],
+  ['project', 'create'], ['chat', 'create'], ['project', 'relocate'], ['chat', 'relocate'],
 ])('the first claim on Task.md wins through commit (%s first, %s memory)', async (first, operation) => {
   const input = { name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' };
   const existing = operation === 'relocate' ? await projects.create({ ...input, memoryPath: 'Original.md' }) : null;
   await vault.mkdir('Research');
-  const owner = await repository.create({ collaborationRole: 'orchestrator' });
+  const owner = await repository.create({ chatRole: 'orchestrator' });
   const entered = deferred();
   const release = deferred();
   if (first === 'project') {
@@ -362,7 +362,7 @@ test.each([
       await save(...args);
     });
   }
-  const register = () => repository.updateCollaboration(owner.id, { taskFolderPath: 'Research' });
+  const register = () => repository.updateChatContext(owner.id, { taskFolderPath: 'Research' });
   const claim = () => existing ? projects.update(existing.id, input) : projects.create(input);
   const winner = first === 'project' ? claim() : register();
   await entered.promise;
@@ -372,15 +372,15 @@ test.each([
   await expect(loser).rejects.toThrow(/project memory/i);
   expect((await readMetadata(owner.id)).taskFolderPath).toBe(first === 'project' ? undefined : 'Research');
   expect(await vault.exists(input.memoryPath)).toBe(first === 'project');
-  expect(await vault.exists('Original.md')).toBe(first === 'collaboration' && existing !== null);
+  expect(await vault.exists('Original.md')).toBe(first === 'chat' && existing !== null);
 });
 
 test.each(['targeted', 'scan'])('releases a synced task folder that conflicts with memory on %s load', async mode => {
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' });
   const before = await vault.read(project.memoryPath);
-  const owner = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id, linkedContentPath: 'Related' });
+  const owner = await repository.create({ chatRole: 'orchestrator', projectId: project.id, linkedContentPath: 'Related' });
   const worker = await repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id },
   });
   await store.saveMetadata({ ...await readMetadata(owner.id), taskFolderPath: 'research' });
   const conflict = vi.fn();
@@ -391,7 +391,7 @@ test.each(['targeted', 'scan'])('releases a synced task folder that conflicts wi
     else await loader.ensureLoaded([worker.id]);
     for (const id of [owner.id, worker.id]) {
       expect(reopened.getSummary(id)?.projectId).toBe(project.id);
-      expect(reopened.getSummary(id)?.collaboration?.taskFolderPath).toBeUndefined();
+      expect(reopened.getSummary(id)?.chatMembership?.taskFolderPath).toBeUndefined();
     }
     expect(conflict).toHaveBeenCalledExactlyOnceWith(project.memoryPath);
     const saved = await readMetadata(owner.id);
@@ -407,49 +407,49 @@ test.each(['live', 'before loading'])('a conflicting folder rename %s leaves the
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' });
   await vault.app.vault.adapter.rename('Research', 'Archive');
   await vault.mkdir('Draft');
-  const root = await repository.create({ collaborationRole: 'orchestrator', linkedContentPath: 'Draft' });
-  await repository.updateCollaboration(root.id, { taskFolderPath: 'Draft' });
+  const root = await repository.create({ chatRole: 'orchestrator', linkedContentPath: 'Draft' });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Draft' });
   const worker = await repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
   });
   const target = timing === 'live' ? repository : createRepository();
   await vault.app.vault.adapter.rename('Draft', 'Research');
   await target.rewriteLinkedContentPaths('Draft', 'Research', { includeDescendants: true });
   if (timing === 'before loading') await adoptStored(target);
-  expect(target.getSummary(root.id)?.collaboration?.taskFolderPath).toBeUndefined();
-  expect(target.getSummary(worker.id)?.collaboration?.taskFolderPath).toBeUndefined();
+  expect(target.getSummary(root.id)?.chatMembership?.taskFolderPath).toBeUndefined();
+  expect(target.getSummary(worker.id)?.chatMembership?.taskFolderPath).toBeUndefined();
   expect(await readMetadata(root.id)).toMatchObject({ linkedContentPath: 'Research' });
   expect(await readMetadata(root.id)).not.toHaveProperty('taskFolderPath');
   expect(await vault.exists(project.memoryPath)).toBe(false);
   await projects.recreateMemory(project.id);
   expect(await vault.read(project.memoryPath)).toContain('# Launch');
-  await expect(target.updateCollaboration(root.id, { taskFolderPath: 'research' })).rejects.toThrow(/project memory/i);
-  await target.updateCollaboration(root.id, { taskFolderPath: 'Next' });
-  expect(target.getSummary(worker.id)?.collaboration?.taskFolderPath).toBe('Next');
+  await expect(target.updateChatContext(root.id, { taskFolderPath: 'research' })).rejects.toThrow(/project memory/i);
+  await target.updateChatContext(root.id, { taskFolderPath: 'Next' });
+  expect(target.getSummary(worker.id)?.chatMembership?.taskFolderPath).toBe('Next');
 });
 
 test('an orchestrator title stays editable by the agent after reload until a user takes over', async () => {
-  const { id } = await repository.create({ collaborationRole: 'orchestrator' });
-  await repository.updateCollaboration(id, { title: 'Research' });
+  const { id } = await repository.create({ chatRole: 'orchestrator' });
+  await repository.updateChatContext(id, { title: 'Research' });
   const reopened = createRepository();
   await adoptStored(reopened);
   await reopened.rename(id, 'First message', 'fallback');
   expect(reopened.getSummary(id)).toMatchObject({ title: 'Research', titleGenerationStatus: 'agent' });
-  await reopened.updateCollaboration(id, { title: 'Revised research' });
+  await reopened.updateChatContext(id, { title: 'Revised research' });
   await reopened.rename(id, 'My research');
-  await expect(reopened.updateCollaboration(id, { title: 'Suggested' })).rejects.toThrow(/user/i);
+  await expect(reopened.updateChatContext(id, { title: 'Suggested' })).rejects.toThrow(/user/i);
   expect(reopened.getSummary(id)).toMatchObject({ title: 'My research', titleGenerationStatus: 'manual' });
 });
 
-test('preserves user-chosen collaboration names against pending title generation and agent renames after reload', async () => {
-  const { id } = await repository.create({ collaborationRole: 'orchestrator' });
+test('preserves user-chosen chat names against pending title generation and agent renames after reload', async () => {
+  const { id } = await repository.create({ chatRole: 'orchestrator' });
   await repository.update(id, { titleGenerationStatus: 'pending' });
   const originalTitle = repository.getSummary(id)!.title;
   await repository.rename(id, 'My itinerary');
   await repository.completeTitleGeneration(id, originalTitle, 'Automatic');
   const reopened = createRepository();
   await adoptStored(reopened);
-  await expect(reopened.updateCollaboration(id, { title: 'Suggested' })).rejects.toThrow(/user/i);
+  await expect(reopened.updateChatContext(id, { title: 'Suggested' })).rejects.toThrow(/user/i);
   expect(reopened.getSummary(id)?.title).toBe('My itinerary');
 });
 
@@ -466,10 +466,10 @@ test('preserves the creation profile across ordinary saves and startup without n
 test('a project move from any member follows the orchestrator across reload without touching the notes', async () => {
   const first = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'First.md' });
   const second = await projects.create({ name: 'Research', instructions: '', memoryPath: 'Second.md' });
-  const root = await repository.create({ collaborationRole: 'orchestrator' });
-  await repository.updateCollaboration(root.id, { taskFolderPath: 'Application' });
+  const root = await repository.create({ chatRole: 'orchestrator' });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Application' });
   const delegate = (conversationId: string) => repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId },
   });
   const child = await delegate(root.id);
   const nested = await delegate(child.id);
@@ -495,7 +495,7 @@ test('a project move from any member follows the orchestrator across reload with
   await reopened.setPlacement(child.id, { projectId: null });
   for (const member of [root, child, nested]) {
     expect(reopened.getSummary(member.id)?.projectId).toBeUndefined();
-    expect(reopened.getSummary(member.id)?.collaboration?.taskFolderPath).toBe('Application');
+    expect(reopened.getSummary(member.id)?.chatMembership?.taskFolderPath).toBe('Application');
   }
   expect((await readMetadata(root.id)).projectId).toBeUndefined();
   expect(await Promise.all(notes.map(file => vault.read(file)))).toEqual(before);
@@ -503,17 +503,17 @@ test('a project move from any member follows the orchestrator across reload with
 
 test.each(['fork', 'session-tool'] as const)('restoring a %s worker after deleting its parent still resolves its owner before the scan', async kind => {
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
-  const root = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
-  await repository.updateCollaboration(root.id, { taskFolderPath: 'Event' });
+  const root = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Event' });
   const worker = await repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
   });
   const nested = await repository.create({
-    collaborationRole: 'worker', origin: { kind, conversationId: worker.id },
+    chatRole: 'worker', origin: { kind, conversationId: worker.id },
   });
   await repository.delete(worker.id);
   expect(repository.getSummary(nested.id)).toMatchObject({
-    projectId: project.id, collaboration: { orchestratorId: root.id, taskFolderPath: 'Event' },
+    projectId: project.id, chatMembership: { orchestratorId: root.id, taskFolderPath: 'Event' },
   });
   expect(await readMetadata(nested.id)).toMatchObject({
     orchestratorId: root.id, origin: { kind, conversationId: worker.id },
@@ -525,7 +525,7 @@ test.each(['fork', 'session-tool'] as const)('restoring a %s worker after deleti
     const load = vi.spyOn(store.metadataReader, 'load');
     await loader.ensureLoaded([nested.id]);
     expect(reopened.getSummary(nested.id)).toMatchObject({
-      projectId: project.id, collaboration: { orchestratorId: root.id, taskFolderPath: 'Event' },
+      projectId: project.id, chatMembership: { orchestratorId: root.id, taskFolderPath: 'Event' },
     });
     expect(load).not.toHaveBeenCalledWith(worker.id);
     expect(reopened.getSummary(other.id)).toBeNull();
@@ -537,9 +537,9 @@ test.each(['fork', 'session-tool'] as const)('restoring a %s worker after deleti
 });
 
 test('a pending orchestrator deletion keeps its task path reserved through rollback', async () => {
-  const owner = await repository.create({ collaborationRole: 'orchestrator' });
+  const owner = await repository.create({ chatRole: 'orchestrator' });
   await vault.mkdir('Research');
-  await repository.updateCollaboration(owner.id, { taskFolderPath: 'Research' });
+  await repository.updateChatContext(owner.id, { taskFolderPath: 'Research' });
   const claim = () => projects.create({ name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' });
   const started = deferred<void>();
   const removal = deferred<void>();
@@ -563,13 +563,13 @@ test('a pending orchestrator deletion keeps its task path reserved through rollb
 
 test('only a committed orchestrator deletion ends membership and surviving chats can be moved independently', async () => {
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
-  const owner = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
-  await repository.updateCollaboration(owner.id, { taskFolderPath: 'Event' });
+  const owner = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
+  await repository.updateChatContext(owner.id, { taskFolderPath: 'Event' });
   const origin = { kind: 'session-tool', conversationId: owner.id } as const;
-  const { id } = await repository.create({ collaborationRole: 'worker', origin });
+  const { id } = await repository.create({ chatRole: 'worker', origin });
   await repository.setPlacement(id, { isPinned: true });
   await repository.setArchived(owner.id, true);
-  const inherited = { projectId: project.id, collaboration: { role: 'worker', taskFolderPath: 'Event' } };
+  const inherited = { projectId: project.id, chatMembership: { role: 'worker', taskFolderPath: 'Event' } };
   expect(repository.getSummary(id)).toMatchObject(inherited);
 
   const started = deferred<void>();
@@ -589,7 +589,7 @@ test('only a committed orchestrator deletion ends membership and surviving chats
   await repository.delete(owner.id);
   expect(repository.getSummary(id)).toMatchObject({ isPinned: true });
   for (const current of [repository.getSummary(id), repository.getMetadataSync(id), repository.list()[0]]) {
-    expect(current?.collaboration).toBeUndefined();
+    expect(current?.chatMembership).toBeUndefined();
     expect(current?.projectId).toBeUndefined();
   }
   await repository.setPlacement(id, { projectId: null, isPinned: false });
@@ -602,15 +602,15 @@ test('only a committed orchestrator deletion ends membership and surviving chats
     await loader.dispose();
   }
   expect(reopened.getMetadataSync(id)).toMatchObject({ origin, projectId: project.id, isPinned: false });
-  expect(reopened.getSummary(id)?.collaboration?.role).toBeUndefined();
+  expect(reopened.getSummary(id)?.chatMembership?.role).toBeUndefined();
 });
 
 test('a targeted worker load keeps membership pending from publication until the owner read finishes', async () => {
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
-  const root = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
-  await repository.updateCollaboration(root.id, { taskFolderPath: 'Event' });
+  const root = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Event' });
   const worker = await repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
   });
   const reopened = createRepository();
   const loader = createLoader(reopened);
@@ -627,7 +627,7 @@ test('a targeted worker load keeps membership pending from publication until the
   try {
     await reading.promise;
     for (const view of [reopened.getSummary(worker.id), reopened.getMetadataSync(worker.id), reopened.list()[0]]) {
-      expect(view).toMatchObject({ collaboration: { role: 'worker', phase: 'pending' } });
+      expect(view).toMatchObject({ chatMembership: { role: 'worker', phase: 'pending' } });
     }
     await expect(reopened.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
     await reopened.setPlacement(worker.id, { isPinned: true });
@@ -640,12 +640,12 @@ test('a targeted worker load keeps membership pending from publication until the
     await loader.dispose();
   }
   expect(reopened.getSummary(worker.id)).toMatchObject({
-    projectId: project.id, isPinned: true, collaboration: { phase: 'ready', orchestratorId: root.id, taskFolderPath: 'Event' },
+    projectId: project.id, isPinned: true, chatMembership: { phase: 'ready', orchestratorId: root.id, taskFolderPath: 'Event' },
   });
   await reopened.update(worker.id, { messages: [] });
   const saved = await readMetadata(worker.id);
   expect(saved).toMatchObject({ collaborationRole: 'worker', orchestratorId: root.id });
-  for (const inherited of ['projectId', 'taskFolderPath', 'collaboration']) expect(saved).not.toHaveProperty(inherited);
+  for (const inherited of ['projectId', 'taskFolderPath', 'chatMembership', 'chatRole']) expect(saved).not.toHaveProperty(inherited);
 });
 
 test.each([
@@ -653,10 +653,10 @@ test.each([
   { mode: 'startup scan', load: (loader: SessionMetadataLoader) => expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded') },
 ])('an unreadable owner during $mode keeps its worker attached and other chats available', async ({ load }) => {
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
-  const root = await repository.create({ collaborationRole: 'orchestrator', projectId: project.id });
-  await repository.updateCollaboration(root.id, { taskFolderPath: 'Work' });
+  const root = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Work' });
   const worker = await repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
   });
   const other = await repository.create();
   const reopened = createRepository();
@@ -666,15 +666,15 @@ test.each([
   try {
     await load(loader, [worker.id, other.id]);
     expect(reopened.getSummary(other.id)?.id).toBe(other.id);
-    expect(reopened.getSummary(worker.id)?.collaboration?.role).toBe('worker');
+    expect(reopened.getSummary(worker.id)?.chatMembership?.role).toBe('worker');
     await expect(reopened.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
     await expect(reopened.create({
-      collaborationRole: 'worker', origin: { kind: 'fork', conversationId: worker.id },
+      chatRole: 'worker', origin: { kind: 'fork', conversationId: worker.id },
     })).rejects.toThrow(/orchestrator/i);
     await reopened.rename(worker.id, 'Still connected');
     reader.mockRestore();
     await loader.ensureLoaded([worker.id]);
-    expect(reopened.getSummary(worker.id)).toMatchObject({ projectId: project.id, collaboration: { taskFolderPath: 'Work' }, title: 'Still connected' });
+    expect(reopened.getSummary(worker.id)).toMatchObject({ projectId: project.id, chatMembership: { taskFolderPath: 'Work' }, title: 'Still connected' });
     expect((await readMetadata(worker.id)).orchestratorId).toBe(root.id);
   } finally {
     await loader.dispose();
@@ -684,10 +684,10 @@ test.each([
 test('an owner withheld for model normalization stays unresolved if revalidation cannot read it', async () => {
   const selectedModel = 'claude-sonnet-4-5';
   const reopened = createRepository({ providerConfigs: { claude: claudeCatalogFixture([selectedModel]) } });
-  const owner = await repository.create({ collaborationRole: 'orchestrator' });
-  await repository.updateCollaboration(owner.id, { taskFolderPath: 'Event' });
+  const owner = await repository.create({ chatRole: 'orchestrator' });
+  await repository.updateChatContext(owner.id, { taskFolderPath: 'Event' });
   const worker = await repository.create({
-    collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id },
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: owner.id },
   });
   const path = `${devicePath}/${owner.id}.meta.json`;
   const original = { ...await readMetadata(owner.id), selectedModel };
@@ -710,11 +710,11 @@ test('an owner withheld for model normalization stays unresolved if revalidation
   try {
     await expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded');
     expect(withheldDuringRevalidation).toBe(true);
-    expect(reopened.getSummary(worker.id)?.collaboration?.role).toBe('worker');
+    expect(reopened.getSummary(worker.id)?.chatMembership?.role).toBe('worker');
     await expect(reopened.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
     reader.mockRestore();
     await loader.ensureAllLoaded();
-    expect(reopened.getSummary(worker.id)).toMatchObject({ collaboration: { orchestratorId: owner.id, taskFolderPath: 'Event' } });
+    expect(reopened.getSummary(worker.id)).toMatchObject({ chatMembership: { orchestratorId: owner.id, taskFolderPath: 'Event' } });
     expect(reopened.getSummary(owner.id)?.selectedModel).toBe(`claude-code/${selectedModel}`);
   } finally {
     await loader.dispose();

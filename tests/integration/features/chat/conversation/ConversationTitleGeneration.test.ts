@@ -65,8 +65,8 @@ function createFixture(result: TitleGenerationResult = { success: true, title: '
 
 it.each(['before', 'during'])('keeps a title chosen by the orchestrator %s first-turn generation', async timing => {
   const { completed, conversation, finishGeneration, repository, started, titles } = createFixture();
-  const { id } = await repository.create({ collaborationRole: 'orchestrator' });
-  const rename = () => repository.updateCollaboration(id, { title: 'Garden planning' });
+  const { id } = await repository.create({ chatRole: 'orchestrator' });
+  const rename = () => repository.updateChatContext(id, { title: 'Garden planning' });
   if (timing === 'before') await rename();
   await titles.titleFirstTurn(id, conversation.messages[0]);
   await started.promise;

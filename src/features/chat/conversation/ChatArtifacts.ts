@@ -1,17 +1,17 @@
 import type { App } from 'obsidian';
 import { TFile, TFolder } from 'obsidian';
 
-export interface CollaborationArtifacts {
+export interface ChatArtifacts {
   readonly folderPath: string;
   readonly files: readonly string[];
   readonly backlinks: readonly string[];
 }
 
 /** Read the current vault tree and link index. No transcript access or per-file registry is needed. */
-export function readCollaborationArtifacts(
+export function readChatArtifacts(
   { vault, metadataCache }: Pick<App, 'vault' | 'metadataCache'>,
   folderPath: string,
-): CollaborationArtifacts | null {
+): ChatArtifacts | null {
   const folder = vault.getAbstractFileByPath(folderPath);
   if (!(folder instanceof TFolder)) return null;
 

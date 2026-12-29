@@ -708,14 +708,14 @@ test('a worker published first stays pending until a full scan confirms the owne
   await store.saveMetadata(worker, 'unscoped');
   const scan = repository.beginMetadataScan();
   const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
-  expect(repository.getSummary(worker.id)?.collaboration).toEqual({ phase: 'pending', role: 'worker' });
+  expect(repository.getSummary(worker.id)?.chatMembership).toEqual({ phase: 'pending', role: 'worker' });
   await expect(repository.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
   await scan.finalize(await store.metadataReader.revalidate(records));
-  expect(repository.getSummary(worker.id)?.collaboration).toBeUndefined();
+  expect(repository.getSummary(worker.id)?.chatMembership).toBeUndefined();
   await expect(repository.setPlacement(worker.id, { projectId: null })).resolves.toBeUndefined();
 });
 
-async function revalidateCollaboration(change: 'worker removed' | 'owner removed' | 'both removed' | 'device replacement') {
+async function revalidateChatMembership(change: 'worker removed' | 'owner removed' | 'both removed' | 'device replacement') {
   const repository = createRepository();
   const owner = { ...metadata, id: 'owner', projectId: 'launch', collaborationRole: 'orchestrator' } as const;
   const worker = {
@@ -734,18 +734,18 @@ async function revalidateCollaboration(change: 'worker removed' | 'owner removed
 }
 
 test.each(['worker removed', 'both removed'] as const)('discards absent project workers during revalidation (%s)', async change => {
-  const { repository, worker } = await revalidateCollaboration(change);
+  const { repository, worker } = await revalidateChatMembership(change);
   expect(repository.getSummary(worker.id)).toBeNull();
 });
 
 test('treats a worker as an ordinary chat when revalidation removes its owner', async () => {
-  const { repository, worker } = await revalidateCollaboration('owner removed');
+  const { repository, worker } = await revalidateChatMembership('owner removed');
   expect(repository.getSummary(worker.id)?.id).toBe(worker.id);
-  expect(repository.getSummary(worker.id)?.collaboration).toBeUndefined();
+  expect(repository.getSummary(worker.id)?.chatMembership).toBeUndefined();
 });
 
 test('accepts a synced project worker binding despite its inherited project', async () => {
-  const { repository, worker } = await revalidateCollaboration('device replacement');
+  const { repository, worker } = await revalidateChatMembership('device replacement');
   await repository.rename(worker.id, 'After sync');
   expect(await store.metadataReader.load(worker.id)).toMatchObject({
     source: 'device', metadata: { sessionId: 'corrected-session', title: 'After sync' },

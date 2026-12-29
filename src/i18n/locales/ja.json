@@ -362,11 +362,11 @@
       "planComplete": "プラン完了",
       "messageAgent": "Agent にメッセージを送信",
       "listProfiles": "プロファイル一覧を表示",
-      "collaborationContext": "コラボレーションのコンテキスト",
+      "chatContext": "チャットのコンテキスト",
       "setTaskFolder": "タスクフォルダを設定",
       "listParticipants": "参加者を一覧表示",
       "listArtifacts": "成果物を一覧表示",
-      "renameCollaboration": "コラボレーションの名前を変更",
+      "renameChat": "チャット名を変更",
       "createSession": "セッションを作成",
       "listTasks": "タスク一覧を表示",
       "scheduleTask": "タスクを予約",
@@ -680,7 +680,7 @@
       "unavailable": "Agent の実行は利用できません。プラグインを再読み込みしてください。",
       "sessionUnavailable": "この会話のネイティブセッションは、現在の CLI 設定では利用できません。続けるには新しいチャットを開始してください。",
       "unsentFallback": "メッセージは送信されませんでした。もう一度お試しください。",
-      "orchestratorUnavailable": "コラボレーションのオーケストレーターを読み込めませんでした。セッションが利用可能になったら、もう一度お試しください。",
+      "orchestratorUnavailable": "このチャットのオーケストレーターを読み込めませんでした。セッションが利用可能になったら、もう一度お試しください。",
       "providerRetry": "プロバイダーのエラー後に再試行しています（{attempt} 回目）: {message}"
     },
     "images": {
@@ -1207,9 +1207,9 @@
       "name": "起動時にタブを復元",
       "desc": "Obsidian の起動時や Claudian を開き直したときに、シングルペインモードではすべてのタブを、デュアルペインモードでは最後にアクティブだったタブのみを復元します。"
     },
-    "enableCollaborationMode": {
-      "name": "コラボレーションモード（試験的機能）",
-      "desc": "エージェントが作業を分担し、タスクフォルダでファイルを共有するコラボレーションを開始できるようにします。既存のチャットやプロジェクトには影響しません。"
+    "enableExperimentalChat": {
+      "name": "実験版チャット",
+      "desc": "エージェントが作業を分担し、タスクフォルダでファイルを共有できるようにします。既存のチャットやプロジェクトには影響しません。"
     },
     "allowPluginAPIActions": {
       "name": "他のプラグインによるプラグイン API の使用を許可",

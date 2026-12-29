@@ -2,7 +2,7 @@ import type { ChatRewindMode, ConversationBranchResult } from '@/core/execution'
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ChatMessage,
-  CollaborationRole,
+  ChatRole,
   Conversation,
   ConversationMutablePatch,
   ConversationSelections,
@@ -32,10 +32,10 @@ export interface ConversationCreationOptions extends ConversationSelections {
   /** The frozen draft seed; the repository drops it if it no longer names a live project at creation. */
   projectId?: string;
   profileId?: string;
-  collaborationRole?: 'orchestrator';
+  chatRole?: 'orchestrator';
 }
 
-type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'collaborationRole'>;
+type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'chatRole'>;
 
 interface DraftContext extends DraftSeedContext {
   phase: 'editable' | 'frozen';
@@ -45,7 +45,7 @@ type ComposerContext = DraftContext | {
   phase: 'bound';
   projectId?: string;
   profileId?: string;
-  collaborationRole?: CollaborationRole;
+  chatRole?: ChatRole;
 };
 
 export interface ConversationCallbacks {
@@ -231,7 +231,7 @@ export class ConversationController {
     if (conversationId) {
       const summary = plugin.getConversationSummary(conversationId);
       return {
-        projectId: summary?.projectId, profileId: summary?.profileId, collaborationRole: summary?.collaboration?.role,
+        projectId: summary?.projectId, profileId: summary?.profileId, chatRole: summary?.chatMembership?.role,
         phase: 'bound',
       };
     }
@@ -244,9 +244,9 @@ export class ConversationController {
   }
 
   /** Only an explicit new draft opts in. A later settings change leaves admitted work intact. */
-  seedDraftCollaboration(): void {
-    if (!this.deps.plugin.settings.enableCollaborationMode || this.context.phase !== 'editable') return;
-    this.#setDraftContext({ ...this.#draftContext, collaborationRole: 'orchestrator' });
+  seedExperimentalChat(): void {
+    if (!this.deps.plugin.settings.enableExperimentalChat || this.context.phase !== 'editable') return;
+    this.#setDraftContext({ ...this.#draftContext, chatRole: 'orchestrator' });
   }
 
   /**
@@ -268,8 +268,8 @@ export class ConversationController {
   /** Captures the seed for the first turn's creation; it stays frozen until creation or `releaseDraftContext`. */
   freezeDraftContext(): DraftSeedContext {
     this.#setDraftContext({ ...this.#draftContext, phase: 'frozen' });
-    const { projectId, profileId, collaborationRole } = this.#draftContext;
-    return { ...(projectId && { projectId }), ...(profileId && { profileId }), ...(collaborationRole && { collaborationRole }) };
+    const { projectId, profileId, chatRole } = this.#draftContext;
+    return { ...(projectId && { projectId }), ...(profileId && { profileId }), ...(chatRole && { chatRole }) };
   }
 
   /** Returns the seed to the draft after its first turn failed before creating the Conversation. */
@@ -280,7 +280,7 @@ export class ConversationController {
   #setDraftContext(next: DraftContext): void {
     const current = this.#draftContext;
     if (current.projectId === next.projectId && current.profileId === next.profileId
-      && current.collaborationRole === next.collaborationRole && current.phase === next.phase) return;
+      && current.chatRole === next.chatRole && current.phase === next.phase) return;
     this.#draftContext = next;
     this.deps.onDraftContextChanged?.();
   }

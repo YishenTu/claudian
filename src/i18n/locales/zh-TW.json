@@ -362,11 +362,11 @@
       "planComplete": "規劃完成",
       "messageAgent": "向 Agent 傳送訊息",
       "listProfiles": "列出設定檔",
-      "collaborationContext": "協作上下文",
+      "chatContext": "對話上下文",
       "setTaskFolder": "設定任務資料夾",
       "listParticipants": "列出參與者",
       "listArtifacts": "列出成果",
-      "renameCollaboration": "重新命名協作",
+      "renameChat": "重新命名對話",
       "createSession": "建立工作階段",
       "listTasks": "列出任務",
       "scheduleTask": "排定任務",
@@ -680,7 +680,7 @@
       "unavailable": "Agent 執行無法使用。請重新載入外掛。",
       "sessionUnavailable": "此對話的原生工作階段在目前的 CLI 設定下無法使用。請開始新的聊天以繼續。",
       "unsentFallback": "訊息未傳送。請重試。",
-      "orchestratorUnavailable": "無法載入協作的主代理程式。請在其工作階段可用後重試。",
+      "orchestratorUnavailable": "無法載入此對話的主代理程式。請在其工作階段可用後重試。",
       "providerRetry": "供應商發生錯誤，正在重試（第 {attempt} 次）：{message}"
     },
     "images": {
@@ -1207,9 +1207,9 @@
       "name": "啟動時還原分頁",
       "desc": "啟動 Obsidian 或重新開啟 Claudian 時，單欄模式下還原所有分頁，雙欄模式下僅還原上次使用的分頁。"
     },
-    "enableCollaborationMode": {
-      "name": "協作模式（實驗性）",
-      "desc": "允許發起新的協作，讓代理程式分配工作並在任務資料夾中共用檔案。現有的對話和專案維持不變。"
+    "enableExperimentalChat": {
+      "name": "實驗性對話",
+      "desc": "允許代理程式分配工作並在任務資料夾中共用檔案。現有的對話和專案維持不變。"
     },
     "allowPluginAPIActions": {
       "name": "允許其他外掛使用外掛 API",

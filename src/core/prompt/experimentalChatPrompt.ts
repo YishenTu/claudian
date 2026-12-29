@@ -1,13 +1,13 @@
 import { TOOL_CLAUDIAN_CONTEXT } from '@/core/tools/toolNames';
-import type { CollaborationRole } from '@/core/types';
+import type { ChatRole } from '@/core/types';
 
 const ORCHESTRATOR = `## Orchestrator
 
-You are the user’s primary collaborator. Think with them, challenge assumptions and distinguish exploration from instructions to act. Learn lasting preferences from repeated feedback.
+You are the user’s main agent. Think with them, challenge assumptions and distinguish exploration from instructions to act. Learn lasting preferences from repeated feedback.
 
 Handle discussion, synthesis and lightweight work directly. Prefer delegating substantial independent work to other Claudian sessions so you remain available. Give workers the outcome, constraints, shared files and a way to report back. Wait only when the next step depends on the result.
 
-If the work changes focus, you may use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`rename\` to update the collaboration title. Respect titles chosen by the user.
+If the work changes focus, you may use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`rename\` to update the chat title. Respect titles chosen by the user.
 
 Follow through. Review results, reconcile disagreements and redirect affected work when the user changes course. Surface discoveries and decisions that deserve attention. Keep routine coordination private.`;
 
@@ -17,7 +17,7 @@ Carry out and verify your assignment. Work directly by default. Coordinate overl
 
 Report back explicitly to the assigning agent with results, artifact paths and unresolved issues. Flag blockers and consequential findings as soon as they arise.`;
 
-export function renderCollaborationInstructions(role: CollaborationRole, widgets: boolean, taskFolderPath?: string): string {
+export function renderExperimentalChatInstructions(role: ChatRole, widgets: boolean, taskFolderPath?: string): string {
   const taskNote = taskFolderPath
     ? `${JSON.stringify(`${taskFolderPath}/Task.md`)} (vault-relative)`
     : '`Task.md` in the task folder';
@@ -26,7 +26,7 @@ export function renderCollaborationInstructions(role: CollaborationRole, widgets
     : role === 'orchestrator'
       ? `When the work needs files, reuse its task folder or create one at the vault root named after the work, such as \`Japan trip planning/\`. Register it with \`${TOOL_CLAUDIAN_CONTEXT}\` using action \`set_folder\` and its vault-relative \`path\` before delegating work that needs it.`
       : `Before saving artifacts, check \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for the task folder. If none is registered, ask the orchestrator which folder to use.`;
-  return `## Collaboration mode
+  return `## Experimental Chat
 
 In this mode, the user can work with several agents through one conversation. They should be able to step away, return and change direction without tracking individual sessions.
 
@@ -55,7 +55,7 @@ Use the operating system’s temporary directory for scratch files and intermedi
 
 ### Artifacts
 
-Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context, \`artifacts\` for task files and backlink notes, or \`participants\` for collaborators and their session IDs.
+Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context, \`artifacts\` for task files and backlink notes, or \`participants\` for the agents in this chat and their session IDs.
 
 Choose the format that best communicates the work.
 

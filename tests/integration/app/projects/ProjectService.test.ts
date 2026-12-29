@@ -30,6 +30,7 @@ import {
   ProjectMemoryConflictError,
   ProjectMemoryPathInvalidError,
   ProjectMemoryPathTakenError,
+  type SessionMetadata,
 } from '@/core/types';
 import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 
@@ -760,10 +761,10 @@ describe('ProjectService', () => {
     await projects.setArchived(project.id, initiallyArchived);
     const member = { ...conversation('late-member', project.id), selectedModel: 'sonnet', isArchived: initiallyArchived };
     await vault.write(sessions.getMetadataPath(member.id), JSON.stringify(member));
-    const root: ConversationRecord = {
+    const root: SessionMetadata = {
       ...member, id: 'orchestrator', collaborationRole: 'orchestrator', taskFolderPath: 'Launch event',
     };
-    const worker = (id: string, parent: string): ConversationRecord => ({
+    const worker = (id: string, parent: string): SessionMetadata => ({
       ...conversation(id), selectedModel: 'sonnet', isArchived: initiallyArchived,
       collaborationRole: 'worker', orchestratorId: root.id, origin: { kind: 'session-tool', conversationId: parent },
     });
@@ -799,7 +800,7 @@ describe('ProjectService', () => {
     expect(repository.getMetadataSync(member.id)?.isArchived).toBe(!initiallyArchived);
     for (const { id } of team) {
       expect(repository.getMetadataSync(id)).toMatchObject({ projectId: project.id, isArchived: !initiallyArchived });
-      expect(repository.getSummary(id)?.collaboration?.taskFolderPath).toBe('Launch event');
+      expect(repository.getSummary(id)?.chatMembership?.taskFolderPath).toBe('Launch event');
     }
     expect(persistence.saveMetadata).toHaveBeenCalledWith(expect.objectContaining({
       id: member.id, isArchived: !initiallyArchived,
@@ -880,7 +881,7 @@ describe('ProjectService', () => {
 
   it('keeps an unresolved worker archived while restoring other chats, then restores its project on retry', async () => {
     const worker: ConversationRecord = {
-      ...conversation('worker'), collaborationRole: 'worker', orchestratorId: 'owner', isArchived: true,
+      ...conversation('worker'), chatRole: 'worker', orchestratorId: 'owner', isArchived: true,
       origin: { kind: 'session-tool', conversationId: 'owner' },
     };
     const other = { ...conversation('other'), isArchived: true };
@@ -1024,9 +1025,9 @@ describe('ProjectService', () => {
   async function projectMoveFixture() {
     const h = await fixture();
     const target = await h.projects.create({ name: 'Target', instructions: '', memoryPath: 'Target.md' });
-    const root = await h.repository.create({ collaborationRole: 'orchestrator' });
+    const root = await h.repository.create({ chatRole: 'orchestrator' });
     const delegate = (conversationId: string) => h.repository.create({
-      collaborationRole: 'worker', origin: { kind: 'session-tool', conversationId },
+      chatRole: 'worker', origin: { kind: 'session-tool', conversationId },
     });
     const first = await delegate(root.id);
     const second = await delegate(first.id);
@@ -1037,7 +1038,7 @@ describe('ProjectService', () => {
     return { ...h, root: root.id, workers: [first.id, second.id], target };
   }
 
-  it.each(['first', 'last', 'unselected'])('moves a collaboration once with the owner %s and unpins only selected sessions', async order => {
+  it.each(['first', 'last', 'unselected'])('moves a chat once with the owner %s and unpins only selected sessions', async order => {
     const { conversations, root, workers, repository, persistence, onConversationListChanged, target } = await projectMoveFixture();
     const ids = order === 'unselected' ? workers : order === 'first' ? [root, ...workers] : [...workers, root];
     await conversations.setConversationsPlacement(ids, { projectId: target.id, isPinned: false });
@@ -1075,9 +1076,9 @@ describe('ProjectService', () => {
 
   it('refuses a project move through a worker if a synced task folder would alias project memory', async () => {
     const { conversations, projects, repository } = await fixture({ conversations: [
-      { ...conversation('owner'), collaborationRole: 'orchestrator', taskFolderPath: 'Research' },
+      { ...conversation('owner'), chatRole: 'orchestrator', taskFolderPath: 'Research' },
       {
-        ...conversation('worker'), collaborationRole: 'worker', orchestratorId: 'owner', isPinned: true,
+        ...conversation('worker'), chatRole: 'worker', orchestratorId: 'owner', isPinned: true,
         origin: { kind: 'session-tool', conversationId: 'owner' },
       },
     ] });
