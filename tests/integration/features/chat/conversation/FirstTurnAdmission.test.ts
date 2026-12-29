@@ -116,6 +116,7 @@ describe('FirstTurnAdmission', () => {
     fixture.state.currentConversationId = null;
     fixture.plugin.settings.enableExperimentalChat = true;
     const draft = fixture.deps.conversationController;
+    fixture.linkedContentController.selectExplicit('Daily.md');
     draft.selectProfile('writer');
     if (first === 'project') draft.selectProject('project-1');
     draft.seedExperimentalChat();
@@ -125,10 +126,17 @@ describe('FirstTurnAdmission', () => {
       .mockResolvedValue(conversationRecord('chat'));
     await expect(fixture.controller.sendMessage({ content: 'First attempt' })).rejects.toThrow('storage unavailable');
     expect(draft.context).toMatchObject({ phase: 'editable', chatRole: 'orchestrator', projectId: 'project-1' });
-    await fixture.controller.sendMessage({ content: 'Retry' });
+    const text = 'Compare [[One.md|One]] and [[Two.md|Two]]';
+    await fixture.controller.sendMessage({ content: text });
     expect(draft.context.phase).toBe('bound');
     const expected = expect.objectContaining({ projectId: 'project-1', chatRole: 'orchestrator', profileId: 'writer' });
     expect(fixture.plugin.createConversation.mock.calls).toEqual([[expected], [expected]]);
+    for (const [options] of fixture.plugin.createConversation.mock.calls) {
+      expect(options).not.toHaveProperty('linkedContentPath');
+    }
+    expect(fixture.native.requests[0].input).toEqual([{ type: 'text', text }]);
+    expect(fixture.native.requests[0].context).not.toHaveProperty('linkedContent');
+    expect(fixture.linkedContentController.getSnapshot().path).toBeNull();
   });
 
   it('keeps a created zero-message Conversation locked and retries ordinal one', async () => {

@@ -118,6 +118,7 @@ it('retains the chat role and both memory paths for an in-memory side chat', asy
   await started;
   const prompt = harness.backend.latest.requests[0].configuration.systemInstructions.instructions;
   expect(prompt).toContain('## Orchestrator');
+  expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
   expect(prompt).toContain(project.memoryPath);
   expect(prompt).toContain(project.instructions);
   expect(prompt).toContain('Shared notes/Task.md');

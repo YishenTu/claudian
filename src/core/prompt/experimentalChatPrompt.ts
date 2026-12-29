@@ -55,7 +55,9 @@ Use the operating system’s temporary directory for scratch files and intermedi
 
 ### Artifacts
 
-Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context, \`artifacts\` for task files and backlink notes, or \`participants\` for the agents in this chat and their session IDs.
+Treat file mentions as context for the current request. When a file will help with ongoing work, link it directly from \`Task.md\` so it appears in Artifacts.
+
+Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context, \`artifacts\` for task files, direct references from \`Task.md\` and backlink notes, or \`participants\` for the agents in this chat and their session IDs.
 
 Choose the format that best communicates the work.
 

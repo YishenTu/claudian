@@ -1,4 +1,3 @@
-import { renderExperimentalChatInstructions } from '@/core/prompt/experimentalChatPrompt';
 import type { SystemPromptSettings } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import type { Conversation, ConversationContext, ConversationSummary } from '@/core/types';
@@ -7,7 +6,7 @@ import { t } from '@/i18n/i18n';
 
 import { ChatHistoryUnavailableError } from './ChatExecutionCoordinator';
 
-export type SessionInstructions = Pick<SystemPromptSettings, 'profilePrompt' | 'sessionInstructions'>;
+export type SessionInstructions = Pick<SystemPromptSettings, 'profilePrompt' | 'experimentalChat' | 'sessionInstructions'>;
 
 /** Only a pending worker needs I/O. Turns and forks each decide how to report a failed retry. */
 export async function reloadWorkerContext<T extends ConversationContext>(
@@ -32,16 +31,18 @@ export async function resolveSessionForExecution(host: ChatSessionHost, id: stri
 
 /** Main turns resolve live records each turn. A side chat captures its parent's sections once. */
 export function resolveSessionInstructions(
-  host: Pick<ChatSessionHost, 'projects' | 'profiles' | 'settings'>,
+  host: Pick<ChatSessionHost, 'projects' | 'profiles'>,
   conversation: Pick<Conversation, 'projectId' | 'profileId' | 'chatMembership'> | null | undefined,
 ): SessionInstructions {
   const profilePrompt = conversation?.profileId ? host.profiles.get(conversation.profileId)?.prompt : undefined;
   const project = host.projects.get(conversation?.projectId);
   const membership = conversation?.chatMembership;
-  const sections: string[] = [];
-  if (membership?.phase === 'ready') {
-    sections.push(renderExperimentalChatInstructions(membership.role, host.settings.enableWidgets !== false, membership.taskFolderPath));
-  }
-  if (project) sections.push(renderProjectMemberInstructions(project, membership ? 'experimental-chat' : 'chat'));
-  return { profilePrompt, sessionInstructions: sections.join('\n\n') || undefined };
+  const experimentalChat = membership?.phase === 'ready'
+    ? { role: membership.role, taskFolderPath: membership.taskFolderPath } : undefined;
+  return {
+    profilePrompt,
+    experimentalChat,
+    sessionInstructions: project
+      ? renderProjectMemberInstructions(project, experimentalChat ? 'experimental-chat' : 'chat') : undefined,
+  };
 }

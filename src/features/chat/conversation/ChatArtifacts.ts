@@ -15,19 +15,28 @@ export function readChatArtifacts(
   const folder = vault.getAbstractFileByPath(folderPath);
   if (!(folder instanceof TFolder)) return null;
 
-  const files = new Set<string>();
+  const folderFiles = new Set<string>();
   const collect = (directory: TFolder): void => {
     for (const entry of directory.children) {
       if (entry instanceof TFolder) collect(entry);
-      else if (entry instanceof TFile) files.add(entry.path);
+      else if (entry instanceof TFile) folderFiles.add(entry.path);
     }
   };
   collect(folder);
 
+  // Only Task.md curates outside files. A reference never expands the set of backlink targets.
+  const task = `${folder.path}/Task.md`;
+  const files = new Set(folderFiles);
+  if (folderFiles.has(task)) {
+    for (const path of Object.keys(metadataCache.resolvedLinks[task] ?? {})) {
+      if (!files.has(path) && vault.getAbstractFileByPath(path) instanceof TFile) files.add(path);
+    }
+  }
+
   const backlinks: string[] = [];
   for (const [source, targets] of Object.entries(metadataCache.resolvedLinks)) {
     if (files.has(source) || !source.endsWith('.md')) continue;
-    if (Object.keys(targets).some(target => files.has(target)) && vault.getAbstractFileByPath(source) instanceof TFile) {
+    if (Object.keys(targets).some(target => folderFiles.has(target)) && vault.getAbstractFileByPath(source) instanceof TFile) {
       backlinks.push(source);
     }
   }

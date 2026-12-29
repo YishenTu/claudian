@@ -285,9 +285,9 @@ export class ConversationController {
     this.deps.onDraftContextChanged?.();
   }
 
-  /** Creates the Conversation for its first admitted turn with the frozen Linked content and draft context. */
+  /** Creates the Conversation with its frozen draft context and any ordinary chat's Linked content. */
   async createConversation(
-    token: LinkedContentSubmissionToken,
+    token: LinkedContentSubmissionToken | null,
     options: ConversationCreationOptions,
   ): Promise<void> {
     const pending = this.createConversationShell(token, options);
@@ -297,18 +297,20 @@ export class ConversationController {
   }
 
   private async createConversationShell(
-    token: LinkedContentSubmissionToken,
+    token: LinkedContentSubmissionToken | null,
     options: ConversationCreationOptions,
   ): Promise<void> {
     const { plugin, state } = this.deps;
     const conversation = await plugin.createConversation({
       ...options,
-      ...(token.path ? { linkedContentPath: token.path } : {}),
+      ...(token?.path ? { linkedContentPath: token.path } : {}),
     });
     state.currentConversationId = conversation.id;
     this.#setDraftContext({ phase: 'editable' });
 
-    this.deps.getLinkedContentController().commitSubmission(token);
+    const linkedContent = this.deps.getLinkedContentController();
+    if (token) linkedContent.commitSubmission(token);
+    else linkedContent.lock(undefined);
   }
 
   /**
