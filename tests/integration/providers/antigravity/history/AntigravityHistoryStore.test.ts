@@ -335,6 +335,43 @@ describe('loadAntigravityHistory', () => {
     ]);
   });
 
+  it('omits failed drafts and reasoning when agy retries a model call', async () => {
+    const at = testDate().toISOString();
+    const retry = testDate({ seconds: 4 });
+    await installSteps([
+      userStep(0, 'Reply OK.', { created_at: at }),
+      replyStep(1, {
+        created_at: at, status: 'ERROR', content: 'Draft', thinking: 'Discarded',
+        tool_calls: [{ name: 'read_file', args: { AbsolutePath: '/vault/note.md' } }],
+      }),
+      { created_at: at, step_index: 2, type: 'ERROR_MESSAGE', status: 'DONE' },
+      replyStep(3, { created_at: retry.toISOString(), content: 'OK' }),
+    ]);
+
+    const messages = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatchObject({
+      content: 'OK', completedAt: retry.getTime(),
+      contentBlocks: [{ type: 'tool_use' }, { type: 'text', content: 'OK' }],
+      toolCalls: [{ name: 'Read', status: 'error' }],
+    });
+  });
+
+  it('retains completed tool work without completion timing when the final model call fails', async () => {
+    const at = testDate().toISOString();
+    await installSteps([
+      userStep(0, 'Run it.', { created_at: at }),
+      replyStep(1, { created_at: at, tool_calls: [{ name: 'run_command', args: { CommandLine: 'echo done' } }] }),
+      { created_at: at, step_index: 2, type: 'GENERIC', status: 'DONE', content: 'done' },
+      replyStep(3, { created_at: at, status: 'ERROR', content: 'Draft' }),
+    ]);
+
+    const [, reply] = await loadAntigravityHistory(storeRoot, SESSION_ID);
+    expect(reply.toolCalls).toMatchObject([{ status: 'completed', result: 'done' }]);
+    expect(reply.content).toBe('');
+    expect(reply.completedAt).toBeUndefined();
+  });
+
   it.each([
     ['a completed tool without a final reply', 'DONE', 'Command exited with code 0.', false],
     ['a failed tool without a final reply', 'ERROR', 'Command failed.', false],
@@ -428,6 +465,7 @@ describe('loadAntigravityHistory', () => {
 
     expect(messages.map(message => message.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
     expect(isInterruptedResponse(messages[1], messages)).toBe(true);
+    expect(messages[1].content).toBe(stopped.type === 'PLANNER_RESPONSE' ? stopped.content : '');
     expect(messages[1].durationSeconds).toBeUndefined();
     expect(messages[1].completedAt).toBeUndefined();
     expect(messages[1].toolCalls?.map(tool => [tool.status, tool.result]))
