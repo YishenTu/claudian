@@ -601,9 +601,10 @@ test('WSL suites run only for changes to WSL-related code or WSL test infrastruc
 });
 
 
-test('documentation-only changes skip the CI workflow and select only the documentation test', () => {
+test('CI checks pushes and pull requests to main and experiment/chat, skipping documentation-only changes', () => {
   const workflow = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
   for (const event of ['push', 'pull_request']) {
+    assert.deepEqual(workflow.on[event].branches, ['main', 'experiment/chat'], event);
     assert.deepEqual(workflow.on[event]['paths-ignore'], documentationPaths, event);
   }
   for (const file of ['assets/Preview.png', 'LICENSE', '.github/ISSUE_TEMPLATE/bug_report.yml', '.github/PULL_REQUEST_TEMPLATE.md']) {
