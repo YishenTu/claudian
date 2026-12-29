@@ -566,6 +566,10 @@ test('WSL suites run only for changes to WSL-related code or WSL test infrastruc
     ['tests/helpers/providers/codex/CodexWSLPeer.ts', codex],
     ['tests/helpers/providers/antigravity/AntigravityWSLPeer.ts', antigravity],
   ]) assert.ok(select([file]).wslSuites.includes(suite), `${file} must select ${suite}`);
+  const model = select(['tests/helpers/providers/LocalModel.mjs']).wslSuites;
+  for (const suite of [claude, codex, wsl, deepseek, opencode]) {
+    assert.ok(model.includes(suite), `Local model changes must exercise ${suite}`);
+  }
   for (const [helper, suite] of [['tests/helpers/WSLNativeTarget.ts', relay], ['tests/helpers/WSLNativePeer.ts', grok], ['tests/helpers/WSLClaudeFixture.ts', claude]]) {
     assert.ok(select([helper], [suite]).wslSuites.includes(suite), `${helper} must select ${suite}`);
   }

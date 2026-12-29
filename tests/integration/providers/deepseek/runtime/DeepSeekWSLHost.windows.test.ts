@@ -1,9 +1,11 @@
-// @test-ci {"inputs":["src/providers/deepseek/**","tests/{unit,integration}/providers/deepseek/**","tests/fixtures/providers/deepseek/runtime/**","tests/helpers/deepseek/NativePluginHost.mjs"]}
+// @test-ci {"inputs":["tests/helpers/providers/LocalModel.mjs","src/providers/deepseek/**","tests/{unit,integration}/providers/deepseek/**","tests/fixtures/providers/deepseek/runtime/**","tests/helpers/deepseek/NativePluginHost.mjs"]}
 import type * as childProcess from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { deferred } from '@test/helpers/async';
+import { localPrompt, localReply, nativeCLI, runNativeCLI, startLocalModel } from '@test/helpers/WSLNativeCLI';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 import type crossSpawn from 'cross-spawn';
 
@@ -12,9 +14,11 @@ import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLau
 import { createExecutionPathMapper } from '@/core/process/execution-target/WSLPathMapper';
 import { runProcessProbe } from '@/core/process/ProcessProbe';
 import { LoopbackSessionToolServer } from '@/core/session-tools/LoopbackSessionToolServer';
+import { DeepSeekOutput } from '@/providers/deepseek/normalization/DeepSeekOutput';
 import { resolveDeepSeekExecutionContext } from '@/providers/deepseek/runtime/DeepSeekExecutionContext';
 import { DeepSeekHost } from '@/providers/deepseek/runtime/DeepSeekHost';
 import { DeepSeekHostProcess } from '@/providers/deepseek/runtime/DeepSeekHostProcess';
+import { isRecord } from '@/utils/plainData';
 
 // Pass-through observers at the OS process boundary report discovery/launch outcomes when startup fails.
 const { spawned, observe } = vi.hoisted(() => {
@@ -128,4 +132,57 @@ describe.skipIf(!hasNativeWSL())('DeepSeek fixture Host in native WSL', { timeou
       await expect(readdir(artifactRoot)).rejects.toThrow();
     } finally { await host?.dispose(); await server.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
+});
+
+it.runIf(runNativeCLI)('completes a real dsh Web turn with Claudian instructions and a local model', { timeout: 90_000 }, async () => {
+  const { target, root, cli, cwd, env } = await nativeCLI('dsh');
+  const { url, log } = await startLocalModel(target, root);
+  const environment = { ...env, DSH_HOME: `${env.HOME}/.dsh`, DSH_TEST_KEY: 'fixture-only' };
+  const execution = await resolveDeepSeekExecutionContext(target, cwd, environment, `HOME=${env.HOME}`);
+  const profile = join(execution.home, 'profiles', 'web');
+  await mkdir(profile, { recursive: true });
+  await writeFile(join(profile, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-web', private: true, dependencies: {},
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+  }));
+  await writeFile(join(profile, 'cordis.yml'), '[]');
+  await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify([
+    { id: 'llm-pi-ai', config: { providers: { local: {
+      apiKeyEnv: 'DSH_TEST_KEY', baseURL: `${url}/v1`, api: 'openai-completions',
+      models: [{ id: 'fake', name: 'Fake', contextWindow: 64000 }],
+    } } } },
+    { id: 'agent-default-model', config: { provider: 'local', model: 'fake' } },
+  ]));
+  const host = await DeepSeekHostProcess.start({ cliPath: cli, cwd, environment, execution }, AbortSignal.timeout(45_000));
+  try {
+    const { client } = host;
+    const session = await client.call('session/create', { request: { cwd: execution.targetCwd, agentPreset: 'claudian' } });
+    if (!isRecord(session) || typeof session.sessionId !== 'string') throw new Error('Missing dsh session ID');
+    const { sessionId } = session;
+    await client.call('session/selectModel', { request: { sessionId, provider: 'local', model: 'fake' } });
+    const instructions = 'Claudian dsh test instructions';
+    await host.writePrompt(sessionId, instructions);
+    let reply = '';
+    const output = new DeepSeekOutput(event => { if (event.type === 'text_delta') reply += event.text; });
+    const ready = deferred();
+    const completed = deferred();
+    client.subscribe('session/follow', { request: { address: { kind: 'session', sessionId }, assistantStream: true } }, frame => {
+      if (!isRecord(frame)) return;
+      if (frame.type === 'snapshot') ready.resolve();
+      if (frame.type === 'assistant-stream') output.frame(frame.frame);
+      if (frame.type === 'event' && isRecord(frame.event)) {
+        output.record(frame.event);
+        if (frame.event.type === 'turn/end') completed.resolve();
+      }
+    }, error => { ready.reject(error); completed.reject(error); });
+    await ready.promise;
+    expect(await client.call('session/prompt', { request: {
+      sessionId, requestId: 'local-turn', mode: 'queue', content: [{ type: 'text', text: localPrompt }],
+    } })).toMatchObject({ accepted: true });
+    await completed.promise;
+    expect(reply).toBe(localReply);
+    const requests = await readFile(log, 'utf8');
+    expect(requests).toContain(localPrompt);
+    expect(requests).toContain(instructions);
+  } finally { await host.dispose(); }
 });

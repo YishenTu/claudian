@@ -3,6 +3,7 @@
 import * as path from 'node:path';
 
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
+import { nativeCLI, runNativeCLI } from '@test/helpers/WSLNativeCLI';
 import { provisionWSLPeer } from '@test/helpers/WSLNativePeer';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 
@@ -10,6 +11,7 @@ import { getInstallationKey } from '@/core/device/InstallationKey';
 import type { ProviderExecutionEvent } from '@/core/execution';
 import { parseEnvironmentVariables } from '@/core/process/env';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
+import { ACPNativeProcess } from '@/providers/acp/ACPNativeProcess';
 import { AntigravityExecutionBackend } from '@/providers/antigravity/execution/AntigravityExecutionBackend';
 import { AntigravityConversationHistoryService } from '@/providers/antigravity/history/AntigravityConversationHistoryService';
 import { antigravityProviderRegistration } from '@/providers/antigravity/registration';
@@ -68,4 +70,12 @@ describe.skipIf(!hasNativeWSL())('native Antigravity WSL session and history', (
       await fixture.dispose();
     }
   });
+});
+
+it.runIf(runNativeCLI)('negotiates ACP with real Antigravity without signing in', { timeout: 60_000 }, async () => {
+  const { spec } = await nativeCLI('agy');
+  const agent = new ACPNativeProcess({ launch: spec(['acp']), clientCapabilities: {}, delegate: {}, version: '1.0.0' });
+  try {
+    expect(await agent.client.initialize()).toMatchObject({ protocolVersion: 1, agentCapabilities: expect.any(Object) });
+  } finally { await agent.shutdown(); }
 });

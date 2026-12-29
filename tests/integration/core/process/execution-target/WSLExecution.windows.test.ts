@@ -1,4 +1,4 @@
-// @test-ci {"inputs":["src/{core/process/execution-target,providers/codex,providers/claude,providers/pi}/**","src/{core/providers/cli/TargetCLIInstallationProbe,core/providers/settings/InstallationSettings,shared/settings/ExecutionTargetSettings}*","tests/{unit,integration}/{core/process/execution-target,providers/codex,providers/claude,providers/pi}/**","tests/fixtures/providers/pi/**","tests/{unit,integration}/{core/providers/cli/TargetCLIInstallationProbe,core/providers/settings/InstallationSettings,shared/settings/ExecutionTargetSettings}*","tests/helpers/WSLClaudeFixture.ts"]}
+// @test-ci {"inputs":["tests/helpers/providers/LocalModel.mjs","src/{core/process/execution-target,providers/codex,providers/claude,providers/pi}/**","src/{core/providers/cli/TargetCLIInstallationProbe,core/providers/settings/InstallationSettings,shared/settings/ExecutionTargetSettings}*","tests/{unit,integration}/{core/process/execution-target,providers/codex,providers/claude,providers/pi}/**","tests/fixtures/providers/pi/**","tests/{unit,integration}/{core/providers/cli/TargetCLIInstallationProbe,core/providers/settings/InstallationSettings,shared/settings/ExecutionTargetSettings}*","tests/helpers/WSLClaudeFixture.ts"]}
 import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRun
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 import { unconfiguredSessionTools } from '@test/helpers/sessionToolPort';
 import { testDate } from '@test/helpers/testClock';
+import { localPrompt, localReply, nativeCLI, runNativeCLI, startLocalModel } from '@test/helpers/WSLNativeCLI';
 import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 import { WSL_LITERAL_ARGS, type WSLShellBehavior, wslShellFixtureFiles } from '@test/helpers/WSLShellFixture';
 
@@ -33,6 +34,8 @@ import { inspectPiInstallation } from '@/providers/pi/runtime/PiCLIInstallation'
 import { PiCLIResolver } from '@/providers/pi/runtime/PiCLIResolver';
 import { buildPiLaunchSpec } from '@/providers/pi/runtime/PiLaunchSpecBuilder';
 import { PiModelDiscoveryService } from '@/providers/pi/runtime/PiModelDiscoveryService';
+import { PiRPCTransport } from '@/providers/pi/runtime/PiRPCTransport';
+import { PiSubprocess } from '@/providers/pi/runtime/PiSubprocess';
 import { piHostPath, piTargetPath } from '@/providers/pi/runtime/piTargetPaths';
 
 const settings = { installationMethod: 'wsl' as const, wslDistroOverride: '' };
@@ -348,4 +351,33 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
     } finally { await launch('rm', ['-rf', root]); }
   });
 
+});
+
+it.runIf(runNativeCLI)('completes a real Pi RPC turn against local Chat Completions', { timeout: 90_000 }, async () => {
+  const { root, target, cli, cwd, env } = await nativeCLI('pi');
+  const { url, log } = await startLocalModel(target, root);
+  await fs.writeFile(path.join(root, 'home', 'models.json'), JSON.stringify({
+    providers: { local: {
+      baseUrl: `${url}/v1`, api: 'openai-completions', apiKey: 'fixture-only', models: [{ id: 'fake', name: 'Fake' }],
+    } },
+  }));
+  const child = new PiSubprocess({
+    command: cli, args: ['--mode', 'rpc', '--no-session', '--provider', 'local', '--model', 'fake'],
+    executionTarget: target, cwd, env: { ...env, PI_CODING_AGENT_DIR: env.HOME }, envText: `HOME=${env.HOME}`,
+  });
+  child.start();
+  const rpc = new PiRPCTransport({ input: child.stdout, output: child.stdin });
+  try {
+    const completed = new Promise(resolve => rpc.onEvent(event => {
+      if (event.type === 'agent_end') resolve(event.messages);
+    }));
+    await rpc.request('prompt', { message: localPrompt });
+    expect(await completed).toContainEqual(expect.objectContaining({
+      role: 'assistant', content: expect.arrayContaining([expect.objectContaining({ type: 'text', text: localReply })]),
+    }));
+    expect(await fs.readFile(log, 'utf8')).toContain(localPrompt);
+  } finally {
+    rpc.dispose();
+    await child.shutdown();
+  }
 });
