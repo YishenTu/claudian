@@ -64,7 +64,7 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
     hostCwd = await fs.mkdtemp(path.join(tmpdir(), 'claudian WSL '));
     env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
   });
-  afterAll(async () => { if (hostCwd) await fs.rm(hostCwd, { recursive: true, force: true }); });
+  afterAll(async () => { if (hostCwd) await fs.rm(hostCwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   describe('Pi adoption with a Linux-only fixture CLI', () => {
     let linuxRoot: string;
