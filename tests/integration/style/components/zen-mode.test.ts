@@ -267,7 +267,7 @@ describe('Zen mode styles', () => {
     expect(window.getComputedStyle(bar).display).toBe('none');
   });
 
-  it('suppresses Obsidian hover tooltips across the panel except the context gauge', () => {
+  it('suppresses Obsidian hover tooltips across the panel except the context gauge and @ menu paths', () => {
     renderPanel();
     // Obsidian skips aria-label tooltips when the hovered element computes --no-tooltip to "true";
     // jsdom does not compute custom properties, so check the inherited declaration on the panel root.
@@ -276,13 +276,14 @@ describe('Zen mode styles', () => {
       .find((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText === '.claudian-container.claudian-zen');
     expect(root?.style.getPropertyValue('--no-tooltip').trim()).toBe('true');
 
-    // The context gauge keeps its usage tooltip; it has no visible number in zen.
-    const gauge = Array.from(sheet.cssRules)
+    // The context gauge has no visible number in zen, and a long path is cut off in the @ menu.
+    const declared = (element: RegExp) => Array.from(sheet.cssRules)
       .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
-      .filter(rule => rule.selectorText.split(',').some(selector => /\.claudian-context-meter\s*$/.test(selector.trim())))
+      .filter(rule => rule.selectorText.split(',').some(selector => element.test(selector.trim())))
       .map(rule => rule.style.getPropertyValue('--no-tooltip').trim())
       .filter(Boolean);
-    expect(gauge).toEqual(['false']);
+    expect(declared(/\.claudian-context-meter$/)).toEqual(['false']);
+    expect(declared(/\.is-vault-entry$/)).toEqual(['false']);
   });
 
   it('lets composer menus extend above the panel instead of clipping them to it', () => {

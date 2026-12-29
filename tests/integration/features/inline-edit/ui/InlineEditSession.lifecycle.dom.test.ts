@@ -58,7 +58,7 @@ it('removes completion menus when inline edit is rejected after selection change
   h.app.vault.trigger('create', newFolder);
   typeInstruction('@');
   expect(within(screen.getByRole('listbox')).getAllByRole('option').map(option => option.textContent).sort())
-    .toEqual(['@NewFolder/', '@OldFolder/']);
+    .toEqual(['NewFolder/', 'OldFolder/']);
   session.reject();
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(offref.mock.calls).toEqual(refs.map(ref => [ref]));

@@ -37,7 +37,7 @@ describe('FileContextManager', () => {
         ['DEMO.md', '[[DEMO.md|DEMO]] '],
         ['- Bases/DEMO.md', '[[- Bases/DEMO.md|DEMO]] '],
       ]) {
-        const item = items.find(item => item.kind === 'value' && item.label === path);
+        const item = items.find(item => item.id === `vault-file:${path}`);
         if (!item || item.kind !== 'value') throw new Error('Missing note option');
         expect(source.select(item, match)).toEqual(expect.objectContaining({ kind: 'replace', text }));
       }
@@ -75,7 +75,7 @@ describe('FileContextManager', () => {
     expect((app).vault.getFiles).toHaveBeenCalledTimes(2);
     const source = second.getMentionSource();
     const items = await source.load(source.match('@Plan', 5)!, new AbortController().signal);
-    expect(items.some(item => item.label === 'Notes/Plan.md')).toBe(true);
+    expect(items.some(item => item.id === 'vault-file:Notes/Plan.md')).toBe(true);
     second.destroy();
   });
 

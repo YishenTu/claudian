@@ -31,6 +31,11 @@
   margin-bottom: 0;
 }
 
+/* Obsidian mounts tooltips on the body, in a layer below the fixed menu. */
+.tooltip.claudian-composer-dropdown-tooltip {
+  z-index: 10002;
+}
+
 .claudian-composer-dropdown-item {
   display: flex;
   gap: 8px;
@@ -97,6 +102,25 @@
   margin-top: 2px;
   color: var(--text-muted);
   font-size: calc(11 * var(--claudian-font-px));
+}
+
+/* Vault rows fit one line: the name takes the width it needs and the folder gets what remains. */
+.claudian-composer-dropdown-item.is-vault-entry .claudian-composer-dropdown-copy {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+/* Clip long folders at the start: the nearest folder is what tells same-named files apart. */
+.claudian-composer-dropdown-item.is-vault-entry .claudian-composer-dropdown-detail {
+  flex: 1 1 0;
+  margin-top: 0;
+  direction: rtl;
+  text-align: left;
+}
+
+.claudian-composer-dropdown-item.is-vault-entry .claudian-composer-dropdown-detail > bdi {
+  direction: ltr;
 }
 
 .claudian-composer-dropdown-item.is-loading,

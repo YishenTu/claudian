@@ -1,4 +1,4 @@
-import { setIcon } from 'obsidian';
+import { setIcon, setTooltip } from 'obsidian';
 
 import { t } from '@/i18n/i18n';
 
@@ -29,6 +29,7 @@ interface ItemRow {
   readonly el: HTMLElement;
   readonly iconEl: HTMLElement | null;
   readonly labelEl: HTMLElement;
+  /** Bidi-isolated text inside the detail line, so the line can clip at its start without reordering it. */
   readonly detailEl: HTMLElement | null;
   icon: string | undefined;
   selectable: boolean;
@@ -48,6 +49,8 @@ type DropdownMount =
 export class ComposerDropdownView {
   #mount: DropdownMount = { phase: 'unmounted' };
   private readonly listboxId = `claudian-composer-listbox-${++nextListboxId}`;
+  /** Row under the pointer, until the rows are next rendered. */
+  #hoveredRowEl: HTMLElement | null = null;
   /** Textbox relationships this menu wrote; another popup may have replaced them since. */
   private readonly writtenAttributes = new Map<string, string>();
 
@@ -65,6 +68,7 @@ export class ComposerDropdownView {
     const { list } = this.#mount;
     const wasVisible = this.isVisible();
     this.#stopPositioning();
+    this.#dismissRowTooltip();
     this.#mount = { phase: 'unmounted' };
     for (const attribute of [...this.writtenAttributes.keys()]) this.#releaseInputAttribute(attribute);
     list.dropdown.remove();
@@ -92,6 +96,7 @@ export class ComposerDropdownView {
     const { dropdown, rows } = list;
     const wasVisible = this.isVisible();
     this.#releaseInputAttribute('aria-activedescendant');
+    this.#dismissRowTooltip();
 
     // Rewrite rows in place across keystrokes; rebuilding each row and its icon dominates large lists.
     let rebuilt = items.length !== rows.length;
@@ -120,6 +125,14 @@ export class ComposerDropdownView {
     if (!wasVisible) this.options.onVisibilityChange?.();
   }
 
+  /** Obsidian hides a tooltip when the pointer leaves its element, which a rewritten or removed row never reports. */
+  #dismissRowTooltip(): void {
+    const el = this.#hoveredRowEl;
+    this.#hoveredRowEl = null;
+    const view = el?.ownerDocument.defaultView;
+    if (el && view) el.dispatchEvent(new view.MouseEvent('pointerout', { bubbles: true }));
+  }
+
   #createRow(dropdown: HTMLElement, item: ComposerDropdownItem, index: number, selected: boolean): ItemRow {
     const el = dropdown.createDiv();
     el.setAttribute('id', `${this.listboxId}-option-${index}`);
@@ -131,12 +144,16 @@ export class ComposerDropdownView {
       el,
       iconEl,
       labelEl: copyEl.createDiv({ cls: 'claudian-composer-dropdown-label' }),
-      detailEl: item.detail ? copyEl.createDiv({ cls: 'claudian-composer-dropdown-detail' }) : null,
+      detailEl: item.detail ? copyEl.createDiv({ cls: 'claudian-composer-dropdown-detail' }).createEl('bdi') : null,
       icon: undefined,
       selectable: false,
     };
     el.addEventListener('mouseenter', () => {
+      this.#hoveredRowEl = el;
       if (row.selectable) this.options.onHover(index);
+    });
+    el.addEventListener('mouseleave', () => {
+      this.#hoveredRowEl = null;
     });
     el.addEventListener('click', event => {
       if (!row.selectable) return;
@@ -157,6 +174,9 @@ export class ComposerDropdownView {
     ].filter(Boolean).join(' ');
     if (row.selectable) row.el.removeAttribute('aria-disabled');
     else row.el.setAttribute('aria-disabled', 'true');
+    const tooltip = item.kind === 'status' ? undefined : item.tooltip;
+    if (tooltip) setTooltip(row.el, tooltip, { placement: 'top', classes: ['claudian-composer-dropdown-tooltip'] });
+    else row.el.removeAttribute('aria-label');
     const icon = item.kind === 'status' ? undefined : item.icon;
     if (row.iconEl && icon && icon !== row.icon) {
       setIcon(row.iconEl, icon);
@@ -175,7 +195,10 @@ export class ComposerDropdownView {
     } else {
       row.labelEl.textContent = item.label;
     }
-    if (row.detailEl) row.detailEl.textContent = item.detail ?? '';
+    if (row.detailEl) {
+      row.detailEl.empty();
+      appendMarkedText(row.detailEl, item.detail ?? '', item.kind === 'value' ? item.detailMatch : undefined);
+    }
   }
 
   updateSelection(selectedIndex: number, reveal = true): void {
