@@ -20,7 +20,7 @@ export function renderWelcomeContent(
     });
   }
 
-  welcomeEl.createDiv({ cls: 'claudian-welcome-linked-content' });
+  welcomeEl.createDiv({ cls: 'claudian-welcome-project' });
 }
 
 export function createWelcomeElement(

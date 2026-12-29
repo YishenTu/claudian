@@ -1,0 +1,503 @@
+/*
+ * A chat's project, kind and files. A single pane shows them in one row, over the transcript or under the composer;
+ * dual-pane mode lists the files in the session sidebar and offers draft choices above the editor.
+ */
+
+/* Keep accessible names on the regions and feathers without Obsidian's hover tooltip. */
+.claudian-quick-chat-mark,
+.claudian-session-quick-chat,
+.claudian-chat-context,
+.claudian-chat-files-section,
+.claudian-context-popover {
+  --no-tooltip: true;
+}
+
+:is(.claudian-chat-context, .claudian-chat-files-section, .claudian-context-popover) button {
+  --no-tooltip: false;
+}
+
+.claudian-chat-context-header-slot {
+  flex: none;
+}
+
+.claudian-chat-context {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.claudian-chat-context--header {
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: calc(13 * var(--claudian-font-px));
+}
+
+/* Project and files share the available width. Reserve the far end for the Quick Chat feather. */
+.claudian-chat-context--draft,
+.claudian-chat-context--footer {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content) 1fr;
+  box-sizing: border-box;
+  gap: 8px;
+  padding: 0 14px;
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-chat-context--draft {
+  padding-bottom: 4px;
+}
+
+:is(.claudian-chat-context--draft, .claudian-chat-context--footer) .claudian-quick-chat-mark {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.claudian-chat-context-separator {
+  flex: none;
+  color: var(--text-faint);
+}
+
+:is(.claudian-chat-context--footer, .claudian-chat-context--draft) .claudian-chat-context-separator {
+  display: none;
+}
+
+.claudian-chat-context-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-normal);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Kept out of the resets below, which would outrank the rule for hidden parts. */
+.claudian-chat-project,
+.claudian-chat-files,
+.claudian-session-quick-chat {
+  display: flex;
+}
+
+/* Obsidian restores native button chrome on these states. */
+:is(.claudian-chat-context, .claudian-welcome-project) > :is(.claudian-chat-project, .claudian-chat-files):is(button, button:hover, button:focus, button:active, button:disabled) {
+  appearance: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:is(.claudian-chat-context, .claudian-welcome-project) > :is(.claudian-chat-project, .claudian-chat-files):is(button:hover, button:focus-visible, button[aria-expanded='true']):not(:disabled) {
+  color: var(--text-normal);
+}
+
+/* The first turn is creating the session with the draft's project. */
+:is(.claudian-chat-context, .claudian-welcome-project) > button.claudian-chat-project:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+:is(.claudian-chat-context, .claudian-welcome-project) > button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.claudian-chat-context--header > button.claudian-chat-project.claudian-chat-project {
+  flex: none;
+  max-width: 40%;
+  font-size: calc(12.5 * var(--claudian-font-px));
+}
+
+.claudian-chat-project-icon,
+.claudian-chat-files-icon,
+.claudian-quick-chat-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+:is(.claudian-chat-project-icon, .claudian-chat-files-icon, .claudian-quick-chat-mark) svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+
+.claudian-chat-project.claudian-project-tinted .claudian-chat-project-icon {
+  color: var(--claudian-project-color);
+}
+
+.claudian-chat-project--none .claudian-chat-project-icon {
+  color: var(--text-faint);
+}
+
+.claudian-chat-project-label,
+.claudian-chat-files-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claudian-quick-chat-mark {
+  color: var(--text-muted);
+}
+
+/* Reads as part of the title that follows. */
+.claudian-chat-context--header .claudian-quick-chat-mark {
+  margin-inline-end: -3px;
+}
+
+:is(.claudian-chat-context--footer, .claudian-chat-context--draft, .claudian-welcome-project) :is(.claudian-chat-project-icon, .claudian-chat-files-icon, .claudian-quick-chat-mark) svg {
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-chat-context--header > button.claudian-chat-files.claudian-chat-files {
+  flex: none;
+  gap: 5px;
+  justify-content: flex-end;
+  min-width: 22px;
+  max-width: 45%;
+  margin-inline-start: auto;
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-chat-files--missing .claudian-chat-files-icon {
+  color: var(--text-error);
+}
+
+/* A title that does not fit takes the room of these, in this order. */
+.claudian-chat-context--no-icon .claudian-chat-project-icon,
+.claudian-chat-context--no-label .claudian-chat-files-label {
+  display: none;
+}
+
+.claudian-welcome-project {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-welcome-project:empty {
+  display: none;
+}
+
+:is(.claudian-chat-context--draft, .claudian-welcome-project) > button:is(.claudian-chat-project, .claudian-chat-files):is(button, :hover, :focus, :active) {
+  font-weight: 400;
+}
+
+/* New, with Quick Chat beside it. */
+.claudian-session-new-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.claudian-session-new-row > .claudian-session-new-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.claudian-session-new-row > .claudian-session-quick-chat:is(button, button:hover, button:focus, button:active, button:disabled) {
+  appearance: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  margin-inline-end: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claudian-session-new-row > .claudian-session-quick-chat:is(button:hover, button:focus-visible) {
+  color: var(--text-normal);
+}
+
+.claudian-session-new-row > button.claudian-session-quick-chat:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-session-quick-chat svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.7;
+}
+
+/* Tells a Quick Chat apart only while its row is pointed at or focused. */
+.claudian-session-quick-mark {
+  display: none;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.claudian-session-quick-mark svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.7;
+}
+
+.claudian-session-sidebar .claudian-history-item:is(:hover, :focus-within) .claudian-history-item-content--quick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.claudian-session-sidebar .claudian-history-item:is(:hover, :focus-within) .claudian-history-item-content--quick .claudian-history-item-title {
+  min-width: 0;
+}
+
+.claudian-session-sidebar .claudian-history-item:is(:hover, :focus-within) .claudian-session-quick-mark {
+  display: flex;
+}
+
+/* The shown chat's files, after the sidebar's navigation. A long list scrolls, so the sessions keep their room. */
+.claudian-chat-files-section {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  margin-block: 4px 0;
+}
+
+.claudian-chat-files-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 36px;
+  padding-inline: var(--claudian-session-inline-inset);
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.claudian-chat-files-rows {
+  min-height: 0;
+  max-height: max(28px, min(140px, calc(25vh - 36px)));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* File rows in the sidebar, and the items of the panels below. */
+:is(.claudian-chat-files-rows, .claudian-context-popover) .claudian-context-popover-item:is(button, button:hover, button:focus, button:active) {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-family: inherit;
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 450;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.claudian-context-popover .claudian-context-popover-item:is(button, button:hover, button:focus, button:active) {
+  height: 30px;
+  padding: 0 8px;
+}
+
+:is(.claudian-chat-files-rows, .claudian-context-popover) .claudian-context-popover-item:is(button:hover, button.is-selected):not([aria-current='true'], [aria-checked='true']) {
+  background: var(--background-modifier-hover);
+}
+
+/* The check marks the current link. Keep the icons aligned without a padded highlight. */
+.claudian-linked-content-picker-list button.claudian-linked-content-picker-option[aria-current='true'] {
+  width: calc(100% - 16px);
+  margin-inline: 8px;
+  padding: 0;
+}
+
+/* The active vault entry can wrap its full name and parent path, just like the @ menu. */
+.claudian-context-popover button.claudian-linked-content-picker-option.is-selected {
+  height: auto;
+  min-height: 30px;
+  padding-block: 5px;
+}
+
+:is(.claudian-chat-files-rows, .claudian-context-popover) button.claudian-context-popover-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.claudian-context-popover-icon,
+.claudian-context-popover-check {
+  display: flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+:is(.claudian-context-popover-icon, .claudian-context-popover-check) svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+
+.claudian-context-popover-check {
+  margin-inline-start: auto;
+  color: var(--claudian-selection-check);
+}
+
+.claudian-context-popover-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claudian-chat-file--linked .claudian-context-popover-icon {
+  color: var(--text-accent);
+}
+
+.claudian-chat-file--missing .claudian-context-popover-icon {
+  color: var(--text-error);
+}
+
+:is(.claudian-chat-files-rows, .claudian-context-popover) .claudian-chat-file--empty:is(button, button:hover, button:focus, button:active) {
+  color: var(--text-muted);
+}
+
+/* Opaque under translucent themes: these panels cover the transcript. */
+.claudian-context-popover {
+  position: fixed;
+  top: var(--claudian-context-popover-top);
+  bottom: var(--claudian-context-popover-bottom);
+  left: var(--claudian-context-popover-left);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 230px;
+  max-width: var(--claudian-context-popover-width);
+  max-height: min(242px, var(--claudian-context-popover-room));
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 9px;
+  outline: none;
+  background-color: #fff;
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+  box-shadow: var(--shadow-s);
+  color: var(--text-normal);
+  scrollbar-width: thin;
+}
+
+body.theme-dark .claudian-context-popover {
+  background-color: #1e1e1e;
+}
+
+.claudian-new-chat-menu {
+  width: max-content;
+}
+
+.claudian-chat-project-picker,
+.claudian-linked-content-picker {
+  width: 280px;
+  max-height: min(320px, var(--claudian-context-popover-room));
+}
+
+/* The search field and Remove link stay in place while the choices scroll. */
+.claudian-linked-content-picker {
+  overflow: hidden;
+}
+
+.claudian-linked-content-picker input[type='text'].claudian-linked-content-picker-search,
+.claudian-linked-content-picker input[type='text'].claudian-linked-content-picker-search:is(:hover, :focus, :active) {
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  margin: 0 0 4px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-family: inherit;
+  font-size: calc(13 * var(--claudian-font-px));
+}
+
+.claudian-linked-content-picker input[type='text'].claudian-linked-content-picker-search.claudian-linked-content-picker-search:focus {
+  border-bottom-color: var(--interactive-accent);
+}
+
+.claudian-linked-content-picker-search::placeholder {
+  color: var(--text-muted);
+}
+
+.claudian-linked-content-picker-results {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.claudian-linked-content-picker-list {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.claudian-linked-content-picker-empty {
+  padding: 8px;
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-context-popover .claudian-linked-content-picker-remove.claudian-linked-content-picker-remove {
+  margin-top: 4px;
+}
+
+/* Obsidian's and this module's display rules would otherwise show hidden parts. */
+:is(.claudian-chat-context, .claudian-welcome-project) [hidden][hidden],
+.claudian-welcome-project[hidden],
+.claudian-chat-files-section[hidden],
+.claudian-session-new-row [hidden][hidden],
+.claudian-chat-context-header-slot:empty {
+  display: none;
+}

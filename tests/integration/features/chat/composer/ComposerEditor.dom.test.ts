@@ -15,7 +15,6 @@ import type { ProviderCommandDiscoverySnapshot } from '@/core/providers/commands
 import type { ProviderCommandEntry } from '@/core/providers/commands/ProviderCommandEntry';
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import { ComposerEditor } from '@/features/chat/composer/ComposerEditor';
-import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
 import { formatComposerMention } from '@/features/chat/composer/composerMentions';
 import { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import { FileContextManager } from '@/features/chat/composer/FileContextManager';
@@ -23,7 +22,6 @@ import { ImageContextManager } from '@/features/chat/composer/ImageContextManage
 import { MainChatComposerDropdown } from '@/features/chat/composer/MainChatComposerDropdown';
 import { CanvasSelectionController } from '@/features/chat/input/CanvasSelectionController';
 import { ResumeSessionDropdown } from '@/features/chat/input/ResumeSessionDropdown';
-import { LinkedContentChip } from '@/features/chat/linked-content/LinkedContentChip';
 import { sendTabInputMessageFromExplicitEnterShortcut } from '@/features/chat/tabs/TabInputEvents';
 import { setLocale, t } from '@/i18n/i18n';
 import type { Locale } from '@/i18n/types';
@@ -931,7 +929,7 @@ it('accepts a visible prompt suggestion with Tab only, without sending', async (
     fireEvent.input(editor.element);
     expect(within(parent).queryByText('Add regression tests')).toBeNull();
     expect(within(parent).queryByText('(Tab to accept)')).toBeNull();
-    expect(within(parent).getByText('Ask to make changes, @mention files, run /commands')).toBeDefined();
+    expect(within(parent).getByText('@mention files, run /commands')).toBeDefined();
   } finally { suggestion.destroy(); editor.destroy(); parent.remove(); }
 });
 
@@ -1126,31 +1124,6 @@ it('localizes the default composer hint before and after CodeMirror mounts', () 
     expect(within(parent).getByText(hint)).toBeDefined();
   } finally {
     editor.destroy();
-    parent.remove();
-    setLocale('en');
-  }
-});
-
-
-it('localizes the linked content removal button through the info row', async () => {
-  setLocale('en');
-  const englishRemoveLabel = t('chat.removeItem', { item: t('chat.linkedContent.path', { path: 'Notes/A.md' }) });
-  setLocale('zh-CN');
-  const parent = document.body.createDiv();
-  const row = new ComposerInfoRow(parent);
-  const remove = vi.fn();
-  const chip = new LinkedContentChip(row, vi.fn(), remove);
-  try {
-    const removeLabel = t('chat.removeItem', { item: t('chat.linkedContent.path', { path: 'Notes/A.md' }) });
-    expect(removeLabel).not.toBe(englishRemoveLabel);
-    chip.render({ path: 'Notes/A.md', label: 'A', icon: 'file-text', missing: false, target: null }, true);
-    const button = within(parent).getByRole('button', { name: removeLabel });
-    expect(await axe(parent)).toHaveNoViolations();
-    fireEvent.click(button);
-    expect(remove).toHaveBeenCalledTimes(1);
-  } finally {
-    chip.destroy();
-    row.destroy();
     parent.remove();
     setLocale('en');
   }

@@ -17,16 +17,17 @@ import type {
   ProviderId,
 } from '@/core/providers/types';
 import type { ProfileSelection } from '@/core/types/Profile';
+import { ChatContextPresenter } from '@/features/chat/chat-context/ChatContextPresenter';
 import { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
-import { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
+import { ComposerNoteShortcut } from '@/features/chat/composer/ComposerNoteShortcut';
 import { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import { FileContextManager } from '@/features/chat/composer/FileContextManager';
 import { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
 import { MainChatComposerDropdown } from '@/features/chat/composer/MainChatComposerDropdown';
 import { installTextareaSizing } from '@/features/chat/composer/textareaSizing';
 import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolbar';
+import { readEligibleActiveNote } from '@/features/chat/linked-content/activeNote';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
-import { ProjectChip } from '@/features/chat/projects/ProjectChip';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -51,7 +52,6 @@ function buildContextManagers(
   options: TabRuntimeConstructionContext,
   core: TabRuntimeCore,
   contextTray: ComposerContextTray,
-  infoRow: ComposerInfoRow,
   onUserModified: () => void,
   runtimeRef: PublishedTabRuntimeRef,
 ): Pick<
@@ -67,12 +67,6 @@ function buildContextManagers(
   });
   options.registerCleanup('tab file context manager', () => fileContextManager.destroy());
   const linkedContentController = core.session.runtime.model.linkedContentController;
-  options.registerCleanup('tab Linked content presentation', () => {
-    linkedContentController.unmountWelcome();
-    linkedContentController.unmountInfoRow();
-  });
-  linkedContentController.mountInfoRow(infoRow);
-  if (dom.welcomeEl) linkedContentController.mountWelcome(dom.welcomeEl);
   const imageContextManager = new ImageContextManager(
     plugin.app.keymap,
     dom.inputContainerEl,
@@ -420,22 +414,32 @@ export function buildTabRuntimeUI(
     },
   });
   options.registerCleanup('tab composer context tray', () => contextTray.destroy());
-  const infoRow = new ComposerInfoRow(dom.infoRowEl);
-  options.registerCleanup('tab composer info row', () => infoRow.destroy());
-  // The session's own conversation owner, so the chip is right before the runtime is published (draft handoff).
-  const projectChip = new ProjectChip(infoRow, {
-    projects: plugin.projects,
-    conversation: core.session.runtime.model.conversationController,
+  // The session's own conversation owner, so the context is right before the runtime is published (draft handoff).
+  const { model } = core.session.runtime;
+  options.registerCleanup('tab Linked content presentation', () => model.linkedContentController.detachPresentation());
+  const chatContext = new ChatContextPresenter({
+    plugin,
+    conversation: model.conversationController,
+    linkedContent: model.linkedContentController,
+    getConversationId: () => model.state.currentConversationId,
+    rowEl: dom.chatContextEl,
+    footerEl: dom.inputContainerEl,
+    onChanged: () => {
+      const tab = runtimeRef.current();
+      if (tab) options.onContextChanged?.(tab);
+    },
   });
-  options.registerCleanup('tab project chip', () => projectChip.destroy());
-  projectChip.refresh();
+  options.registerCleanup('tab chat context', () => chatContext.destroy());
+  chatContext.mountWelcome(dom.welcomeEl?.querySelector<HTMLElement>('.claudian-welcome-project') ?? null);
+  const contextObserver = new ResizeObserver(() => chatContext.fit());
+  options.registerCleanup('tab chat context resize observer', () => contextObserver.disconnect());
+  contextObserver.observe(dom.chatContextEl);
 
   const toolbar = buildInputToolbar(core, options, runtimeRef, onUserModified);
   const contextManagers = buildContextManagers(
     options,
     core,
     contextTray,
-    infoRow,
     onUserModified,
     runtimeRef,
   );
@@ -469,6 +473,10 @@ export function buildTabRuntimeUI(
         && !composerDropdown.isVisible()
         && !tab.controllers.builtInCommandController.isResumeDropdownVisible();
     }, dom.inputContainerEl),
+    noteShortcut: new ComposerNoteShortcut(dom.inputEl, dom.inputContainerEl, {
+      readNotePath: () => readEligibleActiveNote(plugin.app, plugin.settings.excludedTags)?.path ?? null,
+      isSideChat: () => core.session.runtime.sideChat.destination === 'side',
+    }),
     contextTray,
     ...contextManagers,
     modelSelector: toolbar.modelSelector,
@@ -477,8 +485,9 @@ export function buildTabRuntimeUI(
     contextUsageMeter: toolbar.contextUsageMeter,
     toolbarMenus: toolbar.menus,
     navigationSidebar,
-    projectChip,
+    chatContext,
   };
+  ui.noteShortcut.refresh();
   options.registerCleanup('tab prompt suggestion', () => ui.promptSuggestion.destroy());
 
   const resizeObserver = new ResizeObserver(() => {

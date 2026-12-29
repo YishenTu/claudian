@@ -40,6 +40,8 @@ export function activateTab(tab: AssembledTabRuntime): void {
   tab.controllers.inlinePrompts.holdActiveTimeouts();
   tab.controllers.composerSelections.start();
   tab.ui.navigationSidebar.updateVisibility();
+  // Only the shown tab follows the open note.
+  tab.ui.noteShortcut.refresh();
 }
 
 export function deactivateTab(tab: AssembledTabRuntime): void {

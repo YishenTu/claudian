@@ -203,7 +203,8 @@
       "toolBlocked": "{tool} · 차단됨"
     },
     "composer": {
-      "placeholder": "변경 사항 요청, @로 파일 언급, /명령어 실행",
+      "placeholder": "@로 파일 언급, /명령어 실행",
+      "placeholderWithNote": "/명령어, @파일, Tab으로 현재 노트 삽입",
       "message": "메시지",
       "dropImage": "여기에 이미지 놓기",
       "moreContext": "컨텍스트 항목 {count}개 더 표시",
@@ -282,6 +283,15 @@
       "showArchive": "보관된 세션 보기",
       "showSessions": "활성 세션 보기"
     },
+    "context": {
+      "newChat": "새 채팅",
+      "quickChat": "빠른 채팅",
+      "artifacts": "결과물",
+      "title": "컨텍스트",
+      "link": "콘텐츠 연결",
+      "removeLink": "연결 해제",
+      "label": "채팅 컨텍스트"
+    },
     "linkedContent": {
       "label": "연결된 콘텐츠:",
       "choices": "연결된 콘텐츠 선택 항목",
@@ -289,7 +299,6 @@
       "missing": "콘텐츠 없음",
       "path": "연결된 콘텐츠: {path}",
       "missingPath": "연결된 콘텐츠: {path}. 콘텐츠 없음",
-      "noContent": "연결된 콘텐츠 없음",
       "missingNotice": "연결된 콘텐츠를 찾을 수 없습니다: {path}",
       "openFailed": "연결된 콘텐츠를 열지 못했습니다: {error}",
       "updatePathsFailed": "연결된 콘텐츠의 경로를 업데이트하지 못했습니다",
@@ -580,6 +589,7 @@
       "providerRetry": "제공자 명령어 검색 다시 시도",
       "builtInDescriptions": {
         "new": "새 대화 시작하기",
+        "quickChat": "빠른 채팅 시작",
         "compact": "대화 기록 압축하기",
         "sessions": "이전 대화 이어서 하기",
         "fast": "빠른 모드 전환하기",
@@ -1233,6 +1243,12 @@
       "desc": "세션 관리자를 채팅의 어느 쪽에 표시할지 선택합니다.",
       "left": "왼쪽",
       "right": "오른쪽"
+    },
+    "narrowChatContextPlacement": {
+      "name": "프로젝트 및 파일 위치",
+      "desc": "단일 창 모드에서 채팅의 프로젝트와 파일을 표시할 위치를 선택합니다.",
+      "header": "머리글",
+      "footer": "바닥글"
     },
     "autoScrollMode": {
       "name": "스트리밍 중 자동 스크롤",

@@ -1,7 +1,10 @@
+import { TFolder } from 'obsidian';
+
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import { formatComposerVaultMention } from '@/features/chat/composer/composerWikilinks';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
-import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
+import { defaultChatSeed, type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
 import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
@@ -17,7 +20,7 @@ export class DraftLifecycle {
   #wide: DraftSessionHold | null = null;
 
   constructor(
-    private readonly host: Pick<ChatFeatureHost, 'app' | 'sessionRuntimes' | 'projects'>,
+    private readonly host: Pick<ChatFeatureHost, 'app' | 'settings' | 'sessionRuntimes' | 'projects'>,
     private readonly membership: TabMembership,
     private readonly callbacks: Pick<TabManagerCallbacks, 'onTabOrderChanged' | 'onTabConversationChanged'>,
   ) {}
@@ -44,13 +47,18 @@ export class DraftLifecycle {
       }
       if (text) tab.controllers.drafts.restore('main', { content: text });
     }
-    if (linkedContentPath !== undefined) {
-      if (!linkedContentExists(this.host.app, linkedContentPath)) throw new Error('Linked content is no longer available');
-      tab.linkedContent.selectExplicit(linkedContentPath);
+    const { conversationController, drafts } = tab.controllers;
+    if (projectId !== undefined) conversationController.seedDraftProject(projectId);
+    if (request.kind === 'new' && (request.seed ?? defaultChatSeed(this.host.settings)).chatRole) {
+      conversationController.seedExperimentalChat();
     }
-    if (projectId !== undefined) tab.controllers.conversationController.seedDraftProject(projectId);
-    if (request.kind === 'new' && request.seed?.chatRole) {
-      tab.controllers.conversationController.seedExperimentalChat();
+    if (linkedContentPath !== undefined) {
+      const { vault } = this.host.app;
+      if (!linkedContentExists(this.host.app, linkedContentPath)) throw new Error('Linked content is no longer available');
+      // An Experimental Chat has no Linked content; the user edits or sends the reference like any other mention.
+      if (conversationController.context.chatRole) {
+        drafts.restore('main', { content: formatComposerVaultMention(linkedContentPath, vault.getAbstractFileByPath(linkedContentPath) instanceof TFolder) });
+      } else tab.linkedContent.selectExplicit(linkedContentPath);
     }
   }
 

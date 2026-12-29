@@ -102,6 +102,7 @@ async function setup(options: {
     onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew: vi.fn(),
+    requestQuickChat: vi.fn(),
     notifyOtherViews: vi.fn(),
   });
   const host = (options.doc ?? document).body.createDiv();

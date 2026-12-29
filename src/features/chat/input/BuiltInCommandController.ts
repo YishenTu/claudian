@@ -2,6 +2,7 @@ import { Notice } from 'obsidian';
 
 import { type BuiltInCommand, isBuiltInCommandSupported } from '@/core/commands/builtInCommands';
 import type { ProviderCapabilities } from '@/core/providers/types';
+import type { NewChatKind } from '@/features/chat/ChatFeatureHost';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { ResumeSessionDropdown } from '@/features/chat/input/ResumeSessionDropdown';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -17,7 +18,7 @@ export interface BuiltInCommandControllerDeps {
   /** Opens a picked session under the tab manager's layout policy, bound to this tab. */
   openConversation: (conversationId: string) => Promise<void>;
   /** Starts a new conversation under the tab manager's layout policy, bound to this tab. */
-  startNewConversation: () => Promise<void>;
+  startNewConversation: (kind: NewChatKind) => Promise<void>;
   /** Toggles the active provider's fast service tier when available. */
   toggleFastMode?: () => Promise<boolean>;
   approveRecentDenial?: () => Promise<'approved' | 'empty' | 'dismissed'>;
@@ -40,7 +41,8 @@ export class BuiltInCommandController {
 
     switch (command.action) {
       case 'clear':
-        await this.deps.startNewConversation();
+      case 'quick-chat':
+        await this.deps.startNewConversation(command.action === 'quick-chat' ? 'quick' : 'default');
         break;
       case 'approve': {
         try {

@@ -34,6 +34,7 @@
 }
 
 .claudian-session-resizer {
+  --no-tooltip: true;
   position: relative;
   display: none;
   flex: 0 0 5px;
@@ -277,17 +278,16 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   font-weight: 500;
   cursor: pointer;
   border-radius: 6px;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: color 0.15s ease;
 }
 
-.claudian-session-new-control:hover,
-.claudian-session-new-control:focus-visible,
-.claudian-session-search-control:hover,
-.claudian-session-search-control:focus-visible,
-.claudian-session-scheduled-control:hover,
-.claudian-session-scheduled-control:focus-visible {
-  background: var(--background-modifier-hover);
+:is(.claudian-session-new-control, .claudian-session-search-control, .claudian-session-scheduled-control):is(:hover, :focus-visible) {
   color: var(--text-normal);
+}
+
+:is(.claudian-session-new-control, .claudian-session-search-control, .claudian-session-scheduled-control):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
 }
 
 .claudian-session-search-field {

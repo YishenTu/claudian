@@ -22,7 +22,9 @@ function createPlacedTab(id: string) {
   };
   // These tabs open no menus or suggestions, so there is nothing for a zen move to close.
   const composer = { closeOpenMenu: () => false, dismissDropdownFor: () => undefined };
-  const tab = { id, dom, composer, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost }) };
+  // ChatContext.dom.test.ts covers where the row goes.
+  const chatContext = { setPlacement: () => undefined };
+  const tab = { id, dom, composer, chatContext, placement: createTabPlacementPort(dom, { setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost }) };
   return { dom, setChipHost, setBackgroundTasksPanelHost, setBackgroundTasksPresented, setFullHeightHost, tab: tab as unknown as ChatTab };
 }
 
@@ -32,6 +34,7 @@ function createPlacement(tabs: ReturnType<typeof createPlacedTab>[]) {
   const placement = new ChatPresentationPlacement({
     getActiveTab: () => active,
     isWide: () => isWide,
+    getContextPlacement: () => 'footer',
     getTabCount: () => tabs.length,
   });
   const chatPanelEl = document.body.createDiv();

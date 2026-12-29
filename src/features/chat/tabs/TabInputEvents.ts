@@ -11,6 +11,7 @@ export function handleComposerMenuKeydown(tab: AssembledTabRuntime, event: Keybo
   return tab.controllers.builtInCommandController.handleResumeKeydown(event)
     || tab.ui.composerDropdown.handleKeydown(event)
     || tab.ui.promptSuggestion.handleKeydown(event)
+    || tab.ui.noteShortcut.handleKeydown(event)
     || tab.controllers.promptHistoryNavigation.handleKeydown(event);
 }
 

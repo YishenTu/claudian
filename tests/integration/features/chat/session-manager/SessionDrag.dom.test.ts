@@ -73,6 +73,7 @@ async function setup(conversations: ConversationMeta[] = [
     onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew: vi.fn(),
+    requestQuickChat: vi.fn(),
     notifyOtherViews: vi.fn(),
   });
   const host = document.body.createDiv();

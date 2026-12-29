@@ -408,7 +408,7 @@ export class InputController {
     // Check for built-in commands first (e.g., /new, /clear)
     const builtInCmd = options?.turnRequestOverride ? null : detectBuiltInCommand(content, this.#getActiveProviderId());
     if (builtInCmd && destination !== 'side') {
-      if (builtInCmd.command.action === 'clear') {
+      if (builtInCmd.command.action === 'clear' || builtInCmd.command.action === 'quick-chat') {
         this.execution.clearDeferredReview();
       } else {
         this.execution.reportDeferredReview();

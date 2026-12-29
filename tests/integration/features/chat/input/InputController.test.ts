@@ -195,6 +195,7 @@ describe('InputController admission', () => {
   it.each([
     { command: '/resume', notifications: 1 },
     { command: '/clear', notifications: 0 },
+    { command: '/quick-chat', notifications: 0 },
   ])('settles deferred review before built-in command $command', async ({ command, notifications }) => {
     vi.useFakeTimers();
     const onReviewableSettlement = vi.fn();

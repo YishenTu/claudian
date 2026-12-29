@@ -67,6 +67,7 @@ async function createView({ isWide = true, projects = [projectRecord({ id: 'rese
     onRefreshed: () => undefined,
     canCreateTab: () => true,
     requestNew,
+    requestQuickChat: vi.fn(),
     notifyOtherViews: vi.fn(),
   });
   onTestFinished(async () => {

@@ -150,8 +150,8 @@ export function buildTabRuntimeControllers(
     openConversation: async id => {
       if (isRuntimeLive(runtimeRef.requirePublished())) await openConversation(id);
     },
-    startNewConversation: async () => {
-      if (isRuntimeLive(runtimeRef.requirePublished())) await startNewConversation();
+    startNewConversation: async kind => {
+      if (isRuntimeLive(runtimeRef.requirePublished())) await startNewConversation(kind);
     },
     approveRecentDenial: () => core.executionCoordinator.approveRecentDenial(),
     toggleFastMode: () => toggleTabServiceTier(runtimeRef.requirePublished(), plugin),
@@ -205,7 +205,10 @@ export function buildTabRuntimeControllers(
         options.onRewindingChanged?.(tab, state.isRewinding);
         break;
       case 'attention': publishAttention(); break;
-      case 'conversation': options.onConversationIdChanged?.(tab, state.currentConversationId); break;
+      case 'conversation':
+        ui.chatContext.refresh();
+        options.onConversationIdChanged?.(tab, state.currentConversationId);
+        break;
       case 'identity':
         promptHistoryNavigation.reset();
         ui.promptSuggestion.discard();
@@ -226,14 +229,16 @@ export function buildTabRuntimeControllers(
         syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
         break;
       case 'draftContext':
-        ui.projectChip.refresh();
+        ui.chatContext.refresh();
         ui.modelSelector.updateDisplay();
+        options.onContextChanged?.(tab);
         break;
       case 'tasks': backgroundTasks.refresh(); break;
       case 'agentActivity': backgroundTasks.refreshActivity(); break;
       case 'destination':
         promptHistoryNavigation.reset();
         ui.composerDropdown.setBuiltInsEnabled(sideChatController.destination === 'main');
+        ui.noteShortcut.refresh();
         refreshTabProviderUI(tab);
         ui.promptSuggestion.refresh();
         break;
@@ -279,8 +284,7 @@ export function buildTabRuntimeControllers(
       getWelcomeEl: () => dom.welcomeEl,
       setWelcomeEl: element => {
         dom.welcomeEl = element;
-        if (element) ui.linkedContentController.mountWelcome(element);
-        else ui.linkedContentController.unmountWelcome();
+        ui.chatContext.mountWelcome(element?.querySelector<HTMLElement>('.claudian-welcome-project') ?? null);
       },
       getPromptParentEl: () => dom.inputContainerEl.parentElement,
       getSuppressedEl: () => dom.inputContainerEl,

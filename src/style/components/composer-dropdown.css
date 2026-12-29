@@ -96,47 +96,47 @@
 }
 
 /* Obsidian otherwise shows the full-path accessible name as a hover tooltip. */
-.claudian-composer-dropdown-item.is-vault-entry {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry {
   --no-tooltip: true;
 }
 
-.claudian-composer-dropdown-item.is-vault-entry .claudian-composer-dropdown-copy {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry .claudian-composer-dropdown-copy {
   display: flex;
   column-gap: 8px;
   align-items: baseline;
 }
 
-.claudian-composer-dropdown-item.is-vault-entry .claudian-composer-dropdown-detail {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry .claudian-composer-dropdown-detail {
   margin-top: 0;
 }
 
 /* Compact rows give the name priority and clip the parent folder at its start. */
-.claudian-composer-dropdown-item.is-vault-entry:not(.is-selected) .claudian-composer-dropdown-detail {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry:not(.is-selected) .claudian-composer-dropdown-detail {
   flex: 1 1 0;
   direction: rtl;
   text-align: left;
 }
 
-.claudian-composer-dropdown-item.is-vault-entry .claudian-composer-dropdown-detail > bdi {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry .claudian-composer-dropdown-detail > bdi {
   direction: ltr;
 }
 
 /* Chromium can break at wbr even under nowrap. */
-.claudian-composer-dropdown-item:not(.is-selected) .claudian-composer-dropdown-detail wbr {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option):not(.is-selected) .claudian-composer-dropdown-detail wbr {
   display: none;
 }
 
-.claudian-composer-dropdown-item.is-vault-entry.is-selected {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry.is-selected {
   align-items: baseline;
 }
 
 /* The folder moves below the name only when their full widths no longer fit. */
-.claudian-composer-dropdown-item.is-vault-entry.is-selected .claudian-composer-dropdown-copy {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry.is-selected .claudian-composer-dropdown-copy {
   flex-wrap: wrap;
 }
 
-.claudian-composer-dropdown-item.is-vault-entry.is-selected .claudian-composer-dropdown-label,
-.claudian-composer-dropdown-item.is-vault-entry.is-selected .claudian-composer-dropdown-detail {
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry.is-selected .claudian-composer-dropdown-label,
+:is(.claudian-composer-dropdown-item, .claudian-linked-content-picker-option).is-vault-entry.is-selected .claudian-composer-dropdown-detail {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

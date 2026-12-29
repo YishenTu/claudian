@@ -203,7 +203,8 @@
       "toolBlocked": "{tool} · bloqueado"
     },
     "composer": {
-      "placeholder": "Pide cambios, menciona archivos con @, ejecuta /comandos",
+      "placeholder": "Menciona archivos con @, ejecuta /comandos",
+      "placeholderWithNote": "/comandos, @archivos, Tab para insertar la nota actual",
       "message": "Mensaje",
       "dropImage": "Suelta una imagen aquí",
       "moreContext": "Mostrar {count} elementos de contexto más",
@@ -282,6 +283,15 @@
       "showArchive": "Mostrar sesiones archivadas",
       "showSessions": "Mostrar sesiones activas"
     },
+    "context": {
+      "newChat": "Nuevo chat",
+      "quickChat": "Chat rápido",
+      "artifacts": "Artefactos",
+      "title": "Contexto",
+      "link": "Vincular contenido",
+      "removeLink": "Quitar vínculo",
+      "label": "Contexto del chat"
+    },
     "linkedContent": {
       "label": "Contenido vinculado:",
       "choices": "Opciones de contenido vinculado",
@@ -289,7 +299,6 @@
       "missing": "Contenido faltante",
       "path": "Contenido vinculado: {path}",
       "missingPath": "Contenido vinculado: {path}. Contenido faltante",
-      "noContent": "Sin contenido vinculado",
       "missingNotice": "Falta el contenido vinculado: {path}",
       "openFailed": "No se pudo abrir el contenido vinculado: {error}",
       "updatePathsFailed": "No se pudieron actualizar las rutas del contenido vinculado",
@@ -580,6 +589,7 @@
       "providerRetry": "Reintentar la detección de comandos del proveedor",
       "builtInDescriptions": {
         "new": "Iniciar una nueva conversación",
+        "quickChat": "Iniciar un chat rápido",
         "compact": "Compactar el historial de la conversación",
         "sessions": "Reanudar una conversación anterior",
         "fast": "Alternar el modo rápido",
@@ -1233,6 +1243,12 @@
       "desc": "Elegir en qué lado del chat aparece el gestor de sesiones.",
       "left": "Izquierda",
       "right": "Derecha"
+    },
+    "narrowChatContextPlacement": {
+      "name": "Posición del proyecto y los archivos",
+      "desc": "Elige dónde se muestran el proyecto y los archivos del chat en el modo de panel único.",
+      "header": "Encabezado",
+      "footer": "Pie"
     },
     "autoScrollMode": {
       "name": "Desplazamiento automático durante la transmisión",

@@ -86,7 +86,7 @@ export async function createManager(
     canToggleSessionSidebar: () => { throw new Error('canToggleSessionSidebar is not modeled by the manager harness'); },
     toggleSessionSidebar: () => { throw new Error('toggleSessionSidebar is not modeled by the manager harness'); },
     notifyConversationListChanged: () => undefined, notifySessionStatusChanged: () => undefined, refreshModelSelector: () => undefined,
-    refreshDualPaneLayout: () => undefined,
+    refreshDualPaneLayout: () => undefined, refreshChatContext: () => undefined,
     updateHiddenCommands: () => undefined,
     refreshSendKeyHints: () => undefined,
     invalidateProviderCommandCaches: () => undefined, invalidateProviderResources: () => undefined,

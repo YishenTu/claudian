@@ -240,7 +240,7 @@ it('keeps main-only commands and nested side commands out of the child', async (
   harness.backend.latest.complete();
   await started;
 
-  for (const command of ['/clear', '/sessions', '/side nested', '/btw nested']) {
+  for (const command of ['/clear', '/quick-chat', '/sessions', '/side nested', '/btw nested']) {
     harness.inputEl.value = command;
     await routing.controller.sendMessage();
   }

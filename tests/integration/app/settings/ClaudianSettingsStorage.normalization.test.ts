@@ -211,6 +211,19 @@ describe('ClaudianSettingsStorage', () => {
       expect(writtenContent.chatViewPlacement).toBe('right-sidebar');
     });
 
+    it.each([
+      [undefined, 'footer'], ['sidebar', 'footer'], ['header', 'header'], ['footer', 'footer'],
+    ])('loads a narrow chat context placement of %s as %s', async (stored, expected) => {
+      mockAdapter.exists.mockResolvedValue(true);
+      mockAdapter.read.mockResolvedValue(JSON.stringify({ narrowChatContextPlacement: stored }));
+
+      const result = await storage.load();
+
+      expect(result.narrowChatContextPlacement).toBe(expected);
+      await storage.save(result);
+      expect(JSON.parse(mockAdapter.write.mock.calls.at(-1)![1]).narrowChatContextPlacement).toBe(expected);
+    });
+
     it('normalizes dual-pane preferences and removes the legacy file pane setting', async () => {
       mockAdapter.exists.mockResolvedValue(true);
       mockAdapter.read.mockResolvedValue(JSON.stringify({

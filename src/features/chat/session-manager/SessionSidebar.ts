@@ -3,6 +3,7 @@ import { type EventRef, Menu, Notice, setIcon } from 'obsidian';
 import type { SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import { AccountUsagePanel } from '@/features/chat/account-usage/AccountUsagePanel';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { ChatFilesSection } from '@/features/chat/session-manager/ChatFilesSection';
 import { renderScheduledList } from '@/features/chat/session-manager/ScheduledList';
 import {
   createFooterButton,
@@ -25,6 +26,7 @@ import {
   type SessionSurfaceNavigation,
   type SessionSurfaceShared,
 } from '@/features/chat/session-manager/SessionSurfaceShared';
+import type { ChatTab } from '@/features/chat/tabs/ChatTab';
 import {
   cancelScheduledAnimationFrame,
   type ScheduledAnimationFrame,
@@ -50,6 +52,9 @@ export interface SessionSidebarDeps {
   /** Whether another tab fits; null while the view has no tabs. */
   canCreateTab(): boolean | null;
   requestNew(): void;
+  requestQuickChat(): void;
+  /** The chat whose files the column lists. */
+  getActiveTab(): Pick<ChatTab, 'chatContext'> | null;
   /** Session presentation settings changed; other views must re-render their lists. */
   notifyOtherViews(): void;
 }
@@ -79,6 +84,7 @@ interface SearchSession {
 /** The column's navigation above the list; it persists across list renders. */
 interface SidebarNavigation {
   readonly newControl: HTMLElement;
+  readonly quickControl: HTMLElement;
   readonly searchControl: HTMLElement;
   readonly scheduledIcon: HTMLElement;
   readonly scheduledLabel: HTMLElement;
@@ -90,7 +96,7 @@ export class SessionSidebar {
    * The navigation and the list host, built by the first wide render, so a column that never shows stays empty.
    * The list renders into its host, so re-rendering keeps the navigation and the search field with its focus.
    */
-  private column: { readonly navigation: SidebarNavigation; readonly listEl: HTMLElement } | null = null;
+  private column: { readonly navigation: SidebarNavigation; readonly files: ChatFilesSection; readonly listEl: HTMLElement } | null = null;
   private groupToggleButtonEl: HTMLElement | null = null;
 
   private readonly list = new SessionListRender();
@@ -169,14 +175,21 @@ export class SessionSidebar {
       if (!this.column) {
         this.column = {
           navigation: this.buildNavigation(surfaceEl),
+          files: new ChatFilesSection(surfaceEl),
           listEl: surfaceEl.createDiv({ cls: 'claudian-session-surface-list' }),
         };
         this.refreshNewAvailability();
       }
       this.groupToggleButtonEl = null;
       this.syncNavigation();
+      this.column.files.render(this.deps.getActiveTab()?.chatContext ?? null);
       this.renderList(this.column.listEl, signal);
     }));
+  }
+
+  /** Lists the shown chat's files without rendering the sessions; a hidden column catches up when it renders. */
+  refreshFiles(): void {
+    if (this.deps.isShown()) this.column?.files.render(this.deps.getActiveTab()?.chatContext ?? null);
   }
 
   /**
@@ -185,6 +198,7 @@ export class SessionSidebar {
    * have moved on, which renders the list whole.
    */
   refresh(): void {
+    this.refreshFiles();
     const listEl = this.column?.listEl;
     if (!this.view?.surfaceEl || !this.deps.isShown()) {
       // A hidden column renders when it shows again.
@@ -227,6 +241,7 @@ export class SessionSidebar {
     const canCreateTab = this.deps.canCreateTab();
     if (canCreateTab === null) return;
     setControlAvailability(this.column?.navigation.newControl ?? null, canCreateTab);
+    this.syncQuickChat(canCreateTab);
   }
 
   dispose(): void {
@@ -234,6 +249,7 @@ export class SessionSidebar {
     this.footerMenus.destroy();
     this.endSearch();
     this.list.cancel();
+    this.column?.files.clear();
     this.column = null;
     this.view = null;
   }
@@ -264,6 +280,7 @@ export class SessionSidebar {
       // The sidebar stylesheet scrolls Pinned, Projects, and Sessions separately.
       scrollLayout: 'sections',
       showInlinePinAction: true,
+      showQuickChatMark: plugin.settings.enableExperimentalChat,
       onRequestInlineRename: (request) => {
         if (this.#search) {
           this.closeSearch();
@@ -307,14 +324,15 @@ export class SessionSidebar {
 
   private buildNavigation(surfaceEl: HTMLElement): SidebarNavigation {
     const { shared } = this.deps;
+    const newRowEl = surfaceEl.createDiv({ cls: 'claudian-session-new-row' });
     const createNavControl = (
       cls: string,
       icon: string,
       label: string,
       action: () => void,
-      parts: { icon: string; label: string } = { icon: 'claudian-session-nav-icon', label: 'claudian-session-nav-label' },
+      parts: { icon: string; label: string; parentEl?: HTMLElement } = { icon: 'claudian-session-nav-icon', label: 'claudian-session-nav-label' },
     ): { control: HTMLElement; iconEl: HTMLElement; labelEl: HTMLElement } => {
-      const control = surfaceEl.createDiv({ cls });
+      const control = (parts.parentEl ?? surfaceEl).createDiv({ cls });
       control.setAttribute('role', 'button');
       control.setAttribute('tabindex', '0');
       const iconEl = control.createSpan({ cls: parts.icon });
@@ -332,7 +350,15 @@ export class SessionSidebar {
     const newControl = createNavControl('claudian-session-new-control', 'square-pen', 'New', () => {
       shared.setView('sessions');
       this.deps.requestNew();
-    }, { icon: 'claudian-session-new-icon', label: 'claudian-session-new-label' });
+    }, { icon: 'claudian-session-new-icon', label: 'claudian-session-new-label', parentEl: newRowEl });
+    const quickControl = newRowEl.createEl('button', {
+      cls: 'claudian-session-quick-chat', attr: { type: 'button', 'aria-label': t('chat.context.quickChat') },
+    });
+    setIcon(quickControl, 'feather');
+    quickControl.addEventListener('click', () => {
+      shared.setView('sessions');
+      this.deps.requestQuickChat();
+    });
     const searchControl = createNavControl(
       'claudian-session-search-control',
       'search',
@@ -351,6 +377,7 @@ export class SessionSidebar {
     );
     return {
       newControl: newControl.control,
+      quickControl,
       searchControl: searchControl.control,
       scheduledIcon: scheduledControl.iconEl,
       scheduledLabel: scheduledControl.labelEl,
@@ -361,6 +388,7 @@ export class SessionSidebar {
   private syncNavigation(): void {
     const navigation = this.column?.navigation;
     if (!navigation) return;
+    this.syncQuickChat(this.deps.canCreateTab() ?? true);
     const view = this.deps.shared.getView();
     const isArchiveView = view === 'archived';
     const isScheduledView = view === 'scheduled';
@@ -374,6 +402,11 @@ export class SessionSidebar {
       search.inputEl.setAttribute('placeholder', label);
       search.inputEl.setAttribute('aria-label', label);
     }
+  }
+
+  /** Quick Chat is only a choice while New starts something else. */
+  private syncQuickChat(canCreateTab: boolean): void {
+    if (this.column) this.column.navigation.quickControl.hidden = !canCreateTab || !this.deps.plugin.settings.enableExperimentalChat;
   }
 
   private buildSessionsHeaderActions(header: HTMLElement): void {

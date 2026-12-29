@@ -2,7 +2,7 @@ import type { Component } from 'obsidian';
 
 import type { ProviderId } from '@/core/providers/types';
 import type { Conversation } from '@/core/types';
-import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import type { ChatFeatureHost, NewChatKind, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ForkContext } from '@/features/chat/conversation/forkSourceTypes';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
@@ -37,8 +37,8 @@ export interface TabRuntimeFactoryOptions {
   forkRequestCallback?: (forkContext: ForkContext) => Promise<void>;
   /** Opens a session this tab's command picked; the manager binds it to this tab. */
   openConversation: (conversationId: string) => Promise<void>;
-  /** Starts a new conversation this tab's command requested (/new). */
-  startNewConversation: () => Promise<void>;
+  /** Starts the draft this tab requested with /new or /quick-chat. */
+  startNewConversation: (kind: NewChatKind) => Promise<void>;
   onStreamingChanged?: (tab: AssembledTabRuntime, isStreaming: boolean) => void;
   onWorkChanged?: (tab: AssembledTabRuntime) => void;
   onRewindingChanged?: (tab: AssembledTabRuntime, isRewinding: boolean) => void;
@@ -47,6 +47,8 @@ export interface TabRuntimeFactoryOptions {
   onDraftModelChanged?: (tab: AssembledTabRuntime, draftModel: string | null) => void;
   onProviderChanged?: (tab: AssembledTabRuntime, providerId: ProviderId) => void | Promise<void>;
   onCommandContextChanged?: (tab: AssembledTabRuntime) => void;
+  /** The project, kind or files the tab shows may have changed. */
+  onContextChanged?: (tab: AssembledTabRuntime) => void;
 }
 
 /** Factory options plus the cleanup registry every assembly stage acquires resources through. */

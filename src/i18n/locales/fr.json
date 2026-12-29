@@ -203,7 +203,8 @@
       "toolBlocked": "{tool} · bloqué"
     },
     "composer": {
-      "placeholder": "Demandez des modifications, mentionnez des fichiers avec @, lancez des /commandes",
+      "placeholder": "Mentionnez des fichiers avec @, lancez des /commandes",
+      "placeholderWithNote": "/commandes, @fichiers, Tab pour insérer la note actuelle",
       "message": "Message",
       "dropImage": "Déposez une image ici",
       "moreContext": "Afficher {count} autres éléments de contexte",
@@ -282,6 +283,15 @@
       "showArchive": "Afficher les sessions archivées",
       "showSessions": "Afficher les sessions actives"
     },
+    "context": {
+      "newChat": "Nouvelle discussion",
+      "quickChat": "Discussion rapide",
+      "artifacts": "Artefacts",
+      "title": "Contexte",
+      "link": "Lier du contenu",
+      "removeLink": "Retirer le lien",
+      "label": "Contexte de la discussion"
+    },
     "linkedContent": {
       "label": "Contenu lié :",
       "choices": "Choix du contenu lié",
@@ -289,7 +299,6 @@
       "missing": "Contenu manquant",
       "path": "Contenu lié : {path}",
       "missingPath": "Contenu lié : {path}. Contenu manquant",
-      "noContent": "Aucun contenu lié",
       "missingNotice": "Contenu lié manquant : {path}",
       "openFailed": "Impossible d’ouvrir le contenu lié : {error}",
       "updatePathsFailed": "Impossible de mettre à jour les chemins des contenus liés",
@@ -580,6 +589,7 @@
       "providerRetry": "Réessayer la découverte des commandes du fournisseur",
       "builtInDescriptions": {
         "new": "Démarrer une nouvelle conversation",
+        "quickChat": "Démarrer une discussion rapide",
         "compact": "Compacter l’historique de la conversation",
         "sessions": "Reprendre une conversation précédente",
         "fast": "Basculer le mode rapide",
@@ -1233,6 +1243,12 @@
       "desc": "Choisir de quel côté du chat le gestionnaire de sessions apparaît.",
       "left": "Gauche",
       "right": "Droite"
+    },
+    "narrowChatContextPlacement": {
+      "name": "Position du projet et des fichiers",
+      "desc": "Choisissez où afficher le projet et les fichiers de la discussion en mode volet unique.",
+      "header": "En-tête",
+      "footer": "Pied de page"
     },
     "autoScrollMode": {
       "name": "Défilement automatique pendant le streaming",
