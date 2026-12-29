@@ -806,6 +806,7 @@
       "artifactFiles": "Archivos",
       "backlinks": "Enlaces entrantes",
       "thisSession": "Esta sesión",
+      "participantsIncomplete": "Es posible que falten algunos participantes.",
       "truncated": "Hay más sesiones sin mostrar",
       "recipient": "Destinatario",
       "model": "Modelo",
@@ -944,7 +945,7 @@
         "reorder": "No se pudieron reordenar los proyectos",
         "move": "No se pudieron mover las sesiones al proyecto",
         "taskNoteConflict": "{path} no puede ser a la vez la memoria del proyecto y la nota de la tarea. Elige otra ruta para la memoria u otra carpeta para la tarea.",
-        "taskFolderUnregistered": "Se quitó el registro de la carpeta de la tarea tras el cambio de nombre. El proyecto usa {path} como memoria y al eliminarlo se enviará el archivo a la papelera. Registra otra carpeta o cambia primero la ruta de la memoria.",
+        "taskFolderUnregistered": "Se quitó el registro de la carpeta de la tarea. El proyecto usa {path} como memoria y al eliminarlo se enviará el archivo a la papelera. Registra otra carpeta o cambia primero la ruta de la memoria.",
         "remove": "No se pudieron quitar las sesiones del proyecto",
         "start": "No se pudo iniciar una sesión en este proyecto"
       },

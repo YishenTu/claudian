@@ -3,11 +3,11 @@ import {
   resolveConversationModel,
 } from '@/core/providers/conversationModel';
 import type { ProviderConversationHistoryService, ProviderId } from '@/core/providers/types';
-import type { Conversation, ConversationModelRecoverySource } from '@/core/types';
+import type { ConversationModelRecoverySource } from '@/core/types';
 import { mapWithConcurrency } from '@/utils/concurrency';
 import { trimmedString } from '@/utils/plainData';
 
-import type { ConversationProviderCatalog, ConversationRecordFence } from './ConversationRecordFence';
+import type { ConversationProviderCatalog, ConversationRecord, ConversationRecordFence } from './ConversationRecordFence';
 
 type HistoricalModelRecoveryResult =
   | 'recovered'
@@ -35,7 +35,7 @@ export function cloneModelRecoverySource(
 }
 
 function getModelRecoverySource(
-  conversation: Conversation,
+  conversation: ConversationRecord,
 ): ConversationModelRecoverySource | null {
   if (conversation.modelRecoverySource) {
     return conversation.modelRecoverySource;
@@ -59,9 +59,9 @@ function getModelRecoverySource(
 }
 
 function applyModelRecoverySource(
-  conversation: Conversation,
+  conversation: ConversationRecord,
   source: ConversationModelRecoverySource,
-): Conversation {
+): ConversationRecord {
   return {
     ...conversation,
     sessionId: source.sessionId,
@@ -81,8 +81,8 @@ export class ConversationModelRecovery {
     | { phase: 'settled'; result: HistoricalModelRecoveryResult }
   >();
   // The original source survives an unresolved attempt so a later read can retry it.
-  private readonly recoverySources = new Map<string, Conversation>();
-  private readonly selectedModelMutationVersions = new WeakMap<Conversation, number>();
+  private readonly recoverySources = new Map<string, ConversationRecord>();
+  private readonly selectedModelMutationVersions = new WeakMap<ConversationRecord, number>();
 
   constructor(
     private readonly fence: ConversationRecordFence,
@@ -113,7 +113,7 @@ export class ConversationModelRecovery {
     return this.recoverySources.has(id) || this.recoveries.has(id);
   }
 
-  registerSources(conversations: readonly Conversation[]): void {
+  registerSources(conversations: readonly ConversationRecord[]): void {
     for (const source of conversations) {
       const target = this.fence.getRecord(source.id);
       if (
@@ -137,13 +137,13 @@ export class ConversationModelRecovery {
   }
 
   /** Resolves the records whose model was recovered and is still current. */
-  async recoverMissing(conversations: readonly Conversation[]): Promise<Conversation[]> {
+  async recoverMissing(conversations: readonly ConversationRecord[]): Promise<ConversationRecord[]> {
     const candidates = conversations.filter(conversation => (
       !trimmedString(conversation.selectedModel)
     ));
     const recovered = await mapWithConcurrency(
       candidates,
-      async (conversation): Promise<Conversation | null> => {
+      async (conversation): Promise<ConversationRecord | null> => {
         const recovery = this.#recover(conversation);
         if (!recovery) return null;
         const result = await recovery;
@@ -154,16 +154,16 @@ export class ConversationModelRecovery {
       HISTORICAL_MODEL_RECOVERY_CONCURRENCY,
     );
     return recovered.filter(
-      (conversation): conversation is Conversation => conversation !== null,
+      (conversation): conversation is ConversationRecord => conversation !== null,
     );
   }
 
   /** Resolves the records of this provider whose selected model changed. */
   async reconcileProvider(
-    conversations: readonly Conversation[],
+    conversations: readonly ConversationRecord[],
     providerId: ProviderId,
-  ): Promise<Conversation[]> {
-    const changed: Conversation[] = [];
+  ): Promise<ConversationRecord[]> {
+    const changed: ConversationRecord[] = [];
     for (const conversation of conversations) {
       if (
         conversation.providerId !== providerId
@@ -181,7 +181,7 @@ export class ConversationModelRecovery {
     return changed;
   }
 
-  isPublicationSafe(conversation: Conversation): boolean {
+  isPublicationSafe(conversation: ConversationRecord): boolean {
     const storedModel = trimmedString(conversation.selectedModel);
     if (
       !storedModel
@@ -204,14 +204,14 @@ export class ConversationModelRecovery {
   }
 
   /** Explicit intent supersedes pending automatic model recovery immediately. */
-  markSelectedModelMutation(conversation: Conversation): number {
+  markSelectedModelMutation(conversation: ConversationRecord): number {
     const nextVersion = this.#getSelectedModelMutationVersion(conversation) + 1;
     this.selectedModelMutationVersions.set(conversation, nextVersion);
     return nextVersion;
   }
 
   async ensureSelectedModel(
-    conversation: Conversation,
+    conversation: ConversationRecord,
   ): Promise<void> {
     const mutationVersion = this.#getSelectedModelMutationVersion(conversation);
     let recoveryResult: HistoricalModelRecoveryResult | 'unsupported' = 'unsupported';
@@ -243,7 +243,7 @@ export class ConversationModelRecovery {
   }
 
   /** Persists availability reconciliation for a metadata shell before it is adopted. */
-  async reconcileIncoming(conversation: Conversation): Promise<void> {
+  async reconcileIncoming(conversation: ConversationRecord): Promise<void> {
     if (
       !trimmedString(conversation.selectedModel)
     ) {
@@ -278,7 +278,7 @@ export class ConversationModelRecovery {
   }
 
   #recover(
-    conversation: Conversation,
+    conversation: ConversationRecord,
   ): Promise<HistoricalModelRecoveryResult> | null {
     if (trimmedString(conversation.selectedModel)) {
       return null;
@@ -324,10 +324,10 @@ export class ConversationModelRecovery {
   }
 
   async #runRecovery(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     generation: number,
     recoverModelSelection: HistoricalModelRecovery,
-    recoverySource: Conversation,
+    recoverySource: ConversationRecord,
   ): Promise<HistoricalModelRecoveryResult> {
     const mutationVersion = this.#getSelectedModelMutationVersion(conversation);
     let selectedModel: string | null;
@@ -383,7 +383,7 @@ export class ConversationModelRecovery {
   }
 
   async #persistSelectedModelBeforePublish(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     selectedModel: string,
     clearRecoverySource = false,
   ): Promise<boolean> {
@@ -413,7 +413,7 @@ export class ConversationModelRecovery {
     });
   }
 
-  #getSelectedModelMutationVersion(conversation: Conversation): number {
+  #getSelectedModelMutationVersion(conversation: ConversationRecord): number {
     return this.selectedModelMutationVersions.get(conversation) ?? 0;
   }
 }

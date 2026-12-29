@@ -14,6 +14,7 @@ import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderId } from '@/core/providers/types';
 import type {
   ClaudianSettings,
+  CollaborationParticipants,
   CollaborationUpdate,
   Conversation,
   ConversationCreateInput,
@@ -228,6 +229,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   loadConversationList(): Promise<ConversationMeta[]> {
     return this.domains.conversations.loadConversationList();
+  }
+
+  loadCollaborationParticipants(callerId: string): Promise<CollaborationParticipants> {
+    return this.domains.conversations.loadCollaborationParticipants(callerId);
   }
 
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void> {

@@ -26,7 +26,7 @@ export class ProjectChip {
 
   /** Re-reads membership, the draft seed and its freeze, and the project record; callers refresh after any changes. */
   refresh(): void {
-    const { projectId, isDraft, changeable } = this.deps.conversation.context;
+    const { projectId, phase } = this.deps.conversation.context;
     const project = this.deps.projects.get(projectId);
     if (!project) {
       this.infoRow.setProject(null);
@@ -37,9 +37,9 @@ export class ProjectChip {
       label,
       icon: projectIconId(project),
       ariaLabel: t('chat.projects.chipLabel', { name: label }),
-      ...(isDraft ? { hasPopup: 'menu' as const } : {}),
+      ...(phase !== 'bound' ? { hasPopup: 'menu' as const } : {}),
       // A started session's chip is fixed; a draft's is fixed only while its first turn creates the session.
-      disabled: !changeable,
+      disabled: phase !== 'editable',
       onActivate: anchorEl => this.showMenu(anchorEl, project.id),
     });
   }

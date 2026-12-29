@@ -4,9 +4,10 @@ import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { SessionToolManageTaskArgs, SessionToolTask } from '@/core/session-tools/sessionToolSpecs';
+import type { ConversationContext } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { ListedTask, ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
-import { resolveNewSessionOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
+import { assertResolvedOwner, resolveNewSessionOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 
 /** A task as an agent reads it, in the fields it would pass back to change it. */
 export function describeTask(host: ChatFeatureHost, task: ListedTask): SessionToolTask {
@@ -23,11 +24,11 @@ export function describeTask(host: ChatFeatureHost, task: ListedTask): SessionTo
 
 /** What a task becomes: what it was, with the given fields replaced. A new one takes on the caller's project. */
 export function draftTask(
-  host: ChatFeatureHost, args: SessionToolManageTaskArgs, task: ListedTask | undefined, callerProjectId: string | undefined,
+  host: ChatFeatureHost, args: SessionToolManageTaskArgs, task: ListedTask | undefined, caller: ConversationContext,
 ): ScheduledPromptDraft {
   const { title = task?.title, text = task?.message.text } = args;
   if (title === undefined || text === undefined) throw new Error('A new task needs "title" and "text".');
-  return { title, text, ...resolveTime(args, task), ...resolveRecipient(host, args, task, callerProjectId) };
+  return { title, text, ...resolveTime(args, task), ...resolveRecipient(host, args, task, caller) };
 }
 
 function describeRepeat(rule: RepeatRule) {
@@ -53,14 +54,22 @@ function resolveTime(args: SessionToolManageTaskArgs, task: ListedTask | undefin
 }
 
 function resolveRecipient(
-  host: ChatFeatureHost, args: SessionToolManageTaskArgs, task: ListedTask | undefined, callerProjectId: string | undefined,
+  host: ChatFeatureHost, args: SessionToolManageTaskArgs, task: ListedTask | undefined, caller: ConversationContext,
 ): { readonly recipientId: string } | { readonly newSession: NewSessionRecipient } {
   const { sessionId, profile, provider, model, reasoning, permissionMode } = args;
   if (sessionId !== undefined) return { recipientId: sessionId };
   const choosesSetup = [profile, provider, model, reasoning, permissionMode].some(value => value !== undefined);
   if (task && 'recipientId' in task && !choosesSetup && args.projectId === undefined) return { recipientId: task.recipientId };
   const saved = task && 'newSession' in task ? task.newSession : undefined;
-  const projectId = args.projectId === undefined ? (saved ? saved.projectId : callerProjectId) : args.projectId ?? undefined;
+  let projectId = args.projectId ?? undefined;
+  if (args.projectId === undefined) {
+    if (saved) projectId = saved.projectId;
+    else {
+      assertResolvedOwner(caller);
+      const project = host.projects.get(caller.projectId);
+      if (project && !project.isArchived) projectId = project.id;
+    }
+  }
   const setup = saved && !choosesSetup ? saved : resolveSetup(host, args, saved);
   return { newSession: { ...setup, projectId } };
 }

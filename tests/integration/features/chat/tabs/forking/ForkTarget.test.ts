@@ -101,7 +101,7 @@ it('creates a fork with the source choices even when new sessions use different 
   const child = manager.getActiveTab()!;
   expect(child.conversationId).not.toBe(parent.id);
   expect(repository.getSummary(child.conversationId!)).toMatchObject({
-    collaborationRole: 'orchestrator',
+    collaboration: { role: 'orchestrator', orchestratorId: child.conversationId },
     profileId: 'reviewer', selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });
 });

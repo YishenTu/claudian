@@ -73,6 +73,11 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
     return () => { this.#listeners.delete(listener); };
   }
 
+  /** A folder's Task.md and project memory share one path namespace. Hold the queue through the folder commit. */
+  writeTaskFolder(change: () => Promise<void>): Promise<void> {
+    return this.#enqueue(change);
+  }
+
   async create(input: ProjectCreateInput): Promise<ProjectRecord> {
     const name = requireName(input.name);
     const id = randomUUID();

@@ -127,7 +127,12 @@ export function renderContextContent(container: HTMLElement, tool: ToolSnapshot)
   if (!result) return renderRawResult(container, tool);
   if (Array.isArray(result.participants)) {
     const rows = result.participants.map(parseSessionRow).filter((row): row is SessionRow => row !== null);
-    return renderSessionRows(container.createDiv({ cls: 'claudian-session-tool' }), rows);
+    const root = container.createDiv({ cls: 'claudian-session-tool' });
+    renderSessionRows(root, rows);
+    if (result.incomplete === true) {
+      root.createDiv({ cls: 'claudian-session-tool-note', text: t('chat.sessionTools.participantsIncomplete') });
+    }
+    return;
   }
   if (result.folderPath !== null && typeof result.folderPath !== 'string') return renderRawResult(container, tool);
   const addField = createFields(container.createDiv({ cls: 'claudian-session-tool' }));

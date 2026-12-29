@@ -2,6 +2,7 @@ import type { ChatRewindMode, ConversationBranchResult } from '@/core/execution'
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ChatMessage,
+  CollaborationRole,
   Conversation,
   ConversationMutablePatch,
   ConversationSelections,
@@ -37,8 +38,15 @@ export interface ConversationCreationOptions extends ConversationSelections {
 type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'collaborationRole'>;
 
 interface DraftContext extends DraftSeedContext {
-  frozen: boolean;
+  phase: 'editable' | 'frozen';
 }
+
+type ComposerContext = DraftContext | {
+  phase: 'bound';
+  projectId?: string;
+  profileId?: string;
+  collaborationRole?: CollaborationRole;
+};
 
 export interface ConversationCallbacks {
   onConversationLoaded?: () => void;
@@ -85,7 +93,7 @@ export class ConversationController {
    * A draft's project, profile and role have the same lifetime as its Linked content.
    * First-turn admission freezes it until creation settles, so the captured seed and the shown seed cannot diverge.
    */
-  #draftContext: DraftContext = { frozen: false };
+  #draftContext: DraftContext = { phase: 'editable' };
   get hasPendingPersistence(): boolean { return this.pendingSaves > 0 || !!this.pendingProgressSave || !!this.creation; }
   awaitCreation(): Promise<void> { return this.creation ?? Promise.resolve(); }
   readonly #setTransition: ReturnType<ChatState['claimTransitionWriter']>;
@@ -217,28 +225,27 @@ export class ConversationController {
    * draft's seed can change, and not while first-turn admission holds it for the pending creation. Reads the
    * session's own conversation id, so it is right before any presentation publishes the runtime (draft handoff).
    */
-  get context(): Pick<Conversation, keyof DraftSeedContext> & { isDraft: boolean; changeable: boolean } {
+  get context(): ComposerContext {
     const { plugin, state } = this.deps;
     const conversationId = state.currentConversationId;
     if (conversationId) {
       const summary = plugin.getConversationSummary(conversationId);
       return {
-        projectId: summary?.projectId, profileId: summary?.profileId, collaborationRole: summary?.collaborationRole,
-        isDraft: false, changeable: false,
+        projectId: summary?.projectId, profileId: summary?.profileId, collaborationRole: summary?.collaboration?.role,
+        phase: 'bound',
       };
     }
-    const { frozen, ...seed } = this.#draftContext;
-    return { ...seed, isDraft: true, changeable: !frozen };
+    return { ...this.#draftContext };
   }
 
   selectProfile(profileId: string | undefined): void {
-    if (!this.context.changeable) return;
+    if (this.context.phase !== 'editable') return;
     this.#setDraftContext({ ...this.#draftContext, profileId });
   }
 
   /** Only an explicit new draft opts in. A later settings change leaves admitted work intact. */
   seedDraftCollaboration(): void {
-    if (!this.deps.plugin.settings.enableCollaborationMode || !this.context.changeable) return;
+    if (!this.deps.plugin.settings.enableCollaborationMode || this.context.phase !== 'editable') return;
     this.#setDraftContext({ ...this.#draftContext, collaborationRole: 'orchestrator' });
   }
 
@@ -247,33 +254,33 @@ export class ConversationController {
    * conversation, or frozen its seed, meanwhile; a started session keeps its project here.
    */
   selectProject(projectId: string | null): void {
-    if (this.deps.state.currentConversationId || this.#draftContext.frozen) return;
+    if (this.context.phase !== 'editable') return;
     this.seedDraftProject(projectId);
   }
 
   /** Seeds the project a blank draft joins when its first input creates the Conversation. */
   seedDraftProject(projectId: string | null): void {
     if (this.deps.state.currentConversationId) throw new Error('Only a blank draft can be seeded with a project');
-    if (this.#draftContext.frozen) throw new Error('The project seed cannot change while the Conversation is being created');
+    if (this.#draftContext.phase === 'frozen') throw new Error('The project seed cannot change while the Conversation is being created');
     this.#setDraftContext({ ...this.#draftContext, projectId: projectId ?? undefined });
   }
 
   /** Captures the seed for the first turn's creation; it stays frozen until creation or `releaseDraftContext`. */
   freezeDraftContext(): DraftSeedContext {
-    this.#setDraftContext({ ...this.#draftContext, frozen: true });
+    this.#setDraftContext({ ...this.#draftContext, phase: 'frozen' });
     const { projectId, profileId, collaborationRole } = this.#draftContext;
     return { ...(projectId && { projectId }), ...(profileId && { profileId }), ...(collaborationRole && { collaborationRole }) };
   }
 
   /** Returns the seed to the draft after its first turn failed before creating the Conversation. */
   releaseDraftContext(): void {
-    this.#setDraftContext({ ...this.#draftContext, frozen: false });
+    this.#setDraftContext({ ...this.#draftContext, phase: 'editable' });
   }
 
   #setDraftContext(next: DraftContext): void {
     const current = this.#draftContext;
     if (current.projectId === next.projectId && current.profileId === next.profileId
-      && current.collaborationRole === next.collaborationRole && current.frozen === next.frozen) return;
+      && current.collaborationRole === next.collaborationRole && current.phase === next.phase) return;
     this.#draftContext = next;
     this.deps.onDraftContextChanged?.();
   }
@@ -299,7 +306,7 @@ export class ConversationController {
       ...(token.path ? { linkedContentPath: token.path } : {}),
     });
     state.currentConversationId = conversation.id;
-    this.#setDraftContext({ frozen: false });
+    this.#setDraftContext({ phase: 'editable' });
 
     this.deps.getLinkedContentController().commitSubmission(token);
   }

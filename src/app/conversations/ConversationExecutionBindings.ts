@@ -1,8 +1,7 @@
 import type { ProviderSessionSnapshot } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
-import type { Conversation } from '@/core/types';
 
-import type { ConversationRecordFence } from './ConversationRecordFence';
+import type { ConversationRecord, ConversationRecordFence } from './ConversationRecordFence';
 
 export interface ExecutionBindingState {
   readonly bindingId: string;
@@ -18,7 +17,7 @@ export interface ConversationExecutionBindingsDeps {
   /** The binding was captured by a deletion whose metadata removal is still pending. */
   isTransientDeletionBinding(conversationId: string, binding: ExecutionBindingState): boolean;
   /** A fresh native session supersedes any pending historical model recovery. */
-  discardModelRecovery(conversation: Conversation): void;
+  discardModelRecovery(conversation: ConversationRecord): void;
 }
 
 /**
@@ -107,7 +106,7 @@ export class ConversationExecutionBindings {
   replayAfterDeletionRollback(
     conversationId: string,
     binding: ExecutionBindingState | null,
-    restoredConversation: Conversation,
+    restoredConversation: ConversationRecord,
   ): Promise<boolean> {
     if (
       !binding
@@ -179,7 +178,7 @@ export class ConversationExecutionBindings {
   }
 
   #applySnapshot(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     snapshot: ProviderSessionSnapshot,
   ): void {
     const establishesFreshProviderSession = snapshot.status !== 'invalidated'

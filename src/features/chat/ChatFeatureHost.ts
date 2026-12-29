@@ -1,6 +1,7 @@
 import type { AccountUsage } from '@/core/providers/AccountUsage';
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  CollaborationParticipants,
   CollaborationUpdate,
   ConversationMatchFields,
   ConversationMeta,
@@ -117,6 +118,7 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   findConversations(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[];
   /** Joins the startup scan for a one-shot list, returning known rows on a read failure. */
   loadConversationList(): Promise<ConversationMeta[]>;
+  loadCollaborationParticipants(callerId: string): Promise<CollaborationParticipants>;
 
   readonly executionPersistence: ChatExecutionPersistence;
   readonly profiles: Profiles;

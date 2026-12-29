@@ -806,6 +806,7 @@
       "artifactFiles": "Dateien",
       "backlinks": "Rückverweise",
       "thisSession": "Diese Sitzung",
+      "participantsIncomplete": "Einige Teilnehmende fehlen möglicherweise.",
       "truncated": "Weitere Sitzungen nicht angezeigt",
       "recipient": "Empfänger",
       "model": "Modell",
@@ -944,7 +945,7 @@
         "reorder": "Projekte konnten nicht neu angeordnet werden",
         "move": "Sitzungen konnten nicht in das Projekt verschoben werden",
         "taskNoteConflict": "{path} kann nicht zugleich als Projektspeicher und Aufgabennotiz dienen. Wähle einen anderen Speicherpfad oder Aufgabenordner.",
-        "taskFolderUnregistered": "Die Zuordnung des Aufgabenordners wurde nach dem Umbenennen aufgehoben. Das Projekt nutzt {path} als Speicher und verschiebt die Datei beim Löschen des Projekts in den Papierkorb. Registriere einen anderen Aufgabenordner oder ändere zuerst den Speicherpfad.",
+        "taskFolderUnregistered": "Die Zuordnung des Aufgabenordners wurde aufgehoben. Das Projekt nutzt {path} als Speicher und verschiebt die Datei beim Löschen des Projekts in den Papierkorb. Registriere einen anderen Aufgabenordner oder ändere zuerst den Speicherpfad.",
         "remove": "Sitzungen konnten nicht aus dem Projekt entfernt werden",
         "start": "Sitzung in diesem Projekt konnte nicht gestartet werden"
       },

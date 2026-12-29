@@ -806,6 +806,7 @@
       "artifactFiles": "Files",
       "backlinks": "Backlinks",
       "thisSession": "This session",
+      "participantsIncomplete": "Some participants may be missing.",
       "truncated": "More sessions not shown",
       "recipient": "Recipient",
       "model": "Model",
@@ -944,7 +945,7 @@
         "reorder": "Failed to reorder projects",
         "move": "Failed to move sessions to project",
         "taskNoteConflict": "{path} cannot serve as both project memory and a task note. Choose a different memory path or task folder.",
-        "taskFolderUnregistered": "Task folder unregistered after the rename. The project uses {path} as memory and will trash it if deleted. Register a different task folder or change the memory path first.",
+        "taskFolderUnregistered": "Task folder unregistered. The project uses {path} as memory and will trash it if deleted. Register a different task folder or change the memory path first.",
         "remove": "Failed to remove sessions from project",
         "start": "Failed to start a session in this project"
       },

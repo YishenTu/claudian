@@ -1,4 +1,5 @@
 import type {
+  CollaborationParticipants,
   CollaborationUpdate,
   Conversation,
   ConversationCreateInput,
@@ -228,6 +229,11 @@ export class ConversationService {
   async loadConversationList(): Promise<ConversationMeta[]> {
     await this.ensureAllConversationMetadataLoaded().catch(() => undefined);
     return this.getConversationList();
+  }
+
+  async loadCollaborationParticipants(callerId: string): Promise<CollaborationParticipants> {
+    const complete = await this.ensureAllConversationMetadataLoaded().then(() => true, () => false);
+    return { complete, participants: this.deps.repository.listCollaborationParticipants(callerId) };
   }
 
   ensureAllConversationMetadataLoaded(): Promise<void> {

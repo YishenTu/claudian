@@ -585,7 +585,7 @@ it('reattaches a remembered project draft without reseeding its frozen first-tur
   await manager.viewerSlot.show('conversation-1');
   await manager.viewerSlot.startDraft({ projectId: 'project-1' });
   expect(manager.getActiveTab()!.session.runtime).toBe(session);
-  expect(session.model.conversationController.context).toMatchObject({ projectId: 'project-1', changeable: false });
+  expect(session.model.conversationController.context).toMatchObject({ projectId: 'project-1', phase: 'frozen' });
   session.model.conversationController.releaseDraftContext();
 });
 

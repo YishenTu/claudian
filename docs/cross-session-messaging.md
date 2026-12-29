@@ -113,7 +113,7 @@ The tool always acts on the caller's collaboration, even if you switch tabs. Eac
 | Action | Who can use it | Result |
 |---|---|---|
 | `get` | Everyone in the collaboration | The caller's role and session ID, its parent if any, the orchestrator's ID, the collaboration title and the registered folder path. |
-| `participants` | Everyone in the collaboration | Members and their roles, session IDs and parent sessions. Agents can use those IDs to read sessions or send messages. |
+| `participants` | Everyone in the collaboration | Members and their roles, session IDs and parent sessions. Agents can use those IDs to read sessions or send messages. If `incomplete` is true, some sessions could not be read. Retry to refresh the list. |
 | `artifacts` | Everyone in the collaboration | Files in the folder and its subfolders, plus external Markdown notes that link directly to those files. |
 | `set_folder` | Orchestrator | Registers an existing folder using its vault-relative `path`, such as `Japan trip`. Files stay in place. |
 | `rename` | Orchestrator | Changes the collaboration's display `title`. A title you set yourself takes precedence. The folder keeps its name. |

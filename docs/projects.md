@@ -33,9 +33,9 @@ A collaboration can start in a project or join one later. The orchestrator and i
 
 Use project memory for decisions and constraints that matter to other chats. Keep progress, open work and dead ends in `Task.md`. Agents can link the notes when useful. Two collaborations in the same project can use different task folders.
 
-A registered task folder reserves its `Task.md` path, even before the note exists. A project can keep its memory in the same folder under a different name, such as `Memory.md`. This also applies to archived projects and collaborations.
+A registered task folder reserves its `Task.md` path, even before the note exists. A project can keep its memory in the same folder under a different name, such as `Memory.md`. This also applies to archived projects and collaborations. If a project and a collaboration try to claim the same path at once, the first successful change keeps it.
 
-If you rename a task folder so that its `Task.md` lands at an existing project memory path, Claudian clears the folder registration and shows the path. It leaves all files in place. The project still treats any file at that path as its memory and can move it to the trash when deleted. Choose another task folder or change the project's memory path before registering the folder again.
+If a folder rename or synced session puts `Task.md` at an existing project memory path, Claudian clears the folder registration and shows the path. It leaves all files in place. The project still treats any file at that path as its memory and can move it to the trash when deleted. Choose another task folder or change the project's memory path before registering the folder again.
 
 Moving a collaboration or one of its workers changes project membership for the whole collaboration. New instructions apply on the next turn. Pinning still applies to individual sessions. Joining, switching or leaving a project leaves the task folder and both notes in place. Claudian does not copy or merge their contents.
 

@@ -58,6 +58,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     getConversationList: () => [],
     findConversations(matches) { return this.getConversationList().filter(matches); },
     async loadConversationList() { return this.getConversationList(); },
+    loadCollaborationParticipants: unconfiguredCapability,
     ensureConversationMetadataLoaded: unconfiguredCapability,
     registerZenModeSource: unconfiguredCapability,
     getView: () => null,
