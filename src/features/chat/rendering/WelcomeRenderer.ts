@@ -19,8 +19,6 @@ export function renderWelcomeContent(
       text: greeting,
     });
   }
-
-  welcomeEl.createDiv({ cls: 'claudian-welcome-project' });
 }
 
 export function createWelcomeElement(

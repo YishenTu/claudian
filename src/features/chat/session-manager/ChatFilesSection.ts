@@ -17,6 +17,11 @@ export class ChatFilesSection {
     this.clear();
   }
 
+  /** A status change can switch the active tab without changing the files of the one already shown. */
+  follow(context: TabChatContextPort | null): void {
+    if (this.#shown?.context !== context) this.render(context);
+  }
+
   render(context: TabChatContextPort | null): void {
     if (!context) {
       this.clear();
@@ -35,7 +40,8 @@ export class ChatFilesSection {
     const isSameChat = this.#shown?.context === context;
     const { scrollTop, ownerDocument } = this.#rowsEl;
     const active = ownerDocument.activeElement;
-    const focusedPath = active && this.#rowsEl.contains(active) ? active.getAttribute('data-path') : null;
+    const wasFocused = this.#rowsEl.contains(active);
+    const focusedPath = active?.getAttribute('data-path');
     this.#shown = { context, key };
     this.#sectionEl.hidden = false;
     this.#sectionEl.setAttribute('aria-label', title);
@@ -48,7 +54,10 @@ export class ChatFilesSection {
     });
     if (!isSameChat) return;
     this.#rowsEl.scrollTop = scrollTop;
-    if (focusedPath !== null) rows.find(row => row.dataset.path === focusedPath)?.focus({ preventScroll: true });
+    if (wasFocused) {
+      const row = editableLink !== undefined ? rows[0] : rows.find(item => item.dataset.path === focusedPath);
+      row?.focus({ preventScroll: true });
+    }
   }
 
   clear(): void {

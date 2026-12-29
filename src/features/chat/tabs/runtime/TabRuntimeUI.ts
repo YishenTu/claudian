@@ -27,6 +27,7 @@ import { MainChatComposerDropdown } from '@/features/chat/composer/MainChatCompo
 import { installTextareaSizing } from '@/features/chat/composer/textareaSizing';
 import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolbar';
 import { readEligibleActiveNote } from '@/features/chat/linked-content/activeNote';
+import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
@@ -414,6 +415,13 @@ export function buildTabRuntimeUI(
     },
   });
   options.registerCleanup('tab composer context tray', () => contextTray.destroy());
+  const contextManagers = buildContextManagers(
+    options,
+    core,
+    contextTray,
+    onUserModified,
+    runtimeRef,
+  );
   // The session's own conversation owner, so the context is right before the runtime is published (draft handoff).
   const { model } = core.session.runtime;
   options.registerCleanup('tab Linked content presentation', () => model.linkedContentController.detachPresentation());
@@ -421,6 +429,7 @@ export function buildTabRuntimeUI(
     plugin,
     conversation: model.conversationController,
     linkedContent: model.linkedContentController,
+    pickerSource: new LinkedContentPickerSource(contextManagers.fileContextManager),
     getConversationId: () => model.state.currentConversationId,
     rowEl: dom.chatContextEl,
     footerEl: dom.inputContainerEl,
@@ -430,19 +439,11 @@ export function buildTabRuntimeUI(
     },
   });
   options.registerCleanup('tab chat context', () => chatContext.destroy());
-  chatContext.mountWelcome(dom.welcomeEl?.querySelector<HTMLElement>('.claudian-welcome-project') ?? null);
   const contextObserver = new ResizeObserver(() => chatContext.fit());
   options.registerCleanup('tab chat context resize observer', () => contextObserver.disconnect());
   contextObserver.observe(dom.chatContextEl);
 
   const toolbar = buildInputToolbar(core, options, runtimeRef, onUserModified);
-  const contextManagers = buildContextManagers(
-    options,
-    core,
-    contextTray,
-    onUserModified,
-    runtimeRef,
-  );
   const catalogInfo = core.providerCatalogResolver();
   const composerDropdown = buildComposerDropdown(
     core,

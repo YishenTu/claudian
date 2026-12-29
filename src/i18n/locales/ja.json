@@ -299,8 +299,8 @@
       "missing": "コンテンツが見つかりません",
       "path": "リンクされたコンテンツ：{path}",
       "missingPath": "リンクされたコンテンツ：{path}。コンテンツが見つかりません",
-      "missingNotice": "リンクされたコンテンツが見つかりません：{path}",
-      "openFailed": "リンクされたコンテンツを開けませんでした：{error}",
+      "missingNotice": "{path} が見つかりません",
+      "openFailed": "{path} を開けませんでした。{error}",
       "updatePathsFailed": "リンクされたコンテンツのパスを更新できませんでした",
       "updatePinnedFailed": "ピン留めされたリンク済みコンテンツを更新できませんでした"
     },

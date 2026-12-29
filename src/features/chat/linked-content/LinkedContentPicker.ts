@@ -43,7 +43,6 @@ export class LinkedContentPicker {
         role: 'combobox',
         placeholder: t('chat.context.link'),
         'aria-label': t('chat.linkedContent.label'),
-        'aria-expanded': 'true',
         'aria-controls': this.#listId,
         autocomplete: 'off',
         'aria-autocomplete': 'list',
@@ -91,6 +90,7 @@ export class LinkedContentPicker {
     if (linkedIndex >= PAGE_SIZE) matches.unshift(...matches.splice(linkedIndex, 1));
     this.#resultsEl.empty();
     this.#searchEl.removeAttribute('aria-activedescendant');
+    this.#searchEl.setAttribute('aria-expanded', String(matches.length > 0));
     const listEl = this.#resultsEl.createDiv({
       cls: 'claudian-linked-content-picker-list',
       attr: { id: this.#listId, role: 'listbox', 'aria-label': t('chat.linkedContent.choices') },
@@ -99,7 +99,10 @@ export class LinkedContentPicker {
       query, listEl, matches, rows: [], activeIndex: linkedIndex >= PAGE_SIZE ? 0 : Math.max(linkedIndex, 0),
     };
     if (matches.length === 0) {
-      listEl.createDiv({ cls: 'claudian-linked-content-picker-empty', text: t('chat.linkedContent.noMatch') });
+      listEl.hidden = true;
+      this.#resultsEl.createDiv({
+        cls: 'claudian-linked-content-picker-empty', text: t('chat.linkedContent.noMatch'), attr: { role: 'status' },
+      });
       return results;
     }
     // Loads the next page once less than half a viewport of unseen rows remains below.

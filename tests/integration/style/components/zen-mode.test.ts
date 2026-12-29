@@ -120,7 +120,6 @@ describe('Zen mode styles', () => {
                   </div>
                   <div class="claudian-input-toolbar"></div>
                 </div>
-                <div class="claudian-chat-context claudian-chat-context--footer"></div>
               </div>
             </div>
           </div>
@@ -229,9 +228,9 @@ describe('Zen mode styles', () => {
     expect(window.getComputedStyle(panel.querySelector('.claudian-zen-history')!).borderStyle).toBe('');
   });
 
-  it('hides the project and files of the chat, and keeps the context gauge beside the model control without its number', () => {
+  it('hides the navigation row and keeps the context gauge beside the model control without its number', () => {
     const panel = renderPanel();
-    expect(window.getComputedStyle(panel.querySelector('.claudian-chat-context')!).display).toBe('none');
+    expect(window.getComputedStyle(panel.querySelector('.claudian-input-nav-row')!).display).toBe('none');
 
     const toolbar = panel.querySelector<HTMLElement>('.claudian-input-toolbar')!;
     const meter = toolbar.querySelector<HTMLElement>('.claudian-context-meter')!;

@@ -74,7 +74,7 @@ function createRouting(
   const state = new ChatState({}, undefined, session.turns);
   state.currentConversationId = 'conversation-1';
   const addedMessages = vi.spyOn(state, 'addMessage');
-  const linkedContent = new LinkedContentController({ app: harness.plugin.app, getExcludedTags: () => [], getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] });
+  const linkedContent = new LinkedContentController({ app: harness.plugin.app, getExcludedTags: () => [] });
   const messagesEl = document.createElement('div');
   const renderer = new MessageRenderer(harness.plugin, new Component(), messagesEl);
   const subagentManager = new SubagentManager(() => undefined);

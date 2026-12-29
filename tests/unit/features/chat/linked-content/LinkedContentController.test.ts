@@ -1,5 +1,5 @@
 import { createFile, createFolder } from '@test/helpers/vaultEntries';
-import { TFile, TFolder } from 'obsidian';
+import type { TFile, TFolder } from 'obsidian';
 import type { Mock } from 'vitest';
 
 import {
@@ -31,12 +31,6 @@ function createHarness(initialFiles: Array<TFile | TFolder> = []) {
   const options: LinkedContentControllerOptions = {
     app: app as never,
     getExcludedTags: () => [],
-    getCachedVaultFiles: () => [...entries.values()].filter(
-      (entry): entry is TFile => entry instanceof TFile,
-    ),
-    getCachedVaultFolders: () => [...entries.values()].filter(
-      (entry): entry is TFolder => entry instanceof TFolder,
-    ),
   };
 
   return {
@@ -130,8 +124,6 @@ describe('LinkedContentController', () => {
     const excludedController = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => ['private'],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
 
     harness.setActiveFile(markdown);
@@ -153,8 +145,6 @@ describe('LinkedContentController', () => {
     const controller = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => [excludedTag],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
     harness.setActiveFile(markdown);
     controller.resetAutoDraft();
@@ -175,8 +165,6 @@ describe('LinkedContentController', () => {
     const controller = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => ['private'],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
 
     harness.setActiveFile(markdown);
@@ -198,8 +186,6 @@ describe('LinkedContentController', () => {
     const controller = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => ['private'],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
 
     harness.setActiveFile(markdown);

@@ -291,7 +291,7 @@ export class TabManager implements TabManagerInterface {
       // The startup scan can retire a session after its tab was restored.
       if (!restoredIdentity || !membership.isTabAlive(restoredIdentity)) return null;
       restoredIdentity = this.#resetRestoredTab(restoredIdentity);
-      draft = undefined;
+      draft = { kind: 'new' };
       new Notice(t('chat.sessionTools.sessionMissing'));
     }
 

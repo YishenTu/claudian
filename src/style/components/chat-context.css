@@ -80,7 +80,7 @@
 }
 
 /* Obsidian restores native button chrome on these states. */
-:is(.claudian-chat-context, .claudian-welcome-project) > :is(.claudian-chat-project, .claudian-chat-files):is(button, button:hover, button:focus, button:active, button:disabled) {
+.claudian-chat-context > :is(.claudian-chat-project, .claudian-chat-files):is(button, button:hover, button:focus, button:active, button:disabled) {
   appearance: none;
   align-items: center;
   gap: 6px;
@@ -101,17 +101,17 @@
   cursor: pointer;
 }
 
-:is(.claudian-chat-context, .claudian-welcome-project) > :is(.claudian-chat-project, .claudian-chat-files):is(button:hover, button:focus-visible, button[aria-expanded='true']):not(:disabled) {
+.claudian-chat-context > :is(.claudian-chat-project, .claudian-chat-files):is(button:hover, button:focus-visible, button[aria-expanded='true']):not(:disabled) {
   color: var(--text-normal);
 }
 
 /* The first turn is creating the session with the draft's project. */
-:is(.claudian-chat-context, .claudian-welcome-project) > button.claudian-chat-project:disabled {
+.claudian-chat-context > button.claudian-chat-project:disabled {
   opacity: 1;
   cursor: default;
 }
 
-:is(.claudian-chat-context, .claudian-welcome-project) > button:focus-visible {
+.claudian-chat-context > button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
@@ -162,7 +162,7 @@
   margin-inline-end: -3px;
 }
 
-:is(.claudian-chat-context--footer, .claudian-chat-context--draft, .claudian-welcome-project) :is(.claudian-chat-project-icon, .claudian-chat-files-icon, .claudian-quick-chat-mark) svg {
+:is(.claudian-chat-context--footer, .claudian-chat-context--draft) :is(.claudian-chat-project-icon, .claudian-chat-files-icon, .claudian-quick-chat-mark) svg {
   width: 13px;
   height: 13px;
 }
@@ -187,18 +187,7 @@
   display: none;
 }
 
-.claudian-welcome-project {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-  font-size: calc(12 * var(--claudian-font-px));
-}
-
-.claudian-welcome-project:empty {
-  display: none;
-}
-
-:is(.claudian-chat-context--draft, .claudian-welcome-project) > button:is(.claudian-chat-project, .claudian-chat-files):is(button, :hover, :focus, :active) {
+.claudian-chat-context--draft > button:is(.claudian-chat-project, .claudian-chat-files):is(button, :hover, :focus, :active) {
   font-weight: 400;
 }
 
@@ -494,8 +483,7 @@ body.theme-dark .claudian-context-popover {
 }
 
 /* Obsidian's and this module's display rules would otherwise show hidden parts. */
-:is(.claudian-chat-context, .claudian-welcome-project) [hidden][hidden],
-.claudian-welcome-project[hidden],
+.claudian-chat-context [hidden][hidden],
 .claudian-chat-files-section[hidden],
 .claudian-session-new-row [hidden][hidden],
 .claudian-chat-context-header-slot:empty {

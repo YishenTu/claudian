@@ -299,8 +299,8 @@
       "missing": "Conteúdo ausente",
       "path": "Conteúdo vinculado: {path}",
       "missingPath": "Conteúdo vinculado: {path}. Conteúdo ausente",
-      "missingNotice": "Conteúdo vinculado ausente: {path}",
-      "openFailed": "Não foi possível abrir o conteúdo vinculado: {error}",
+      "missingNotice": "Não foi possível encontrar {path}",
+      "openFailed": "Não foi possível abrir {path}. {error}",
       "updatePathsFailed": "Não foi possível atualizar os caminhos do conteúdo vinculado",
       "updatePinnedFailed": "Não foi possível atualizar o conteúdo vinculado fixado"
     },

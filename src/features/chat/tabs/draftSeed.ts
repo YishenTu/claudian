@@ -9,8 +9,8 @@ import type { NavigationRequestCheck } from '@/features/chat/tabs/TabConversatio
 import type { DraftSeed } from '@/features/chat/tabs/types';
 
 /**
- * A resume takes its context from the held runtime. Only fresh drafts can prefill input. A new draft without a seed is
- * the blank chat a view falls back to, and is the default kind; a seed without a role asks for a Quick Chat.
+ * A resume keeps its held runtime. New without a seed uses the default kind. A seed without a role asks for
+ * Quick Chat. New for a note can prefill a mention, and a fresh draft can supply text.
  */
 export type DraftRequest =
   | { kind: 'new'; seed?: DraftSeed; draftModel?: string; providerId?: ProviderId | null }

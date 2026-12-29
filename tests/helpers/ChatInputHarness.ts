@@ -136,7 +136,7 @@ export async function createFixture(overrides: ChatInputFixtureOptions = {}) {
   });
   const coordinator = execution.coordinator;
   const linkedContentController = new LinkedContentController({
-    app: plugin.app, getExcludedTags: () => [], getCachedVaultFiles: () => [], getCachedVaultFolders: () => [],
+    app: plugin.app, getExcludedTags: () => [],
   });
   onTestFinished(() => { images.destroy(); linkedContentController.destroy(); });
   const messagesEl = document.createElement('div');

@@ -719,7 +719,7 @@ it.each([true, false])('enables branches after switching and native history corr
   const controller = new ConversationController({ plugin, state, renderer,
     ...createConversationPorts({ state, getInputEl: () => inputEl, getImageContextManager: () => null }),
     getWelcomeEl: () => welcomeEl, setWelcomeEl: (el: HTMLElement | null) => { welcomeEl = el; },
-    getLinkedContentController: () => new LinkedContentController({ app: plugin.app, getExcludedTags: () => [], getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] }),
+    getLinkedContentController: () => new LinkedContentController({ app: plugin.app, getExcludedTags: () => [] }),
     getExecutionCoordinator: () => coordinator,
   });
   state.currentConversationId = 'pi-chat';

@@ -10,10 +10,7 @@ export interface ChatFile {
   readonly missing: boolean;
 }
 
-/**
- * What a chat works with: an Experimental Chat, which has no linked content, its task's artifacts; any other chat its
- * linked content.
- */
+/** Experimental chats share task artifacts. Other chats show linked content. */
 export interface ChatFiles {
   readonly kind: 'artifacts' | 'context';
   readonly files: readonly ChatFile[];
@@ -36,13 +33,12 @@ export function readArtifactFiles(app: App, folderPath: string | undefined): Cha
   if (!artifacts) return { kind: 'artifacts', files: [] };
   const taskNote = `${folderPath}/Task.md`;
   const rank = (path: string): number => (path === taskNote ? 0 : HTML_FILE.test(path) ? 2 : 1);
-  const paths = new Set(artifacts.files);
   return {
     kind: 'artifacts',
     files: [
-      ...[...paths].sort((left, right) => rank(left) - rank(right))
+      ...[...artifacts.files].sort((left, right) => rank(left) - rank(right))
         .map(path => describe(app, path, path === taskNote ? 'list-checks' : undefined)),
-      ...artifacts.backlinks.filter(path => !paths.has(path)).map(path => describe(app, path, 'corner-down-right')),
+      ...artifacts.backlinks.map(path => describe(app, path, 'corner-down-right')),
     ],
   };
 }

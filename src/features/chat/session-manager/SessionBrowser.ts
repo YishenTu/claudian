@@ -14,7 +14,7 @@ import {
   SessionActions,
   type SessionRow,
 } from '@/features/chat/session-manager/SessionActions';
-import { createSessionHeaderAction, showMenuAt } from '@/features/chat/session-manager/sessionControls';
+import { bindMenuToggle, createSessionHeaderAction, showMenuAt } from '@/features/chat/session-manager/sessionControls';
 import { SessionDrag } from '@/features/chat/session-manager/SessionDrag';
 import { SessionInlineRename } from '@/features/chat/session-manager/SessionInlineRename';
 import {
@@ -51,7 +51,6 @@ import {
   sessionStatusText,
 } from '@/features/chat/session-manager/SessionStatusPresentation';
 import type { SessionStatusKind } from '@/features/chat/state/sessionStatus';
-import { bindMenuToggle } from '@/features/chat/utils/bindMenuToggle';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
 import { t } from '@/i18n/i18n';
 import { LiveListSorter } from '@/shared/components/LiveListSorter';

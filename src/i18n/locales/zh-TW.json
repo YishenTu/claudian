@@ -299,8 +299,8 @@
       "missing": "內容遺失",
       "path": "關聯內容：{path}",
       "missingPath": "關聯內容：{path}。內容遺失",
-      "missingNotice": "關聯內容遺失：{path}",
-      "openFailed": "開啟關聯內容失敗：{error}",
+      "missingNotice": "找不到 {path}",
+      "openFailed": "無法開啟 {path}。{error}",
       "updatePathsFailed": "無法更新關聯內容路徑",
       "updatePinnedFailed": "無法更新已釘選的關聯內容"
     },
