@@ -1100,6 +1100,7 @@ it.each([false, true])('delegates from an orchestrator and a worker with shared 
     expect(prompt).toContain('## Worker');
     expect(prompt.includes(project.instructions)).toBe(inProject);
     expect(prompt.includes(project.memoryPath)).toBe(inProject);
+    expect(prompt.includes('record it once in project memory')).toBe(inProject);
     expect(prompt).toContain('claudian_context');
     expect(prompt).toContain('participants');
     expect(prompt).not.toContain('set_folder');
