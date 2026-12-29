@@ -1219,7 +1219,7 @@
     },
     "enableExperimentalChat": {
       "name": "Experimental Chat",
-      "desc": "Let agents delegate work and share files in a task folder. Existing chats and projects stay unchanged."
+      "desc": "A new way to work with agents toward a common goal. Set the direction, exchange ideas through shared artifacts, and pick up where you left off without tracking individual sessions."
     },
     "allowPluginAPIActions": {
       "name": "Allow other plugins to use the plugin API",

@@ -1219,7 +1219,7 @@
     },
     "enableExperimentalChat": {
       "name": "Chat expérimental",
-      "desc": "Les agents peuvent déléguer des tâches et partager des fichiers dans un dossier dédié. Les discussions et les projets existants restent inchangés."
+      "desc": "Une nouvelle façon de travailler avec des agents autour d’un objectif commun. Donnez le cap, échangez des idées à travers des artefacts partagés et reprenez là où vous en étiez sans avoir à suivre chaque session."
     },
     "allowPluginAPIActions": {
       "name": "Autoriser les autres plugins à utiliser l'API de plugin",
