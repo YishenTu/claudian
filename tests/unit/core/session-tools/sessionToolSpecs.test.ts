@@ -67,11 +67,11 @@ describe('decodeSessionToolCall', () => {
     [{ action: 'rename', title: '   ' }, /title/],
     [{ action: 'set_folder', path: 42 }, /path/],
     [{ action: 'set_folder', path: 'Folder', title: 'New' }, /title/],
-  ] as const)('rejects mismatched collaboration fields %j', (args, error) => {
+  ] as const)('rejects mismatched chat fields %j', (args, error) => {
     expect(decodeSessionToolCall('claudian_context', args)).toEqual({ ok: false, error: expect.stringMatching(error) });
   });
 
-  it('accepts native null placeholders on collaboration reads', () => {
+  it('accepts native null placeholders on chat reads', () => {
     expect(decodeSessionToolCall('claudian_context', { action: 'get', title: null, path: null }))
       .toEqual({ ok: true, call: { tool: 'claudian_context', args: { action: 'get' } } });
   });

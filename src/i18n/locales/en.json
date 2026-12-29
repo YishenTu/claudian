@@ -362,11 +362,11 @@
       "planComplete": "Plan complete",
       "messageAgent": "Message agent",
       "listProfiles": "List profiles",
-      "collaborationContext": "Collaboration context",
+      "chatContext": "Chat context",
       "setTaskFolder": "Set task folder",
       "listParticipants": "List participants",
       "listArtifacts": "List artifacts",
-      "renameCollaboration": "Rename collaboration",
+      "renameChat": "Rename chat",
       "createSession": "Create session",
       "listTasks": "List tasks",
       "scheduleTask": "Schedule task",
@@ -680,7 +680,7 @@
       "unavailable": "Agent execution is not available. Please reload the plugin.",
       "sessionUnavailable": "This conversation's native session isn't available under the current CLI configuration. Start a new chat to continue.",
       "unsentFallback": "Message was not sent. Please try again.",
-      "orchestratorUnavailable": "Claudian couldn’t load the collaboration’s orchestrator. Try again when its session is available.",
+      "orchestratorUnavailable": "Claudian couldn’t load this chat’s orchestrator. Try again when its session is available.",
       "providerRetry": "Retrying after a provider error (attempt {attempt}): {message}"
     },
     "images": {
@@ -1202,9 +1202,9 @@
       "name": "Restore tabs on startup",
       "desc": "When Obsidian starts or you reopen Claudian, restore all tabs in single-pane mode or the last active tab in dual-pane mode."
     },
-    "enableCollaborationMode": {
-      "name": "Collaboration mode (experimental)",
-      "desc": "Allow new collaborations where agents delegate work and share files in a task folder. Existing chats and projects stay unchanged."
+    "enableExperimentalChat": {
+      "name": "Experimental Chat",
+      "desc": "Let agents delegate work and share files in a task folder. Existing chats and projects stay unchanged."
     },
     "allowPluginAPIActions": {
       "name": "Allow other plugins to use the plugin API",

@@ -20,10 +20,10 @@ import {
   type ProviderId,
 } from '../../core/providers/types';
 import {
+  type ChatContextUpdate,
   type ChatMessage,
-  type CollaborationParticipant,
-  type CollaborationRole,
-  type CollaborationUpdate,
+  type ChatParticipant,
+  type ChatRole,
   type Conversation,
   type ConversationContext,
   type ConversationCreateInput,
@@ -100,8 +100,8 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'linkedContentPath',
   'projectId',
   'profileId',
-  'collaborationRole',
-  'collaboration',
+  'chatRole',
+  'chatMembership',
   'orchestratorId',
   'taskFolderPath',
   'origin',
@@ -109,7 +109,7 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'isArchived',
 ] as const;
 
-/** Only the repository's placement, archive and collaboration operations can change these fields. */
+/** Only the repository's placement, archive and chat operations can change these fields. */
 type ConversationMetadataPatch = ConversationMutablePatch & {
   projectId?: string;
   taskFolderPath?: string;
@@ -118,13 +118,13 @@ type ConversationMetadataPatch = ConversationMutablePatch & {
 };
 
 type MutableVaultPaths = { [K in 'linkedContentPath' | 'taskFolderPath']?: string };
-type CreationMembership = Pick<ConversationRecord, 'projectId' | 'collaborationRole' | 'orchestratorId'>;
+type CreationMembership = Pick<ConversationRecord, 'projectId' | 'chatRole' | 'orchestratorId'>;
 
 /** A removing owner still supplies the read context until deletion commits, but cannot accept group writes. */
 type Membership =
   | { phase: 'ordinary' }
   | { phase: 'pending' }
-  | { phase: 'member' | 'removing'; role: CollaborationRole; owner: ConversationRecord };
+  | { phase: 'member' | 'removing'; role: ChatRole; owner: ConversationRecord };
 
 type PendingBindingCheck = {
   phase: 'checking';
@@ -251,7 +251,7 @@ export class ConversationRepository {
       ...(meta.linkedContentPath ? { linkedContentPath: meta.linkedContentPath } : {}),
       projectId: meta.projectId,
       profileId: meta.profileId,
-      ...(meta.collaborationRole ? { collaborationRole: meta.collaborationRole } : {}),
+      ...(meta.collaborationRole ? { chatRole: meta.collaborationRole } : {}),
       ...(meta.orchestratorId ? { orchestratorId: meta.orchestratorId } : {}),
       ...(meta.taskFolderPath ? { taskFolderPath: meta.taskFolderPath } : {}),
       ...(meta.origin ? { origin: meta.origin } : {}),
@@ -454,9 +454,9 @@ export class ConversationRepository {
   }
 
   /** Resolve both the project and the requested worker role after earlier moves have committed. */
-  #creationMembership({ origin, collaborationRole, projectId }: ConversationCreateInput = {}): CreationMembership {
+  #creationMembership({ origin, chatRole, projectId }: ConversationCreateInput = {}): CreationMembership {
     const delegation = origin?.kind === 'session-tool';
-    const parent = origin && (delegation || collaborationRole === 'worker')
+    const parent = origin && (delegation || chatRole === 'worker')
       ? this.#getRecord(origin.conversationId) : null;
     const owner = parent && this.#requireAvailableOwner(parent);
     const destination = projectId ?? (delegation ? owner?.projectId : undefined);
@@ -465,13 +465,13 @@ export class ConversationRepository {
     if (delegation && projectId !== undefined && !liveProject) {
       throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
-    // Only an explicit handoff to a different project leaves the collaboration. Forks retain membership.
-    if (collaborationRole === 'worker' && owner?.collaborationRole === 'orchestrator'
+    // Only an explicit handoff to a different project leaves the chat. Forks retain membership.
+    if (chatRole === 'worker' && owner?.chatRole === 'orchestrator'
       && (!delegation || destination === owner.projectId)) {
-      return { collaborationRole: 'worker', orchestratorId: owner.id };
+      return { chatRole: 'worker', orchestratorId: owner.id };
     }
     return {
-      ...(collaborationRole === 'orchestrator' && { collaborationRole }),
+      ...(chatRole === 'orchestrator' && { chatRole }),
       ...(liveProject && { projectId: liveProject.id }),
     };
   }
@@ -615,16 +615,16 @@ export class ConversationRepository {
       if (source === 'fallback' && hasChosenTitle(conversation.titleGenerationStatus)) return null;
       return {
         title: title.trim() || this.#generateDefaultTitle(),
-        ...(source === 'user' && conversation.collaborationRole === 'orchestrator' && { titleGenerationStatus: 'manual' }),
+        ...(source === 'user' && conversation.chatRole === 'orchestrator' && { titleGenerationStatus: 'manual' }),
       };
     });
   }
 
-  /** Archived collaborations and deletions that can still roll back retain their task folders. */
+  /** Archived chats and deletions that can still roll back retain their task folders. */
   hasTaskFolder(folder: string): boolean {
     const path = folder.toLowerCase();
     const ownsFolder = (record: ConversationRecord) =>
-      record.collaborationRole === 'orchestrator' && record.taskFolderPath?.toLowerCase() === path;
+      record.chatRole === 'orchestrator' && record.taskFolderPath?.toLowerCase() === path;
     if (this.conversations.some(ownsFolder)) return true;
     for (const deletion of this.deletedConversations.values()) {
       if (deletion.phase === 'removing' && deletion.state && ownsFolder(deletion.state.conversation)) return true;
@@ -642,10 +642,10 @@ export class ConversationRepository {
   }
 
   /** Commit to the calling orchestrator, never to a worker's parent or the active tab. */
-  updateCollaboration(id: string, change: CollaborationUpdate): Promise<void> {
+  updateChatContext(id: string, change: ChatContextUpdate): Promise<void> {
     const commit = () => this.#mutateMetadata(id, conversation => {
-      if (conversation.collaborationRole !== 'orchestrator' || conversation.isArchived) {
-        throw new Error('Only the active collaboration orchestrator can change the task folder or title.');
+      if (conversation.chatRole !== 'orchestrator' || conversation.isArchived) {
+        throw new Error('Only the active orchestrator can change the task folder or title.');
       }
       if ('taskFolderPath' in change) {
         const taskFolderPath = assertLinkedContentPath(change.taskFolderPath);
@@ -654,10 +654,10 @@ export class ConversationRepository {
         return conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
       }
       const title = change.title.trim();
-      if (!title) throw new Error('Provide a non-empty collaboration title.');
+      if (!title) throw new Error('Provide a non-empty chat title.');
       if (conversation.title === title) return null;
       if (conversation.titleGenerationStatus === 'manual') {
-        throw new Error('The user chose this collaboration title. Keep it unchanged.');
+        throw new Error('The user chose this chat title. Keep it unchanged.');
       }
       return { title, titleGenerationStatus: 'agent' };
     });
@@ -667,8 +667,8 @@ export class ConversationRepository {
   /** Commits the generated title and status without overwriting a manual rename. */
   async completeTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void> {
     await this.#mutateMetadata(id, conversation => {
-      // Either the user or the orchestrator can name the collaboration while its first title is pending.
-      if (conversation.collaborationRole === 'orchestrator' && conversation.titleGenerationStatus !== 'pending') return null;
+      // Either the user or the orchestrator can name the chat while its first title is pending.
+      if (conversation.chatRole === 'orchestrator' && conversation.titleGenerationStatus !== 'pending') return null;
       if (conversation.title !== expectedTitle) return { titleGenerationStatus: undefined };
       return title === null
         ? { titleGenerationStatus: 'failed' }
@@ -1197,9 +1197,9 @@ export class ConversationRepository {
   }
 
   #membership(record: ConversationRecord): Membership {
-    if (record.collaborationRole === 'orchestrator') return { phase: 'member', role: 'orchestrator', owner: record };
+    if (record.chatRole === 'orchestrator') return { phase: 'member', role: 'orchestrator', owner: record };
     const id = record.orchestratorId;
-    if (record.collaborationRole !== 'worker' || !id) return { phase: 'ordinary' };
+    if (record.chatRole !== 'worker' || !id) return { phase: 'ordinary' };
     const deletion = this.deletedConversations.get(id);
     if (deletion?.phase === 'removing' && deletion.state) {
       return { phase: 'removing', role: 'worker', owner: deletion.state.conversation };
@@ -1207,7 +1207,7 @@ export class ConversationRepository {
     const owner = this.recordsById.get(id);
     if (deletion || owner === 'absent') return { phase: 'ordinary' };
     if (!owner || owner === 'unreadable') return { phase: 'pending' };
-    return owner.collaborationRole === 'orchestrator' ? { phase: 'member', role: 'worker', owner } : { phase: 'ordinary' };
+    return owner.chatRole === 'orchestrator' ? { phase: 'member', role: 'worker', owner } : { phase: 'ordinary' };
   }
 
   /** One effective context for summaries, lists and snapshots. Durable worker identity stays on the raw record. */
@@ -1218,22 +1218,22 @@ export class ConversationRepository {
       case 'removing': {
         const { owner } = membership;
         return {
-          collaboration: {
+          chatMembership: {
             phase: 'ready', role: membership.role, orchestratorId: owner.id,
             ...(owner.taskFolderPath && { taskFolderPath: owner.taskFolderPath }),
           },
           ...(owner.projectId && { projectId: owner.projectId }),
         };
       }
-      case 'pending': return { collaboration: { phase: 'pending', role: 'worker' } };
+      case 'pending': return { chatMembership: { phase: 'pending', role: 'worker' } };
       case 'ordinary': return record.projectId ? { projectId: record.projectId } : {};
     }
   }
 
   #projectView(record: ConversationRecord): Conversation {
-    if (!record.collaborationRole) return record;
+    if (!record.chatRole) return record;
     const {
-      collaborationRole: _role, orchestratorId: _id, taskFolderPath: _folder, projectId: _project, ...rest
+      chatRole: _role, orchestratorId: _id, taskFolderPath: _folder, projectId: _project, ...rest
     } = record;
     return { ...rest, ...this.#context(record) };
   }
@@ -1244,18 +1244,18 @@ export class ConversationRepository {
       case 'member': return membership.owner;
       case 'ordinary': return record;
       case 'pending':
-      case 'removing': throw new Error('The collaboration orchestrator is unavailable.');
+      case 'removing': throw new Error('The chat’s orchestrator is unavailable.');
     }
   }
 
-  listCollaborationParticipants(callerId: string): CollaborationParticipant[] {
+  listChatParticipants(callerId: string): ChatParticipant[] {
     const caller = this.#getRecord(callerId);
     const membership = caller && this.#membership(caller);
-    if (membership?.phase !== 'member') throw new Error('The collaboration orchestrator is unavailable.');
+    if (membership?.phase !== 'member') throw new Error('The chat’s orchestrator is unavailable.');
 
-    const participants: CollaborationParticipant[] = [];
+    const participants: ChatParticipant[] = [];
     for (const record of this.conversations) {
-      if (!record.collaborationRole) continue;
+      if (!record.chatRole) continue;
       const member = this.#membership(record);
       if (member.phase !== 'member' || member.owner !== membership.owner) continue;
       participants.push({
@@ -1283,7 +1283,7 @@ export class ConversationRepository {
       ...(record.isArchived ? { isArchived: true } : {}),
       ...(record.profileId ? { profileId: record.profileId } : {}),
       ...context,
-      ...(context.collaboration?.role === 'worker' && record.origin ? { parentSessionId: record.origin.conversationId } : {}),
+      ...(context.chatMembership?.role === 'worker' && record.origin ? { parentSessionId: record.origin.conversationId } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
     };
   }
@@ -1585,7 +1585,7 @@ export class ConversationRepository {
       linkedContentPath,
       projectId: conversation.projectId,
       profileId: conversation.profileId,
-      ...(conversation.collaborationRole ? { collaborationRole: conversation.collaborationRole } : {}),
+      ...(conversation.chatRole ? { collaborationRole: conversation.chatRole } : {}),
       ...(conversation.orchestratorId ? { orchestratorId: conversation.orchestratorId } : {}),
       ...(conversation.taskFolderPath ? { taskFolderPath: conversation.taskFolderPath } : {}),
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),

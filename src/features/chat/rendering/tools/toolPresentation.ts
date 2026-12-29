@@ -276,8 +276,8 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
         case 'set_folder': return t('chat.tools.setTaskFolder');
         case 'participants': return t('chat.tools.listParticipants');
         case 'artifacts': return t('chat.tools.listArtifacts');
-        case 'rename': return t('chat.tools.renameCollaboration');
-        default: return t('chat.tools.collaborationContext');
+        case 'rename': return t('chat.tools.renameChat');
+        default: return t('chat.tools.chatContext');
       }
     },
     summary: input => getInputText(input, input.action === 'set_folder' ? 'path' : 'title'),

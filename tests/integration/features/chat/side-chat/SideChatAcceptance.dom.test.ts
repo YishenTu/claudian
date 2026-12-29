@@ -84,7 +84,7 @@ it('waits for readable worker context before taking a side chat snapshot', async
   Object.assign(h.plugin, {
     getConversationMetadata: (id: string) => ({
       id, providerId: 'claude',
-      collaboration: recovered
+      chatMembership: recovered
         ? { phase: 'ready', role: 'worker', orchestratorId: 'owner', taskFolderPath: 'Event' }
         : { phase: 'pending', role: 'worker' },
     }),
@@ -102,14 +102,14 @@ it('waits for readable worker context before taking a side chat snapshot', async
   expect((await submitted).configuration.systemInstructions.instructions).toContain('Event/Task.md');
 });
 
-it('retains the collaboration role and both memory paths for an in-memory side chat', async () => {
+it('retains the chat role and both memory paths for an in-memory side chat', async () => {
   const harness = await createHarness();
   const project = projectRecord({ id: 'shared' });
   Object.assign(harness.plugin, {
     projects: createProjectsFake([project]),
     getConversationMetadata: (id: string) => ({
       id, providerId: 'claude', projectId: project.id,
-      collaboration: { phase: 'ready', role: 'orchestrator', orchestratorId: id, taskFolderPath: 'Shared notes' },
+      chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: id, taskFolderPath: 'Shared notes' },
     }),
   });
   const { started } = await startSideChat(harness);

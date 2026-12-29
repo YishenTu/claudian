@@ -1,4 +1,4 @@
-import { renderCollaborationInstructions } from '@/core/prompt/collaborationPrompt';
+import { renderExperimentalChatInstructions } from '@/core/prompt/experimentalChatPrompt';
 import type { SystemPromptSettings } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import type { Conversation, ConversationContext, ConversationSummary } from '@/core/types';
@@ -15,13 +15,13 @@ export async function reloadWorkerContext<T extends ConversationContext>(
 ): Promise<T | null> {
   await host.ensureConversationMetadataLoaded([id]);
   const resolved = read(id);
-  return resolved?.collaboration?.phase === 'pending' ? null : resolved;
+  return resolved?.chatMembership?.phase === 'pending' ? null : resolved;
 }
 
 /** User input stays unsent and the mailbox backs off on a failed read. */
 export async function resolveSessionForExecution(host: ChatSessionHost, id: string): Promise<ConversationSummary | null> {
   const current = host.getConversationSummary(id);
-  if (current?.collaboration?.phase !== 'pending') return current;
+  if (current?.chatMembership?.phase !== 'pending') return current;
   const resolved = await reloadWorkerContext(host, id, key => host.getConversationSummary(key));
   if (!resolved) {
     const reason = t('chat.executionNotices.orchestratorUnavailable');
@@ -33,15 +33,15 @@ export async function resolveSessionForExecution(host: ChatSessionHost, id: stri
 /** Main turns resolve live records each turn. A side chat captures its parent's sections once. */
 export function resolveSessionInstructions(
   host: Pick<ChatSessionHost, 'projects' | 'profiles' | 'settings'>,
-  conversation: Pick<Conversation, 'projectId' | 'profileId' | 'collaboration'> | null | undefined,
+  conversation: Pick<Conversation, 'projectId' | 'profileId' | 'chatMembership'> | null | undefined,
 ): SessionInstructions {
   const profilePrompt = conversation?.profileId ? host.profiles.get(conversation.profileId)?.prompt : undefined;
   const project = host.projects.get(conversation?.projectId);
-  const collaboration = conversation?.collaboration;
+  const membership = conversation?.chatMembership;
   const sections: string[] = [];
-  if (collaboration?.phase === 'ready') {
-    sections.push(renderCollaborationInstructions(collaboration.role, host.settings.enableWidgets !== false, collaboration.taskFolderPath));
+  if (membership?.phase === 'ready') {
+    sections.push(renderExperimentalChatInstructions(membership.role, host.settings.enableWidgets !== false, membership.taskFolderPath));
   }
-  if (project) sections.push(renderProjectMemberInstructions(project, collaboration ? 'collaboration' : 'chat'));
+  if (project) sections.push(renderProjectMemberInstructions(project, membership ? 'experimental-chat' : 'chat'));
   return { profilePrompt, sessionInstructions: sections.join('\n\n') || undefined };
 }

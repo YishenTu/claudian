@@ -56,7 +56,7 @@ export class ViewerSlot {
   }
 
   /**
-   * Replaces the preview with a blank draft. Linked content, project and collaboration are independent.
+   * Replaces the preview with a blank draft. Linked content, project and chat mode are independent.
    * The project is validated when the draft creates its Conversation.
    */
   async startDraft(seed: DraftSeed = {}): Promise<AssembledTabRuntime | null> {
@@ -163,7 +163,7 @@ export class ViewerSlot {
     const matchesSeed = (runtime: ChatSessionRuntime): boolean => {
       if (linkedContentPath !== undefined) return false;
       const context = runtime.model.conversationController.context;
-      return context.projectId === projectId && context.collaborationRole === seed.collaborationRole;
+      return context.projectId === projectId && context.chatRole === seed.chatRole;
     };
     const active = this.#activePreview();
     // The shown blank draft already is the new session.

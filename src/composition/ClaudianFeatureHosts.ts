@@ -13,9 +13,9 @@ import { resolveConversationModel } from '@/core/providers/conversationModel';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  ChatContextUpdate,
+  ChatParticipants,
   ClaudianSettings,
-  CollaborationParticipants,
-  CollaborationUpdate,
   Conversation,
   ConversationCreateInput,
   ConversationMatchFields,
@@ -168,8 +168,8 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.conversations.renameConversation(id, title, source);
   }
 
-  updateCollaboration(id: string, change: CollaborationUpdate): Promise<void> {
-    return this.domains.conversations.updateCollaboration(id, change);
+  updateChatContext(id: string, change: ChatContextUpdate): Promise<void> {
+    return this.domains.conversations.updateChatContext(id, change);
   }
 
   completeConversationTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void> {
@@ -231,8 +231,8 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.conversations.loadConversationList();
   }
 
-  loadCollaborationParticipants(callerId: string): Promise<CollaborationParticipants> {
-    return this.domains.conversations.loadCollaborationParticipants(callerId);
+  loadChatParticipants(callerId: string): Promise<ChatParticipants> {
+    return this.domains.conversations.loadChatParticipants(callerId);
   }
 
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void> {

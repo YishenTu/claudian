@@ -49,8 +49,8 @@ export class DraftLifecycle {
       tab.linkedContent.selectExplicit(linkedContentPath);
     }
     if (projectId !== undefined) tab.controllers.conversationController.seedDraftProject(projectId);
-    if (request.kind === 'new' && request.seed?.collaborationRole) {
-      tab.controllers.conversationController.seedDraftCollaboration();
+    if (request.kind === 'new' && request.seed?.chatRole) {
+      tab.controllers.conversationController.seedExperimentalChat();
     }
   }
 

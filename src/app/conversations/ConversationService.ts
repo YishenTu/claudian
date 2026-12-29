@@ -1,6 +1,6 @@
 import type {
-  CollaborationParticipants,
-  CollaborationUpdate,
+  ChatContextUpdate,
+  ChatParticipants,
   Conversation,
   ConversationCreateInput,
   ConversationMatchFields,
@@ -68,8 +68,8 @@ export class ConversationService {
     this.notifyConversationListChanged();
   }
 
-  async updateCollaboration(id: string, change: CollaborationUpdate): Promise<void> {
-    await this.#orderMutation(() => this.deps.repository.updateCollaboration(id, change));
+  async updateChatContext(id: string, change: ChatContextUpdate): Promise<void> {
+    await this.#orderMutation(() => this.deps.repository.updateChatContext(id, change));
     this.notifyConversationListChanged();
   }
 
@@ -231,9 +231,9 @@ export class ConversationService {
     return this.getConversationList();
   }
 
-  async loadCollaborationParticipants(callerId: string): Promise<CollaborationParticipants> {
+  async loadChatParticipants(callerId: string): Promise<ChatParticipants> {
     const complete = await this.ensureAllConversationMetadataLoaded().then(() => true, () => false);
-    return { complete, participants: this.deps.repository.listCollaborationParticipants(callerId) };
+    return { complete, participants: this.deps.repository.listChatParticipants(callerId) };
   }
 
   ensureAllConversationMetadataLoaded(): Promise<void> {

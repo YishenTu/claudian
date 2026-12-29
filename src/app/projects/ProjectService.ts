@@ -30,7 +30,7 @@ import type { ProjectStore } from './ProjectStore';
 
 export interface ProjectServiceDeps {
   readonly store: Pick<ProjectStore, 'save' | 'remove'>;
-  /** Consult the conversation owner only when a new memory path could claim a collaboration's task note. */
+  /** Consult the conversation owner only when a new memory path could claim a chat's task note. */
   readonly isTaskFolder?: (folder: string) => Promise<boolean>;
   readonly memory: Pick<
     VaultFileAdapter,

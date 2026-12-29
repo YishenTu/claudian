@@ -1,8 +1,8 @@
 import type { AccountUsage } from '@/core/providers/AccountUsage';
 import type { ProviderId } from '@/core/providers/types';
 import type {
-  CollaborationParticipants,
-  CollaborationUpdate,
+  ChatContextUpdate,
+  ChatParticipants,
   ConversationMatchFields,
   ConversationMeta,
   ConversationSummary,
@@ -104,7 +104,7 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   readonly sessionRuntimes: ChatSessionRuntimes;
   readonly chatModelSelection: ChatModelSelectionPort;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
-  updateCollaboration(id: string, change: CollaborationUpdate): Promise<void>;
+  updateChatContext(id: string, change: ChatContextUpdate): Promise<void>;
   /** Removes a record without tab policy; only for rolling back a conversation the caller created. */
   deleteConversation(id: string): Promise<void>;
   /** The single owner of user archive, restore, pin, and delete intents. */
@@ -118,7 +118,7 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   findConversations(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[];
   /** Joins the startup scan for a one-shot list, returning known rows on a read failure. */
   loadConversationList(): Promise<ConversationMeta[]>;
-  loadCollaborationParticipants(callerId: string): Promise<CollaborationParticipants>;
+  loadChatParticipants(callerId: string): Promise<ChatParticipants>;
 
   readonly executionPersistence: ChatExecutionPersistence;
   readonly profiles: Profiles;

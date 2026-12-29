@@ -131,7 +131,7 @@ function validateSessionOptions(args: SessionOptions): void {
 
 /** A pending worker's missing project ID does not mean it is outside a project. */
 export function assertResolvedOwner(caller: ConversationContext): void {
-  if (caller.collaboration?.phase === 'pending') throw new Error('The collaboration orchestrator is unavailable.');
+  if (caller.chatMembership?.phase === 'pending') throw new Error('The chat’s orchestrator is unavailable.');
 }
 
 export function assertSessionProject(host: ChatFeatureHost, projectId: string, purpose: 'list' | 'create'): void {

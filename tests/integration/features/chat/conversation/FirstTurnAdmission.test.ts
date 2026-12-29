@@ -111,23 +111,23 @@ describe('FirstTurnAdmission', () => {
     expect(fixture.state.currentConversationId).toBe('project-conversation');
   });
 
-  it.each(['project', 'mode'])('retains a project collaboration and profile on retry with %s selected first', async first => {
+  it.each(['project', 'mode'])('retains the project, Experimental Chat and profile on retry with %s selected first', async first => {
     const fixture = await createFixture();
     fixture.state.currentConversationId = null;
-    fixture.plugin.settings.enableCollaborationMode = true;
+    fixture.plugin.settings.enableExperimentalChat = true;
     const draft = fixture.deps.conversationController;
     draft.selectProfile('writer');
     if (first === 'project') draft.selectProject('project-1');
-    draft.seedDraftCollaboration();
+    draft.seedExperimentalChat();
     if (first === 'mode') draft.selectProject('project-1');
     fixture.plugin.createConversation
       .mockRejectedValueOnce(new Error('storage unavailable'))
-      .mockResolvedValue(conversationRecord('collaboration'));
+      .mockResolvedValue(conversationRecord('chat'));
     await expect(fixture.controller.sendMessage({ content: 'First attempt' })).rejects.toThrow('storage unavailable');
-    expect(draft.context).toMatchObject({ phase: 'editable', collaborationRole: 'orchestrator', projectId: 'project-1' });
+    expect(draft.context).toMatchObject({ phase: 'editable', chatRole: 'orchestrator', projectId: 'project-1' });
     await fixture.controller.sendMessage({ content: 'Retry' });
     expect(draft.context.phase).toBe('bound');
-    const expected = expect.objectContaining({ projectId: 'project-1', collaborationRole: 'orchestrator', profileId: 'writer' });
+    const expected = expect.objectContaining({ projectId: 'project-1', chatRole: 'orchestrator', profileId: 'writer' });
     expect(fixture.plugin.createConversation.mock.calls).toEqual([[expected], [expected]]);
   });
 

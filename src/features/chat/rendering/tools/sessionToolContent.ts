@@ -1,5 +1,5 @@
 import { isRepeatMinutes, isWeekday } from '@/core/messaging/RepeatRule';
-import type { CollaborationRole, ToolCallInfo } from '@/core/types';
+import type { ChatRole, ToolCallInfo } from '@/core/types';
 import { createSessionLink } from '@/features/chat/rendering/sessionLinks';
 import { getInputText, renderLinesExpanded } from '@/features/chat/rendering/tools/toolContentPrimitives';
 import { formatRepeatDays, formatRepeatInterval } from '@/features/chat/utils/repeatText';
@@ -17,7 +17,7 @@ type ToolSnapshot = Pick<ToolCallInfo, 'input' | 'result'> & Partial<Pick<ToolCa
 interface SessionRow {
   sessionId: string;
   title: string;
-  role?: CollaborationRole;
+  role?: ChatRole;
   self: boolean;
   archived: boolean;
 }

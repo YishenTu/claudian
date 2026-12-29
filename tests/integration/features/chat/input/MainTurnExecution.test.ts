@@ -261,7 +261,7 @@ describe('MainTurnExecution', () => {
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({
           id, providerId: 'claude', projectId: ownerAvailable ? record.id : undefined,
-          collaboration: ownerAvailable
+          chatMembership: ownerAvailable
             ? { phase: 'ready', role: 'worker', orchestratorId: 'owner', taskFolderPath: 'Event' }
             : { phase: 'pending', role: 'worker' },
         }),
@@ -280,7 +280,7 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain(record.memoryPath);
     });
 
-    it('combines project and collaboration context and keeps the task when the project goes away', async () => {
+    it('combines project and chat context and keeps the task when the project goes away', async () => {
       const { fixture, projects, record } = await memberFixture();
       const profile = await fixture.plugin.profiles.save({
         name: 'Writer', description: '', prompt: 'Use plain English.', providerId: 'claude', model: 'sonnet',
@@ -290,12 +290,12 @@ describe('MainTurnExecution', () => {
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({
           id, providerId: 'claude', projectId: record.id, profileId: profile.id,
-          collaboration: { phase: 'ready', role: 'orchestrator', orchestratorId: id },
+          chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: id },
         }),
       });
       await fixture.controller.sendMessage({ content: 'Plan the launch' });
       const prompt = systemInstructions(fixture, 0).instructions;
-      expect(prompt).toMatch(/Custom voice\.[\s\S]*Use plain English\.[\s\S]*## Collaboration mode/);
+      expect(prompt).toMatch(/Custom voice\.[\s\S]*Use plain English\.[\s\S]*## Experimental Chat/);
       expect(prompt).toContain('<context_profile');
       expect(prompt).toContain('<context_session');
       expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
@@ -309,7 +309,7 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('## Project');
       expect(prompt).toContain(record.instructions);
       expect(prompt).toContain(record.memoryPath);
-      expect(prompt).toContain('beyond this collaboration');
+      expect(prompt).toContain('beyond this chat');
       expect(prompt).not.toContain('Keep a State section on progress toward the goal');
       expect(prompt).not.toContain('widgets');
 
@@ -335,7 +335,7 @@ describe('MainTurnExecution', () => {
         reasoning: 'high', permissionMode: 'normal',
       });
       Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.' });
-      fixture.plugin.settings.enableCollaborationMode = true;
+      fixture.plugin.settings.enableExperimentalChat = true;
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({ id, providerId: 'claude', projectId: record.id, profileId: profile.id }),
       });
@@ -345,7 +345,7 @@ describe('MainTurnExecution', () => {
       await fixture.plugin.profiles.remove(profile.id);
       await fixture.controller.sendMessage({ content: 'after deletion' });
       const prompts = [0, 1, 2].map(index => systemInstructions(fixture, index).instructions);
-      expect(prompts[0]).not.toContain('## Collaboration mode');
+      expect(prompts[0]).not.toContain('## Experimental Chat');
       expect(prompts[0]).toMatch(/Custom voice\.[\s\S]*Write clearly\.[\s\S]*Ship the beta\./);
       expect(prompts[1]).toContain('Check spelling.');
       expect(prompts[1]).not.toContain('Write clearly.');
@@ -865,7 +865,7 @@ describe('branch draft submission', () => {
     // Reconciling a prior committed move would keep the original prompt.
     native.reconcileConversationBranch.mockResolvedValue({ status: 'committed', messages: [first, original] });
     const worker = conversationRecord('conversation-1', { providerId: 'pi' });
-    fixture.plugin.getConversationMetadata.mockReturnValue({ ...worker, collaboration: { phase: 'pending', role: 'worker' } });
+    fixture.plugin.getConversationMetadata.mockReturnValue({ ...worker, chatMembership: { phase: 'pending', role: 'worker' } });
     const conversation = fixture.deps.conversationController;
     await conversation.navigateBranch('edit');
     fixture.input.value = 'Edited';
@@ -877,7 +877,7 @@ describe('branch draft submission', () => {
     expect(Notice).toHaveBeenCalledWith(t('chat.executionNotices.orchestratorUnavailable'));
 
     fixture.plugin.getConversationMetadata.mockReturnValue({
-      ...worker, collaboration: { phase: 'ready', role: 'worker', orchestratorId: 'owner', taskFolderPath: 'Work' },
+      ...worker, chatMembership: { phase: 'ready', role: 'worker', orchestratorId: 'owner', taskFolderPath: 'Work' },
     });
     await fixture.controller.sendMessage();
     expect(native.navigateConversationBranch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userMessageId: 'edit-id' }));

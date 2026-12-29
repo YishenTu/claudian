@@ -362,11 +362,11 @@
       "planComplete": "계획 완료",
       "messageAgent": "Agent에 메시지 보내기",
       "listProfiles": "프로필 목록 보기",
-      "collaborationContext": "협업 컨텍스트",
+      "chatContext": "채팅 컨텍스트",
       "setTaskFolder": "작업 폴더 설정",
       "listParticipants": "참여자 목록 보기",
       "listArtifacts": "결과물 목록 보기",
-      "renameCollaboration": "협업 이름 변경",
+      "renameChat": "채팅 이름 변경",
       "createSession": "세션 만들기",
       "listTasks": "작업 목록 보기",
       "scheduleTask": "작업 예약",
@@ -680,7 +680,7 @@
       "unavailable": "Agent 실행을 사용할 수 없습니다. 플러그인을 다시 불러와 주세요.",
       "sessionUnavailable": "현재 CLI 구성에서는 이 대화의 네이티브 세션을 사용할 수 없습니다. 계속하려면 새 채팅을 시작하세요.",
       "unsentFallback": "메시지가 전송되지 않았습니다. 다시 시도해 주세요.",
-      "orchestratorUnavailable": "협업 오케스트레이터를 불러오지 못했습니다. 해당 세션을 사용할 수 있을 때 다시 시도하세요.",
+      "orchestratorUnavailable": "이 채팅의 오케스트레이터를 불러오지 못했습니다. 해당 세션을 사용할 수 있을 때 다시 시도하세요.",
       "providerRetry": "공급자 오류로 다시 시도하는 중(시도 {attempt}): {message}"
     },
     "images": {
@@ -1202,9 +1202,9 @@
       "name": "시작할 때 탭 복원",
       "desc": "Obsidian을 시작하거나 Claudian을 다시 열 때 단일 창 모드에서는 모든 탭을, 이중 창 모드에서는 마지막 활성 탭만 복원합니다."
     },
-    "enableCollaborationMode": {
-      "name": "협업 모드(실험적 기능)",
-      "desc": "에이전트가 작업을 위임하고 작업 폴더에서 파일을 공유하는 협업을 시작할 수 있습니다. 기존 채팅과 프로젝트는 그대로 유지됩니다."
+    "enableExperimentalChat": {
+      "name": "실험적 채팅",
+      "desc": "에이전트가 작업을 위임하고 작업 폴더에서 파일을 공유할 수 있습니다. 기존 채팅과 프로젝트는 그대로 유지됩니다."
     },
     "allowPluginAPIActions": {
       "name": "다른 플러그인의 플러그인 API 사용 허용",

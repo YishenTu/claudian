@@ -1,13 +1,13 @@
 // Chat types
 export {
+  type ChatContextUpdate,
+  type ChatMembership,
   type ChatMessage,
+  type ChatParticipant,
+  type ChatParticipants,
+  type ChatRole,
   type CitationEntry,
   type CitationGroup,
-  type CollaborationParticipant,
-  type CollaborationParticipants,
-  type CollaborationRole,
-  type CollaborationUpdate,
-  type CollaborationView,
   type ContentBlock,
   type Conversation,
   type ConversationContext,

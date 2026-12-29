@@ -15,25 +15,25 @@ export interface ForkSource {
 export type ConversationOriginKind = 'fork' | 'session-tool';
 
 /** Explicit at creation. Ordinary conversations can also have an origin. */
-export type CollaborationRole = 'orchestrator' | 'worker';
+export type ChatRole = 'orchestrator' | 'worker';
 
-export interface CollaborationParticipant {
+export interface ChatParticipant {
   readonly sessionId: string;
   readonly title: string;
-  readonly role: CollaborationRole;
+  readonly role: ChatRole;
   readonly provider: ProviderId;
   readonly parentSessionId?: string;
   readonly self?: true;
   readonly archived?: true;
 }
 
-export interface CollaborationParticipants {
-  readonly participants: readonly CollaborationParticipant[];
+export interface ChatParticipants {
+  readonly participants: readonly ChatParticipant[];
   readonly complete: boolean;
 }
 
-/** Only the orchestrator can change these fields through the collaboration tool. */
-export type CollaborationUpdate = { readonly taskFolderPath: string } | { readonly title: string };
+/** Only the orchestrator can change these fields through the chat context tool. */
+export type ChatContextUpdate = { readonly taskFolderPath: string } | { readonly title: string };
 
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session
@@ -199,7 +199,7 @@ export interface ConversationCreateInput extends Readonly<ConversationSelections
   readonly projectId?: string;
   readonly profileId?: string;
   /** Requests a role. A delegation into another project starts an independent session there. */
-  readonly collaborationRole?: CollaborationRole;
+  readonly chatRole?: ChatRole;
   readonly origin?: ConversationOrigin;
 }
 
@@ -241,13 +241,13 @@ export function hasChosenTitle(status: Conversation['titleGenerationStatus']): b
 }
 
 /** Workers keep a durable owner ID. Their project and task folder come from the owner's current record. */
-export type CollaborationView =
+export type ChatMembership =
   | { readonly phase: 'pending'; readonly role: 'worker'; readonly orchestratorId?: never; readonly taskFolderPath?: never }
-  | { readonly phase: 'ready'; readonly role: CollaborationRole; readonly orchestratorId: string; readonly taskFolderPath?: string };
+  | { readonly phase: 'ready'; readonly role: ChatRole; readonly orchestratorId: string; readonly taskFolderPath?: string };
 
 export interface ConversationContext {
   readonly projectId?: string;
-  readonly collaboration?: CollaborationView;
+  readonly chatMembership?: ChatMembership;
 }
 
 /** A detached copy of a conversation without its message history, for readers that need no transcript. */
@@ -267,7 +267,7 @@ export type ConversationMatchFields = Readonly<Pick<Conversation, 'id' | 'origin
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
   'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'projectId'
-  | 'collaboration' | 'origin' | 'isPinned' | 'isArchived'
+  | 'chatMembership' | 'origin' | 'isPinned' | 'isArchived'
 >>;
 
 /**
@@ -335,7 +335,8 @@ export interface SessionMetadata extends ConversationSelections {
   linkedContentPath?: string;
   projectId?: string;
   profileId?: string;
-  collaborationRole?: CollaborationRole;
+  /** Persisted role key retained for existing Experimental Chat sessions. */
+  collaborationRole?: ChatRole;
   /** Only workers store an owner ID. The immediate parent may have been deleted. */
   orchestratorId?: string;
   taskFolderPath?: string;

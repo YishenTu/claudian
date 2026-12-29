@@ -560,7 +560,7 @@ export class SessionMessagingService {
       ...(request.kind === 'scheduled' && request.permissionMode ? { selectedPermissionMode: request.permissionMode } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       ...(caller ? { origin: { kind: 'session-tool', conversationId: caller.id } } : {}),
-      ...(caller?.collaboration ? { collaborationRole: 'worker' } : {}),
+      ...(caller?.chatMembership ? { chatRole: 'worker' } : {}),
     });
     // The session is now published. A failed first delivery must leave it addressable.
     if (request.kind === 'plugin') request.onCreated(created.id);

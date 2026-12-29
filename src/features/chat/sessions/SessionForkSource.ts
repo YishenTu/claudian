@@ -4,8 +4,8 @@ import { resolveConversationModel } from '@/core/providers/conversationModel';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import {
+  type ChatMembership,
   type ChatMessage,
-  type CollaborationView,
   type ConversationSelections,
   isCanonicalUserMessage,
 } from '@/core/types';
@@ -35,7 +35,7 @@ interface ForkSource {
   linkedContentPath?: string;
   projectId?: string;
   profileId?: string;
-  collaboration?: CollaborationView;
+  chatMembership?: ChatMembership;
 }
 
 /** Returns the provider-owned id of the transcript's latest completed assistant checkpoint. */
@@ -68,7 +68,7 @@ async function resolveForkSource(
 ): Promise<ForkSource | 'orchestrator-unavailable' | null> {
   const id = tab.conversationId;
   let conversation = id ? plugin.getConversationMetadata(id) : null;
-  if (id && conversation?.collaboration?.phase === 'pending') {
+  if (id && conversation?.chatMembership?.phase === 'pending') {
     conversation = await reloadWorkerContext(plugin, id, key => plugin.getConversationMetadata(key));
     if (!conversation) return 'orchestrator-unavailable';
   }
@@ -110,7 +110,7 @@ async function resolveForkSource(
     linkedContentPath: conversation?.linkedContentPath,
     projectId: conversation?.projectId,
     profileId: conversation?.profileId,
-    collaboration: conversation?.collaboration,
+    chatMembership: conversation?.chatMembership,
   };
 }
 
@@ -153,7 +153,7 @@ export async function captureLatestCompletedForkSource<T extends ForkSourceOwner
       linkedContentPath: source.linkedContentPath,
       projectId: source.projectId,
       profileId: source.profileId,
-      collaboration: source.collaboration,
+      chatMembership: source.chatMembership,
       providerId: source.providerId,
       resumeAt: lastAssistantUuid,
       sourceConversationId,
@@ -233,6 +233,6 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     linkedContentPath: source.linkedContentPath,
     projectId: source.projectId,
     profileId: source.profileId,
-    collaborationRole: source.collaboration?.role,
+    chatRole: source.chatMembership?.role,
   });
 }

@@ -191,7 +191,7 @@ async function createForkConversation(
     ...(context.sourceSelectedModel ? { selectedModel: context.sourceSelectedModel } : {}),
     ...(context.linkedContentPath ? { linkedContentPath: context.linkedContentPath } : {}),
     ...(context.profileId ? { profileId: context.profileId } : {}),
-    ...(context.collaborationRole ? { collaborationRole: context.collaborationRole } : {}),
+    ...(context.chatRole ? { chatRole: context.chatRole } : {}),
     // Creation keeps it only while the project is live.
     ...(context.projectId ? { projectId: context.projectId } : {}),
     ...(context.sourceConversationId

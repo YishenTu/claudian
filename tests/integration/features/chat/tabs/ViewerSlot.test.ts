@@ -188,14 +188,14 @@ it('keeps unsent text with a draft session that creates its conversation while u
       expect(shownDraft(manager)).toBe('follow-up');
     });
 
-it('keeps opt-in collaboration drafts distinct from ordinary New in both layouts', async () => {
+it('keeps Experimental Chat drafts distinct from ordinary New in both layouts', async () => {
   const { manager, plugin } = await createManager();
-  const role = () => manager.getActiveTab()!.controllers.conversationController.context.collaborationRole;
-  const seed = { collaborationRole: 'orchestrator' } as const;
+  const role = () => manager.getActiveTab()!.controllers.conversationController.context.chatRole;
+  const seed = { chatRole: 'orchestrator' } as const;
   await manager.createTab(null);
   await manager.createNewConversation({ kind: 'replace', seed });
   expect(role()).toBeUndefined();
-  await plugin.mutateSettings(settings => { settings.enableCollaborationMode = true; });
+  await plugin.mutateSettings(settings => { settings.enableExperimentalChat = true; });
   await manager.createNewConversation({ kind: 'replace', seed });
   expect(role()).toBe('orchestrator');
   await manager.viewerSlot.enter();

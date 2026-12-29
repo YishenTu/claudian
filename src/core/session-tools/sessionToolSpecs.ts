@@ -11,7 +11,7 @@ import {
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
-import type { CollaborationParticipant, CollaborationRole } from '@/core/types';
+import type { ChatParticipant, ChatRole } from '@/core/types';
 
 export type SessionToolSessionStatus = 'idle' | 'running' | 'awaiting-user';
 
@@ -183,13 +183,13 @@ export type SessionToolContextArgs =
 export type SessionToolContextResult =
   | {
     readonly sessionId: string;
-    readonly role: CollaborationRole;
+    readonly role: ChatRole;
     readonly orchestratorId: string;
     readonly parentSessionId?: string;
     readonly title: string;
     readonly folderPath: string | null;
   }
-  | { readonly participants: readonly CollaborationParticipant[]; readonly incomplete?: true }
+  | { readonly participants: readonly ChatParticipant[]; readonly incomplete?: true }
   | { readonly folderPath: string | null; readonly files: readonly string[]; readonly backlinks: readonly string[] };
 
 export interface SessionToolReadSessionArgs {
@@ -443,16 +443,16 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   },
   {
     name: TOOL_CLAUDIAN_CONTEXT,
-    description: 'Only in collaboration mode. Read or update the calling session’s collaboration. There is no target session argument.',
+    description: 'Only available in Experimental Chat. Read or update the context of the chat this session belongs to. There is no target session argument.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          description: 'get returns your role, session and parent IDs, orchestratorId, collaboration title and folderPath. participants lists members and session IDs for messaging. If incomplete is true, some members may be missing. Retry to refresh. artifacts lists files and backlink notes. Only the orchestrator may use set_folder or rename. Both return the updated context.',
+          description: 'get returns your role, session and parent IDs, orchestratorId, chat title and folderPath. participants lists members and session IDs for messaging. If incomplete is true, some members may be missing. Retry to refresh. artifacts lists files and backlink notes. Only the orchestrator may use set_folder or rename. Both return the updated context.',
         },
         path: { type: 'string', description: 'Required only for set_folder. Existing vault-relative task folder. This registers the folder without creating or moving files.' },
-        title: { type: 'string', description: 'Required only for rename. New display name for the collaboration. User-chosen names are protected.' },
+        title: { type: 'string', description: 'Required only for rename. New display name for the chat. User-chosen names are protected.' },
       },
       required: ['action'],
       additionalProperties: false,
