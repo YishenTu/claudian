@@ -629,7 +629,7 @@ describe('ClaudianPlugin', () => {
           return {
             records: deviceMetadataRecords(deferredMetadata),
             complete: true,
-            invalidMetadataCount: 0,
+            invalidMetadataIds: [],
           };
         });
       const loadSourceSpy = mockMetadataSources(deferredMetadata);

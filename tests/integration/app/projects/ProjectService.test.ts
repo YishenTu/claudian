@@ -816,7 +816,7 @@ describe('ProjectService', () => {
     let publishedTitle: string | undefined;
     const scanFiles = sessions.scan.bind(sessions);
     const scan = vi.spyOn(sessions, 'scan');
-    if (failure === 'incomplete') scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataCount: 0 });
+    if (failure === 'incomplete') scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataIds: [] });
     else if (failure === 'failed') scan.mockRejectedValueOnce(new Error('scan unavailable'));
     else scan.mockImplementationOnce(async options => {
       const result = await scanFiles(options);

@@ -312,7 +312,7 @@ export class ConversationRepository {
         if (canInferAbsence) {
           // Include workers withheld from the incremental batches for model normalization.
           for (const { orchestratorId } of this.conversations) {
-            if (orchestratorId) this.recordAbsentMetadata(orchestratorId);
+            if (orchestratorId && this.recordAbsentMetadata(orchestratorId)) changed = true;
           }
         }
         let count = added;
@@ -1188,14 +1188,20 @@ export class ConversationRepository {
     const missing = new Set<string>();
     for (const id of ids) {
       const ownerId = this.#getRecord(id)?.orchestratorId;
-      if (ownerId && !this.recordsById.has(ownerId) && !this.deletedConversations.has(ownerId)) missing.add(ownerId);
+      if (ownerId && !this.hasResolvedMetadata(ownerId)) missing.add(ownerId);
     }
     return [...missing];
   }
 
-  recordAbsentMetadata(id: string): void {
-    if (this.#getRecord(id) || this.deletedConversations.has(id)) return;
+  /** A successful read or a confirmed deletion resolves an ID. An unreadable file stays pending. */
+  hasResolvedMetadata(id: string): boolean {
+    return this.recordsById.has(id) || this.deletedConversations.has(id);
+  }
+
+  recordAbsentMetadata(id: string): boolean {
+    if (this.hasResolvedMetadata(id)) return false;
     this.recordsById.set(id, 'absent');
+    return true;
   }
 
   #membership(record: ConversationRecord): Membership {

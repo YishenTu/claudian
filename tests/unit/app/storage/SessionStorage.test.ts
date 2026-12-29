@@ -381,7 +381,7 @@ describe('SessionStorage', () => {
     it('handles empty sessions directory', async () => {
       mockAdapter.listFiles.mockResolvedValue([]);
 
-      await expect(storage.scan()).resolves.toEqual({ records: [], complete: true, invalidMetadataCount: 0 });
+      await expect(storage.scan()).resolves.toEqual({ records: [], complete: true, invalidMetadataIds: [] });
     });
 
     it.each([getDeviceSessionsPath(DEVICE_KEY), SESSIONS_PATH])(
@@ -392,7 +392,7 @@ describe('SessionStorage', () => {
           return [];
         });
 
-        await expect(storage.scan()).resolves.toEqual({ records: [], complete: false, invalidMetadataCount: 0 });
+        await expect(storage.scan()).resolves.toEqual({ records: [], complete: false, invalidMetadataIds: [] });
       },
     );
 
@@ -411,7 +411,7 @@ describe('SessionStorage', () => {
       await expect(storage.scan()).resolves.toMatchObject({
         records: [{ metadata: { id: 'good' }, source }],
         complete: false,
-        invalidMetadataCount: 0,
+        invalidMetadataIds: [],
       });
     });
 
@@ -426,7 +426,7 @@ describe('SessionStorage', () => {
       await expect(storage.scan()).resolves.toEqual({
         records: [],
         complete: true,
-        invalidMetadataCount: 1,
+        invalidMetadataIds: ['malformed'],
       });
     });
 
@@ -452,7 +452,7 @@ describe('SessionStorage', () => {
       ]);
       mockAdapter.read.mockResolvedValue(original);
 
-      await expect(storage.scan()).resolves.toEqual({ records: [], complete: true, invalidMetadataCount: 1 });
+      await expect(storage.scan()).resolves.toEqual({ records: [], complete: true, invalidMetadataIds: ['filename-id'] });
       expect(mockAdapter.read).toHaveBeenCalledTimes(1);
       expect(mockAdapter.write).not.toHaveBeenCalled();
       expect(mockAdapter.delete).not.toHaveBeenCalled();

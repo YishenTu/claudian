@@ -36,7 +36,7 @@ export interface SessionMetadataReadScanResult {
   /** False if a directory or a listed file could not be read. */
   complete: boolean;
   /** Files read successfully that did not contain valid session metadata. */
-  invalidMetadataCount: number;
+  invalidMetadataIds: readonly string[];
 }
 
 export interface SessionMetadataReadOptions {
@@ -139,7 +139,7 @@ export class SessionStorage implements SessionMetadataReader {
       return {
         records: [],
         complete: false,
-        invalidMetadataCount: 0,
+        invalidMetadataIds: [],
       };
     }
 
@@ -148,11 +148,11 @@ export class SessionStorage implements SessionMetadataReader {
       return {
         records: [],
         complete: false,
-        invalidMetadataCount: 0,
+        invalidMetadataIds: [],
       };
     }
     let complete = true;
-    let invalidMetadataCount = 0;
+    const invalidMetadataIds: string[] = [];
     const filesById = new Map<string, { path: string; source: SessionMetadataSource }>();
     for (const [listing, source] of [
       [deviceListing, 'device'],
@@ -187,7 +187,7 @@ export class SessionStorage implements SessionMetadataReader {
           return null;
         }
         if (!record) {
-          invalidMetadataCount += 1;
+          invalidMetadataIds.push(id);
           return null;
         }
         publish(record);
@@ -205,7 +205,7 @@ export class SessionStorage implements SessionMetadataReader {
         (record): record is SessionMetadataReadResult => record !== null,
       ),
       complete,
-      invalidMetadataCount,
+      invalidMetadataIds,
     };
   }
 

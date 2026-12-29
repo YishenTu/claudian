@@ -34,7 +34,7 @@ function createRepository(conversation = createConversation()) {
       scan: vi.fn().mockResolvedValue({
         records: [],
         complete: true,
-        invalidMetadataCount: 0,
+        invalidMetadataIds: [],
       }),
     },
     saveMetadata: vi.fn().mockResolvedValue(undefined),
