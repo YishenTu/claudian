@@ -45,7 +45,6 @@ const available = hasNativeWSL();
 if (process.env.CLAUDIAN_REQUIRE_WSL === '1' && !cli) throw new Error('The WSL job must install OpenCode v2 and set CLAUDIAN_OPENCODE_WSL_CLI.');
 
 // Run the fake model in Linux, so Windows -> WSL HTTP is the only network crossing.
-// CI uses WSL1; this is also runnable on real NAT/mirrored WSL2 developer machines.
 const fakeModel = String.raw`
 const fs = require('node:fs'), http = require('node:http');
 const server = http.createServer(async (req, res) => {

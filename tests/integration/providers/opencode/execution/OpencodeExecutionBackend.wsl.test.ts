@@ -10,6 +10,7 @@ import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/Openco
 import { turn } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 import { type OpencodeWSLPeerLaunch, routeOpencodeWSLPeer } from '@test/helpers/providers/opencode/OpencodeWSLPeer';
 import { createWindowsHostFS } from '@test/helpers/WindowsHostFS';
+import { refuseFirstWSLConnection } from '@test/helpers/WSLLoopback';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
 
@@ -66,13 +67,17 @@ describe.skipIf(path.sep === '\\')('OpenCode sessions in a WSL distro', () => {
     native.binaries.set(cli, { path: cli, version: 'opencode 2.0.14' });
     const translateDrive = native.translatePath;
     native.translatePath = value => value.startsWith(distro) ? toLinux(value) : translateDrive(value);
-    launches = routeOpencodeWSLPeer(native, { command: cli, peer });
     vi.mocked(spawn).mockImplementation(native.spawn);
     // The distro's Linux tree is this real directory: the native peer reads its Linux paths directly,
     // and production reaches the same files through `\\wsl$`.
-    const link = createWindowsHostFS({ fs, fsPromises }).local(hostPath(root));
+    const files = createWindowsHostFS({ fs, fsPromises });
+    launches = routeOpencodeWSLPeer(native, { command: cli, peer }, files);
+    const link = files.local(hostPath(root));
     fs.mkdirSync(path.dirname(link), { recursive: true });
     fs.symlinkSync(root, link);
+    // Put host temp files on the Windows drive where WSL2 misses change notifications.
+    await fsPromises.mkdir('C:\\Temp', { recursive: true });
+    vi.stubEnv('TMPDIR', 'C:\\Temp');
     // The session-tool relay locates Windows PowerShell through the Windows installation root.
     vi.stubEnv('SystemRoot', 'C:\\Windows');
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
@@ -95,6 +100,7 @@ describe.skipIf(path.sep === '\\')('OpenCode sessions in a WSL distro', () => {
   it('loads the catalog, opens the session and maps live tool paths through the Linux server', async () => {
     const { cli, vault, native, workspace, runtimeHost, session, createSession } = await setup();
     // The prewarmed server is the one the catalog and the session share.
+    refuseFirstWSLConnection();
     await workspace.startRuntime?.();
     expect(launches).toHaveLength(1);
     await expect(workspace.metadataService.loadCatalog()).resolves.toBe(true);
@@ -109,12 +115,15 @@ describe.skipIf(path.sep === '\\')('OpenCode sessions in a WSL distro', () => {
       }
     })();
     await Promise.race([holding, done.then(() => { throw new Error('Native turn ended before the held output: ' + JSON.stringify(output)); })]);
+    const configDirectory = hostPath(path.posix.dirname(launches[0].env.OPENCODE_CONFIG!));
+    expect(fs.statSync(configDirectory).mode & 0o777).toBe(0o700);
     const target = await resolveOpencodeTarget(runtimeHost.config, vault);
     const environment = await workspace.serverService.targetEnvironment.resolve(target, vault, runtimeHost.environmentText, cli);
     const control = await workspace.serverService.acquire(cli, vault, environment, undefined, target);
     try {
       const sessionID = session.getSnapshot().providerSessionId;
       expect(await control.request(`/api/session/${sessionID}`)).toMatchObject({ data: { location: { directory: `${root}/vault` } } });
+      expect(await control.request('/fixture/system')).toMatchObject({ data: { sessions: { [sessionID!]: 'Instructions for hold' } } });
       expect(await control.request('/fixture/config')).toMatchObject({ data: { config: { plugins: expect.arrayContaining([{ package: 'file:///mnt/c/Plugins/shared' }]) } } });
       const event = (type: string, data: Record<string, unknown> = {}) => control.request('/fixture/event', {
         method: 'POST', body: { type, data: { sessionID, assistantMessageID: 'msg_main', ...data } },
@@ -160,5 +169,7 @@ describe.skipIf(path.sep === '\\')('OpenCode sessions in a WSL distro', () => {
     for await (const event of resumed.execute(turn('resumed')).events) resumedOutput.push(event);
     expect(resumedOutput.filter(event => event.type === 'execution_error')).toEqual([]);
     expect(resumed.getSnapshot().providerSessionId).toBe(session.getSnapshot().providerSessionId);
+    await workspace.serverService.invalidate();
+    expect(fs.existsSync(configDirectory)).toBe(false);
   });
 });

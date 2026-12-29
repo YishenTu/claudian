@@ -1,13 +1,20 @@
-import { unwatchFile,watchFile } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { unwatchFile, watchFile } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
+import { runProcessProbe, WSL_PROCESS_PROBE_TIMEOUT_MS } from '@/core/process/ProcessProbe';
 import { isRecord } from '@/utils/plainData';
 
-import { opencodeHostPath, opencodeTargetPath } from '../runtime/OpencodeExecutionTarget';
+import { opencodeEnvironment, opencodeHostPath, opencodeTargetPath } from '../runtime/OpencodeExecutionTarget';
 import { parseOpencodeConfig, resolveOpencodeConfigPath, resolveOpencodePluginReferences, writeIfChanged } from '../runtime/OpencodeLaunchArtifacts';
+
+function hostPaths(target?: ExecutionTarget) {
+  return target?.method === 'wsl' ? path.win32 : path;
+}
 
 /** Writable explicit-config layer; user files are read, never edited. */
 export class OpencodeServerConfig {
@@ -47,13 +54,13 @@ export class OpencodeServerConfig {
     if (this.#state.phase === 'watching') this.#state.unwatch();
     this.#state = { phase: 'disposed' };
     await this.writes.catch(() => undefined);
-    await fs.rm(path.dirname(this.file), { recursive: true, force: true });
+    await fs.rm(hostPaths(this.target).dirname(this.file), { recursive: true, force: true });
   }
 
   private write(): Promise<void> {
     const write = this.writes.catch(() => undefined).then(async () => {
       if (this.#state.phase === 'disposed') return;
-      const directory = this.source ? (this.target?.method === 'wsl' ? path.win32 : path).dirname(this.source) : '';
+      const directory = this.source ? hostPaths(this.target).dirname(this.source) : '';
       const base = this.source
         ? await parseOpencodeConfig(await readExplicitConfig(this.source), this.source, this.environment, directory, this.target)
         : {};
@@ -67,11 +74,28 @@ export class OpencodeServerConfig {
   }
 }
 
+// WSL2 misses host writes on Windows drives. OpenCode watches the config directory
+// for agent changes, so keep it on Linux and create it privately before writing via UNC.
+async function createWSLConfigDirectory(cwd: string, environment: NodeJS.ProcessEnv, target: ExecutionTarget): Promise<string> {
+  const directory = `/tmp/claudian-opencode-${randomUUID()}`;
+  const spec = buildTargetLaunchSpec({
+    target, hostCwd: cwd, env: opencodeEnvironment(environment),
+    command: '/bin/mkdir', args: ['-m', '700', directory],
+  });
+  if (await runProcessProbe({ ...spec, cwd: spec.spawnCwd }, WSL_PROCESS_PROBE_TIMEOUT_MS) === null) {
+    throw new Error('Could not create the OpenCode configuration directory in WSL.');
+  }
+  return opencodeHostPath(directory, target);
+}
+
 export async function createOpencodeServerConfig(cwd: string, environment: NodeJS.ProcessEnv, target?: ExecutionTarget): Promise<OpencodeServerConfig> {
   // Explicit config can contain credentials; never copy it into a synced vault.
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-opencode-'));
+  const root = target?.method === 'wsl'
+    ? await createWSLConfigDirectory(cwd, environment, target)
+    : await fs.mkdtemp(path.join(os.tmpdir(), 'claudian-opencode-'));
   try {
-    return new OpencodeServerConfig(path.join(root, 'config.json'), cwd, environment, target);
+    const file = hostPaths(target).join(root, 'config.json');
+    return new OpencodeServerConfig(file, cwd, environment, target);
   } catch (error) { await fs.rm(root, { recursive: true, force: true }); throw error; }
 }
 

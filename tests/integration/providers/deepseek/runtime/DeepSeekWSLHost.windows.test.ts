@@ -41,7 +41,6 @@ interface FixtureInspection {
   httpAuth: number; websocketAuth: number; promptFile: string; patchPath: string;
 }
 
-// CI uses WSL1. Run this same suite on a WSL2 NAT/mirrored workstation to qualify localhost forwarding.
 // Real dsh's authenticated profile and ephemeral storage semantics require separate manual verification.
 describe.skipIf(!hasNativeWSL())('DeepSeek fixture Host in native WSL', { timeout: 120_000 }, () => {
   it.each(['drive', 'unc'])('launches from a %s vault with Linux artifacts, authenticated transport and call relay', async location => {

@@ -306,7 +306,7 @@ export class OpencodeServerService {
       if (error) await Promise.allSettled([...server.subscribers].map(async subscriber => subscriber.error(error)));
       server.subscribers.clear();
       server.forms.clear();
-      await server.client.dispose();
+      await server.client.dispose(error);
       await server.config.dispose();
     });
   }

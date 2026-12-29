@@ -699,6 +699,9 @@ test('CI starts independent checks immediately and runs affected WSL suites toge
   assert.ok(workflow.jobs.lint.steps.some(step => step.run === 'bun run lint'));
   const wsl = workflow.jobs['wsl-native'];
   assert.equal(wsl.strategy, undefined);
+  const imports = wsl.steps.flatMap(step => step.run?.match(/^\s*wsl --import .+$/gm) ?? []);
+  assert.ok(imports.length > 0);
+  for (const command of imports) assert.match(command, /--version 2(?:\s|$)/, 'Every CI distro must use WSL2');
   const suites = wsl.steps.find(step => step.env?.WSL_TESTS);
   assert.equal(suites.env.WSL_TESTS, "${{ join(fromJSON(needs.test-scope.outputs.wsl-suites), ' ') }}");
   assert.equal(wsl.if, "needs.test-scope.outputs.wsl-windows == 'true'");

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Provisions the ubuntu-base rootfs that the wsl-native CI job imports as a WSL1 distro.
+# Provisions the ubuntu-base rootfs for the native WSL2 tests.
 # CI caches the exported result keyed on this file's hash, so any edit rebuilds it.
 set -eu
 
@@ -26,8 +26,8 @@ rm -f "$archive"
 
 mkdir -p /opt/claudian-opencode-v2
 cd /opt/claudian-opencode-v2
-curl --fail --silent --show-error --location --retry 3 https://opencode.ai/files/bin/2.2.3/opencode-linux-x64-baseline.tar.gz -o opencode.tar.gz
-echo 'ef3aeeaf5522b10d69a3da7bbd6e6d8d259f845833d96b8310767d3407b18a35  opencode.tar.gz' | sha256sum -c -
+curl --fail --silent --show-error --location --retry 3 https://opencode.ai/files/bin/2.7.0/opencode-linux-x64-baseline.tar.gz -o opencode.tar.gz
+echo 'da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60  opencode.tar.gz' | sha256sum -c -
 tar -xzf opencode.tar.gz
 chmod +x opencode
 rm -f opencode.tar.gz
