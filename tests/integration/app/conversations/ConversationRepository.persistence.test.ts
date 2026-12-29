@@ -706,6 +706,9 @@ test.each([
 test.each([
   { outcome: 'restored', target: 'worker', expected: 'Event' },
   { outcome: 'restored', target: 'owner', expected: 'Event' },
+  { outcome: 'adopted before migration fails', target: 'worker', expected: 'Event' },
+  { outcome: 'adopted before migration fails', target: 'owner', expected: 'Event' },
+  { outcome: 'adopted before migration fails', target: 'scan', expected: 'Event' },
   { outcome: 'removed', target: 'worker', expected: 'ordinary' },
   { outcome: 'removed', target: 'scan', expected: 'ordinary' },
 ])('publishes a pending worker’s effective context when its owner is $outcome on retry ($target)', async ({ outcome, target, expected }) => {
@@ -724,10 +727,15 @@ test.each([
   try {
     await expect(loader.ensureAllLoaded()).rejects.toThrow('could not be fully loaded');
     expect(published).toEqual(['pending']);
-    if (outcome === 'restored') await vault.write(path, original);
+    if (outcome === 'adopted before migration fails') {
+      await vault.write(path, JSON.stringify({ ...JSON.parse(original), externalContextPaths: [] }));
+      vi.spyOn(store, 'saveMetadata').mockRejectedValueOnce(new Error('Cannot rewrite legacy metadata'));
+    } else if (outcome === 'restored') await vault.write(path, original);
     else await store.deleteCurrentMetadata(owner.id);
-    if (target === 'scan') await loader.ensureAllLoaded();
-    else await loader.ensureLoaded([target === 'owner' ? owner.id : worker.id]);
+    const retry = target === 'scan' ? loader.ensureAllLoaded() : loader.ensureLoaded([target === 'owner' ? owner.id : worker.id]);
+    const failure = target !== 'worker' && outcome === 'adopted before migration fails'
+      ? 'Cannot rewrite legacy metadata' : undefined;
+    await expect(retry.catch((error: Error) => error.message)).resolves.toBe(failure);
     await loader.ensureLoaded([worker.id]);
     expect(published).toEqual(['pending', expected]);
   } finally {

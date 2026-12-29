@@ -162,13 +162,14 @@ export class SessionMetadataLoader {
   private async loadConversations(conversationIds: readonly string[]): Promise<void> {
     const { conversations } = this.options;
     const missing = new Set(conversationIds.filter(id => !conversations.getSummary(id)));
-    const changed = missing.size > 0 && await this.loadMissing([...missing]);
+    const changed = missing.size > 0 && await this.loadMissing([...missing])
+      .catch(error => this.refreshAfterFailedLoad(error));
     if (this.isStopped()) return;
     // Loading a worker alone needs only its orchestrator, never the whole chain of parents.
     const owners = conversations.missingOrchestrators(conversationIds).filter(id => !missing.has(id));
-    // A failed owner migration leaves that worker pending. Other tabs and mailbox recipients can still resume.
-    const recovered = await Promise.allSettled(owners.map(id => this.loadMissing([id])));
-    if (!this.isStopped() && (changed || recovered.some(result => result.status === 'fulfilled' && result.value))) {
+    // A failed migration can leave an owner either pending or already published. Keep independent loads usable.
+    await Promise.allSettled(owners.map(id => this.loadMissing([id])));
+    if (!this.isStopped() && (changed || owners.some(id => conversations.hasResolvedMetadata(id)))) {
       this.options.onConversationListChanged();
     }
   }
@@ -187,6 +188,12 @@ export class SessionMetadataLoader {
     return changed || added > 0;
   }
 
+  private refreshAfterFailedLoad(error: unknown): never {
+    // Both incremental scan batches and targeted reads can publish records before a migration write fails.
+    if (!this.isStopped()) this.options.onConversationListChanged();
+    throw error;
+  }
+
   private startRemainingLoad(): Promise<void> {
     if ('promise' in this.scan) return this.scan.promise;
     if (this.hasLoadedAll || this.isStopped()) return Promise.resolve();
@@ -197,7 +204,7 @@ export class SessionMetadataLoader {
       () => this.loadRemaining(),
     ).catch((error: unknown) => {
       StartupProfiler.increment('session-metadata-background-failures');
-      throw error;
+      this.refreshAfterFailedLoad(error);
     }).finally(() => {
       if (this.scan.phase === 'loading') this.scan = { phase: 'incomplete' };
     });
