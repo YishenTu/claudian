@@ -425,7 +425,10 @@ it('restores each completed turn\'s work duration so it renders as its own "Work
   expect(result.messages?.filter(message => message.role === 'assistant').map(message => message.durationSeconds)).toEqual([125, 7]);
 });
 
-it('marks user-aborted turns interrupted without work timing and keeps a following automatic turn normal', async () => {
+it.each([
+  { kind: 'aborted', checkpoint: 'deepseek:seq:12' },
+  { kind: 'interrupted', checkpoint: undefined },
+])('preserves prior checkpoints and timing when a turn is $kind before output', async ({ kind, checkpoint }) => {
   const at = (seq: number, ms: number, type: string, data: unknown) => ({ type: 'event', event: { seq, type, time: time + ms, data, surfaceOp: 'append' } });
   const aborted = { kind: 'aborted', reason: { kind: 'user' } };
   records = [
@@ -440,7 +443,7 @@ it('marks user-aborted turns interrupted without work timing and keeps a followi
     at(9, 23_000, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
     at(10, 30_000, 'turn/start', { turn: 3 }),
     at(11, 30_000, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'never mind' }] }),
-    at(12, 31_000, 'turn/end', { turn: 3, reason: aborted }),
+    at(12, 31_000, 'turn/end', { turn: 3, reason: kind === 'aborted' ? aborted : { kind } }),
   ];
   const onCall = peer.onCall;
   peer.onCall = (method, args) => method === 'session/projections'
@@ -460,6 +463,8 @@ it('marks user-aborted turns interrupted without work timing and keeps a followi
   ].map(message => Object.fromEntries(Object.entries({ isInterrupt: undefined, isAutomaticResponse: undefined,
     durationSeconds: undefined, turnStats: undefined, completedAt: undefined, ...message }))));
   expect(result.messages?.[1].toolCalls).toEqual([expect.objectContaining({ id: 'job', name: 'Read', status: 'error' })]);
+  expect(result.messages?.filter(message => message.role === 'assistant').map(message => message.assistantMessageId))
+    .toEqual(['deepseek:seq:5', 'deepseek:seq:9', checkpoint]);
 });
 
 it('settles pending tools before and after a steer while retaining completed background launches', async () => {
