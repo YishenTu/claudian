@@ -368,19 +368,16 @@ jobs:
         with:
           bun-version-file: package.json
 
-      # WSL1 avoids a nested virtualization requirement on hosted runners.
-      # This verifies launch/filesystem/env mechanics, not WSL2 NAT networking.
-      # Importing a small provisioned ubuntu-base rootfs is much faster than installing the full Ubuntu WSL image:
-      # WSL1 import time scales with file count. Bump the key's base version together with the URL below.
-      - name: Restore provisioned WSL rootfs
+      # Bump the key's base version together with the Ubuntu URL below.
+      - name: Restore provisioned WSL2 rootfs
         id: rootfs
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/claudian-wsl-rootfs.tar
-          key: wsl-rootfs-ubuntu-base-24.04.5-${{ hashFiles('.github/wsl/provision-rootfs.sh') }}
+          key: wsl2-rootfs-ubuntu-base-24.04.5-${{ hashFiles('.github/wsl/provision-rootfs.sh') }}
 
       # Windows dependencies and the WSL distro are independent, so install them concurrently.
-      - name: Install dependencies and import WSL distro
+      - name: Install dependencies and import WSL2 distro
         shell: pwsh
         env:
           ROOTFS_HIT: ${{ steps.rootfs.outputs.cache-hit }}
@@ -393,16 +390,17 @@ jobs:
           $distro = 'claudian-ci'
           $rootfs = Join-Path $env:RUNNER_TEMP 'claudian-wsl-rootfs.tar'
           $location = Join-Path $env:RUNNER_TEMP 'claudian-wsl'
-          if ($env:ROOTFS_HIT -eq 'true') {
-            wsl --import $distro $location $rootfs --version 1
+          $provision = $env:ROOTFS_HIT -ne 'true'
+          $archive = $rootfs
+          if ($provision) {
+            $archive = Join-Path $env:RUNNER_TEMP 'ubuntu-base.tar.gz'
+            curl.exe --fail --silent --show-error --location --retry 3 -o $archive https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            $base = Join-Path $env:RUNNER_TEMP 'ubuntu-base.tar.gz'
-            curl.exe --fail --silent --show-error --location --retry 3 -o $base https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if ((Get-FileHash -Algorithm SHA256 $base).Hash -ne 'E77B6F10C2590CEF872B33EE9F635A0E3FD1F57FB074C0E52B5C7F56147A0C86') { throw 'ubuntu-base checksum mismatch' }
-            wsl --import $distro $location $base --version 1
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'E77B6F10C2590CEF872B33EE9F635A0E3FD1F57FB074C0E52B5C7F56147A0C86') { throw 'ubuntu-base checksum mismatch' }
+          }
+          wsl --import $distro $location $archive --version 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($provision) {
             # Windows checkouts may use CRLF line endings; strip them before sh parses the script.
             Get-Content -Raw .github/wsl/provision-rootfs.sh | wsl --distribution $distro --exec /bin/sh -c "tr -d '\r' | /bin/sh"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -411,6 +409,8 @@ jobs:
           }
           wsl --set-default $distro
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          wsl --list --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           'for c in bash zsh csh tcsh fish python3 node; do command -v "$c"; done; node --version; /opt/claudian-opencode-v2/opencode --version' | wsl --exec /bin/sh -c "tr -d '\r' | /bin/sh -e"
           $wslExit = $LASTEXITCODE
           $bun.WaitForExit()
@@ -418,14 +418,14 @@ jobs:
           if ($wslExit -ne 0) { exit $wslExit }
           if ($bun.ExitCode -ne 0) { exit $bun.ExitCode }
 
-      - name: Save provisioned WSL rootfs
+      - name: Save provisioned WSL2 rootfs
         if: steps.rootfs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/claudian-wsl-rootfs.tar
           key: ${{ steps.rootfs.outputs.cache-primary-key }}
 
-      - name: Exercise native Windows to WSL execution
+      - name: Exercise native Windows to WSL2 execution
         shell: pwsh
         env:
           CLAUDIAN_REQUIRE_WSL: '1'

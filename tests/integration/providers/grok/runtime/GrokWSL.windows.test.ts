@@ -20,7 +20,7 @@ import { grokProviderRegistration } from '@/providers/grok/registration';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
 
-// CI uses WSL1. The real Grok peer executes in Linux; no credentials or vendor CLI are needed.
+// The Grok peer runs in Linux without credentials or the vendor CLI.
 describe.skipIf(!hasNativeWSL())('native Grok WSL session and history', () => {
   it.each(['drive', 'distro'] as const)('launches, maps live tools and reads the Linux transcript from a %s vault', { timeout: 90_000 }, async location => {
     const peer = await provisionWSLPeer('grok', location, 'tests/helpers/providers/grok/GrokWSLPeer.ts');

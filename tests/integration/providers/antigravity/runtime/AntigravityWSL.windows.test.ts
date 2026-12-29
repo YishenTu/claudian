@@ -17,7 +17,7 @@ import { claudeProviderRegistration } from '@/providers/claude/registration';
 
 registerProviderModules([claudeProviderRegistration, antigravityProviderRegistration]);
 
-// CI uses WSL1. The agy peer executes in Linux; no credentials or vendor CLI are needed.
+// The agy peer runs in Linux without credentials or the vendor CLI.
 describe.skipIf(!hasNativeWSL())('native Antigravity WSL session and history', () => {
   it.each(['drive', 'distro'] as const)('launches, maps live tools and reads the Linux transcript from a %s vault', { timeout: 90_000 }, async location => {
     const peer = await provisionWSLPeer('antigravity', location, 'tests/helpers/providers/antigravity/AntigravityWSLPeer.ts');
