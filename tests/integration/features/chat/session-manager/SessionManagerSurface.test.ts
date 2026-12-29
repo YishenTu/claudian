@@ -86,6 +86,7 @@ async function createHarness(options: HarnessOptions = {}) {
     onRefreshed: () => undefined,
     canCreateTab: () => state.canCreateTab,
     requestNew,
+    requestQuickChat: vi.fn(),
     notifyOtherViews,
   });
   onTestFinished(() => surface.dispose());

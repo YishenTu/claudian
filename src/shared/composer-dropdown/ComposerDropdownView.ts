@@ -2,7 +2,8 @@ import { setIcon } from 'obsidian';
 
 import { t } from '@/i18n/i18n';
 
-import type { ComposerDropdownItem, ComposerInputElement, ComposerTextMatch } from './types';
+import { createDropdownText, type DropdownTextElements, renderDropdownText } from './dropdownText';
+import type { ComposerDropdownItem, ComposerInputElement } from './types';
 
 export interface ComposerDropdownViewOptions {
   readonly fixed?: boolean;
@@ -14,36 +15,9 @@ export interface ComposerDropdownViewOptions {
 
 let nextListboxId = 0;
 
-/** Builds through the parent so rows in a pop-out window own their nodes. */
-function appendMarkedText(parent: HTMLElement, text: string, match: ComposerTextMatch | undefined, wrapPath = false): void {
-  function append(target: HTMLElement, part: string): void {
-    if (!part) return;
-    if (!wrapPath) {
-      target.appendText(part);
-      return;
-    }
-    // Prefer a break after a slash without changing the path or the query's character offsets.
-    for (const segment of part.split(/(?<=\/)/)) {
-      target.appendText(segment);
-      if (segment.endsWith('/')) target.createEl('wbr');
-    }
-  }
-
-  if (!match || match.end <= match.start) {
-    append(parent, text);
-    return;
-  }
-  append(parent, text.slice(0, match.start));
-  append(parent.createSpan({ cls: 'claudian-composer-dropdown-match' }), text.slice(match.start, match.end));
-  append(parent, text.slice(match.end));
-}
-
-interface ItemRow {
+interface ItemRow extends DropdownTextElements {
   readonly el: HTMLElement;
   readonly iconEl: HTMLElement | null;
-  readonly labelEl: HTMLElement;
-  /** Bidi-isolated text inside the detail line, so the line can clip at its start without reordering it. */
-  readonly detailEl: HTMLElement | null;
   icon: string | undefined;
   selectable: boolean;
 }
@@ -149,12 +123,10 @@ export class ComposerDropdownView {
     el.setAttribute('role', 'option');
     const icon = item.kind === 'status' ? undefined : item.icon;
     const iconEl = icon ? el.createSpan({ cls: 'claudian-composer-dropdown-icon' }) : null;
-    const copyEl = el.createDiv({ cls: 'claudian-composer-dropdown-copy' });
     const row: ItemRow = {
       el,
       iconEl,
-      labelEl: copyEl.createDiv({ cls: 'claudian-composer-dropdown-label' }),
-      detailEl: item.detail ? copyEl.createDiv({ cls: 'claudian-composer-dropdown-detail' }).createEl('bdi') : null,
+      ...createDropdownText(el, item.detail),
       icon: undefined,
       selectable: false,
     };
@@ -201,24 +173,7 @@ export class ComposerDropdownView {
       setIcon(row.iconEl, icon);
       row.icon = icon;
     }
-    if (item.kind === 'value' && (item.labelMatch || item.labelNote)) {
-      row.labelEl.empty();
-      appendMarkedText(row.labelEl, item.label, item.labelMatch);
-      if (item.labelNote) {
-        row.labelEl.appendText(' ');
-        const noteEl = row.labelEl.createSpan({ cls: 'claudian-composer-dropdown-label-note' });
-        noteEl.appendText('(');
-        appendMarkedText(noteEl, item.labelNote.text, item.labelNote.match);
-        noteEl.appendText(')');
-      }
-    } else {
-      row.labelEl.textContent = item.label;
-    }
-    if (row.detailEl) {
-      row.detailEl.empty();
-      const match = item.kind === 'value' ? item.detailMatch : undefined;
-      appendMarkedText(row.detailEl, item.detail ?? '', match, item.className === 'is-vault-entry');
-    }
+    renderDropdownText(row, item, item.className === 'is-vault-entry');
   }
 
   updateSelection(selectedIndex: number, reveal = true): void {

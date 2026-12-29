@@ -20,6 +20,7 @@ import { SideChatController } from '@/features/chat/side-chat/SideChatController
 import { FullHeightLease } from '@/features/chat/state/FullHeightLease';
 import { destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
+import { t } from '@/i18n/i18n';
 import { claudeProviderRegistration } from '@/providers/claude/registration';
 import { VaultMentionDataProvider } from '@/shared/mention/VaultMentionDataProvider';
 
@@ -72,7 +73,7 @@ export async function createHarness(options: {
   const inputWrapperEl = inputContainerEl.appendChild(document.createElement('div'));
   inputWrapperEl.className = 'claudian-input-wrapper';
   const inputEl = inputWrapperEl.appendChild(document.createElement('textarea'));
-  inputEl.placeholder = 'Ask to make changes';
+  inputEl.placeholder = t('chat.composer.placeholder');
 
   const checkpoint = options.checkpoint === undefined ? 'checkpoint-1' : options.checkpoint;
   const messages: ChatMessage[] = [

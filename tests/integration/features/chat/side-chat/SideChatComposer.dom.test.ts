@@ -8,6 +8,7 @@ import {
   type SideChatDOMHarness,
   startSideChat,
 } from '@test/helpers/features/chat/SideChatDOMHarness';
+import { createFile } from '@test/helpers/vaultEntries';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 
 import { createTabPlacementPort } from '@/features/chat/tabs/runtime/TabRuntimePorts';
@@ -37,6 +38,41 @@ it('previews the side colour for a complete command token only', async () => {
   expect(harness.backend.sessions).toHaveLength(0);
 });
 
+it('inserts the current note only in the selected draft and follows note changes in side chat', async () => {
+  const { backend, plugin, tab } = await createHarness();
+  const side = tab.controllers.sideChatController;
+  const input = tab.dom.inputEl;
+  const mainPlaceholder = input.placeholder;
+  const pending = backend.nextRequest(() => true);
+  const started = side.handleCommandSubmission('Explore B', []);
+  await pending;
+  backend.latest.complete();
+  await started;
+  expect(side.destination).toBe('side');
+  expect(input.placeholder).toBe('Ask a follow-up in the side chat');
+  const note = createFile('Notes/Brief.md');
+  plugin.app.workspace.getActiveFile = () => note;
+  tab.composer.refreshNoteShortcut();
+  expect(input.placeholder).toBe('/commands, @files, Tab to insert current note');
+  const textbox = within(tab.dom.inputComposerEl).getByRole('textbox', { name: 'Side chat message' });
+  expect(fireEvent.keyDown(textbox, { key: 'Tab' })).toBe(false);
+  expect(input.value).toBe('[[Notes/Brief.md|Brief]] ');
+  expect(backend.latest.requests).toHaveLength(1);
+
+  side.collapse();
+  expect(input.value).toBe('');
+  expect(input.placeholder).toBe('/commands, @files, Tab to insert current note');
+  tab.controllers.drafts.restore('main', { content: 'Main draft' });
+  side.expand();
+  expect(input.value).toBe('[[Notes/Brief.md|Brief]] ');
+  plugin.app.workspace.getActiveFile = () => null;
+  tab.composer.refreshNoteShortcut();
+  expect(input.placeholder).toBe('Ask a follow-up in the side chat');
+  side.collapse();
+  expect(input.value).toBe('Main draft');
+  expect(input.placeholder).toBe(mainPlaceholder);
+});
+
 it('opens expanded with a joined border, then collapses to an idle chip over the normal composer', async () => {
   const harness = await createHarness();
   expect(harness.destinationChanges).toEqual([]);
@@ -49,7 +85,6 @@ it('opens expanded with a joined border, then collapses to an idle chip over the
   const panel = screen.getByRole('heading', { name: 'Side chat' }).closest('.claudian-side-chat-panel')!;
   expect(harness.composerEl.classList.contains('claudian-side-chat-expanded')).toBe(true);
   expect(harness.controller.destination).toBe('side');
-  expect(harness.inputEl.placeholder).toBe('Ask a follow-up in the side chat');
   expect(await axe(harness.composerEl)).toHaveNoViolations();
 
   const collapse = within(panel as HTMLElement).getByRole('button', { name: 'Collapse' });
@@ -62,7 +97,6 @@ it('opens expanded with a joined border, then collapses to an idle chip over the
 
   expect(harness.controller.destination).toBe('main');
   expect(harness.composerEl.classList.contains('claudian-side-chat-expanded')).toBe(false);
-  expect(harness.inputEl.placeholder).toBe('Ask to make changes');
   expect(harness.destinationChanges).toEqual(['side', 'main']);
   const statusToggle = screen.getByRole('button', { name: 'Side chat' });
   expect(statusToggle.getAttribute('aria-expanded')).toBe('false');
@@ -366,8 +400,9 @@ function mountChipPlacement(context: {
 }) {
   const chatPanelEl = document.body.appendChild(document.createElement('div'));
   const placement = new ChatPresentationPlacement({
-    getActiveTab: () => context.getActiveTab() as never,
+    getActiveTab: () => ({ ...context.getActiveTab(), chatContext: { setPlacement: () => undefined } }) as never,
     isWide: () => context.isWide(),
+    getContextPlacement: () => 'footer',
     getTabCount: () => context.getTabCount(),
   });
   placement.mount(chatPanelEl);

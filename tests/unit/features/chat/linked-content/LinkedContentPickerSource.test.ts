@@ -2,10 +2,9 @@
 import { createFile, createFolder } from '@test/helpers/vaultEntries';
 
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
-import { setLocale, t } from '@/i18n/i18n';
 
 describe('LinkedContentPickerSource', () => {
-  it('synchronously combines None, visible folders, Markdown Notes, and other files', () => {
+  it('synchronously combines visible folders, Markdown Notes, and other files', () => {
     const source = new LinkedContentPickerSource({
       getCachedVaultFiles: () => [
         createFile('Notes/Plan.md'),
@@ -20,10 +19,9 @@ describe('LinkedContentPickerSource', () => {
     });
 
     expect(source.list()).toEqual([
-      expect.objectContaining({ kind: 'none', label: 'None', path: null }),
-      expect.objectContaining({ kind: 'folder', label: 'Projects', detail: 'Projects' }),
-      expect.objectContaining({ kind: 'file', label: 'Plan.pdf', detail: 'Assets/Plan.pdf' }),
-      expect.objectContaining({ kind: 'file', label: 'Plan', detail: 'Notes/Plan.md' }),
+      expect.objectContaining({ path: 'Projects', icon: 'folder' }),
+      expect.objectContaining({ path: 'Assets/Plan.pdf', icon: 'book-open' }),
+      expect.objectContaining({ path: 'Notes/Plan.md', icon: 'file-text' }),
     ]);
   });
 
@@ -51,24 +49,18 @@ describe('LinkedContentPickerSource', () => {
     const paths = () => source.list().map(item => item.path);
     const compare = vi.spyOn(String.prototype, 'localeCompare');
     try {
-      expect(paths()).toEqual([null, 'Alpha', 'Zeta', 'Notes/A.md', 'Notes/B.md']);
+      expect(paths()).toEqual(['Alpha', 'Zeta', 'Notes/A.md', 'Notes/B.md']);
       expect(compare).toHaveBeenCalled();
       compare.mockClear();
-      expect(paths()).toEqual([null, 'Alpha', 'Zeta', 'Notes/A.md', 'Notes/B.md']);
+      expect(paths()).toEqual(['Alpha', 'Zeta', 'Notes/A.md', 'Notes/B.md']);
       expect(compare).not.toHaveBeenCalled();
 
       currentFiles = [...files, createFile('Notes/0.md')];
-      expect(paths()).toEqual([null, 'Alpha', 'Zeta', 'Notes/0.md', 'Notes/A.md', 'Notes/B.md']);
+      expect(paths()).toEqual(['Alpha', 'Zeta', 'Notes/0.md', 'Notes/A.md', 'Notes/B.md']);
       currentFolders = [...folders, createFolder('Beta')];
-      expect(paths()).toEqual([null, 'Alpha', 'Beta', 'Zeta', 'Notes/0.md', 'Notes/A.md', 'Notes/B.md']);
-
-      // The None choice follows the current locale even when the vault choices are reused.
-      setLocale('de');
-      expect(source.list()[0]).toMatchObject({ kind: 'none', label: t('common.none') });
-      expect(t('common.none')).not.toBe('None');
+      expect(paths()).toEqual(['Alpha', 'Beta', 'Zeta', 'Notes/0.md', 'Notes/A.md', 'Notes/B.md']);
     } finally {
       compare.mockRestore();
-      setLocale('en');
     }
   });
 });

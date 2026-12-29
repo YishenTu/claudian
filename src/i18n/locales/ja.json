@@ -203,7 +203,8 @@
       "toolBlocked": "{tool} · ブロック済み"
     },
     "composer": {
-      "placeholder": "変更を依頼、@ でファイルを指定、/ でコマンドを実行",
+      "placeholder": "@ でファイルを指定、/ でコマンドを実行",
+      "placeholderWithNote": "/コマンド、@ファイル、Tab で現在のノートを挿入",
       "message": "メッセージ",
       "dropImage": "ここに画像をドロップ",
       "moreContext": "他 {count} 件のコンテキストを表示",
@@ -282,6 +283,15 @@
       "showArchive": "アーカイブ済みセッションを表示",
       "showSessions": "アクティブなセッションを表示"
     },
+    "context": {
+      "newChat": "新しいチャット",
+      "quickChat": "クイックチャット",
+      "artifacts": "成果物",
+      "title": "コンテキスト",
+      "link": "コンテンツをリンク",
+      "removeLink": "リンクを解除",
+      "label": "チャットのコンテキスト"
+    },
     "linkedContent": {
       "label": "リンクされたコンテンツ：",
       "choices": "リンクするコンテンツの選択肢",
@@ -289,7 +299,6 @@
       "missing": "コンテンツが見つかりません",
       "path": "リンクされたコンテンツ：{path}",
       "missingPath": "リンクされたコンテンツ：{path}。コンテンツが見つかりません",
-      "noContent": "リンクされたコンテンツなし",
       "missingNotice": "リンクされたコンテンツが見つかりません：{path}",
       "openFailed": "リンクされたコンテンツを開けませんでした：{error}",
       "updatePathsFailed": "リンクされたコンテンツのパスを更新できませんでした",
@@ -580,6 +589,7 @@
       "providerRetry": "プロバイダーのコマンド検出を再試行",
       "builtInDescriptions": {
         "new": "新しい会話を始める",
+        "quickChat": "クイックチャットを開始",
         "compact": "会話履歴を圧縮する",
         "sessions": "以前の会話を再開する",
         "fast": "高速モードを切り替える",
@@ -1228,6 +1238,12 @@
       "desc": "セッションマネージャーをチャットのどちら側に表示するか選択します。",
       "left": "左",
       "right": "右"
+    },
+    "narrowChatContextPlacement": {
+      "name": "プロジェクトとファイルの位置",
+      "desc": "シングルペインモードで、チャットのプロジェクトとファイルを表示する位置を選択します。",
+      "header": "ヘッダー",
+      "footer": "フッター"
     },
     "autoScrollMode": {
       "name": "ストリーミング中の自動スクロール",

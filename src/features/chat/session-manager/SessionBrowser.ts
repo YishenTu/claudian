@@ -14,7 +14,7 @@ import {
   SessionActions,
   type SessionRow,
 } from '@/features/chat/session-manager/SessionActions';
-import { bindMenuToggle, createSessionHeaderAction, showMenuAt } from '@/features/chat/session-manager/sessionControls';
+import { createSessionHeaderAction, showMenuAt } from '@/features/chat/session-manager/sessionControls';
 import { SessionDrag } from '@/features/chat/session-manager/SessionDrag';
 import { SessionInlineRename } from '@/features/chat/session-manager/SessionInlineRename';
 import {
@@ -51,6 +51,7 @@ import {
   sessionStatusText,
 } from '@/features/chat/session-manager/SessionStatusPresentation';
 import type { SessionStatusKind } from '@/features/chat/state/sessionStatus';
+import { bindMenuToggle } from '@/features/chat/utils/bindMenuToggle';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
 import { t } from '@/i18n/i18n';
 import { LiveListSorter } from '@/shared/components/LiveListSorter';
@@ -111,6 +112,8 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
   allowConversationSelection?: boolean;
   /** The list only chooses a session, so its rows, groups and headers offer no actions. */
   isPicker?: boolean;
+  /** Marks the chats outside any task on hover and focus, while another kind of chat is on offer. */
+  showQuickChatMark?: boolean;
   searchQuery?: string;
   onRequestInlineRename?: (request: {
     beginRename: (item: HTMLElement) => void;
@@ -1002,6 +1005,12 @@ export class SessionBrowser {
       const lineageEl = titleEl.createSpan({ cls: 'claudian-history-item-lineage', attr: { 'aria-hidden': 'true' } });
       setIcon(lineageEl, lineageIcon(conversation.origin.kind));
       titleEl.prepend(lineageEl);
+    }
+    if (options.showQuickChatMark && !conversation.chatMembership) {
+      const markEl = content.createSpan({ cls: 'claudian-session-quick-mark', attr: { 'aria-hidden': 'true' } });
+      setIcon(markEl, 'feather');
+      content.addClass('claudian-history-item-content--quick');
+      content.setAttribute('aria-description', t('chat.context.quickChat'));
     }
     if (options.showMetadataPopover) {
       const focusTarget = isSelectable ? content : item;

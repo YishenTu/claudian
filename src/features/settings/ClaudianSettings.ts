@@ -355,6 +355,11 @@ export class ClaudianSettingTab extends PluginSettingTab {
     };
     syncDualPaneSide();
 
+    // Dual-pane mode still narrows to a single pane, so this applies whether or not it is on.
+    displayChoices('narrowChatContextPlacement', [
+      ['header', t('settings.narrowChatContextPlacement.header')],
+      ['footer', t('settings.narrowChatContextPlacement.footer')],
+    ]);
     displayChoices('restoreTabsOnStartup', offOn);
     displayChoices('showTabTitlesByDefault', offOn);
     displayChoices('autoScrollMode', [

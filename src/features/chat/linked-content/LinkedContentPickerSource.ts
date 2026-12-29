@@ -1,22 +1,14 @@
 import type { TFile } from 'obsidian';
 
 import { normalizeLinkedContentPath } from '@/core/path/LinkedContentPath';
-import { t } from '@/i18n/i18n';
-
-import { fileLabel } from './LinkedContentPresentation';
-
-export type LinkedContentPickerItemKind = 'none' | 'file' | 'folder';
+import { vaultFileIcon } from '@/shared/composer-dropdown/dropdownText';
 
 export interface LinkedContentPickerItem {
-  readonly id: string;
-  readonly kind: LinkedContentPickerItemKind;
-  readonly path: string | null;
-  readonly label: string;
-  readonly detail: string;
+  readonly kind: 'file' | 'folder';
+  readonly path: string;
   readonly icon: string;
-  /** `label` and `detail` lowercased once when the choice is derived, so searching never lowercases per keystroke. */
-  readonly searchLabel: string;
-  readonly searchDetail: string;
+  /** Fold the full path once per vault snapshot. Only displayed rows need formatting. */
+  readonly searchPath: string;
 }
 
 type VaultFolder = { readonly name: string; readonly path: string };
@@ -30,19 +22,6 @@ function isVisiblePath(path: string): boolean {
   return !path.split('/').some(segment => segment.startsWith('.'));
 }
 
-function pickerItem(item: Omit<LinkedContentPickerItem, 'searchLabel' | 'searchDetail'>): LinkedContentPickerItem {
-  return {
-    ...item,
-    searchLabel: item.label.toLocaleLowerCase(),
-    searchDetail: item.detail.toLocaleLowerCase(),
-  };
-}
-
-/** Whether a choice matches a query already trimmed and lowercased with `toLocaleLowerCase`. */
-export function matchesLinkedContentQuery(item: LinkedContentPickerItem, query: string): boolean {
-  return item.searchLabel.includes(query) || item.searchDetail.includes(query);
-}
-
 function deriveVaultItems(
   files: readonly TFile[],
   folders: readonly VaultFolder[],
@@ -50,44 +29,20 @@ function deriveVaultItems(
   const items: LinkedContentPickerItem[] = [];
   const seenPaths = new Set<string>();
 
-  const sortedFolders = folders
-    .map(folder => ({ folder, path: normalizeLinkedContentPath(folder.path) }))
-    .filter((entry): entry is { folder: VaultFolder; path: string } => (
-      entry.path !== null && isVisiblePath(entry.path)
-    ))
-    .sort((left, right) => left.path.localeCompare(right.path));
-  for (const { folder, path } of sortedFolders) {
-    if (seenPaths.has(path)) continue;
-    seenPaths.add(path);
-    items.push(pickerItem({
-      id: `folder:${path}`,
-      kind: 'folder',
-      path,
-      label: folder.name || path.split('/').pop() || path,
-      detail: path,
-      icon: 'folder',
-    }));
+  function append(entries: readonly { readonly path: string }[], kind: LinkedContentPickerItem['kind']): void {
+    const paths = entries.map(entry => normalizeLinkedContentPath(entry.path))
+      .filter((path): path is string => path !== null && isVisiblePath(path))
+      .sort((a, b) => a.localeCompare(b));
+    for (const path of paths) {
+      if (seenPaths.has(path)) continue;
+      seenPaths.add(path);
+      const icon = kind === 'folder' ? 'folder' : vaultFileIcon(path);
+      items.push({ kind, path, icon, searchPath: path.toLocaleLowerCase() });
+    }
   }
 
-  const sortedFiles = files
-    .map(file => ({ file, path: normalizeLinkedContentPath(file.path) }))
-    .filter((entry): entry is { file: TFile; path: string } => (
-      entry.path !== null && isVisiblePath(entry.path)
-    ))
-    .sort((left, right) => left.path.localeCompare(right.path));
-  for (const { file, path } of sortedFiles) {
-    if (seenPaths.has(path)) continue;
-    seenPaths.add(path);
-    items.push(pickerItem({
-      id: `file:${path}`,
-      kind: 'file',
-      path,
-      label: fileLabel(file),
-      detail: path,
-      icon: file.extension.toLocaleLowerCase() === 'md' ? 'file-text' : 'file',
-    }));
-  }
-
+  append(folders, 'folder');
+  append(files, 'file');
   return items;
 }
 
@@ -111,17 +66,6 @@ export class LinkedContentPickerSource {
       derived = { folders, items: deriveVaultItems(files, folders) };
       vaultItemsByFiles.set(files, derived);
     }
-    return [
-      // Built per call: its text follows the current locale.
-      pickerItem({
-        id: 'none',
-        kind: 'none',
-        path: null,
-        label: t('common.none'),
-        detail: t('chat.linkedContent.noContent'),
-        icon: 'circle-slash',
-      }),
-      ...derived.items,
-    ];
+    return derived.items;
   }
 }

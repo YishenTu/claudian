@@ -52,7 +52,7 @@ export interface SideChatControllerPresentation {
 export class SideChatController {
   // A child survives detaching its panel, and a chip host can be supplied before the panel mounts.
   #runtime: SideChatRuntime | null = null;
-  #presentation: (SideChatControllerPresentation & { panel?: SideChatPanel; mainPlaceholder?: string }) | null = null;
+  #presentation: (SideChatControllerPresentation & { panel?: SideChatPanel }) | null = null;
   #collapsedHost: HTMLElement | null = null;
   #start: {
     phase: 'starting' | 'discarded';
@@ -387,17 +387,7 @@ export class SideChatController {
     this.#presentation?.composerEl.toggleClass('claudian-side-chat-expanded', isSide);
     this.#syncPromptPresentation();
 
-    const presentation = this.#presentation;
-    if (!presentation) return;
-    const inputEl = presentation.getInputEl();
-    if (isSide) {
-      presentation.mainPlaceholder ??= inputEl.placeholder;
-      inputEl.placeholder = t('chat.sideChat.placeholder');
-      inputEl.setAccessibleName?.(t('chat.sideChat.composerLabel'));
-    } else {
-      if (presentation.mainPlaceholder !== undefined) inputEl.placeholder = presentation.mainPlaceholder;
-      inputEl.setAccessibleName?.(null);
-    }
+    this.#presentation?.getInputEl().setAccessibleName?.(isSide ? t('chat.sideChat.composerLabel') : null);
   }
 
   get isShowingPrompt(): boolean {

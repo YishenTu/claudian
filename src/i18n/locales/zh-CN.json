@@ -203,7 +203,8 @@
       "toolBlocked": "{tool} · 已阻止"
     },
     "composer": {
-      "placeholder": "提出修改要求、@ 提及文件、输入 / 运行命令",
+      "placeholder": "@ 提及文件、输入 / 运行命令",
+      "placeholderWithNote": "/命令、@文件、按 Tab 插入当前笔记",
       "message": "消息",
       "dropImage": "将图片拖到这里",
       "moreContext": "显示另外 {count} 项上下文",
@@ -282,6 +283,15 @@
       "showArchive": "显示已归档会话",
       "showSessions": "显示活跃会话"
     },
+    "context": {
+      "newChat": "新对话",
+      "quickChat": "快速对话",
+      "artifacts": "成果",
+      "title": "上下文",
+      "link": "关联内容",
+      "removeLink": "移除关联",
+      "label": "对话上下文"
+    },
     "linkedContent": {
       "label": "关联内容：",
       "choices": "关联内容选项",
@@ -289,7 +299,6 @@
       "missing": "内容缺失",
       "path": "关联内容：{path}",
       "missingPath": "关联内容：{path}（内容缺失）",
-      "noContent": "无关联内容",
       "missingNotice": "关联内容缺失：{path}",
       "openFailed": "打开关联内容失败：{error}",
       "updatePathsFailed": "无法更新关联内容路径",
@@ -580,6 +589,7 @@
       "providerRetry": "重新查找提供商命令",
       "builtInDescriptions": {
         "new": "开始新对话",
+        "quickChat": "开始快速对话",
         "compact": "压缩对话历史",
         "sessions": "恢复之前的对话",
         "fast": "切换快速模式",
@@ -1228,6 +1238,12 @@
       "desc": "选择会话管理器显示在聊天的哪一侧。",
       "left": "左侧",
       "right": "右侧"
+    },
+    "narrowChatContextPlacement": {
+      "name": "项目和文件位置",
+      "desc": "选择单栏模式下对话的项目和文件显示在哪里。",
+      "header": "顶部",
+      "footer": "底部"
     },
     "autoScrollMode": {
       "name": "流式传输时自动滚动",

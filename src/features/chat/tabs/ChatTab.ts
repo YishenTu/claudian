@@ -2,6 +2,7 @@ import type { Component, TFile, WorkspaceLeaf } from 'obsidian';
 
 import type { TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
+import type { ChatContextPresenter } from '@/features/chat/chat-context/ChatContextPresenter';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { TabAttention } from '@/features/chat/state/types';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
@@ -61,6 +62,10 @@ export interface TabLinkedContentPort {
   handleActiveFileMetadataChanged(file: TFile | null): void;
 }
 
+/** A chat's project, kind and files, which the host view places and the session sidebar lists. */
+export type TabChatContextPort = Pick<ChatContextPresenter,
+  'setPlacement' | 'refresh' | 'readFiles' | 'editableLink' | 'openFile' | 'toggleLinkPicker' | 'toggleNewChatMenu'>;
+
 /** Composer operations a host view drives without reaching into the composer's DOM or controls. */
 export interface TabComposerPort {
   focus(): void;
@@ -75,11 +80,11 @@ export interface TabComposerPort {
   closeOpenMenu(reason?: 'escape'): boolean;
   /** Hides the composer dropdown unless `target` is inside it or is the input. */
   dismissDropdownFor(target: EventTarget | null): void;
+  /** Refreshes the Tab hint for the open note. */
+  refreshNoteShortcut(): void;
   setHiddenCommands(commands: ReadonlySet<string>): void;
   /** Invalidates session mentions after the conversation list changes. */
   invalidateSessionMentions(): void;
-  /** Re-reads the project chip after membership, the project records, or the draft seed change. */
-  refreshProject(): void;
 }
 
 /** Restores a transcript moved by `TabPlacementPort.placeTranscript`. */
@@ -136,6 +141,7 @@ export interface ChatTab {
   readonly services: { readonly titleGenerationService: TitleGenerationService };
   readonly composer: TabComposerPort;
   readonly linkedContent: TabLinkedContentPort;
+  readonly chatContext: TabChatContextPort;
   readonly placement: TabPlacementPort;
   readonly zenPresentation: ZenPresentationPort;
   /** Re-renders model, mode, effort, permission, service-tier, and context-usage controls. */

@@ -203,7 +203,8 @@
       "toolBlocked": "{tool} · 已阻擋"
     },
     "composer": {
-      "placeholder": "請輸入修改需求、以 @ 提及檔案，或執行 /指令",
+      "placeholder": "以 @ 提及檔案，或執行 /指令",
+      "placeholderWithNote": "/指令、@檔案，按 Tab 插入目前筆記",
       "message": "訊息",
       "dropImage": "將圖片拖曳至此",
       "moreContext": "顯示另外 {count} 項上下文",
@@ -282,6 +283,15 @@
       "showArchive": "顯示已封存的工作階段",
       "showSessions": "顯示使用中的工作階段"
     },
+    "context": {
+      "newChat": "新對話",
+      "quickChat": "快速對話",
+      "artifacts": "成果",
+      "title": "上下文",
+      "link": "關聯內容",
+      "removeLink": "移除關聯",
+      "label": "對話上下文"
+    },
     "linkedContent": {
       "label": "關聯內容：",
       "choices": "關聯內容選項",
@@ -289,7 +299,6 @@
       "missing": "內容遺失",
       "path": "關聯內容：{path}",
       "missingPath": "關聯內容：{path}。內容遺失",
-      "noContent": "無關聯內容",
       "missingNotice": "關聯內容遺失：{path}",
       "openFailed": "開啟關聯內容失敗：{error}",
       "updatePathsFailed": "無法更新關聯內容路徑",
@@ -580,6 +589,7 @@
       "providerRetry": "重新偵測提供者指令",
       "builtInDescriptions": {
         "new": "開始新對話",
+        "quickChat": "開始快速對話",
         "compact": "壓縮對話紀錄",
         "sessions": "繼續先前的對話",
         "fast": "切換快速模式",
@@ -1228,6 +1238,12 @@
       "desc": "選擇工作階段管理員顯示在聊天的哪一側。",
       "left": "左側",
       "right": "右側"
+    },
+    "narrowChatContextPlacement": {
+      "name": "專案和檔案位置",
+      "desc": "選擇單欄模式下對話的專案和檔案顯示在哪裡。",
+      "header": "頂部",
+      "footer": "底部"
     },
     "autoScrollMode": {
       "name": "串流回應時自動捲動",

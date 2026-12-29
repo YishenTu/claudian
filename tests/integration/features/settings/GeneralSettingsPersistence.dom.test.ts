@@ -37,6 +37,9 @@ const CHOICES: Partial<Record<string, Record<string, TranslationKey>>> = {
   expandFileEditsByDefault: OFF_ON,
   chatViewPlacement: { 'right-sidebar': 'settings.chatViewPlacement.rightSidebar', 'main-tab': 'settings.chatViewPlacement.mainTab' },
   dualPaneSide: { left: 'settings.dualPaneSide.left', right: 'settings.dualPaneSide.right' },
+  narrowChatContextPlacement: {
+    header: 'settings.narrowChatContextPlacement.header', footer: 'settings.narrowChatContextPlacement.footer',
+  },
   autoScrollMode: { off: 'settings.autoScrollMode.off', prompt: 'settings.autoScrollMode.prompt', always: 'settings.autoScrollMode.always' },
   enableAutoTitleGeneration: OFF_ON,
   sessionAutoArchiveAfter: { off: 'settings.sessionAutoArchiveAfter.off', '30d': 'settings.sessionAutoArchiveAfter.days30' },
@@ -53,6 +56,7 @@ const cases = [
   ['enableZenMode', 'settings.enableZenMode.name', true, false],
   ['enableDualPane', 'settings.enableDualPane.name', true, false],
   ['dualPaneSide', 'settings.dualPaneSide.name', 'right', 'left'],
+  ['narrowChatContextPlacement', 'settings.narrowChatContextPlacement.name', 'footer', 'header'],
   ['restoreTabsOnStartup', 'settings.restoreTabsOnStartup.name', true, false],
   ['autoScrollMode', 'settings.autoScrollMode.name', 'prompt', 'always'],
   ['autoScrollMode', 'settings.autoScrollMode.name', 'always', 'off'],

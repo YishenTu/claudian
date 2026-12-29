@@ -104,6 +104,11 @@ In **Experimental Chat**, you work with a main agent called the orchestrator. Th
 
 The **Experimental Chat** setting applies to new drafts. Existing sessions and projects stay unchanged. Turning the setting off leaves existing experimental chats, delegation and forks working.
 
+- With the setting on, **New** in the sidebar starts an experimental chat. The feather beside it starts a **Quick Chat**, which is an ordinary session. In a narrow pane, the pencil button offers **New chat** and **Quick Chat**.
+- Use `/new` for the default chat or `/quick-chat` for an ordinary session. Both keep the current project. With the setting off, both commands start an ordinary session.
+- An experimental chat lists its task folder's files, and the notes that link to them, under **Artifacts**. Its agents show the same list.
+- Experimental chats have no linked content. Mention files with `@` instead. In any empty chat composer, including Quick Chat and side chats, Tab inserts the open note as an editable reference. This leaves the chat’s linked content unchanged.
+
 - When delegating, omit `projectId` or specify the current project to keep the worker in the same chat. Choosing a different project starts an independent session there.
 - A fork of the orchestrator starts a separate experimental chat with no registered folder. A fork of a worker stays with its orchestrator.
 - Deleting a worker leaves its workers and forks connected to the orchestrator. Archiving the orchestrator keeps the group intact.

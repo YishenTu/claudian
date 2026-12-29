@@ -22,16 +22,23 @@ export class ChatViewPublisher {
   publishSettings(settings: Readonly<ClaudianSettings>, previous: Readonly<ClaudianSettings>): void {
     const errors: unknown[] = [];
     const layoutChanged = settings.enableDualPane !== previous.enableDualPane || settings.dualPaneSide !== previous.dualPaneSide;
+    // Kinds of chat are marked in both the shown chat and the session lists.
+    const chatKindsChanged = settings.enableExperimentalChat !== previous.enableExperimentalChat;
+    const contextChanged = chatKindsChanged
+      || settings.narrowChatContextPlacement !== previous.narrowChatContextPlacement
+      || JSON.stringify(settings.excludedTags) !== JSON.stringify(previous.excludedTags);
     const commandsChanged = JSON.stringify(settings.hiddenCommands) !== JSON.stringify(previous.hiddenCommands);
-    const sessionsChanged = settings.enableAutoTitleGeneration !== previous.enableAutoTitleGeneration
+    const sessionsChanged = chatKindsChanged
+      || settings.enableAutoTitleGeneration !== previous.enableAutoTitleGeneration
       || settings.sessionManagerOrganization !== previous.sessionManagerOrganization
       || settings.sessionManagerSort !== previous.sessionManagerSort
       || JSON.stringify(settings.projectOrder) !== JSON.stringify(previous.projectOrder)
       || JSON.stringify(settings.expandedProjectIds) !== JSON.stringify(previous.expandedProjectIds);
     const sendKeyChanged = settings.requireCommandOrControlEnterToSend !== previous.requireCommandOrControlEnterToSend;
-    if (layoutChanged || commandsChanged || sessionsChanged || sendKeyChanged) {
+    if (layoutChanged || contextChanged || commandsChanged || sessionsChanged || sendKeyChanged) {
       for (const view of this.deps.views.getAllViews()) {
         if (layoutChanged) tryPublish(errors, () => view.refreshDualPaneLayout());
+        if (contextChanged) tryPublish(errors, () => view.refreshChatContext());
         if (commandsChanged) tryPublish(errors, () => view.updateHiddenCommands());
         if (sendKeyChanged) tryPublish(errors, () => view.refreshSendKeyHints());
         if (sessionsChanged) tryPublish(errors, () => view.notifyConversationListChanged());
