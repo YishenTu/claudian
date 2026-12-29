@@ -187,7 +187,9 @@ export class TabManager implements TabManagerInterface {
       forkTargetHost,
       inheritedSeed: tab => inheritedDraftSeed(this.plugin.projects, tab),
       startNew: (tab, seed) => this.navigation.enqueue(tab, async (isCurrent) => {
-        await this.rebindTab(tab, null, isCurrent, { seed });
+        const hadFocus = tab.composer.isFocused();
+        const draft = await this.rebindTab(tab, null, isCurrent, { seed });
+        if (hadFocus && draft && this.getActiveTab() === draft) draft.composer.focus();
       }),
     };
     this.viewerSlot = new ViewerSlot({

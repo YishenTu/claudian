@@ -435,13 +435,17 @@ describe('ClaudianView provider and presentation wiring', () => {
     await enter.mock.results[1].value;
   });
 
-  it.each([400, 640])('keeps the session picked in zen active when the sidebar reopens at width %i', async width => {
-    const { manager, contentEl, view } = await openView({ width });
-    const tabs = manager.getTabCount();
-    const slots = {
+  function createZenSlots() {
+    return {
       historyEl: document.body.createDiv(), composerEl: document.body.createDiv(),
       sideChatChipEl: document.body.createDiv(), sessionsEl: document.body.createDiv(),
     };
+  }
+
+  it.each([400, 640])('keeps the session picked in zen active when the sidebar reopens at width %i', async width => {
+    const { manager, contentEl, view } = await openView({ width });
+    const tabs = manager.getTabCount();
+    const slots = createZenSlots();
     const release = view.attachZenPresentation(slots);
     try {
       const picker = within(slots.sessionsEl);
@@ -470,10 +474,7 @@ describe('ClaudianView provider and presentation wiring', () => {
     const { manager, view } = await openView({ width });
     await view.openSession('one');
     const tabs = manager.getTabCount();
-    const slots = {
-      historyEl: document.body.createDiv(), composerEl: document.body.createDiv(),
-      sideChatChipEl: document.body.createDiv(), sessionsEl: document.body.createDiv(),
-    };
+    const slots = createZenSlots();
     const release = view.attachZenPresentation(slots);
     try {
       view.startZenConversation();
@@ -485,6 +486,33 @@ describe('ClaudianView provider and presentation wiring', () => {
       expect(manager.getActiveTab()!.lifecycleState).toBe(width === 640 ? 'provisional' : 'open');
     } finally {
       release();
+    }
+  });
+
+  it.each([
+    ['sidebar', 400], ['zen', 400],
+    ['sidebar', 640], ['zen', 640],
+  ] as const)('keeps focus after /new in the %s composer at width %i', async (location, width) => {
+    const { manager, view, contentEl } = await openView({ width });
+    await view.openSession('one');
+    const slots = location === 'zen' ? createZenSlots() : null;
+    const release = slots && view.attachZenPresentation(slots);
+    try {
+      const surface = within(slots?.composerEl ?? contentEl);
+      const textbox = () => surface.getByRole('textbox', { name: 'Message' });
+      const source = manager.getActiveTab()!;
+      expect(source.conversationId).toBe('one');
+      textbox().focus();
+      source.dom.inputEl.value = '/new';
+      const send = vi.spyOn(source.controllers.inputController, 'sendMessage');
+      fireEvent.keyDown(textbox(), { key: 'Enter' });
+      await send.mock.results[0].value;
+
+      expect(manager.getActiveTab()!.conversationId).toBeNull();
+      expect(document.activeElement).toBe(textbox());
+      expect(await axe(textbox())).toHaveNoViolations();
+    } finally {
+      release?.();
     }
   });
 
@@ -658,8 +686,11 @@ describe('ClaudianView tab controls and layout', () => {
       openTabs: expect.arrayContaining([{ tabId: active.id, conversationId: 'one', label: 'Archive / 研究' }]),
     } });
 
+    const editor = document.body.createEl('textarea');
+    editor.focus();
     expect(replace.checkCallback!(false)).toBe(true);
     await replacement.mock.results[0].value;
+    expect(document.activeElement).toBe(editor);
     expect(manager.getActiveTab()).toMatchObject({ id: active.id, conversationId: null });
     expect(manager.getTabIdentities().map(tab => tab.id)).toEqual(['restored-1', active.id]);
 
