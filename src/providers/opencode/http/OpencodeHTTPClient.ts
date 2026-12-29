@@ -5,6 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { buildTargetLaunchSpec } from '@/core/process/execution-target/TargetLaunchSpec';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
+import { waitForWSLLoopback } from '@/core/process/execution-target/WSLLoopback';
 import { ManagedStdioProcess } from '@/core/process/ManagedStdioProcess';
 import { toAbortError } from '@/utils/abort';
 import { LineBuffer } from '@/utils/LineBuffer';
@@ -120,8 +121,8 @@ export class OpencodeHTTPClient {
     await ready;
   }
 
-  async dispose(): Promise<void> {
-    this.controller.abort();
+  async dispose(reason?: Error): Promise<void> {
+    this.controller.abort(reason);
     await this.process.shutdown();
   }
 
@@ -175,16 +176,16 @@ export class OpencodeHTTPClient {
     });
   }
 
-  private start(): Promise<string> {
+  private async start(): Promise<string> {
     const signal = this.controller.signal;
-    return new Promise((resolve, reject) => {
+    const endpoint = await new Promise<URL>((resolve, reject) => {
       let output: string | null = '';
-      const finish = (result: string | Error): void => {
+      const finish = (result: URL | Error): void => {
         if (output === null) return;
         output = null;
         window.clearTimeout(timeout);
         signal.removeEventListener('abort', onAbort);
-        if (typeof result === 'string') resolve(result); else reject(result);
+        if (result instanceof Error) reject(result); else resolve(result);
       };
       const onAbort = (): void => finish(new Error('OpenCode server startup aborted.'));
       const timeout = window.setTimeout(() => finish(new Error('OpenCode server startup timed out.')), 10_000);
@@ -205,11 +206,13 @@ export class OpencodeHTTPClient {
             if (!isRecord(ready) || typeof ready.url !== 'string') throw new Error();
             const url = new URL(ready.url);
             if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) throw new Error();
-            finish(url.origin);
+            finish(url);
           } catch { finish(new Error('Invalid OpenCode catalog server readiness response.')); }
         });
       } catch { finish(new Error('Could not start the OpenCode server.')); }
     });
+    if (this.target.method === 'wsl') await waitForWSLLoopback(endpoint, signal);
+    return endpoint.origin;
   }
 }
 

@@ -10,6 +10,7 @@ import { writeOpencodeNativePeer } from '@test/helpers/providers/opencode/Openco
 import { turn } from '@test/helpers/providers/opencode/OpencodeSharedServerFixture';
 import { type OpencodeWSLPeerLaunch, routeOpencodeWSLPeer } from '@test/helpers/providers/opencode/OpencodeWSLPeer';
 import { createWindowsHostFS } from '@test/helpers/WindowsHostFS';
+import { refuseFirstWSLConnection } from '@test/helpers/WSLLoopback';
 import { WSLProcessFixture } from '@test/helpers/WSLProcessFixture';
 import spawn from 'cross-spawn';
 
@@ -99,6 +100,7 @@ describe.skipIf(path.sep === '\\')('OpenCode sessions in a WSL distro', () => {
   it('loads the catalog, opens the session and maps live tool paths through the Linux server', async () => {
     const { cli, vault, native, workspace, runtimeHost, session, createSession } = await setup();
     // The prewarmed server is the one the catalog and the session share.
+    refuseFirstWSLConnection();
     await workspace.startRuntime?.();
     expect(launches).toHaveLength(1);
     await expect(workspace.metadataService.loadCatalog()).resolves.toBe(true);
