@@ -267,7 +267,7 @@ function parseAntigravityTranscript(
     // reports can split an ongoing run, so only infer a stop at the transcript end.
     const stopped = lastStep?.status === 'CANCELED';
     const completed = !stopped && (lastStep?.type === 'CHECKPOINT'
-      || (lastStep?.type === 'PLANNER_RESPONSE' && !lastStep.tool_calls?.length)
+      || (lastStep?.type === 'PLANNER_RESPONSE' && lastStep.status !== 'ERROR' && !lastStep.tool_calls?.length)
       || isPermissionDenial(lastStep));
     if (lastStep && !completed && (stopped || endOfTranscript)) assistant.isInterrupt = true;
     const lastStepAt = lastStep?.type === 'CHECKPOINT' ? 0 : parseTimestamp(lastStep?.created_at);
@@ -362,10 +362,13 @@ function parseAntigravityTranscript(
         // The planner count already includes reasoning. A missing call would undercount the whole turn.
         current.outputTokens = current.outputTokens !== undefined && step.status === 'DONE' && isTokenCount(step.output_tokens)
           ? current.outputTokens + step.output_tokens : undefined;
-        if (step.thinking) appendBlock(current.blocks, 'thinking', step.thinking);
-        if (step.content) {
-          appendBlock(current.blocks, 'text', step.content);
-          current.assistant.content += current.assistant.content ? `\n\n${step.content}` : step.content;
+        // JSONL retains drafts that ACP replay discards. Tool calls and canceled output still belong to the turn.
+        if (step.status !== 'ERROR') {
+          if (step.thinking) appendBlock(current.blocks, 'thinking', step.thinking);
+          if (step.content) {
+            appendBlock(current.blocks, 'text', step.content);
+            current.assistant.content += current.assistant.content ? `\n\n${step.content}` : step.content;
+          }
         }
         const ids = step.step_index === undefined ? undefined : native?.plannerCalls.get(step.step_index);
         for (const [index, toolCall] of (step.tool_calls ?? []).entries()) {

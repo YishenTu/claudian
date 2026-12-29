@@ -514,8 +514,8 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
         for (const steer of active.steers) this.#applySteer(active, steer);
       }
       const last = parseAntigravityStepId(active.lastStep ?? '');
-      // Executor setup failures stream their warning under the error step id, then return end_turn without usage.
-      if (response.stopReason === 'end_turn' && !response.usage && owner.store && last !== null
+      // agy returns end_turn even for a terminal warning, with usage if the model already streamed output.
+      if (response.stopReason === 'end_turn' && owner.store && last !== null
         && isAntigravityTerminalError(owner.store.root, sessionId, last)) {
         this.#failRecoverable(active, new Error(t('chat.antigravityTurnFailed')), 'provider');
         return;
