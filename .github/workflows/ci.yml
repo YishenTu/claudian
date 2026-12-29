@@ -359,9 +359,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Node and dependencies
-        uses: ./.github/actions/setup-dependencies
-
       # Bump the key's base version together with the Ubuntu URL below.
       - name: Restore provisioned WSL2 disk
         id: disk
@@ -370,31 +367,24 @@ jobs:
           path: &wsl-disk ${{ runner.temp }}/claudian-wsl/ext4.vhdx
           key: wsl2-vhdx-ubuntu-base-24.04.5-${{ hashFiles('.github/wsl/*') }}
 
-      - name: Import WSL2 distro
+      - name: Provision WSL2 on cache miss
+        if: steps.disk.outputs.cache-hit != 'true'
         shell: pwsh
-        env:
-          DISK_HIT: ${{ steps.disk.outputs.cache-hit }}
         run: |
           $distro = 'claudian-ci'
           $location = Join-Path $env:RUNNER_TEMP 'claudian-wsl'
-          if ($env:DISK_HIT -eq 'true') {
-            wsl --import-in-place $distro (Join-Path $location 'ext4.vhdx')
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            $archive = Join-Path $env:RUNNER_TEMP 'ubuntu-base.tar.gz'
-            curl.exe --fail --silent --show-error --location --retry 3 -o $archive https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'E77B6F10C2590CEF872B33EE9F635A0E3FD1F57FB074C0E52B5C7F56147A0C86') { throw 'ubuntu-base checksum mismatch' }
-            wsl --import $distro $location $archive --version 2
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            # Windows checkouts may use CRLF line endings; strip them before sh parses the script.
-            Get-Content -Raw .github/wsl/provision-rootfs.sh | wsl --distribution $distro --exec /bin/sh -c "tr -d '\r' | /bin/sh"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            # Flush and detach the disk before caching it, before running any of the CLIs.
-            wsl --shutdown
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          wsl --set-default $distro
+          $archive = Join-Path $env:RUNNER_TEMP 'ubuntu-base.tar.gz'
+          curl.exe --fail --silent --show-error --location --retry 3 -o $archive https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/ubuntu-base-24.04.5-base-amd64.tar.gz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'E77B6F10C2590CEF872B33EE9F635A0E3FD1F57FB074C0E52B5C7F56147A0C86') { throw 'ubuntu-base checksum mismatch' }
+          wsl --import $distro $location $archive --version 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Windows checkouts may use CRLF line endings; strip them before sh parses the script.
+          Get-Content -Raw .github/wsl/provision-rootfs.sh | wsl --distribution $distro --exec /bin/sh -c "tr -d '\r' | /bin/sh"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Flush and detach the disk before caching it, before running any of the CLIs.
+          wsl --shutdown
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Save provisioned WSL2 disk
         if: steps.disk.outputs.cache-hit != 'true'
@@ -403,12 +393,22 @@ jobs:
           path: *wsl-disk
           key: ${{ steps.disk.outputs.cache-primary-key }}
 
-      - name: Check WSL2 tools
-        shell: pwsh
+      # Register the disk and check the Linux tools while Windows restores its dependencies.
+      - name: Start WSL2 and check tools
+        shell: bash
+        env:
+          DISK_HIT: ${{ steps.disk.outputs.cache-hit }}
+          # Pass Linux paths and arguments through Git Bash without translating them.
+          MSYS_NO_PATHCONV: '1'
         run: |
-          wsl --list --verbose
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          @'
+          (
+            trap 'echo "$?" > "$RUNNER_TEMP/wsl.status"' EXIT
+            if [[ "$DISK_HIT" == true ]]; then
+              wsl.exe --import-in-place claudian-ci "$RUNNER_TEMP/claudian-wsl/ext4.vhdx"
+            fi
+            wsl.exe --set-default claudian-ci
+            wsl.exe --list --verbose
+            wsl.exe --exec /bin/sh -e <<'EOF'
           for c in bash zsh csh tcsh fish python3 node; do command -v "$c"; done
           node --version
           cd /tmp
@@ -416,7 +416,19 @@ jobs:
             printf '%s ' "$cli"
             /opt/claudian-clis/"$cli" --version
           done
-          '@ | wsl --exec /bin/sh -c "tr -d '\r' | /bin/sh -e"
+          EOF
+          ) > "$RUNNER_TEMP/wsl.log" 2>&1 &
+
+      - name: Set up Node and dependencies
+        uses: ./.github/actions/setup-dependencies
+
+      - name: Wait for WSL2 tools
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          until [[ -s "$RUNNER_TEMP/wsl.status" ]]; do sleep 0.2; done
+          cat "$RUNNER_TEMP/wsl.log"
+          test "$(cat "$RUNNER_TEMP/wsl.status")" = 0
 
       - name: Exercise native Windows to WSL2 execution
         shell: pwsh
