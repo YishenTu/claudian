@@ -1214,7 +1214,7 @@
     },
     "enableExperimentalChat": {
       "name": "Chat experimental",
-      "desc": "Permite que os agentes deleguem tarefas e compartilhem arquivos em uma pasta de trabalho. Os chats e projetos existentes permanecem inalterados."
+      "desc": "Uma nova forma de trabalhar com agentes para alcançar um objetivo comum. Defina a direção, troque ideias por meio de artefatos compartilhados e retome o trabalho de onde parou sem precisar acompanhar cada sessão."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que outros plugins usem a API de plugins",
