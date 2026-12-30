@@ -133,19 +133,19 @@ export class SessionMetadataLoader {
     }
   }
 
-  async ensureAllLoaded(scope: 'sessions' | 'participants' = 'sessions'): Promise<void> {
+  async ensureAllLoaded(scope: 'sessions' | 'chat-ownership' = 'sessions'): Promise<void> {
     if (!this.hasLoadedAll) await this.startRemainingLoad();
     const scan = this.scan;
     if (this.isStopped() || (scan.phase !== 'compacting' && scan.phase !== 'complete')) {
       throw new Error('Session metadata could not be fully loaded');
     }
-    // A malformed file must not disable ordinary session management, but it may still be a worker.
-    if (scope !== 'participants' || !scan.invalidIds.length) return;
+    // Ordinary lists can skip malformed files. A repaired record may own a task folder or belong to a chat.
+    if (scope !== 'chat-ownership' || !scan.invalidIds.length) return;
     const pending = (id: string) => !this.options.conversations.hasResolvedMetadata(id);
     const unresolved = scan.invalidIds.filter(pending);
     if (!unresolved.length) return;
     await this.ensureLoaded(unresolved);
-    if (this.isStopped() || unresolved.some(pending)) throw new Error('Participant metadata could not be fully loaded');
+    if (this.isStopped() || unresolved.some(pending)) throw new Error('Chat ownership could not be fully determined');
   }
 
   async ensureLoaded(conversationIds: readonly string[]): Promise<void> {

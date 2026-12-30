@@ -114,7 +114,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     store: storage.projects,
     memory: storage.getAdapter(),
     isTaskFolder: async (folder): Promise<boolean> => {
-      await sessionMetadata.ensureAllLoaded();
+      await sessionMetadata.ensureAllLoaded('chat-ownership');
       return conversationRepository.hasTaskFolder(folder);
     },
   });

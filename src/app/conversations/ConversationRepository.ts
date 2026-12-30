@@ -568,6 +568,7 @@ export class ConversationRepository {
     const pendingHydration = [check?.phase === 'checking' ? check.promise : undefined, this.historyLoads.get(id)?.promise]
       .filter(load => load !== undefined);
     const wasReconciled = this.#isReconciled(id);
+    const appliedRenames = this.vaultPathRenames.length;
     const deletionState: ConversationDeletionState = {
       conversation,
       generation: this.#getConversationGeneration(id),
@@ -603,11 +604,14 @@ export class ConversationRepository {
         this.recordsById.set(id, conversation);
         this.#invalidateConversation(id);
         if (wasReconciled) this.#keepReconciled(id);
-        await this.executionBindings.replayAfterDeletionRollback(
+        // While removed from the list, the record missed live vault renames.
+        const pathsChanged = this.#reconcileVaultPaths(conversation, appliedRenames);
+        const persisted = await this.executionBindings.replayAfterDeletionRollback(
           id,
           deletionState.executionBinding,
           deletionState.conversation,
         );
+        if (pathsChanged && !persisted) await this.save(conversation);
       }
       throw error;
     }
@@ -1507,8 +1511,9 @@ export class ConversationRepository {
 
   private save(conversation: ConversationRecord): Promise<void> {
     return this.#enqueuePersistence(conversation.id, async () => {
-      // Flush the current projection; a binding change does not cancel its metadata.
-      if (!this.#canWriteConversation(conversation)) return;
+      // A queued save precedes removal on this queue. Flush it even if deletion has begun,
+      // so a failed removal leaves the retained record and its file in sync.
+      if (!this.#isConversationRetained(conversation)) return;
       await this.#writeMetadata(conversation);
     });
   }
