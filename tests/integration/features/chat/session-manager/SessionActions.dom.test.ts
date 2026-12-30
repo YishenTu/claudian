@@ -14,6 +14,10 @@ import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
 import { setLocale } from '@/i18n/i18n';
 
+const inTask = (id: string) => ({
+  chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: id, taskFolderPath: 'Trip' },
+} as const);
+
 describe('SessionActions selection menu', () => {
   afterEach(() => {
     setLocale('en');
@@ -84,15 +88,24 @@ describe('SessionActions recency divider groups', () => {
     groupByRecency: boolean,
     items: ConversationMeta[],
     extra: Partial<Parameters<SessionBrowser['renderHistoryDropdown']>[1]> & { archive?: (ids: readonly string[]) => Promise<void> } = {},
+    enableExperimentalChat = false,
   ): Promise<HTMLElement> {
+    const { plugin } = await createSessionBrowserHost({
+      conversations: items,
+      host: { settings: { enableExperimentalChat } },
+      store: extra.archive ? { archiveConversationsIf: async ids => {
+        await extra.archive?.(ids);
+        return ids.length;
+      } } : undefined,
+    });
     const controller = new SessionBrowser({
-      plugin: (await createSessionBrowserHost({ conversations: items, store: extra.archive ? { archiveConversationsIf: async ids => { await extra.archive?.(ids); return ids.length; } } : undefined })).plugin,
+      plugin,
       getCurrentConversationId: () => null,
       getTitleGenerationService: () => null,
       onListChanged: () => undefined,
     });
     onTestFinished(() => controller.dispose());
-  const container = document.createElement('div');
+    const container = document.createElement('div');
     document.body.append(container);
     controller.renderHistoryDropdown(container, {
       onSelectConversation: vi.fn().mockResolvedValue(undefined),
@@ -112,6 +125,35 @@ describe('SessionActions recency divider groups', () => {
   const recent = (id: string, days: number, extra: Partial<ConversationMeta> = {}): ConversationMeta => ({
     ...session(id, `${id} session`, extra),
     lastActivityAt: testDate({ days: -days }).getTime(),
+  });
+
+  const firstTaskPage = (collapsed: boolean) => render(false, [recent('new', 1), recent('old', 60, inTask('old'))], {
+    organization: 'linked-content', sessionActionMode: 'active', pageSize: 1,
+    isGroupCollapsed: key => collapsed && key === 'task:Trip',
+  }, true);
+
+  it('defers task and date actions until their page is loaded', async () => {
+    const view = within(await firstTaskPage(false));
+    expect(view.queryByText('Older')).toBeNull();
+    expect(view.queryByText('Trip')).toBeNull();
+    fireEvent.click(view.getByRole('button', { name: /Load more/ }));
+    expect(view.getByText('old session')).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Actions for Older' })).toBeTruthy();
+    expect(view.getByText('Trip')).toBeTruthy();
+  });
+
+  it('keeps trailing collapsed tasks reachable when no more pages remain', async () => {
+    const view = within(await firstTaskPage(true));
+    expect(view.queryByRole('button', { name: /Load more/ })).toBeNull();
+    expect(view.getByText('Trip')).toBeTruthy();
+  });
+
+  it('groups the scheduled recipient picker by task without chat creation actions', async () => {
+    const container = await render(false, [recent('plan', 1, inTask('plan'))], {
+      organization: 'linked-content', isPicker: true, sessionScope: 'active',
+    }, true);
+    expect(within(container).getByText('Trip')).toBeTruthy();
+    expect(within(container).queryByRole('button', { name: 'New chat in Trip' })).toBeNull();
   });
 
   it('labels the unpinned list by last activity without dividing pinned sessions', async () => {
@@ -303,17 +345,23 @@ describe('SessionActions archived bulk actions', () => {
     expect(deleteConversation.mock.calls).toEqual([[['plan-a', 'plan-b']]]);
   });
 
-  it.each(['', 'archived'])('restores or deletes only sessions under the chosen date divider with search %j', async searchQuery => {
+  it.each([
+    { searchQuery: '', grouped: false },
+    { searchQuery: 'archived', grouped: false },
+    { searchQuery: '', grouped: true },
+  ])('restores or deletes only sessions under the chosen date divider %j', async ({ searchQuery, grouped }) => {
     const archived = [
       {
         ...session('fresh', 'Fresh archived', { isArchived: true }),
-        origin: { kind: 'session-tool', conversationId: 'stale' } as const,
+        ...(grouped ? inTask('fresh') : { origin: { kind: 'session-tool', conversationId: 'stale' } as const }),
         lastActivityAt: testDate({ days: -2 }).getTime(),
       },
-      { ...session('stale', 'Stale archived', { isArchived: true }), lastActivityAt: testDate({ days: -60 }).getTime() },
+      { ...session('stale', 'Stale archived', { isArchived: true }), ...(grouped && inTask('stale')), lastActivityAt: testDate({ days: -60 }).getTime() },
       { ...session('ancient', 'Ancient archived', { isArchived: true }), lastActivityAt: testDate({ days: -400 }).getTime() },
     ];
-    const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: archived });
+    const { plugin, lifecycle } = await createSessionBrowserHost({
+      conversations: archived, host: { settings: { enableExperimentalChat: grouped } },
+    });
     const onRestoreConversations = vi.spyOn(lifecycle, 'restore');
     const deleteConversation = vi.spyOn(lifecycle, 'delete');
     const controller = new SessionBrowser({
@@ -329,7 +377,8 @@ describe('SessionActions archived bulk actions', () => {
       onSelectConversation: vi.fn().mockResolvedValue(undefined),
 
       onRerender: vi.fn(),
-      groupByRecency: true,
+      groupByRecency: !grouped,
+      organization: grouped ? 'linked-content' : 'list',
       showLineageFolds: true,
       searchQuery,
       showArchivedSection: true,
@@ -338,6 +387,7 @@ describe('SessionActions archived bulk actions', () => {
       allowConversationSelection: false,
     });
 
+    expect(within(container).queryAllByText('Trip')).toHaveLength(grouped ? 1 : 0);
     fireEvent.contextMenu(within(container).getByText('Older'));
     const menu = lastMenu();
     expect(menu.items.map(item => item.title)).toEqual(['Restore all sessions', 'Delete all sessions']);

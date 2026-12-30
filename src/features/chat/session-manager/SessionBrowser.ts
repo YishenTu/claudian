@@ -3,6 +3,7 @@ import { Menu, Notice, setIcon } from 'obsidian';
 import type { TitleGenerationService } from '@/core/providers/types';
 import type { ConversationMeta, ProjectRecord, SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { getTaskFolder } from '@/features/chat/conversation/ChatArtifacts';
 import { ConversationTitleGeneration } from '@/features/chat/conversation/ConversationTitleGeneration';
 import { createProject } from '@/features/chat/projects/projectActions';
 import { projectColorClasses } from '@/features/chat/projects/projectColor';
@@ -302,8 +303,7 @@ export class SessionBrowser {
       : INITIAL_SESSION_LIST_POSITION;
     const organization = options.organization ?? 'list';
     const isGrouped = organization === 'linked-content';
-    const groupTasks = isGrouped && plugin.settings.enableExperimentalChat
-      && options.sessionActionMode === 'active' && !options.isPicker;
+    const groupTasks = isGrouped && plugin.settings.enableExperimentalChat;
 
     const restoreRename = options.preserveListState ? this.inlineRename.preserveWithin(container) : undefined;
     if (!restoreRename) this.inlineRename.releaseWithin(container);
@@ -493,6 +493,8 @@ export class SessionBrowser {
 
     for (const section of sections) {
       const remainingVisibleCount = visibleCount - renderedConversationCount;
+      // Defer the next group's date actions with its rows. Trailing collapsed groups have no Load more.
+      if (groupTasks && remainingVisibleCount <= 0 && renderedConversationCount < visibleConversationTotal) break;
       const isCollapsed = isGrouped && section.kind !== 'list'
         && (options.isGroupCollapsed?.(section.key) ?? false);
       const visibleConversations = isCollapsed || remainingVisibleCount <= 0
@@ -568,7 +570,8 @@ export class SessionBrowser {
       attr: { type: 'button', 'aria-expanded': String(!isCollapsed), 'data-toggle-key': section.key },
     });
     const path = section.taskFolderPath ?? section.contentPath;
-    const missing = section.kind === 'missing' || (section.kind === 'task' && !!path && options.contentExists?.(path) === false);
+    const missing = section.kind === 'missing'
+      || (section.kind === 'task' && !!path && !getTaskFolder(this.deps.plugin.app, path));
     if (path) {
       groupHeader.setAttribute(section.taskFolderPath ? 'data-task-folder' : 'data-content-path', path);
       groupHeader.setAttribute('title', path);
@@ -581,7 +584,7 @@ export class SessionBrowser {
     groupStatus.place();
 
     const startDraft = options.onStartDraft;
-    if (path && !missing && startDraft && options.sessionActionMode !== 'archived') {
+    if (path && !missing && startDraft && options.sessionActionMode !== 'archived' && !options.isPicker) {
       const name = section.label ?? path;
       const seed: DraftSeed = section.taskFolderPath
         ? { projectId, chatRole: 'orchestrator', taskFolderPath: path }
@@ -690,7 +693,7 @@ export class SessionBrowser {
       indicator = next;
     };
     const presentCollapsedState = (): void => {
-      const draft = this.deps.getDraft?.();
+      const draft = options.sessionActionMode === 'active' && !options.isPicker ? this.deps.getDraft?.() : undefined;
       const current = draft && draft.projectId === projectId && draft.taskFolderPath === section.taskFolderPath
         && draft.linkedContentPath === section.contentPath;
       if (current) groupHeader.setAttribute('aria-current', 'true');

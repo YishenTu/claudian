@@ -14,19 +14,25 @@ function* taskFiles(folder: TFolder): Generator<string> {
   }
 }
 
+export function getTaskFolder({ vault }: Pick<App, 'vault'>, path: string): TFolder | null {
+  const entry = vault.getAbstractFileByPath(path);
+  return entry instanceof TFolder ? entry : null;
+}
+
 /** Backlinks and external references both require a file in the task folder first. */
-export function hasChatArtifacts({ vault }: Pick<App, 'vault'>, folderPath: string): boolean {
-  const folder = vault.getAbstractFileByPath(folderPath);
-  return folder instanceof TFolder && !taskFiles(folder).next().done;
+export function hasChatArtifacts(app: Pick<App, 'vault'>, folderPath: string): boolean {
+  const folder = getTaskFolder(app, folderPath);
+  return !!folder && !taskFiles(folder).next().done;
 }
 
 /** Read the current vault tree and link index. No transcript access or per-file registry is needed. */
 export function readChatArtifacts(
-  { vault, metadataCache }: Pick<App, 'vault' | 'metadataCache'>,
+  app: Pick<App, 'vault' | 'metadataCache'>,
   folderPath: string,
 ): ChatArtifacts | null {
-  const folder = vault.getAbstractFileByPath(folderPath);
-  if (!(folder instanceof TFolder)) return null;
+  const folder = getTaskFolder(app, folderPath);
+  if (!folder) return null;
+  const { vault, metadataCache } = app;
 
   const folderFiles = new Set(taskFiles(folder));
   if (!folderFiles.size) return { folderPath, files: [], backlinks: [] };

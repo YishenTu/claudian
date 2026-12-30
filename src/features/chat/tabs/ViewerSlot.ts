@@ -158,23 +158,28 @@ export class ViewerSlot {
 
   /** Interactive New may resume a matching draft and refresh the active note link. */
   async #startDraft(isCurrent: NavigationRequestCheck, seed: DraftSeed): Promise<AssembledTabRuntime | null> {
-    const { linkedContentPath, projectId } = seed;
+    const { linkedContentPath, projectId, taskFolderPath } = seed;
     this.#assertLinkedContentExists(linkedContentPath);
     const matchesSeed = (runtime: ChatSessionRuntime): boolean => {
-      if (linkedContentPath !== undefined || seed.taskFolderPath !== undefined) return false;
-      const context = runtime.model.conversationController.context;
-      return context.projectId === projectId && context.chatRole === seed.chatRole
-        && context.taskFolderPath === undefined;
+      const { conversationController, linkedContentController } = runtime.model;
+      const context = conversationController.context;
+      if (context.projectId !== projectId || context.chatRole !== seed.chatRole
+        || context.taskFolderPath !== taskFolderPath) return false;
+      if (linkedContentPath === undefined) return taskFolderPath === undefined || context.phase === 'editable';
+      // An Experimental Chat started from a note inserts a mention, not a persistent link.
+      if (seed.chatRole || context.phase !== 'editable') return false;
+      const link = linkedContentController.getSnapshot();
+      return link.mode === 'explicit-draft' && link.path === linkedContentPath;
     };
     const active = this.#activePreview();
     // The shown blank draft already is the new session.
     if (active && !active.conversationId && matchesSeed(active.session.runtime)) {
-      active.linkedContent.reopenAutoDraft();
+      if (linkedContentPath === undefined) active.linkedContent.reopenAutoDraft();
       return active;
     }
     const held = this.host.drafts.wideDraft;
     const request: DraftRequest = held && matchesSeed(held)
-      ? { kind: 'resume', sessionKey: held.sessionKey, relink: 'active-note' }
+      ? { kind: 'resume', sessionKey: held.sessionKey, relink: linkedContentPath === undefined ? 'active-note' : undefined }
       : { kind: 'new', seed };
     return this.presentDraft(request, isCurrent);
   }

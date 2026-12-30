@@ -529,6 +529,33 @@ describe('files', () => {
   const worker = () => chat('worker', { origin: { kind: 'session-tool', conversationId: 'owner' }, chatMembership: member('owner', 'worker', 'Swap') });
   const quick = () => chat('quick', { linkedContentPath: 'Notes/Brief.md' });
 
+  it('does not offer a task start for a file occupying the registered path', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), files: ['Swap'], chats: [owner()] });
+    await h.open('owner');
+    const sidebar = within(h.sidebar());
+    expect(sidebar.getByText('Swap')).toBeTruthy();
+    expect(sidebar.queryByRole('button', { name: 'New chat in Swap' })).toBeNull();
+  });
+
+  it('returns unsent input if the folder disappears before the first send', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), files, chats: [owner()] });
+    await h.open('owner');
+    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'New chat in Swap' }));
+    await waitFor(() => expect(h.context().phase).toBe('editable'));
+    const tab = h.manager.getActiveTab()!;
+    tab.controllers.drafts.restore('main', { content: 'Continue the task' });
+    const create = vi.spyOn(h.plugin, 'createConversation').mockRejectedValue(new Error('Unexpected creation'));
+    const vault = h.plugin.app.vault;
+    const lookup = vault.getAbstractFileByPath.bind(vault);
+    vi.spyOn(vault, 'getAbstractFileByPath').mockImplementation(path => path === 'Swap' ? null : lookup(path));
+    vi.mocked(Notice).mockClear();
+    await tab.controllers.inputController.sendMessage();
+    expect(create).not.toHaveBeenCalled();
+    expect(vi.mocked(Notice).mock.calls.at(-1)?.[0]).toEqual(expect.stringContaining('Could not find Swap'));
+    expect(h.context()).toMatchObject({ phase: 'editable', taskFolderPath: 'Swap' });
+    expect(tab.dom.inputEl.value).toBe('Continue the task');
+  });
+
   async function checkWideArtifacts(h: View) {
     await waitFor(() => expect(section(h, 'Artifacts')?.textContent).toContain('Run of show'));
     const shortcut = within(h.manager.getActiveTab()!.dom.inputComposerEl).getByRole('button', { name: 'Artifacts · Swap' });
