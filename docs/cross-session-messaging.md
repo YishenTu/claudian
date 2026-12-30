@@ -120,7 +120,7 @@ The **Experimental Chat** setting applies to new drafts. Existing sessions and p
 - An experimental chat lists its task folder's files, and the notes that link to them, under **Artifacts**. Its agents show the same list.
 - Experimental chats have no linked content. Mention files with `@` instead. In any empty chat composer, including Quick Chat and side chats, Tab inserts the open note as an editable reference. This leaves the chat’s linked content unchanged.
 - Use [`delegate`](#starting-a-new-session) to add a worker. Use `new_chat` or `quick_chat` to start a separate conversation, including in the same project.
-- Forking an orchestrator or a worker starts a separate Experimental Chat in the same project, with its own task and no registered folder. Existing forks saved as workers keep their previous task context.
+- Forking an orchestrator or a worker starts a separate Experimental Chat in the same project with no registered folder. The fork can reuse the original task folder or choose a different one. Existing forks saved as workers keep their previous task context.
 - Deleting a worker leaves its delegates connected to the orchestrator. Archiving the orchestrator keeps the group intact.
 - Deleting the orchestrator makes each worker an independent session. Workers lose their inherited project and can join projects individually. Pins, conversation history and vault files stay in place.
 
@@ -131,10 +131,18 @@ Only the orchestrator and its workers can use `claudian_context`. Each call take
 | Action | Who can use it | Result |
 |---|---|---|
 | `get` | Orchestrator and workers | The caller's role and session ID, its parent if any, the orchestrator's ID, the chat title and the registered folder path. |
-| `participants` | Orchestrator and workers | Members and their roles, session IDs and parent sessions. Agents can use those IDs to read sessions or send messages. If `incomplete` is true, some sessions could not be read. Retry to refresh the list. |
+| `participants` | Orchestrator and workers | Your chat's members in `participants` and other orchestrators sharing the exact task folder in `relatedChats`. Pass an optional folder `path` to look elsewhere. Retry if `incomplete` is true. |
 | `artifacts` | Orchestrator and workers | Files in the task folder and its subfolders, files referenced directly by its `Task.md`, and external Markdown notes linking to files inside the folder. Each file appears once. |
 | `set_folder` | Orchestrator | Registers an existing folder using its vault-relative `path`, such as `Japan trip`. Files stay in place. |
 | `rename` | Orchestrator | Changes the chat's display `title`. A title you set yourself takes precedence. The folder keeps its name. |
+
+Independent chats, including forks, can share a task folder across projects. For example, `{"action":"participants","path":"Japan trip"}` finds chats using that folder before you register it. Use the folder containing `Task.md`. A lookup checks only that folder and leaves your membership and registration unchanged.
+
+The result includes the exact `folderPath` checked. Omitting `path` uses the registered folder, even if it is temporarily missing from the vault. If neither path is available, `folderPath` is `null` and `relatedChats` is empty. An empty list with a path means no other registered chat was found there. If `incomplete` is true, retry to check for missing results.
+
+Each related chat lists its orchestrator's session ID, title, provider and, when archived, `archived: true`. Its `lastActivityAt` is the latest activity across the orchestrator and its workers. The `running` flag indicates work in progress anywhere in that group on this device. Workers appear by name only in their own chat.
+
+Discovery sends no messages. Agents can read a related session by ID, including archived sessions. Messaging a non-archived peer can start a turn there, so agents use shared files for lasting updates and message peers when work in progress needs coordination.
 
 Brief exchanges need no folder. For ongoing work the orchestrator chooses or creates a folder and registers it. Claudian saves the path in the orchestrator's session metadata and follows folder renames in Obsidian. Writing a `Task.md` note alone doesn't register a folder. If a project already uses that note for memory, choose another folder or change the project's memory path.
 

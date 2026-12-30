@@ -123,7 +123,7 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   findConversations(matches: (conversation: ConversationMatchFields) => boolean): ConversationMeta[];
   /** Joins the startup scan for a one-shot list, returning known rows on a read failure. */
   loadConversationList(): Promise<ConversationMeta[]>;
-  loadChatParticipants(callerId: string): Promise<ChatParticipants>;
+  loadChatParticipants(callerId: string, path?: string): Promise<ChatParticipants>;
 
   readonly executionPersistence: ChatExecutionPersistence;
   readonly profiles: Profiles;

@@ -332,6 +332,7 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('claudian_context');
       expect(prompt).toContain('set_folder');
       expect(prompt).toContain('create one at the vault root');
+      expect(prompt).toContain('relatedChats');
       expect(prompt).toContain('rename');
       expect(prompt).toContain('Prefer delegating');
       expect(prompt).not.toContain('## Worker');
@@ -339,7 +340,11 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain(record.instructions);
       expect(prompt).toContain(record.memoryPath);
       expect(prompt).toMatch(/main record for project-wide .*progress/);
-      expect(prompt).toContain('Use `Task.md` only for work specific to this chat');
+      expect(prompt).toContain('Use `Task.md` only for work specific to this task');
+      expect(prompt).toContain('A fork starts without a registered folder');
+      expect(prompt).toContain('Mark superseded decisions within your own direction');
+      expect(prompt).toMatch(/superseded.*only when the user explicitly/i);
+      expect(prompt).not.toContain('work specific to this chat');
       expect(prompt).toContain('record it once in project memory');
       expect(prompt).toContain('Link to that entry from `Task.md` when useful');
       expect(prompt).not.toContain('Keep a State section on progress toward the goal');

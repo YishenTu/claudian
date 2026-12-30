@@ -863,7 +863,7 @@ describe('ClaudianPlugin', () => {
       expect(await ids()).toEqual(['later', 'known']);
     });
 
-    it('marks participants incomplete when a worker cannot be listed and retries the next request', async () => {
+    it('retries incomplete discovery of workers and related chats before folder registration', async () => {
       const now = testClock()().getTime();
       const common = { providerId: 'claude', selectedModel: 'sonnet', createdAt: now, lastActivityAt: now, sessionId: null } as const;
       const owner = { ...common, id: 'owner', title: 'Plan', collaborationRole: 'orchestrator' } as const;
@@ -871,17 +871,21 @@ describe('ClaudianPlugin', () => {
         ...common, id: 'worker', title: 'Research', collaborationRole: 'worker', orchestratorId: owner.id,
         origin: { kind: 'session-tool', conversationId: owner.id }, isArchived: true,
       } as const;
-      mockMetadataSources(owner, worker);
+      const related = { ...owner, id: 'peer', title: 'Second plan', taskFolderPath: 'Trip' };
+      vi.spyOn(fixture.app.vault, 'getAllLoadedFiles').mockReturnValue([createFolder('Trip')]);
+      mockMetadataSources(owner, worker, related);
       vi.spyOn(SessionStorage.prototype, 'scan')
         .mockResolvedValueOnce({ records: deviceMetadataRecords(owner), complete: false, invalidMetadataIds: [] })
-        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner, worker), complete: true, invalidMetadataIds: [] });
+        .mockResolvedValueOnce({ records: deviceMetadataRecords(owner, worker, related), complete: true, invalidMetadataIds: [] });
       await fixture.plugin.onload();
       const binding = fixture.host.bindSessionTools(owner.id);
       onTestFinished(() => binding.dispose());
-      const participants = () => binding.port.context({ action: 'participants' }, new AbortController().signal);
+      const participants = () => binding.port.context({ action: 'participants', path: 'Trip' }, new AbortController().signal);
       const self = expect.objectContaining({ sessionId: owner.id, role: 'orchestrator', self: true });
-      await expect(participants()).resolves.toEqual({ participants: [self], incomplete: true });
+      await expect(participants()).resolves.toEqual({ folderPath: 'Trip', participants: [self], relatedChats: [], incomplete: true });
       await expect(participants()).resolves.toEqual({
+        folderPath: 'Trip',
+        relatedChats: [expect.objectContaining({ sessionId: related.id, title: related.title, running: false })],
         participants: expect.arrayContaining([
           self, expect.objectContaining({ sessionId: worker.id, role: 'worker', archived: true, parentSessionId: owner.id }),
         ]),
@@ -908,14 +912,14 @@ describe('ClaudianPlugin', () => {
       onTestFinished(() => binding.dispose());
       const participants = () => binding.port.context({ action: 'participants' }, new AbortController().signal);
       const self = expect.objectContaining({ sessionId: owner.id, self: true });
-      await expect(participants()).resolves.toEqual({ participants: [self], incomplete: true });
+      await expect(participants()).resolves.toEqual({ folderPath: null, participants: [self], relatedChats: [], incomplete: true });
       // Valid records remain available to ordinary consumers while the file is incomplete.
       await fixture.plugin['sessionMetadata'].ensureAllLoaded();
       expect(fixture.host.getConversationSummary(owner.id)?.title).toBe('Plan');
       if (outcome === 'repaired') files.set(workerPath, JSON.stringify(worker));
       else files.delete(workerPath);
       const repaired = expect.arrayContaining([self, expect.objectContaining({ sessionId: worker.id })]);
-      await expect(participants()).resolves.toEqual({ participants: outcome === 'repaired' ? repaired : [self] });
+      await expect(participants()).resolves.toEqual({ folderPath: null, participants: outcome === 'repaired' ? repaired : [self], relatedChats: [] });
     });
 
     it('recovers missing model metadata after the background session scan', async () => {

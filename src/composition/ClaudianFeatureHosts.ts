@@ -231,8 +231,9 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.conversations.loadConversationList();
   }
 
-  loadChatParticipants(callerId: string): Promise<ChatParticipants> {
-    return this.domains.conversations.loadChatParticipants(callerId);
+  loadChatParticipants(callerId: string, path?: string): Promise<ChatParticipants> {
+    const { conversations, sessionRuntimes } = this.domains;
+    return conversations.loadChatParticipants(callerId, path, id => sessionRuntimes.isRunning(id));
   }
 
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void> {

@@ -9,6 +9,13 @@ import { throwIfAborted } from '@/utils/abort';
 
 type ContextHost = Pick<ChatFeatureHost, 'app' | 'getConversationSummary' | 'loadChatParticipants' | 'updateChatContext'>;
 
+function resolveTaskFolderPath(host: ContextHost, input: string): string {
+  const path = normalizeLinkedContentPath(input);
+  const folder = path && host.app.vault.getAbstractFileByPath(path);
+  if (!(folder instanceof TFolder)) throw new Error('Choose an existing folder inside the vault, using its vault-relative path.');
+  return folder.path;
+}
+
 /** The bound session is the only source of identity, even if the user switches tabs during a call. */
 export async function runContextTool(
   host: ContextHost,
@@ -20,19 +27,17 @@ export async function runContextTool(
 
   throwIfAborted(signal, 'Session tool call was cancelled');
   if (args.action === 'participants') {
-    const { participants, complete } = await host.loadChatParticipants(caller.id);
+    const path = args.path === undefined ? undefined : resolveTaskFolderPath(host, args.path);
+    const result = await host.loadChatParticipants(caller.id, path);
     throwIfAborted(signal, 'Session tool call was cancelled');
-    return complete ? { participants } : { participants, incomplete: true };
+    return result;
   }
 
   const { chatMembership, parentSessionId } = caller;
   if (chatMembership.phase !== 'ready') throw new Error('The chat’s orchestrator is unavailable.');
   const { orchestratorId } = chatMembership;
   if (args.action === 'set_folder') {
-    const path = normalizeLinkedContentPath(args.path);
-    const folder = path && host.app.vault.getAbstractFileByPath(path);
-    if (!(folder instanceof TFolder)) throw new Error('Choose an existing folder inside the vault, using its vault-relative path.');
-    await host.updateChatContext(caller.id, { taskFolderPath: folder.path });
+    await host.updateChatContext(caller.id, { taskFolderPath: resolveTaskFolderPath(host, args.path) });
   } else if (args.action === 'rename') {
     await host.updateChatContext(caller.id, { title: args.title });
   }

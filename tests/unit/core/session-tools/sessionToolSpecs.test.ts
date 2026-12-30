@@ -53,6 +53,9 @@ describe('session tool specs', () => {
     expect(send.description).toContain('{sessionId, title, provider, status}');
     const read = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_read_session')!;
     expect(read.inputSchema.required).toEqual(['sessionId']);
+    for (const spec of [send, read]) expect(spec.inputSchema.properties.sessionId.description).toContain('participants');
+    expect(context.inputSchema.properties.action.description).toContain('on this device');
+    expect(context.inputSchema.properties.path.description).toContain('Task.md');
     expect(Object.keys(read.inputSchema.properties)).toEqual(['sessionId', 'beforeTurn']);
     // Mentions carry only the id, so the reader must learn where the id comes from and how to page back.
     expect(read.description).toContain('<context_session');
@@ -68,6 +71,8 @@ describe('decodeSessionToolCall', () => {
     [{}, /action/], [{ action: 'write' }, /action/],
     [{ action: 'get', sessionId: 'other' }, /sessionId/],
     [{ action: 'participants', title: 'new' }, /title/],
+    [{ action: 'participants', path: '  ' }, /path/],
+    [{ action: 'participants', path: 42 }, /path/],
     [{ action: 'artifacts', path: 'folder' }, /path/],
     [{ action: 'rename', title: '   ' }, /title/],
     [{ action: 'set_folder', path: 42 }, /path/],
@@ -77,6 +82,8 @@ describe('decodeSessionToolCall', () => {
   });
 
   it('accepts native null placeholders on chat reads', () => {
+    expect(decodeSessionToolCall('claudian_context', { action: 'participants', path: null }))
+      .toEqual({ ok: true, call: { tool: 'claudian_context', args: { action: 'participants' } } });
     expect(decodeSessionToolCall('claudian_context', { action: 'get', title: null, path: null }))
       .toEqual({ ok: true, call: { tool: 'claudian_context', args: { action: 'get' } } });
   });
