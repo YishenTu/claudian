@@ -10,6 +10,8 @@ export interface SystemPromptSettings {
   vaultPath?: string;
   platformFamily: ExecutionPlatformFamily;
   userName?: string;
+  /** What an independent new_chat starts, even if the current session was created under another default. */
+  newChatRole?: 'orchestrator';
   experimentalChat?: Pick<ChatMembership, 'role' | 'taskFolderPath'>;
   /** Per-session section appended verbatim after the profile (for example, a project paragraph). */
   sessionInstructions?: string;
@@ -108,10 +110,18 @@ function getCustomInstructions(customPrompt: string | undefined): string {
   return instructions ? `## Custom Instructions\n\n${instructions}` : '';
 }
 
+// Providers can cache the tool catalog. Resolve the configurable behavior with the turn's instructions.
+function getSessionCreationContext(role: SystemPromptSettings['newChatRole']): string {
+  return role === 'orchestrator'
+    ? 'With `claudian_create_session`, `new_chat` starts an independent conversation with its own orchestrator to coordinate agents, track progress in files and organize artifacts. Use `quick_chat` for a self-contained request that needs no dedicated task tracking.'
+    : 'With `claudian_create_session`, `new_chat` and `quick_chat` are currently equivalent. Both start an independent conversation without dedicated task tracking or artifact organization.';
+}
+
 export function buildSystemPrompt(settings: SystemPromptSettings): string {
   const chat = settings.experimentalChat;
   return [
     getRuntimeContext(settings),
+    getSessionCreationContext(settings.newChatRole),
     getUserMessageContext(!!chat),
     getPathConventions(),
     getFileOperations(),

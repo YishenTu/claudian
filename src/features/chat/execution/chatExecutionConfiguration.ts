@@ -3,6 +3,7 @@ import type { ExecutionWorkspace } from '@/core/process/execution-target/types';
 import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import type { ClaudianSettings } from '@/core/types';
 import type { SessionInstructions } from '@/features/chat/execution/SessionInstructions';
+import { defaultChatSeed } from '@/features/chat/utils/chatCreation';
 import type { FeatureHost } from '@/features/FeatureHost';
 
 /** The host Vault root used for local filesystem operations and session configuration. */
@@ -15,7 +16,7 @@ export function getChatWorkingDirectory(host: Pick<FeatureHost, 'providerHost'>)
  * the execution platform and Vault path, and the session's own instructions (for example, a project paragraph).
  */
 export function resolveChatSystemInstructions(
-  settings: Pick<ClaudianSettings, 'mediaFolder' | 'systemPrompt' | 'userName' | 'enableWidgets'>,
+  settings: Pick<ClaudianSettings, 'mediaFolder' | 'systemPrompt' | 'userName' | 'enableWidgets' | 'enableExperimentalChat'>,
   workspace: ExecutionWorkspace,
   sections?: SessionInstructions,
 ): ProviderSystemInstructions {
@@ -28,6 +29,7 @@ export function resolveChatSystemInstructions(
       vaultPath: workspace.workingDirectory,
       platformFamily: workspace.platformFamily,
       ...sections,
+      newChatRole: defaultChatSeed(settings).chatRole,
       widgets: settings.enableWidgets !== false,
     }),
   };

@@ -16,7 +16,7 @@ export async function runContextTool(
   args: SessionToolContextArgs,
   signal: AbortSignal,
 ): Promise<SessionToolContextResult> {
-  if (!caller.chatMembership) throw new Error('This tool is only available in Experimental Chat.');
+  if (!caller.chatMembership) throw new Error('This tool requires an orchestrator or worker session.');
 
   throwIfAborted(signal, 'Session tool call was cancelled');
   if (args.action === 'participants') {

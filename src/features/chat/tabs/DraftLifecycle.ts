@@ -2,7 +2,6 @@ import { TFolder } from 'obsidian';
 
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { formatComposerVaultMention } from '@/features/chat/composer/composerWikilinks';
-import { defaultChatSeed } from '@/features/chat/conversation/chatCreation';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
 import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
@@ -10,6 +9,7 @@ import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentit
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime, TabManagerCallbacks } from '@/features/chat/tabs/types';
+import { defaultChatSeed } from '@/features/chat/utils/chatCreation';
 
 /**
  * Seeds new drafts and keeps this view's blank sessions reachable; each session owns its unsent input. A compact

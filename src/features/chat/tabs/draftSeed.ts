@@ -3,10 +3,10 @@ import type { App } from 'obsidian';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, ProjectReader } from '@/core/types';
 import type { NewChatKind } from '@/features/chat/ChatFeatureHost';
-import { defaultChatSeed } from '@/features/chat/conversation/chatCreation';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { NavigationRequestCheck } from '@/features/chat/tabs/TabConversationNavigation';
 import type { DraftSeed } from '@/features/chat/tabs/types';
+import { defaultChatSeed } from '@/features/chat/utils/chatCreation';
 
 /**
  * A resume keeps its held runtime. New without a seed uses the default kind. A seed without a role asks for

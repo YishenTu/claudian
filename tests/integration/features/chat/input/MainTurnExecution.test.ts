@@ -283,6 +283,28 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain(record.memoryPath);
     });
 
+    it('uses the current creation default even when the existing chat keeps its role', async () => {
+      const { fixture } = await memberFixture();
+      Object.assign(fixture.plugin, {
+        getConversationSummary: (id: string) => ({
+          id, providerId: 'claude', chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: id },
+        }),
+      });
+      fixture.plugin.settings.enableExperimentalChat = true;
+      await fixture.controller.sendMessage({ content: 'Plan' });
+      fixture.plugin.settings.enableExperimentalChat = false;
+      await fixture.controller.sendMessage({ content: 'Continue' });
+      const before = systemInstructions(fixture, 0).instructions;
+      const after = systemInstructions(fixture, 1).instructions;
+      expect(before).toMatch(/new_chat.*own orchestrator/);
+      expect(after).toMatch(/new_chat.*quick_chat.*equivalent/);
+      expect(after).not.toContain('own orchestrator');
+      for (const prompt of [before, after]) {
+        expect(prompt).toContain('## Orchestrator');
+        expect(prompt).not.toMatch(/Experimental Chat|Quick Chat/i);
+      }
+    });
+
     it('combines project and chat context and keeps the task when the project goes away', async () => {
       const { fixture, projects, record } = await memberFixture();
       const profile = await fixture.plugin.profiles.save({
@@ -298,7 +320,7 @@ describe('MainTurnExecution', () => {
       });
       await fixture.controller.sendMessage({ content: 'Plan the launch' });
       const prompt = systemInstructions(fixture, 0).instructions;
-      expect(prompt).toMatch(/Custom voice\.[\s\S]*Use plain English\.[\s\S]*## Experimental Chat/);
+      expect(prompt).toMatch(/Custom voice\.[\s\S]*Use plain English\.[\s\S]*## Working Model/);
       expect(prompt).toContain('<context_profile');
       expect(prompt).toContain('<context_session');
       expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
@@ -333,7 +355,7 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'Continue outside the project' });
       const standalone = systemInstructions(fixture, 2).instructions;
       expect(standalone).toContain('## Orchestrator');
-      expect(standalone).toMatch(/claudian_create_session.*delegate.*new_chat.*quick_chat/);
+      expect(standalone).toMatch(/claudian_create_session.*new_chat.*quick_chat/);
       expect(standalone).not.toMatch(/linked[ _]content|primary file/i);
       expect(standalone).toContain('Task.md');
       expect(standalone).not.toContain('## Project');
@@ -358,7 +380,7 @@ describe('MainTurnExecution', () => {
       await fixture.plugin.profiles.remove(profile.id);
       await fixture.controller.sendMessage({ content: 'after deletion' });
       const prompts = [0, 1, 2].map(index => systemInstructions(fixture, index).instructions);
-      expect(prompts[0]).not.toContain('## Experimental Chat');
+      expect(prompts[0]).not.toContain('## Working Model');
       expect(prompts[0]).toContain('<linked_content');
       expect(prompts[0]).not.toContain('Task.md');
       expect(prompts[0]).toMatch(/Custom voice\.[\s\S]*Write clearly\.[\s\S]*Ship the beta\./);
