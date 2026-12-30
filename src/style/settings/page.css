@@ -49,6 +49,32 @@
   background: transparent;
 }
 
+/* A named run of rows within a card, set off by a rule across the whole card where rows have inset ones. */
+.claudian-settings-subsection {
+  margin-inline: -16px;
+  padding-inline: 16px;
+}
+
+.claudian-settings-subsection + .claudian-settings-subsection {
+  margin-top: 10px;
+  border-top: 1px solid var(--claudian-ink-line);
+}
+
+.claudian-settings .claudian-settings-subsection > .setting-item-heading {
+  margin: 0;
+  padding: 20px 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.claudian-settings .claudian-settings-subsection > .setting-item-heading .setting-item-name {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+
 /* A setting outside the sections is a card of its own. */
 .claudian-settings .claudian-settings-tab-content > .setting-item:not(.setting-item-heading) {
   padding-inline: 16px;

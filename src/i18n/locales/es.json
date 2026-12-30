@@ -1058,6 +1058,11 @@
       "loadFailed": "No se pudieron cargar los ajustes del proveedor: {message}"
     },
     "display": "Pantalla",
+    "displaySections": {
+      "layout": "Disposición",
+      "tabs": "Pestañas",
+      "appearance": "Apariencia"
+    },
     "conversations": "Conversaciones",
     "content": "Contenido",
     "input": "Entrada",

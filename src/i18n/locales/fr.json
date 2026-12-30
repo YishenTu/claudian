@@ -1058,6 +1058,11 @@
       "loadFailed": "Impossible de charger les paramètres du fournisseur : {message}"
     },
     "display": "Affichage",
+    "displaySections": {
+      "layout": "Disposition",
+      "tabs": "Onglets",
+      "appearance": "Apparence"
+    },
     "conversations": "Conversations",
     "content": "Contenu",
     "input": "Saisie",

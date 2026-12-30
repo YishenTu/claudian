@@ -301,9 +301,15 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     const preview = new DisplayPreview(container, this.containerEl);
     const refreshPreview = (): void => preview.refresh();
+    // The subsections share one card, and with it the preview above them.
+    let sectionEl = container;
+    const startSection = (name: string): void => {
+      sectionEl = container.createDiv({ cls: 'claudian-settings-subsection', attr: { role: 'group', 'aria-label': name } });
+      new AccessibleSetting(sectionEl).setName(name).setHeading(3);
+    };
     const displaySetting = (option: DisplayOption, getStates: TrackedDisplayOption['getStates']): AccessibleSetting => {
       const name = t(`settings.${option}.name`);
-      const setting = new AccessibleSetting(container).setName(name).setDesc(t(`settings.${option}.desc`));
+      const setting = new AccessibleSetting(sectionEl).setName(name).setDesc(t(`settings.${option}.desc`));
       preview.track({ option, name, rowEl: setting.settingEl, getStates });
       return setting;
     };
@@ -321,27 +327,12 @@ export class ClaudianSettingTab extends PluginSettingTab {
     };
     const offOn = offOnChoices();
 
+    startSection(t('settings.displaySections.layout'));
     displayChoices('chatViewPlacement', [
       ['left-sidebar', t('settings.chatViewPlacement.leftSidebar')],
       ['main-tab', t('settings.chatViewPlacement.mainTab')],
       ['right-sidebar', t('settings.chatViewPlacement.rightSidebar')],
     ]);
-
-    // Compares the size in use with the ends of the slider.
-    displaySetting('chatFontScale', () => {
-      const current = this.host.settings.chatFontScale;
-      const sizes = [...new Set([FONT_SCALE.min, current, FONT_SCALE.max])];
-      return { states: sizes.map(size => [size, `${size}%`]), current };
-    }).addSlider((slider) => {
-      // Percentages of the note font size; the slider commits on release.
-      slider.setLimits(FONT_SCALE.min, FONT_SCALE.max, 5).setDynamicTooltip();
-      this.controls.bind(slider, () => this.host.settings.chatFontScale, async value => {
-        await this.host.mutateSettings(settings => { settings.chatFontScale = value; });
-      }, refreshPreview);
-    });
-
-    displayChoices('colorBlindFriendlyColors', offOn);
-    displayChoices('enableZenMode', offOn);
 
     const dualPaneSetting = displayChoices('enableDualPane', offOn, () => syncDualPaneSide());
     const dualPaneSideSetting = displayChoices('dualPaneSide', [
@@ -355,17 +346,37 @@ export class ClaudianSettingTab extends PluginSettingTab {
     };
     syncDualPaneSide();
 
+    displayChoices('enableZenMode', offOn);
+
+    startSection(t('settings.displaySections.tabs'));
     displayChoices('restoreTabsOnStartup', offOn);
     displayChoices('showTabTitlesByDefault', offOn);
+
+    startSection(t('settings.displaySections.appearance'));
+    // Compares the size in use with the ends of the slider.
+    displaySetting('chatFontScale', () => {
+      const current = this.host.settings.chatFontScale;
+      const sizes = [...new Set([FONT_SCALE.min, current, FONT_SCALE.max])];
+      return { states: sizes.map(size => [size, `${size}%`]), current };
+    }).addSlider((slider) => {
+      // Percentages of the note font size; the slider commits on release.
+      slider.setLimits(FONT_SCALE.min, FONT_SCALE.max, 5).setDynamicTooltip();
+      this.controls.bind(slider, () => this.host.settings.chatFontScale, async value => {
+        await this.host.mutateSettings(settings => { settings.chatFontScale = value; });
+      }, refreshPreview);
+    });
+    displayChoices('colorBlindFriendlyColors', offOn);
+    displayChoices('enableFlavorTexts', offOn);
+
+    startSection(t('settings.responses'));
     displayChoices('autoScrollMode', [
       ['off', t('settings.autoScrollMode.off')],
       ['prompt', t('settings.autoScrollMode.prompt')],
       ['always', t('settings.autoScrollMode.always')],
     ]);
-    displayChoices('enableFlavorTexts', offOn);
-    displayChoices('deferMathRenderingDuringStreaming', offOn);
-    displayChoices('enableWidgets', offOn);
     displayChoices('expandFileEditsByDefault', offOn);
+    displayChoices('enableWidgets', offOn);
+    displayChoices('deferMathRenderingDuringStreaming', offOn);
 
     // Follows the draft, which commits a moment after typing stops.
     let fenceLanguages = textDraft.pluginRenderedFenceLanguages;

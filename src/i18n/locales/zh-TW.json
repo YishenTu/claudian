@@ -1058,6 +1058,11 @@
       "loadFailed": "無法載入提供者設定：{message}"
     },
     "display": "顯示",
+    "displaySections": {
+      "layout": "版面配置",
+      "tabs": "分頁",
+      "appearance": "外觀"
+    },
     "conversations": "對話",
     "content": "內容",
     "input": "輸入",

@@ -38,11 +38,11 @@ export class AccessibleSetting extends Setting {
     });
   }
 
-  override setHeading(): this {
+  override setHeading(level: 2 | 3 = 2): this {
     super.setHeading();
-    // These are peer sections beneath the host's settings page title.
+    // Sections sit beneath the host's settings page title, and subsections beneath those.
     this.nameEl.setAttribute('role', 'heading');
-    this.nameEl.setAttribute('aria-level', '2');
+    this.nameEl.setAttribute('aria-level', String(level));
     return this;
   }
 }

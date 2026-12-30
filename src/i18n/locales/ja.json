@@ -1058,6 +1058,11 @@
       "loadFailed": "プロバイダー設定を読み込めませんでした：{message}"
     },
     "display": "表示",
+    "displaySections": {
+      "layout": "レイアウト",
+      "tabs": "タブ",
+      "appearance": "外観"
+    },
     "conversations": "会話",
     "content": "コンテンツ",
     "input": "入力",

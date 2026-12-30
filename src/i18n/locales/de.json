@@ -1058,6 +1058,11 @@
       "loadFailed": "Anbietereinstellungen konnten nicht geladen werden: {message}"
     },
     "display": "Anzeige",
+    "displaySections": {
+      "layout": "Layout",
+      "tabs": "Tabs",
+      "appearance": "Darstellung"
+    },
     "conversations": "Unterhaltungen",
     "content": "Inhalte",
     "input": "Eingabe",

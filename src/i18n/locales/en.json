@@ -1058,6 +1058,11 @@
       "loadFailed": "Could not load provider settings: {message}"
     },
     "display": "Display",
+    "displaySections": {
+      "layout": "Layout",
+      "tabs": "Tabs",
+      "appearance": "Appearance"
+    },
     "conversations": "Conversations",
     "content": "Content",
     "input": "Input",
