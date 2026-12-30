@@ -1,5 +1,5 @@
 import { parser } from '@lezer/markdown';
-import type { App, TFile } from 'obsidian';
+import { App, TFile, TFolder } from 'obsidian';
 
 import { replaceImageEmbedsWithHTML } from '@/utils/imageEmbed';
 
@@ -271,6 +271,25 @@ describe('replaceImageEmbedsWithHTML', () => {
 
       const result = replaceImageEmbedsWithHTML('![[image.png]]', app, { sourcePath });
       expect(result).toContain(`src="app://local/${expectedPath}"`);
+    });
+
+    it.each([
+      ['assets', '', 'Assets'],
+      ['Cafe\u0301', '', 'Café'],
+      ['Trip\\Photos', '', 'Trip/Photos'],
+      ['./photos', 'Trip/Plan.md', 'Trip/Photos'],
+    ])('prefers the actual attachment folder for %s over a duplicate basename', (preference, sourcePath, path) => {
+      const app = new App();
+      const folder = Object.assign(new TFolder(), { path });
+      const photo = Object.assign(new TFile(), { path: path + '/photo.png', basename: 'photo' });
+      const other = Object.assign(new TFile(), { path: 'A/photo.png', basename: 'photo' });
+      Object.assign(app.vault, { getConfig: () => preference });
+      app.vault.getAllLoadedFiles = () => [other, folder, photo];
+      app.vault.getResourcePath = file => 'app://local/' + file.path;
+      app.metadataCache.getFirstLinkpathDest = () => sourcePath ? null : other;
+
+      const result = replaceImageEmbedsWithHTML('![[photo.png]]', app, { sourcePath });
+      expect(result).toContain('src="app://local/' + photo.path + '"');
     });
 
     it('reads the current attachment setting and skips note-relative folders without a source', () => {

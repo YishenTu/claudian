@@ -9,7 +9,7 @@
 
 import type { App, TFile } from 'obsidian';
 
-import { attachmentPath, readAttachmentFolder } from './AttachmentFolder';
+import { attachmentPath } from './AttachmentFolder';
 import { escapeHTML } from './html';
 import { transformMarkdownSegments } from './markdownSegments';
 import { getVaultFileByPath } from './obsidianCompat';
@@ -115,7 +115,7 @@ export function replaceImageEmbedsWithHTML(
     return markdown;
   }
 
-  const folder = attachmentPath(readAttachmentFolder(app.vault), sourcePath);
+  const folder = attachmentPath(app.vault, sourcePath);
 
   // Reset lastIndex to avoid issues with global regex
   IMAGE_EMBED_PATTERN.lastIndex = 0;
