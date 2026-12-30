@@ -2,7 +2,7 @@
 
 Agents in one Claudian session can find other sessions, read them, send them messages, steer or interrupt their work, and start new sessions on any enabled provider. An agent can hand off a task, consult a session that already has the right context, or delegate work to a different model.
 
-Agents use five tools for this. You don't call them yourself: ask the agent, for example "ask the Review session what it found" or "start a Codex session to write the tests".
+You can ask the agent to use these tools. For example, try "ask the Review session what it found" or "start a Codex session to write the tests".
 
 For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md). To have prompts sent for you at a set time, see [Scheduled tasks](scheduled-tasks.md).
 
@@ -15,6 +15,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
+| `claudian_context` | Reads or updates the chat context in [Experimental Chat](#experimental-chat). |
 
 ### Listing sessions
 
@@ -62,11 +63,23 @@ With `at`, the message is saved and sent at that time, for example when an agent
 
 `claudian_create_session` accepts a task in `text` and returns the session details as soon as the task is accepted. Replies are never forwarded automatically.
 
+The optional `intent` tells Claudian how the session relates to the current work.
+
+| Intent | What starts |
+|---|---|
+| `delegate` (default) | A child session. In Experimental Chat it is a worker sharing the orchestrator's project, task folder and `Task.md`. In an ordinary chat it is an ordinary delegate. |
+| `new_chat` | An independent conversation. With Experimental Chat enabled it starts a new orchestrator with no registered task folder. Otherwise it starts an ordinary chat. |
+| `quick_chat` | An independent ordinary chat, even when Experimental Chat is enabled. |
+
+All three start in the background. The first message identifies the sender so the recipient can reply. Independent chats have their own rows and no parent. For example, ask for a review of the current work with `delegate`, start planning a separate release with `new_chat`, or request a translation in its own `quick_chat`.
+
+Omit `projectId` to inherit the caller's current project. To start independent work in another project, supply its `projectId` with `new_chat` or `quick_chat`. The first turn uses that project's instructions and memory. Claudian rejects unknown or archived projects and attempts to place a worker outside its task's project.
+
 An agent can pass a [`profile`](profiles.md) by name, ignoring case. The new session uses that profile's model, effort, permission mode and prompt, even if the caller asks for approval and the profile skips it. An unknown or unavailable profile, or a name shared by several profiles, is rejected before creation with the usable names listed. `profile` cannot be combined with `provider`, `model` or `reasoning`.
 
-Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed. A session started from a project member joins that project. An agent can pass a `projectId` to start the session in another project instead: its first turn uses that project's instructions and memory, and it appears with the project's sessions. An unknown or archived project is rejected before the session is created.
+Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed.
 
-The new session records the session that started it, and the session list shows the two together. In the sidebar, sessions an agent started, and forks, fold under the session they came from, behind a collapsed row such as **2 Agent Sessions · 1 Fork**:
+Delegates and forks record their parent. In the sidebar they can fold under the session they came from, behind a collapsed row such as **2 Agent Sessions · 1 Fork**.
 
 - A fold sits where its most recently active session would, and opens on its own while it holds the session you are in.
 - A collapsed fold shows its sessions' combined status, such as running or waiting for input.
@@ -96,6 +109,33 @@ A reasoning level chosen by an agent is saved with that session and leaves your 
 - Claudian always returns the newest eligible turn in full, even if it exceeds the page budget. Providers may shorten long tool results. On Codex, a single turn over about 48,000 bytes loses its middle.
 - A loaded session, in a tab or in the background, is read live; any other session is read from its stored history.
 - Archived sessions can be read by id.
+
+## Experimental Chat
+
+In **Experimental Chat**, you work with a main agent called the orchestrator. The orchestrator can delegate work to other sessions called workers. Workers can delegate further. All of these sessions share the chat's task folder and, when applicable, its [project context](projects.md#experimental-chat-in-a-project).
+
+The **Experimental Chat** setting applies to new drafts. Existing sessions and projects stay unchanged. Turning the setting off leaves existing experimental chats, delegation and forks working.
+
+- Use [`delegate`](#starting-a-new-session) to add a worker. Use `new_chat` or `quick_chat` to start a separate conversation, including in the same project.
+- A fork of the orchestrator starts a separate experimental chat with no registered folder. A fork of a worker stays with its orchestrator.
+- Deleting a worker leaves its workers and forks connected to the orchestrator. Archiving the orchestrator keeps the group intact.
+- Deleting the orchestrator makes each worker an independent session. Workers lose their inherited project and can join projects individually. Pins, conversation history and vault files stay in place.
+
+If Claudian temporarily cannot read the orchestrator, workers stay attached. Your unsent message stays in the composer. Try again when the orchestrator is available. Queued messages retry automatically.
+
+Only the orchestrator and its workers can use `claudian_context`. Each call takes an `action` and applies to the caller's chat, even if you switch tabs.
+
+| Action | Who can use it | Result |
+|---|---|---|
+| `get` | Orchestrator and workers | The caller's role and session ID, its parent if any, the orchestrator's ID, the chat title and the registered folder path. |
+| `participants` | Orchestrator and workers | Members and their roles, session IDs and parent sessions. Agents can use those IDs to read sessions or send messages. If `incomplete` is true, some sessions could not be read. Retry to refresh the list. |
+| `artifacts` | Orchestrator and workers | Files in the task folder and its subfolders, files referenced directly by its `Task.md`, and external Markdown notes linking to files inside the folder. Each file appears once. |
+| `set_folder` | Orchestrator | Registers an existing folder using its vault-relative `path`, such as `Japan trip`. Files stay in place. |
+| `rename` | Orchestrator | Changes the chat's display `title`. A title you set yourself takes precedence. The folder keeps its name. |
+
+Brief exchanges need no folder. For ongoing work the orchestrator chooses or creates a folder and registers it. Claudian saves the path in the orchestrator's session metadata and follows folder renames in Obsidian. Writing a `Task.md` note alone doesn't register a folder. If a project already uses that note for memory, choose another folder or change the project's memory path.
+
+Experimental Chat starts without a primary file, even when you have a note open. A file mentioned with `@` supplies context for that request. To keep an external file in Artifacts, you or an agent can link to it directly from the registered folder's `Task.md`. Claudian follows only those direct links.
 
 ## How messages are delivered
 
@@ -128,6 +168,7 @@ The agent sees the message wrapped in `<session_message from="…" session_id="�
 | Create session | A link to the new session, the requested profile or model options and the task. |
 | Message session | The recipient, any send time, requested model and reasoning, the delivery mode and the full message. A stop without a message is titled **Stop session**. |
 | Read session | The session and the returned turn range. The transcript itself stays with the agent. |
+| Chat context | The title and task folder, artifact paths and backlinks, or a participant list with links to other sessions. |
 
 ## Pointing an agent at a session or profile
 

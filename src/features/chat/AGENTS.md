@@ -19,7 +19,7 @@
 
 ## Submission and delivery
 
-- First canonical input freezes Linked content for both creation and provider context, and the blank draft's project seed for creation. Create failure restores the draft; post-create failure leaves a locked conversation whose retry is still the first turn. Later/steered/compact turns must not resend it through a mutable sent flag.
+- First canonical input freezes the draft's role, project and profile for creation. Only ordinary chats freeze Linked content for creation and provider context. Experimental Chat uses explicit file mentions. Create failure restores the draft. A post-create failure leaves a locked conversation whose retry is still the first turn. Later/steered/compact turns must not resend Linked content through a mutable sent flag.
 - Blank-tab provider transitions serialize and roll back to the last stable draft. Model-picker intents affect only the selected tab/conversation and the future-tab seed; existing tabs must not subscribe to that seed.
 - Conversation authority is revalidated after session preparation immediately before provider handoff. Superseded preparation cannot install or publish resources.
 - A steer or async answer returns to the composer or queue only when definitely unsent; accepted or uncertain delivery is reconciled from provider echo/history and never resent.

@@ -188,6 +188,33 @@ it('keeps unsent text with a draft session that creates its conversation while u
       expect(shownDraft(manager)).toBe('follow-up');
     });
 
+it('keeps Experimental Chat drafts distinct from ordinary New in both layouts', async () => {
+  const { manager, plugin } = await createManager();
+  const role = () => manager.getActiveTab()!.controllers.conversationController.context.chatRole;
+  const seed = { chatRole: 'orchestrator' } as const;
+  await manager.createTab(null);
+  await manager.createNewConversation({ kind: 'replace', seed });
+  expect(role()).toBeUndefined();
+  await plugin.mutateSettings(settings => { settings.enableExperimentalChat = true; });
+  await manager.createNewConversation({ kind: 'replace', seed });
+  expect(role()).toBe('orchestrator');
+  await manager.viewerSlot.enter();
+  await manager.viewerSlot.startDraft();
+  expect(role()).toBeUndefined();
+  await manager.viewerSlot.startDraft(seed);
+  expect(role()).toBe('orchestrator');
+  const projectSeed = { ...seed, projectId: 'project-1' };
+  await manager.viewerSlot.startDraft(projectSeed);
+  const draft = manager.getActiveTab()!.controllers.conversationController;
+  expect(draft.context).toMatchObject(projectSeed);
+  draft.selectProject(null);
+  expect(draft.context.projectId).toBeUndefined();
+  expect(role()).toBe('orchestrator');
+  await manager.viewerSlot.release();
+  await manager.createNewConversation({ kind: 'replace', seed: projectSeed });
+  expect(manager.getActiveTab()!.controllers.conversationController.context).toMatchObject(projectSeed);
+});
+
 it('publishes a wide project draft already seeded, so a first input cannot outrun the seed', async () => {
       const seedsWhenActivated: unknown[] = [];
       const { manager } = await createManager(await conversationPlugin(), {
@@ -558,7 +585,7 @@ it('reattaches a remembered project draft without reseeding its frozen first-tur
   await manager.viewerSlot.show('conversation-1');
   await manager.viewerSlot.startDraft({ projectId: 'project-1' });
   expect(manager.getActiveTab()!.session.runtime).toBe(session);
-  expect(session.model.conversationController.context).toMatchObject({ projectId: 'project-1', changeable: false });
+  expect(session.model.conversationController.context).toMatchObject({ projectId: 'project-1', phase: 'frozen' });
   session.model.conversationController.releaseDraftContext();
 });
 

@@ -129,7 +129,12 @@ describe('Pi session tools through the generated extension', () => {
     sessionFile = path.join(root, '.pi', 'agent', 'sessions', 'source.jsonl');
     await fs.mkdir(path.dirname(sessionFile), { recursive: true });
     await fs.writeFile(sessionFile, JSON.stringify({ type: 'session', version: 3, id: 'pi-source', cwd: root }) + '\n');
-    port = { ...unconfiguredSessionTools, list: vi.fn().mockResolvedValue({ sessions: [] }), send: vi.fn().mockResolvedValue({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' }) };
+    port = {
+      ...unconfiguredSessionTools,
+      list: vi.fn().mockResolvedValue({ sessions: [] }),
+      send: vi.fn().mockResolvedValue({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' }),
+      create: vi.fn().mockResolvedValue({ sessionId: 'draft', title: 'Draft', provider: 'codex', status: 'started' }),
+    };
   });
 
   afterEach(async () => {
@@ -172,7 +177,7 @@ describe('Pi session tools through the generated extension', () => {
     return { run, drained };
   }
 
-  it('registers only in bound execution sessions and round-trips both tools without dialogs', async () => {
+  it('registers only in bound execution sessions and round-trips session tools without dialogs', async () => {
     await createSession(false);
     expect(await kernel.request('fixture_tools')).toEqual({ tools: [] });
     const unbound = await openRun();
@@ -189,9 +194,10 @@ describe('Pi session tools through the generated extension', () => {
       { name: 'claudian_send_message', parameters: { properties: expect.objectContaining({ text: expect.anything(), mode: expect.anything() }) } },
       { name: 'claudian_read_session', parameters: { required: ['sessionId'] } },
       { name: 'claudian_list_profiles', parameters: { properties: {} } },
-      { name: 'claudian_create_session', parameters: { required: ['text'] } },
+      { name: 'claudian_create_session', parameters: { required: ['text'], properties: { intent: { type: 'string' } } } },
       { name: 'claudian_list_tasks', parameters: { properties: {} } },
       { name: 'claudian_manage_task', parameters: { properties: { taskId: { type: 'string' } } } },
+      { name: 'claudian_context', parameters: { required: ['action'] } },
     ] });
     const { drained } = await openRun();
     expect(await kernel.request('fixture_tool', { name: 'claudian_list_destinations', toolCallId: 'list', args: {} }))
@@ -199,6 +205,10 @@ describe('Pi session tools through the generated extension', () => {
     expect(await kernel.request('fixture_tool', { name: 'claudian_send_message', toolCallId: 'send', args: { text: 'Hello', sessionId: 'recipient' } }))
       .toMatchObject({ isError: false, content: [{ text: JSON.stringify({ sessionId: 'recipient', title: 'Review', provider: 'codex', status: 'queued' }) }] });
     expect(port.send).toHaveBeenCalledWith({ text: 'Hello', sessionId: 'recipient' }, expect.any(AbortSignal));
+    const args = { text: 'Draft a reply', intent: 'quick_chat' };
+    expect(await kernel.request('fixture_tool', { name: 'claudian_create_session', toolCallId: 'create', args }))
+      .toMatchObject({ isError: false });
+    expect(port.create).toHaveBeenCalledWith(args, expect.any(AbortSignal));
     await kernel.request('fixture_emit', { event: { type: 'agent_settled' } });
     await drained;
   });

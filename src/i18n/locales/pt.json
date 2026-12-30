@@ -362,6 +362,11 @@
       "planComplete": "Plano concluído",
       "messageAgent": "Enviar mensagem ao Agent",
       "listProfiles": "Listar perfis",
+      "chatContext": "Contexto do chat",
+      "setTaskFolder": "Definir pasta da tarefa",
+      "listParticipants": "Listar participantes",
+      "listArtifacts": "Listar artefatos",
+      "renameChat": "Renomear chat",
       "createSession": "Criar sessão",
       "listTasks": "Listar tarefas",
       "scheduleTask": "Agendar tarefa",
@@ -675,6 +680,7 @@
       "unavailable": "A execução do Agent não está disponível. Recarregue o plugin.",
       "sessionUnavailable": "A sessão nativa desta conversa não está disponível na configuração atual da CLI. Inicie um novo chat para continuar.",
       "unsentFallback": "A mensagem não foi enviada. Tente novamente.",
+      "orchestratorUnavailable": "O Claudian não conseguiu carregar o coordenador deste chat. Tente novamente quando a sessão dele estiver disponível.",
       "providerRetry": "Tentando novamente após um erro do provedor (tentativa {attempt}): {message}"
     },
     "images": {
@@ -794,7 +800,13 @@
       "profile": "Perfil",
       "noProfiles": "Nenhum perfil",
       "archived": "Arquivada",
+      "orchestrator": "Coordenador",
+      "worker": "Agente delegado",
+      "taskFolder": "Pasta da tarefa",
+      "artifactFiles": "Arquivos",
+      "backlinks": "Links de entrada",
       "thisSession": "Esta sessão",
+      "participantsIncomplete": "Alguns participantes podem estar faltando.",
       "truncated": "Há mais sessões não exibidas",
       "recipient": "Destinatário",
       "model": "Modelo",
@@ -932,6 +944,8 @@
         "pin": "Falha ao alterar a fixação do projeto",
         "reorder": "Falha ao reordenar os projetos",
         "move": "Falha ao mover as sessões para o projeto",
+        "taskNoteConflict": "{path} não pode ser usado ao mesmo tempo como memória do projeto e nota da tarefa. Escolha outro caminho para a memória ou outra pasta para a tarefa.",
+        "taskFolderUnregistered": "O registro da pasta da tarefa foi removido. O projeto usa {path} como memória. Ao excluir o projeto, o arquivo será enviado à lixeira. Registre outra pasta ou altere primeiro o caminho da memória.",
         "remove": "Falha ao remover as sessões do projeto",
         "start": "Falha ao iniciar uma sessão neste projeto"
       },
@@ -1192,6 +1206,10 @@
     "restoreTabsOnStartup": {
       "name": "Restaurar abas ao iniciar",
       "desc": "Ao iniciar o Obsidian ou reabrir o Claudian, restaurar todas as abas no modo de painel único ou apenas a última aba ativa no modo de painel duplo."
+    },
+    "enableExperimentalChat": {
+      "name": "Chat experimental",
+      "desc": "Permite que os agentes deleguem tarefas e compartilhem arquivos em uma pasta de trabalho. Os chats e projetos existentes permanecem inalterados."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que outros plugins usem a API de plugins",

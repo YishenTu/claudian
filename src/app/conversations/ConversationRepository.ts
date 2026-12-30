@@ -1,4 +1,4 @@
-import { asError } from '@/utils/error';
+import { asError, settleFailures } from '@/utils/error';
 import { equalPlainData, trimmedString } from '@/utils/plainData';
 
 import type { ProviderSessionSnapshot } from '../../core/execution';
@@ -6,6 +6,7 @@ import {
   assertLinkedContentPath,
   normalizeLinkedContentPath,
 } from '../../core/path/LinkedContentPath';
+import { isTaskNotePath } from '../../core/path/ProjectMemoryPath';
 import { conversationSelections, getChatSettingsSnapshot } from '../../core/providers/ChatSettings';
 import { normalizeProviderModelSelection } from '../../core/providers/conversationModel';
 import { createProviderHistoryPathContext } from '../../core/providers/historyPathContext';
@@ -19,8 +20,12 @@ import {
   type ProviderId,
 } from '../../core/providers/types';
 import {
+  type ChatContextUpdate,
   type ChatMessage,
+  type ChatParticipant,
+  type ChatRole,
   type Conversation,
+  type ConversationContext,
   type ConversationCreateInput,
   type ConversationMatchFields,
   type ConversationMeta,
@@ -28,10 +33,12 @@ import {
   type ConversationMutablePatch,
   type ConversationPlacement,
   type ConversationSummary,
-  type ProjectReader,
+  hasChosenTitle,
   type SessionMetadata,
+  TaskNoteConflictError,
 } from '../../core/types';
 import { rewriteVaultPathAfterRename } from '../../utils/path';
+import type { ProjectService } from '../projects/ProjectService';
 import type { ConversationPersistence } from '../storage/ConversationPersistenceStore';
 import type {
   SessionMetadataAuthority,
@@ -49,6 +56,7 @@ import {
 import type {
   ConversationProviderCatalog,
   ConversationProviderSettings,
+  ConversationRecord,
   ConversationRecordFence,
 } from './ConversationRecordFence';
 
@@ -57,15 +65,16 @@ export interface ConversationRepositoryDeps {
   getSettings: () => Record<string, unknown>;
   getVaultPath: () => string | null;
   onConversationDeleted: (conversationId: string) => Promise<void>;
+  onTaskFolderConflict?: (memoryPath: string) => void;
   persistence: ConversationPersistence;
   providers: ConversationProviderCatalog;
   providerSettings: ConversationProviderSettings;
   /** Membership writes accept only existing, unarchived projects. Without it no project is live. */
-  projects?: Pick<ProjectReader, 'get'>;
+  projects?: Pick<ProjectService, 'get' | 'list' | 'writeTaskFolder'>;
 }
 
 interface ConversationDeletionState {
-  readonly conversation: Conversation;
+  readonly conversation: ConversationRecord;
   readonly generation: number;
   readonly executionBinding: ExecutionBindingState | null;
 }
@@ -78,7 +87,7 @@ type ConversationDeletion =
   | { readonly phase: 'removing'; state: ConversationDeletionState | null }
   | { readonly phase: 'removed' };
 
-interface LinkedContentPathRename {
+interface VaultPathRename {
   oldPath: string;
   newPath: string;
   includeDescendants: boolean;
@@ -91,37 +100,45 @@ const IMMUTABLE_CONVERSATION_PATCH_FIELDS = [
   'linkedContentPath',
   'projectId',
   'profileId',
+  'chatRole',
+  'chatMembership',
+  'orchestratorId',
+  'taskFolderPath',
   'origin',
   'isPinned',
   'isArchived',
 ] as const;
 
-/** Only the repository's placement and archive operations may change these fields. */
+/** Only the repository's placement, archive and chat operations can change these fields. */
 type ConversationMetadataPatch = ConversationMutablePatch & {
   projectId?: string;
+  taskFolderPath?: string;
   isPinned?: boolean;
   isArchived?: boolean;
 };
 
-type MutableLinkedContentConversation = Omit<
-  Conversation,
-  'linkedContentPath'
-> & {
-  linkedContentPath?: string;
-};
+type MutableVaultPaths = { [K in 'linkedContentPath' | 'taskFolderPath']?: string };
+type CreationMembership = Pick<ConversationRecord, 'projectId' | 'chatRole' | 'orchestratorId'>;
+
+/** A removing owner still supplies the read context until deletion commits, but cannot accept group writes. */
+type Membership =
+  | { phase: 'ordinary' }
+  | { phase: 'pending' }
+  | { phase: 'member' | 'removing'; role: ChatRole; owner: ConversationRecord };
 
 type PendingBindingCheck = {
   phase: 'checking';
   generation: number;
-  promise: Promise<Conversation | null>;
+  promise: Promise<ConversationRecord | null>;
   /** Whether a check is kept once this one settles: one kept before it, or by an owner that joined it. */
   keep: boolean;
 };
 type BindingCheck = PendingBindingCheck | { phase: 'reconciled'; generation: number };
 
 export class ConversationRepository {
-  private conversations: Conversation[] = [];
-  private readonly recordsById = new Map<string, Conversation>();
+  private conversations: ConversationRecord[] = [];
+  // Only a confirmed absence can dissolve a worker's membership. An unread owner is pending from first publication.
+  private readonly recordsById = new Map<string, ConversationRecord | 'absent'>();
   /**
    * Reconcile checks (model recovery for the current binding) by conversation, each valid only under the record
    * generation it was made in, so a binding change invalidates it. `checking` is in flight and history loads wait for
@@ -141,18 +158,18 @@ export class ConversationRepository {
   private readonly historyLoads = new Map<string, {
     generation: number;
     forSession: boolean;
-    promise: Promise<{ record: Conversation; messages: ChatMessage[] } | null>;
+    promise: Promise<{ record: ConversationRecord; messages: ChatMessage[] } | null>;
   }>();
   private conversationGenerations = new Map<string, number>();
   private readonly deletedConversations = new Map<string, ConversationDeletion>();
   /** Joins the whole operation, including rollback or cleanup. Removed records outlive this promise. */
   private readonly deletions = new Map<string, Promise<void>>();
   private readonly persistenceQueues = new Map<string, Promise<void>>();
-  private readonly linkedContentPathRenames: LinkedContentPathRename[] = [];
-  private readonly pendingLinkedContentPathCorrectionIds = new Set<string>();
+  private readonly vaultPathRenames: VaultPathRename[] = [];
+  private readonly pendingVaultPathCorrectionIds = new Set<string>();
   private readonly metadataTargets = new Map<string, SessionMetadataAuthority>();
   private readonly persistence: ConversationPersistence;
-  private readonly snapshots = new WeakMap<ConversationMetadataSnapshot, { record: Conversation; generation: number }>();
+  private readonly snapshots = new WeakMap<ConversationMetadataSnapshot, { record: ConversationRecord; generation: number }>();
   private readonly modelRecovery: ConversationModelRecovery;
   private readonly executionBindings: ConversationExecutionBindings;
 
@@ -189,13 +206,13 @@ export class ConversationRepository {
     });
   }
 
-  replaceAll(conversations: Conversation[]): void {
+  replaceAll(conversations: ConversationRecord[]): void {
     conversations = structuredClone(conversations);
     for (const conversation of this.conversations) {
       this.#invalidateConversation(conversation.id);
     }
     for (const conversation of conversations) {
-      this.#applyLinkedContentPathRenamesToHydratedConversation(conversation);
+      this.#reconcileVaultPaths(conversation);
     }
     this.conversations = conversations.filter(
       ({ id }) => !this.deletedConversations.has(id),
@@ -205,9 +222,6 @@ export class ConversationRepository {
     this.metadataTargets.clear();
     for (const conversation of this.conversations) {
       this.metadataTargets.set(conversation.id, 'device');
-    }
-    for (const conversation of this.conversations) {
-      this.#normalizeLinkedContentPath(conversation);
     }
     this.bindingChecks.clear();
     this.historySeeds.clear();
@@ -219,7 +233,7 @@ export class ConversationRepository {
     }
   }
 
-  #createShell(meta: SessionMetadata): Conversation {
+  #createShell(meta: SessionMetadata): ConversationRecord {
     return {
       id: meta.id,
       providerId: meta.providerId ?? DEFAULT_CHAT_PROVIDER_ID,
@@ -234,9 +248,12 @@ export class ConversationRepository {
       providerState: meta.providerState,
       modelRecoverySource: meta.modelRecoverySource,
       messages: [],
-      linkedContentPath: meta.linkedContentPath,
+      ...(meta.linkedContentPath ? { linkedContentPath: meta.linkedContentPath } : {}),
       projectId: meta.projectId,
       profileId: meta.profileId,
+      ...(meta.collaborationRole ? { chatRole: meta.collaborationRole } : {}),
+      ...(meta.orchestratorId ? { orchestratorId: meta.orchestratorId } : {}),
+      ...(meta.taskFolderPath ? { taskFolderPath: meta.taskFolderPath } : {}),
       ...(meta.origin ? { origin: meta.origin } : {}),
       isPinned: meta.isPinned,
       isArchived: meta.isArchived,
@@ -263,12 +280,13 @@ export class ConversationRepository {
         this.registerHistoricalModelRecoverySources(shells);
         const provisional = new Set(added.map(({ id }) => id));
         for (const [id, source] of targets) {
-          // Registration can attach a recovery source. Compare against the complete published metadata.
-          const snapshot = this.getMetadataSync(id);
-          if (snapshot) scanned.set(id, { snapshot, source, provisional: provisional.has(id) });
+          const record = this.#getRecord(id);
+          if (!record) continue;
+          // Compare stored fields after model registration. Inherited fields can change during the scan.
+          scanned.set(id, { snapshot: this.#metadataSnapshot(record, 'stored'), source, provisional: provisional.has(id) });
         }
       },
-      finalize: async (checked: readonly SessionMetadataRevalidation[]) => {
+      finalize: async (checked: readonly SessionMetadataRevalidation[], canInferAbsence = true) => {
         const records: SessionMetadataReadResult[] = [];
         let changed = false;
         for (const result of checked) {
@@ -287,9 +305,16 @@ export class ConversationRepository {
           const { messages: _messages, ...metadata } = record;
           if (!equalPlainData(metadata, shell.snapshot)) continue;
           this.discardUnresolvedMetadataShells([shell.snapshot]);
+          if (result.status === 'absent') this.recordAbsentMetadata(id);
           changed = true;
         }
         const added = await this.adoptStoredMetadata(records);
+        if (canInferAbsence) {
+          // Include workers withheld from the incremental batches for model normalization.
+          for (const { orchestratorId } of this.conversations) {
+            if (orchestratorId && this.recordAbsentMetadata(orchestratorId)) changed = true;
+          }
+        }
         let count = added;
         for (const { snapshot, provisional } of scanned.values()) {
           if (provisional && this.isCurrentSnapshot(snapshot)) count++;
@@ -310,7 +335,7 @@ export class ConversationRepository {
 
   async adoptMetadataConversations(
     entries: ReadonlyArray<{
-      conversation: Conversation;
+      conversation: ConversationRecord;
       needsMigration: SessionMetadataReadResult['needsMigration'];
       source: SessionMetadataReadResult['source'];
     }>,
@@ -322,10 +347,10 @@ export class ConversationRepository {
       }
     }
     // Reconciliation can persist a model before publication, so it needs the corrected path too.
-    const appliedRenames = this.linkedContentPathRenames.length;
+    const appliedRenames = this.vaultPathRenames.length;
     for (const { conversation } of entries) {
-      if (!this.#getRecord(conversation.id) && this.#applyLinkedContentPathRenamesToHydratedConversation(conversation)) {
-        this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
+      if (!this.#getRecord(conversation.id) && this.#reconcileVaultPaths(conversation)) {
+        this.pendingVaultPathCorrectionIds.add(conversation.id);
       }
     }
     const registeredProviderIds = new Set(this.deps.providers.getRegisteredProviderIds());
@@ -346,14 +371,14 @@ export class ConversationRepository {
     }
     const migrations = entries
       .filter(({ conversation, needsMigration }) =>
-        needsMigration || this.pendingLinkedContentPathCorrectionIds.has(conversation.id))
+        needsMigration || this.pendingVaultPathCorrectionIds.has(conversation.id))
       .map(({ conversation }) => this.#enqueuePersistence(
         conversation.id,
         async () => {
           const current = this.#getRecord(conversation.id);
           if (!current || !this.#canWriteConversation(current)) return;
           await this.#writeMetadata(current);
-          this.pendingLinkedContentPathCorrectionIds.delete(current.id);
+          this.pendingVaultPathCorrectionIds.delete(current.id);
         },
       ));
     await Promise.all(migrations);
@@ -361,32 +386,32 @@ export class ConversationRepository {
   }
 
   mergeMetadataConversations(
-    conversations: Conversation[],
+    conversations: ConversationRecord[],
     metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null = 'device',
   ): Conversation[] {
     // Only conversations without a record can be adopted; clone just those.
     const incoming = conversations
-      .filter(({ id }) => !this.recordsById.has(id))
+      .filter(({ id }) => !this.#getRecord(id))
       .map(conversation => structuredClone(conversation));
     return this.#publishMetadata(incoming, metadataTarget, 0).map(record => this.#snapshot(record));
   }
 
   #publishMetadata(
-    incoming: Conversation[],
+    incoming: ConversationRecord[],
     metadataTarget: SessionMetadataAuthority | ReadonlyMap<string, SessionMetadataAuthority> | null,
     appliedRenames: number,
-  ): Conversation[] {
+  ): ConversationRecord[] {
     const addedIds = new Set<string>();
     const added = incoming.filter(({ id }) => {
-      if (this.recordsById.has(id) || addedIds.has(id) || this.deletedConversations.has(id)) return false;
+      if (this.#getRecord(id) || addedIds.has(id) || this.deletedConversations.has(id)) return false;
       addedIds.add(id);
       return true;
     });
     if (added.length === 0) return [];
 
     for (const conversation of added) {
-      if (this.#applyLinkedContentPathRenamesToHydratedConversation(conversation, appliedRenames)) {
-        this.pendingLinkedContentPathCorrectionIds.add(conversation.id);
+      if (this.#reconcileVaultPaths(conversation, appliedRenames)) {
+        this.pendingVaultPathCorrectionIds.add(conversation.id);
       }
       const target = typeof metadataTarget === 'string'
         ? metadataTarget
@@ -401,7 +426,6 @@ export class ConversationRepository {
         right.lastActivityAt - left.lastActivityAt,
     );
     for (const conversation of added) {
-      this.#normalizeLinkedContentPath(conversation);
       this.#adoptSeed(conversation);
     }
     return added;
@@ -424,9 +448,34 @@ export class ConversationRepository {
       this.historyLoads.delete(shell.id);
       this.executionBindings.delete(shell.id);
       this.metadataTargets.delete(shell.id);
-      this.pendingLinkedContentPathCorrectionIds.delete(shell.id);
+      this.pendingVaultPathCorrectionIds.delete(shell.id);
       this.#invalidateConversation(shell.id);
     }
+  }
+
+  /** Resolve both the project and the requested worker role after earlier moves have committed. */
+  #creationMembership({ origin, chatRole, projectId }: ConversationCreateInput = {}): CreationMembership {
+    const toolStart = origin && origin.kind !== 'fork';
+    const inheritProject = toolStart && projectId === undefined;
+    const parent = origin && (inheritProject || chatRole === 'worker')
+      ? this.#getRecord(origin.conversationId) : null;
+    const owner = parent && this.#requireAvailableOwner(parent);
+    const destination = inheritProject ? owner?.projectId : projectId;
+    const project = this.deps.projects?.get(destination);
+    const liveProject = project && !project.isArchived ? project : null;
+    if (toolStart && projectId !== undefined && !liveProject) {
+      throw new Error(`Project "${projectId}" became unavailable during session creation`);
+    }
+    if (chatRole === 'worker' && owner?.chatRole === 'orchestrator') {
+      if (toolStart && destination !== owner.projectId) {
+        throw new Error('Workers share this chat’s project. Use "new_chat" or "quick_chat" to start in another project.');
+      }
+      return { chatRole: 'worker', orchestratorId: owner.id };
+    }
+    return {
+      ...(chatRole === 'orchestrator' && { chatRole }),
+      ...(liveProject && { projectId: liveProject.id }),
+    };
   }
 
   async create(options?: ConversationCreateInput): Promise<Conversation> {
@@ -446,7 +495,8 @@ export class ConversationRepository {
       settings,
       options?.selectedModel ?? providerSettings.model,
     ) ?? undefined;
-    const conversation: Conversation = {
+    const membership = this.#creationMembership(options);
+    const conversation: ConversationRecord = {
       id,
       providerId,
       title: options?.title ?? this.#generateDefaultTitle(),
@@ -457,21 +507,17 @@ export class ConversationRepository {
       selectedModel,
       ...conversationSelections(getChatSettingsSnapshot(settings, providerId, selectedModel, options)),
       messages: [],
-      linkedContentPath: options?.linkedContentPath === undefined
-        ? undefined
-        : assertLinkedContentPath(options.linkedContentPath),
+      ...(!membership.chatRole && options?.linkedContentPath !== undefined
+        && { linkedContentPath: assertLinkedContentPath(options.linkedContentPath) }),
       ...(options?.profileId ? { profileId: options.profileId } : {}),
-      ...(options?.projectId !== undefined && this.#isLiveProject(options.projectId)
-        ? { projectId: options.projectId }
-        : {}),
-      ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
+      ...membership,
+      ...(options?.origin && options.origin.kind !== 'independent' && { origin: { ...options.origin } }),
     };
 
     options?.onIdAllocated?.(conversation.id);
     this.metadataTargets.set(conversation.id, 'device');
     this.conversations.unshift(conversation);
     this.recordsById.set(conversation.id, conversation);
-    this.#normalizeLinkedContentPath(conversation);
     this.#keepReconciled(conversation.id);
     try {
       await this.save(conversation);
@@ -522,6 +568,7 @@ export class ConversationRepository {
     const pendingHydration = [check?.phase === 'checking' ? check.promise : undefined, this.historyLoads.get(id)?.promise]
       .filter(load => load !== undefined);
     const wasReconciled = this.#isReconciled(id);
+    const appliedRenames = this.vaultPathRenames.length;
     const deletionState: ConversationDeletionState = {
       conversation,
       generation: this.#getConversationGeneration(id),
@@ -557,26 +604,79 @@ export class ConversationRepository {
         this.recordsById.set(id, conversation);
         this.#invalidateConversation(id);
         if (wasReconciled) this.#keepReconciled(id);
-        await this.executionBindings.replayAfterDeletionRollback(
+        // While removed from the list, the record missed live vault renames.
+        const pathsChanged = this.#reconcileVaultPaths(conversation, appliedRenames);
+        const persisted = await this.executionBindings.replayAfterDeletionRollback(
           id,
           deletionState.executionBinding,
           deletionState.conversation,
         );
+        if (pathsChanged && !persisted) await this.save(conversation);
       }
       throw error;
     }
     await this.#finalizeDeletedConversation(id);
   }
 
-  async rename(id: string, title: string): Promise<void> {
-    await this.#mutateMetadata(id, () => ({
-      title: title.trim() || this.#generateDefaultTitle(),
-    }));
+  async rename(id: string, title: string, source: 'user' | 'fallback' = 'user'): Promise<void> {
+    await this.#mutateMetadata(id, conversation => {
+      if (source === 'fallback' && hasChosenTitle(conversation.titleGenerationStatus)) return null;
+      return {
+        title: title.trim() || this.#generateDefaultTitle(),
+        ...(source === 'user' && conversation.chatRole === 'orchestrator' && { titleGenerationStatus: 'manual' }),
+      };
+    });
+  }
+
+  /** Archived chats and deletions that can still roll back retain their task folders. */
+  hasTaskFolder(folder: string): boolean {
+    const path = folder.toLowerCase();
+    const ownsFolder = (record: ConversationRecord) =>
+      record.chatRole === 'orchestrator' && record.taskFolderPath?.toLowerCase() === path;
+    if (this.conversations.some(ownsFolder)) return true;
+    for (const deletion of this.deletedConversations.values()) {
+      if (deletion.phase === 'removing' && deletion.state && ownsFolder(deletion.state.conversation)) return true;
+    }
+    return false;
+  }
+
+  #conflictingMemoryPath(folder: string): string | undefined {
+    return this.deps.projects?.list().find(project => isTaskNotePath(project.memoryPath, folder))?.memoryPath;
+  }
+
+  // Enter before any conversation persistence queue. Project writes may await metadata adoption.
+  #writeTaskFolder(change: () => Promise<void>): Promise<void> {
+    return this.deps.projects?.writeTaskFolder(change) ?? change();
+  }
+
+  /** Commit to the calling orchestrator, never to a worker's parent or the active tab. */
+  updateChatContext(id: string, change: ChatContextUpdate): Promise<void> {
+    const commit = () => this.#mutateMetadata(id, conversation => {
+      if (conversation.chatRole !== 'orchestrator' || conversation.isArchived) {
+        throw new Error('Only the active orchestrator can change the task folder or title.');
+      }
+      if ('taskFolderPath' in change) {
+        const taskFolderPath = assertLinkedContentPath(change.taskFolderPath);
+        const conflict = this.#conflictingMemoryPath(taskFolderPath);
+        if (conflict) throw new TaskNoteConflictError(conflict);
+        return conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
+      }
+      const title = change.title.trim();
+      if (!title) throw new Error('Provide a non-empty chat title.');
+      if (conversation.title === title) return null;
+      if (conversation.titleGenerationStatus === 'manual') {
+        throw new Error('The user chose this chat title. Keep it unchanged.');
+      }
+      return { title, titleGenerationStatus: 'agent' };
+    });
+    return 'taskFolderPath' in change ? this.#writeTaskFolder(commit) : commit();
   }
 
   /** Commits the generated title and status without overwriting a manual rename. */
   async completeTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void> {
     await this.#mutateMetadata(id, conversation => {
+      // Either the user or the orchestrator can name the chat while its first title is pending.
+      if (conversation.chatRole === 'orchestrator' && conversation.titleGenerationStatus !== 'pending') return null;
       if (conversation.title !== expectedTitle) return { titleGenerationStatus: undefined };
       return title === null
         ? { titleGenerationStatus: 'failed' }
@@ -587,8 +687,8 @@ export class ConversationRepository {
     });
   }
 
-  /** Resolves true when the update changed the conversation's `list()` projection. */
   /**
+   * Resolves true when this update changed the list.
    * `messages` are a session's transcript: they only derive provider state and are neither copied nor kept.
    * `retainHistory` keeps them instead as the seed history of a conversation no session has saved, such as a new
    * fork, until its session's first save.
@@ -637,6 +737,10 @@ export class ConversationRepository {
           this.deps.getSettings(), current.providerId, safeUpdates.selectedModel,
         ).reasoning ?? undefined;
       }
+      if (hasChosenTitle(current.titleGenerationStatus)) {
+        delete safeUpdates.title;
+        delete safeUpdates.titleGenerationStatus;
+      }
       return safeUpdates;
     }, transcript);
     return listed !== null && !equalPlainData(listed, this.#toMeta(conversation));
@@ -649,6 +753,7 @@ export class ConversationRepository {
       if (conversation.isArchived === isArchived && (!isArchived || conversation.isPinned === false)) {
         return null;
       }
+      if (!isArchived) this.#requireAvailableOwner(conversation);
       archiveChanged = !!conversation.isArchived !== isArchived;
       return { isArchived, ...(isArchived ? { isPinned: false } : {}) };
     });
@@ -662,22 +767,43 @@ export class ConversationRepository {
   ): Promise<boolean> {
     let didArchive = false;
     await this.#mutateMetadata(id, (conversation) => {
-      if (conversation.isArchived || !shouldArchive(conversation)) return null;
+      if (conversation.isArchived || !shouldArchive(this.#projectView(conversation))) return null;
       didArchive = true;
       return { isArchived: true, isPinned: false };
     });
     return didArchive;
   }
 
-  /**
-   * Joins, moves, or leaves a project and pins or unpins in one write; omitted fields stay. The project is checked
-   * at the serialized write, and pinning an archived conversation is ignored.
-   */
-  async setPlacement(id: string, placement: ConversationPlacement): Promise<void> {
+  /** One project write per owner. Only the selected sessions change pins, after their group move succeeds. */
+  async setPlacement(ids: string | readonly string[], placement: ConversationPlacement): Promise<void> {
+    const selected = new Set(typeof ids === 'string' ? [ids] : ids);
+    const moves = new Map<string, Promise<void>>();
+    const failures = await settleFailures([...selected].map(async id => {
+      const record = this.#getRecord(id);
+      if (!record) return;
+      if (placement.projectId === undefined) return this.#setPlacement(id, placement);
+
+      const ownerId = this.#requireAvailableOwner(record).id;
+      let move = moves.get(ownerId);
+      if (!move) {
+        move = this.#setPlacement(ownerId, selected.has(ownerId) ? placement : { projectId: placement.projectId });
+        moves.set(ownerId, move);
+      }
+      await move;
+      if (id !== ownerId && placement.isPinned !== undefined) await this.#setPlacement(id, { isPinned: placement.isPinned });
+    }));
+    if (failures.length) throw failures[0];
+  }
+
+  #setPlacement(id: string, placement: ConversationPlacement): Promise<void> {
     const { projectId, isPinned } = placement;
-    await this.#mutateMetadata(id, (conversation) => {
-      if (typeof projectId === 'string' && !this.#isLiveProject(projectId)) {
-        throw new Error(`Unknown project: ${projectId}`);
+    return this.#mutateMetadata(id, (conversation) => {
+      if (typeof projectId === 'string') {
+        const project = this.deps.projects?.get(projectId);
+        if (!project || project.isArchived) throw new Error(`Unknown project: ${projectId}`);
+        if (conversation.taskFolderPath && isTaskNotePath(project.memoryPath, conversation.taskFolderPath)) {
+          throw new TaskNoteConflictError(project.memoryPath);
+        }
       }
       const patch: ConversationMetadataPatch = {};
       const nextProjectId = projectId ?? undefined;
@@ -693,11 +819,6 @@ export class ConversationRepository {
     });
   }
 
-  #isLiveProject(projectId: string): boolean {
-    const project = this.deps.projects?.get(projectId);
-    return project != null && !project.isArchived;
-  }
-
   /**
    * Serializes a metadata decision through persistence and committed publication.
    * `createPatch` must return a repository-owned patch; it is committed without another copy.
@@ -705,7 +826,7 @@ export class ConversationRepository {
    */
   #mutateMetadata(
     id: string,
-    createPatch: (conversation: Conversation) => ConversationMetadataPatch | null,
+    createPatch: (conversation: ConversationRecord) => ConversationMetadataPatch | null,
     transcript?: readonly ChatMessage[],
   ): Promise<void> {
     const conversation = this.#getRecord(id);
@@ -803,7 +924,7 @@ export class ConversationRepository {
   }
 
   registerHistoricalModelRecoverySources(
-    conversations: readonly Conversation[],
+    conversations: readonly ConversationRecord[],
   ): void {
     this.modelRecovery.registerSources(conversations);
   }
@@ -813,6 +934,7 @@ export class ConversationRepository {
     return recovered.map(record => this.#snapshot(record));
   }
 
+  /** Reconcile Linked content and any task folder in the same vault rename pass. */
   async rewriteLinkedContentPaths(
     oldPath: string,
     newPath: string,
@@ -828,16 +950,18 @@ export class ConversationRepository {
       return;
     }
 
-    const rename: LinkedContentPathRename = {
+    const rename: VaultPathRename = {
       oldPath: normalizedOldPath,
       newPath: normalizedNewPath,
       includeDescendants: options.includeDescendants ?? false,
     };
-    this.linkedContentPathRenames.push(rename);
-    const changed = this.conversations.filter(conversation => (
-      this.#applyLinkedContentPathRename(conversation, rename)
-    ));
-    await this.persistConversations(changed);
+    await this.#writeTaskFolder(async () => {
+      this.vaultPathRenames.push(rename);
+      const changed = this.conversations.filter(conversation => (
+        this.#reconcileVaultPaths(conversation, this.vaultPathRenames.length - 1)
+      ));
+      await this.persistConversations(changed);
+    });
   }
 
   registerExecutionBinding(
@@ -983,7 +1107,7 @@ export class ConversationRepository {
     }
   }
 
-  async #loadHistory(id: string): Promise<{ record: Conversation; messages: ChatMessage[] } | null> {
+  async #loadHistory(id: string): Promise<{ record: ConversationRecord; messages: ChatMessage[] } | null> {
     const record = await this.#ensureReconciledRecord(id);
     if (!record) return null;
     const generation = this.#getConversationGeneration(id);
@@ -991,7 +1115,7 @@ export class ConversationRepository {
     return messages && this.#isConversationCurrent(record, generation) ? { record, messages } : null;
   }
 
-  async #ensureReconciledRecord(id: string): Promise<Conversation | null> {
+  async #ensureReconciledRecord(id: string): Promise<ConversationRecord | null> {
     const conversation = this.#getRecord(id);
     if (!conversation) {
       return null;
@@ -1036,15 +1160,15 @@ export class ConversationRepository {
     else this.bindingChecks.set(id, { phase: 'reconciled', generation });
   }
 
-  #pendingCheck(id: string): Promise<Conversation | null> | undefined {
+  #pendingCheck(id: string): Promise<ConversationRecord | null> | undefined {
     const check = this.bindingChecks.get(id);
     return check?.phase === 'checking' ? check.promise : undefined;
   }
 
   async #recoverReconciledModel(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     generation: number,
-  ): Promise<Conversation | null> {
+  ): Promise<ConversationRecord | null> {
     await this.modelRecovery.ensureSelectedModel(conversation);
     return this.#isConversationCurrent(conversation, generation)
       ? conversation
@@ -1054,7 +1178,7 @@ export class ConversationRepository {
   async #reconcileConversation(
     id: string,
     generation: number,
-  ): Promise<Conversation | null> {
+  ): Promise<ConversationRecord | null> {
     const conversation = this.#getRecord(id);
     if (!conversation) {
       return null;
@@ -1065,9 +1189,105 @@ export class ConversationRepository {
     return this.#recoverReconciledModel(conversation, generation);
   }
 
+  /** Cold loads only need the direct owner, even if the worker's immediate parent is gone. */
+  missingOrchestrators(ids: readonly string[]): string[] {
+    const missing = new Set<string>();
+    for (const id of ids) {
+      const ownerId = this.#getRecord(id)?.orchestratorId;
+      if (ownerId && !this.hasResolvedMetadata(ownerId)) missing.add(ownerId);
+    }
+    return [...missing];
+  }
+
+  /** A successful read or a confirmed deletion resolves an ID. An unreadable file stays pending. */
+  hasResolvedMetadata(id: string): boolean {
+    return this.recordsById.has(id) || this.deletedConversations.has(id);
+  }
+
+  recordAbsentMetadata(id: string): boolean {
+    if (this.hasResolvedMetadata(id)) return false;
+    this.recordsById.set(id, 'absent');
+    return true;
+  }
+
+  #membership(record: ConversationRecord): Membership {
+    if (record.chatRole === 'orchestrator') return { phase: 'member', role: 'orchestrator', owner: record };
+    const id = record.orchestratorId;
+    if (record.chatRole !== 'worker' || !id) return { phase: 'ordinary' };
+    const deletion = this.deletedConversations.get(id);
+    if (deletion?.phase === 'removing' && deletion.state) {
+      return { phase: 'removing', role: 'worker', owner: deletion.state.conversation };
+    }
+    const owner = this.recordsById.get(id);
+    if (deletion || owner === 'absent') return { phase: 'ordinary' };
+    if (!owner) return { phase: 'pending' };
+    return owner.chatRole === 'orchestrator' ? { phase: 'member', role: 'worker', owner } : { phase: 'ordinary' };
+  }
+
+  /** One effective context for summaries, lists and snapshots. Durable worker identity stays on the raw record. */
+  #context(record: ConversationRecord): ConversationContext {
+    const membership = this.#membership(record);
+    switch (membership.phase) {
+      case 'member':
+      case 'removing': {
+        const { owner } = membership;
+        return {
+          chatMembership: {
+            phase: 'ready', role: membership.role, orchestratorId: owner.id,
+            ...(owner.taskFolderPath && { taskFolderPath: owner.taskFolderPath }),
+          },
+          ...(owner.projectId && { projectId: owner.projectId }),
+        };
+      }
+      case 'pending': return { chatMembership: { phase: 'pending', role: 'worker' } };
+      case 'ordinary': return record.projectId ? { projectId: record.projectId } : {};
+    }
+  }
+
+  #projectView(record: ConversationRecord): Conversation {
+    if (!record.chatRole) return record;
+    // Early experimental drafts could store a primary path. Leave it on disk, out of the chat's effective context.
+    const {
+      chatRole: _role, orchestratorId: _id, taskFolderPath: _folder, projectId: _project, linkedContentPath: _link, ...rest
+    } = record;
+    return { ...rest, ...this.#context(record) };
+  }
+
+  #requireAvailableOwner(record: ConversationRecord): ConversationRecord {
+    const membership = this.#membership(record);
+    switch (membership.phase) {
+      case 'member': return membership.owner;
+      case 'ordinary': return record;
+      case 'pending':
+      case 'removing': throw new Error('The chat’s orchestrator is unavailable.');
+    }
+  }
+
+  listChatParticipants(callerId: string): ChatParticipant[] {
+    const caller = this.#getRecord(callerId);
+    const membership = caller && this.#membership(caller);
+    if (membership?.phase !== 'member') throw new Error('The chat’s orchestrator is unavailable.');
+
+    const participants: ChatParticipant[] = [];
+    for (const record of this.conversations) {
+      if (!record.chatRole) continue;
+      const member = this.#membership(record);
+      if (member.phase !== 'member' || member.owner !== membership.owner) continue;
+      participants.push({
+        sessionId: record.id, title: record.title, provider: record.providerId, role: member.role,
+        ...(member.role === 'worker' && record.origin && { parentSessionId: record.origin.conversationId }),
+        ...(record.id === callerId && { self: true }),
+        ...(record.isArchived && { archived: true }),
+      });
+    }
+    return participants;
+  }
+
   getSummary(id: string): ConversationSummary | null {
     const record = this.#getRecord(id);
-    return record ? {
+    if (!record) return null;
+    const context = this.#context(record);
+    return {
       id: record.id, providerId: record.providerId, title: record.title,
       titleGenerationStatus: record.titleGenerationStatus,
       selectedModel: record.selectedModel,
@@ -1077,9 +1297,10 @@ export class ConversationRepository {
       isPinned: record.isPinned,
       ...(record.isArchived ? { isArchived: true } : {}),
       ...(record.profileId ? { profileId: record.profileId } : {}),
-      ...(record.projectId ? { projectId: record.projectId } : {}),
+      ...context,
+      ...(context.chatMembership?.role === 'worker' && record.origin ? { parentSessionId: record.origin.conversationId } : {}),
       ...(record.usage ? { usage: { model: record.usage.model } } : {}),
-    } : null;
+    };
   }
 
   /**
@@ -1091,23 +1312,23 @@ export class ConversationRepository {
     return record ? this.#metadataSnapshot(record) : null;
   }
 
-  #metadataSnapshot(record: Conversation): ConversationMetadataSnapshot {
-    const { messages: _messages, ...metadata } = record;
+  #metadataSnapshot(record: ConversationRecord, view: 'stored' | 'effective' = 'effective'): ConversationMetadataSnapshot {
+    const { messages: _messages, ...metadata } = view === 'stored' ? record : this.#projectView(record);
     const snapshot = structuredClone(metadata);
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
   }
 
   /** A snapshot carrying history the caller owns instead of a copy of the record's. */
-  #snapshotWith(record: Conversation, messages: ChatMessage[]): Conversation {
-    const { messages: _messages, ...metadata } = record;
+  #snapshotWith(record: ConversationRecord, messages: ChatMessage[]): Conversation {
+    const { messages: _messages, ...metadata } = this.#projectView(record);
     const snapshot: Conversation = { ...structuredClone(metadata), messages };
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
   }
 
-  #snapshot(record: Conversation): Conversation {
-    const snapshot = structuredClone(record);
+  #snapshot(record: ConversationRecord): Conversation {
+    const snapshot = structuredClone(this.#projectView(record));
     this.snapshots.set(snapshot, { record, generation: this.#getConversationGeneration(record.id) });
     return snapshot;
   }
@@ -1116,13 +1337,14 @@ export class ConversationRepository {
     return this.#resolveSnapshot(snapshot) !== null;
   }
 
-  #resolveSnapshot(snapshot: ConversationMetadataSnapshot): Conversation | null {
+  #resolveSnapshot(snapshot: ConversationMetadataSnapshot): ConversationRecord | null {
     const current = this.#getRecord(snapshot.id);
     return current && current === (this.snapshots.get(snapshot)?.record ?? snapshot) ? current : null;
   }
 
-  #getRecord(id: string): Conversation | null {
-    return this.recordsById.get(id) ?? null;
+  #getRecord(id: string): ConversationRecord | null {
+    const record = this.recordsById.get(id);
+    return typeof record === 'object' ? record : null;
   }
 
   list(): ConversationMeta[] {
@@ -1134,7 +1356,8 @@ export class ConversationRepository {
     return this.conversations.filter(matches).map(conversation => this.#toMeta(conversation));
   }
 
-  #toMeta(conversation: Conversation): ConversationMeta {
+  #toMeta(record: ConversationRecord): ConversationMeta {
+    const conversation = this.#projectView(record);
     return {
       id: conversation.id,
       providerId: conversation.providerId,
@@ -1143,8 +1366,9 @@ export class ConversationRepository {
       createdAt: conversation.createdAt,
       lastActivityAt: conversation.lastActivityAt,
       linkedContentPath: conversation.linkedContentPath,
-      projectId: conversation.projectId,
       profileId: conversation.profileId,
+      ...(conversation.projectId && { projectId: conversation.projectId }),
+      ...(conversation.chatMembership && { chatMembership: conversation.chatMembership }),
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,
@@ -1154,7 +1378,7 @@ export class ConversationRepository {
     };
   }
 
-  isSelectedModelPublicationSafe(conversation: Conversation): boolean {
+  isSelectedModelPublicationSafe(conversation: ConversationRecord): boolean {
     return this.modelRecovery.isPublicationSafe(conversation);
   }
 
@@ -1163,67 +1387,37 @@ export class ConversationRepository {
     return changed.map(record => this.#snapshot(record));
   }
 
-  #applyLinkedContentPathRenamesToHydratedConversation(
-    conversation: Conversation,
-    appliedRenames = 0,
-  ): boolean {
-    const originalPath = conversation.linkedContentPath;
-    let currentPath = normalizeLinkedContentPath(originalPath) ?? undefined;
-    for (let index = appliedRenames; currentPath && index < this.linkedContentPathRenames.length; index++) {
-      currentPath = this.#rewriteLinkedContentPath(currentPath, this.linkedContentPathRenames[index]) ?? currentPath;
+  /** Replays only the renames that happened since this conversation was read. */
+  #reconcileVaultPaths(conversation: MutableVaultPaths, appliedRenames = 0): boolean {
+    let changed = false;
+    for (const key of ['linkedContentPath', 'taskFolderPath'] as const) {
+      const original = conversation[key];
+      if (original === undefined) continue;
+      let path = normalizeLinkedContentPath(original);
+      for (let index = appliedRenames; path && index < this.vaultPathRenames.length; index++) {
+        const { oldPath, newPath, includeDescendants } = this.vaultPathRenames[index];
+        path = rewriteVaultPathAfterRename(path, oldPath, newPath, includeDescendants) ?? path;
+      }
+      // A registration arriving through sync can already conflict, even without a local rename.
+      if (key === 'taskFolderPath' && path) {
+        const conflict = this.#conflictingMemoryPath(path);
+        if (conflict) {
+          // Release only the registration, leaving all files in place.
+          path = null;
+          this.deps.onTaskFolderConflict?.(conflict);
+        }
+      }
+      if (path === original) continue;
+      if (path) conversation[key] = path;
+      else delete conversation[key];
+      changed = true;
     }
-    if (currentPath === originalPath) return false;
-
-    this.#assignLinkedContentPath(conversation, currentPath);
-    return true;
-  }
-
-  #applyLinkedContentPathRename(
-    conversation: Conversation,
-    rename: LinkedContentPathRename,
-  ): boolean {
-    const currentPath = normalizeLinkedContentPath(conversation.linkedContentPath) ?? undefined;
-    if (!currentPath) return false;
-    const rewrittenPath = this.#rewriteLinkedContentPath(currentPath, rename);
-    if (!rewrittenPath || rewrittenPath === currentPath) return false;
-
-    this.#assignLinkedContentPath(conversation, rewrittenPath);
-    return true;
-  }
-
-  #rewriteLinkedContentPath(
-    contentPath: string,
-    rename: LinkedContentPathRename,
-  ): string | null {
-    return rewriteVaultPathAfterRename(
-      contentPath,
-      rename.oldPath,
-      rename.newPath,
-      rename.includeDescendants,
-    );
-  }
-
-  #normalizeLinkedContentPath(conversation: Conversation): void {
-    const path = normalizeLinkedContentPath(conversation.linkedContentPath)
-      ?? undefined;
-    this.#assignLinkedContentPath(conversation, path);
-  }
-
-  #assignLinkedContentPath(
-    conversation: Conversation,
-    path: string | undefined,
-  ): void {
-    const mutableConversation = conversation as MutableLinkedContentConversation;
-    if (path === undefined) {
-      delete mutableConversation.linkedContentPath;
-      return;
-    }
-    mutableConversation.linkedContentPath = path;
+    return changed;
   }
 
   /** The record's history; null when superseded. */
   async #hydrateProviderHistory(
-    conversation: Conversation,
+    conversation: ConversationRecord,
   ): Promise<ChatMessage[] | null> {
     const vaultPath = this.deps.getVaultPath();
     let messages: ChatMessage[] = [];
@@ -1240,7 +1434,7 @@ export class ConversationRepository {
   }
 
   /** History a record arrives with is a seed: no session has saved it, and the record keeps none. */
-  #adoptSeed(conversation: Conversation): void {
+  #adoptSeed(conversation: ConversationRecord): void {
     if (conversation.messages.length === 0) return;
     this.historySeeds.set(conversation.id, conversation.messages);
     this.#keepReconciled(conversation.id);
@@ -1249,13 +1443,13 @@ export class ConversationRepository {
   }
 
   /** Keeps transcript-derived provider state current, since the record keeps no session's transcript. */
-  #adoptTranscriptState(conversation: Conversation, messages: readonly ChatMessage[]): void {
+  #adoptTranscriptState(conversation: ConversationRecord, messages: readonly ChatMessage[]): void {
     conversation.providerState = structuredClone(this.#deriveTranscriptState(conversation, messages));
   }
 
   /** Provider state with what the provider derives from `messages`; the result may share their objects. */
   #deriveTranscriptState(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     messages: readonly ChatMessage[],
   ): Conversation['providerState'] {
     const historyService = this.deps.providers.getConversationHistoryService(conversation.providerId);
@@ -1273,7 +1467,7 @@ export class ConversationRepository {
 
   /** Publish explicit native-history updates only while their captured binding remains current. */
   async #readProviderHistory<T>(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     read: (input: ProviderHistoryInput) => Promise<ProviderHistoryResult<T>>,
     shouldPersist: (value: T) => boolean = () => false,
   ): Promise<{ current: false } | { current: true; value: T }> {
@@ -1315,16 +1509,17 @@ export class ConversationRepository {
     return { current: true, value };
   }
 
-  private save(conversation: Conversation): Promise<void> {
+  private save(conversation: ConversationRecord): Promise<void> {
     return this.#enqueuePersistence(conversation.id, async () => {
-      // Flush the current projection; a binding change does not cancel its metadata.
-      if (!this.#canWriteConversation(conversation)) return;
+      // A queued save precedes removal on this queue. Flush it even if deletion has begun,
+      // so a failed removal leaves the retained record and its file in sync.
+      if (!this.#isConversationRetained(conversation)) return;
       await this.#writeMetadata(conversation);
     });
   }
 
   /** A committed write also belongs in the projection retained for deletion rollback. */
-  #isConversationRetained(conversation: Conversation): boolean {
+  #isConversationRetained(conversation: ConversationRecord): boolean {
     return this.#getRecord(conversation.id) === conversation
       || this.#deletionState(conversation.id)?.conversation === conversation;
   }
@@ -1336,7 +1531,7 @@ export class ConversationRepository {
   }
 
   #canWriteConversation(
-    conversation: Conversation,
+    conversation: ConversationRecord,
   ): boolean {
     return (
       this.#getRecord(conversation.id) === conversation
@@ -1344,7 +1539,7 @@ export class ConversationRepository {
     );
   }
 
-  #writeMetadata(conversation: Conversation): Promise<void> {
+  #writeMetadata(conversation: ConversationRecord): Promise<void> {
     // Metadata excludes message history: snapshot the projection, not the whole conversation.
     // The shallow copy keeps projection-time repairs off the caller's record.
     const metadata = structuredClone(this.toSessionMetadata({ ...conversation }));
@@ -1366,7 +1561,7 @@ export class ConversationRepository {
     return this.metadataTargets.get(conversationId) === 'unscoped';
   }
 
-  private toSessionMetadata(conversation: Conversation): SessionMetadata {
+  private toSessionMetadata(conversation: ConversationRecord): SessionMetadata {
     const linkedContentPath = normalizeLinkedContentPath(conversation.linkedContentPath) ?? undefined;
     const historyService = this.deps.providers.getConversationHistoryService(
       conversation.providerId,
@@ -1408,6 +1603,9 @@ export class ConversationRepository {
       linkedContentPath,
       projectId: conversation.projectId,
       profileId: conversation.profileId,
+      ...(conversation.chatRole ? { collaborationRole: conversation.chatRole } : {}),
+      ...(conversation.orchestratorId ? { orchestratorId: conversation.orchestratorId } : {}),
+      ...(conversation.taskFolderPath ? { taskFolderPath: conversation.taskFolderPath } : {}),
       ...(conversation.origin ? { origin: { ...conversation.origin } } : {}),
       isPinned: conversation.isPinned,
       isArchived: conversation.isArchived,
@@ -1482,7 +1680,7 @@ export class ConversationRepository {
   }
 
   #isConversationCurrent(
-    conversation: Conversation,
+    conversation: ConversationRecord,
     generation: number,
   ): boolean {
     return (

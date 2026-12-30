@@ -25,7 +25,7 @@ function fixture() {
     metadataReader: {
       revalidate: vi.fn().mockResolvedValue([]),
       load: vi.fn().mockResolvedValue(null),
-      scan: vi.fn().mockResolvedValue({ records: [], complete: true, invalidMetadataCount: 0 }),
+      scan: vi.fn().mockResolvedValue({ records: [], complete: true, invalidMetadataIds: [] }),
     },
     saveMetadata: vi.fn().mockResolvedValue(undefined),
     deleteCurrentMetadata: vi.fn().mockResolvedValue(undefined),
@@ -91,7 +91,7 @@ test('two runtime owners cannot both hand off the same conversation to native ex
 test('an immediate metadata scan consumes the scheduled scan even when incomplete', async () => {
   const { repository, persistence } = fixture();
   const sessions = persistence.metadataReader;
-  sessions.scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataCount: 0 });
+  sessions.scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataIds: [] });
   const loader = new SessionMetadataLoader({
     sessions, conversations: repository,
     isUnloading: () => false, whenLayoutReady: callback => callback(),
@@ -124,7 +124,7 @@ test('a metadata scan paused during source resolution cannot publish writes afte
     resolveSource = resolve;
     sourceStarted();
   }));
-  persistence.metadataReader.scan.mockResolvedValue({ records: [record], complete: true, invalidMetadataCount: 0 });
+  persistence.metadataReader.scan.mockResolvedValue({ records: [record], complete: true, invalidMetadataIds: [] });
   let unloading = false;
   const loader = new SessionMetadataLoader({
     sessions: persistence.metadataReader, conversations: repository,

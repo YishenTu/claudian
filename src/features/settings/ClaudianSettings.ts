@@ -635,6 +635,13 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     new AccessibleSetting(container).setName(t('settings.advanced')).setHeading();
 
+    const experimentalChatSetting = new AccessibleSetting(container)
+      .setName(t('settings.enableExperimentalChat.name'))
+      .setDesc(t('settings.enableExperimentalChat.desc'));
+    addOffOn(this.controls, experimentalChatSetting, () => this.host.settings.enableExperimentalChat, async value => {
+      await this.host.mutateSettings(settings => { settings.enableExperimentalChat = value; });
+    });
+
     const pluginAPISetting = new AccessibleSetting(container)
       .setName(t('settings.allowPluginAPIActions.name'))
       .setDesc(t('settings.allowPluginAPIActions.desc'));

@@ -3,7 +3,7 @@ import type { App } from 'obsidian';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftLifecycle } from '@/features/chat/tabs/DraftLifecycle';
-import { type DraftRequest, linkedContentExists, sessionProjectId } from '@/features/chat/tabs/draftSeed';
+import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
 import type { NavigationRequestCheck, TabConversationNavigation } from '@/features/chat/tabs/TabConversationNavigation';
 import type { TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import { commitProvisionalTab } from '@/features/chat/tabs/TabLifecycle';
@@ -56,8 +56,8 @@ export class ViewerSlot {
   }
 
   /**
-   * Replaces the preview with a blank draft, optionally linked to `linkedContentPath` and seeded with
-   * `projectId`. The project is validated when the draft creates its Conversation; an unknown one joins nothing.
+   * Replaces the preview with a blank draft. Linked content, project and chat mode are independent.
+   * The project is validated when the draft creates its Conversation.
    */
   async startDraft(seed: DraftSeed = {}): Promise<AssembledTabRuntime | null> {
     this.#assertLinkedContentExists(seed.linkedContentPath);
@@ -160,9 +160,11 @@ export class ViewerSlot {
   async #startDraft(isCurrent: NavigationRequestCheck, seed: DraftSeed): Promise<AssembledTabRuntime | null> {
     const { linkedContentPath, projectId } = seed;
     this.#assertLinkedContentExists(linkedContentPath);
-    const matchesSeed = (runtime: ChatSessionRuntime): boolean => (
-      linkedContentPath === undefined && sessionProjectId(runtime) === projectId
-    );
+    const matchesSeed = (runtime: ChatSessionRuntime): boolean => {
+      if (linkedContentPath !== undefined) return false;
+      const context = runtime.model.conversationController.context;
+      return context.projectId === projectId && context.chatRole === seed.chatRole;
+    };
     const active = this.#activePreview();
     // The shown blank draft already is the new session.
     if (active && !active.conversationId && matchesSeed(active.session.runtime)) {

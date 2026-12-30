@@ -43,6 +43,11 @@ export function projectMemoryFolderOf(memoryPath: string): string {
   return separator === -1 ? '' : memoryPath.slice(0, separator);
 }
 
+/** Project paths are claimed case-insensitively. Only a registered folder's own Task.md is reserved. */
+export function isTaskNotePath(memoryPath: string, folder = projectMemoryFolderOf(memoryPath)): boolean {
+  return memoryPath.toLowerCase() === `${folder}/task.md`.toLowerCase();
+}
+
 function slugifyProjectName(name: string): string {
   const slug = name
     .normalize('NFKC')

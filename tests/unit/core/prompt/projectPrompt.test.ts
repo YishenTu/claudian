@@ -40,6 +40,12 @@ describe('project member instructions', () => {
     expect(prompt).toMatch(/claudian_create_session.*join this project unless.*projectId/);
   });
 
+  it('guides independent project starts by intent rather than changing worker roles by project', () => {
+    const prompt = renderProjectMemberInstructions(project, 'experimental-chat');
+    expect(prompt).toMatch(/new_chat.*quick_chat.*projectId/);
+    expect(prompt).not.toContain('Passing a different project ID starts');
+  });
+
   it('substitutes "None." for empty instructions and trims surrounding whitespace', () => {
     const render = (instructions: string) => renderProjectMemberInstructions({ ...project, instructions });
     expect(render('')).toContain('### Project Instructions\n\nNone.\n\n### Project Memory');

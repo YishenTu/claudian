@@ -300,6 +300,7 @@ export class Vault extends Events {
 }
 
 export class MetadataCache extends Events {
+  resolvedLinks: Record<string, Record<string, number>> = {};
   getFileCache(_file: TFile): import('obsidian').CachedMetadata | null { return null; }
   getFirstLinkpathDest(_linkpath: string, _sourcePath: string): TFile | null { return null; }
 }

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import process from 'node:process';
 
 // Run beside the CLI. In WSL, the Linux loopback address is independent of the Windows host.
-const [, , log, reply, created] = process.argv;
+const [, , log, reply, created, sessionTools] = process.argv;
 const server = createServer(async (req, res) => {
   const endpoint = req.url.split('?')[0];
   if (req.method !== 'POST' || !['/v1/messages', '/v1/responses', '/v1/chat/completions'].includes(endpoint)) {
@@ -41,9 +41,14 @@ const server = createServer(async (req, res) => {
   } else {
     const name = 'claudian_sessions_claudian_list_destinations';
     const call = request.tools?.some(tool => tool.function?.name === name) && !request.messages.some(message => message.role === 'tool');
-    const delta = call
-      ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call_wsl', type: 'function', function: { name, arguments: '{}' } }] }
-      : { role: 'assistant', content: reply };
+    const toolCalls = [{ index: 0, id: 'call_wsl', type: 'function', function: { name, arguments: '{}' } }];
+    if (sessionTools === 'list-and-context') {
+      toolCalls.push({
+        index: 1, id: 'call_context', type: 'function',
+        function: { name: 'claudian_sessions_claudian_context', arguments: '{"action":"artifacts"}' },
+      });
+    }
+    const delta = call ? { role: 'assistant', tool_calls: toolCalls } : { role: 'assistant', content: reply };
     const chunk = { id: 'fake', object: 'chat.completion.chunk', model: request.model, created: Number(created),
       choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }] };
     res.write('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n');

@@ -14,9 +14,30 @@ export interface ForkSource {
 /** How a conversation came to exist when another conversation started it. */
 export type ConversationOriginKind = 'fork' | 'session-tool';
 
+/** Explicit at creation. Ordinary conversations can also have an origin. */
+export type ChatRole = 'orchestrator' | 'worker';
+
+export interface ChatParticipant {
+  readonly sessionId: string;
+  readonly title: string;
+  readonly role: ChatRole;
+  readonly provider: ProviderId;
+  readonly parentSessionId?: string;
+  readonly self?: true;
+  readonly archived?: true;
+}
+
+export interface ChatParticipants {
+  readonly participants: readonly ChatParticipant[];
+  readonly complete: boolean;
+}
+
+/** Only the orchestrator can change these fields through the chat context tool. */
+export type ChatContextUpdate = { readonly taskFolderPath: string } | { readonly title: string };
+
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session
- * created by a session tool records its caller. Absent for sessions the user starts.
+ * delegated by a session tool records its caller. Independent chats have no parent.
  */
 export interface ConversationOrigin {
   readonly kind: ConversationOriginKind;
@@ -174,14 +195,16 @@ export interface ConversationCreateInput extends Readonly<ConversationSelections
   readonly providerId?: ProviderId;
   readonly selectedModel?: string;
   readonly linkedContentPath?: string;
-  /** Kept only when it names a live project at creation. */
+  /** A tool start without an explicit destination inherits the caller's live project at creation. */
   readonly projectId?: string;
   readonly profileId?: string;
-  readonly origin?: ConversationOrigin;
+  readonly chatRole?: ChatRole;
+  /** An independent start needs the caller for project inheritance only. It creates no stored parent. */
+  readonly origin?: ConversationOrigin | { readonly kind: 'independent'; readonly conversationId: string };
 }
 
 /** Persisted conversation with messages and session state. */
-export interface Conversation extends ConversationSelections {
+export interface Conversation extends ConversationSelections, ConversationContext {
   id: string;
   providerId: ProviderId;
   title: string;
@@ -197,8 +220,6 @@ export interface Conversation extends ConversationSelections {
   modelRecoverySource?: ConversationModelRecoverySource;
   messages: ChatMessage[];
   readonly linkedContentPath?: string;
-  /** Raw project membership; resolve it through `ProjectReader.get` before use. */
-  readonly projectId?: string;
   readonly profileId?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   readonly origin?: ConversationOrigin;
@@ -208,17 +229,35 @@ export interface Conversation extends ConversationSelections {
   isArchived?: boolean;
   /** Context window usage information. */
   usage?: UsageInfo;
-  /** A manual title supplied at creation skips automatic first-turn naming. */
-  titleGenerationStatus?: 'manual' | 'pending' | 'success' | 'failed';
+  /** Only the user can replace a manual title. The orchestrator may revise its own choice. */
+  titleGenerationStatus?: 'manual' | 'agent' | 'pending' | 'success' | 'failed';
   /** Native entry the next turn resumes at after a checkpoint-resume rewind. */
   resumeAtMessageId?: string;
+}
+
+/** Both explicit choices take precedence over first-turn fallback and generated titles. */
+export function hasChosenTitle(status: Conversation['titleGenerationStatus']): boolean {
+  return status === 'manual' || status === 'agent';
+}
+
+/** Workers keep a durable owner ID. Their project and task folder come from the owner's current record. */
+export type ChatMembership =
+  | { readonly phase: 'pending'; readonly role: 'worker'; readonly orchestratorId?: never; readonly taskFolderPath?: never }
+  | { readonly phase: 'ready'; readonly role: ChatRole; readonly orchestratorId: string; readonly taskFolderPath?: string };
+
+export interface ConversationContext {
+  readonly projectId?: string;
+  readonly chatMembership?: ChatMembership;
 }
 
 /** A detached copy of a conversation without its message history, for readers that need no transcript. */
 export type ConversationMetadataSnapshot = Omit<Conversation, 'messages'>;
 
-/** Detached metadata for controls that do not need transcript or native session state. */
-export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation, 'id' | 'providerId' | 'title' | 'titleGenerationStatus' | 'selectedModel' | 'isPinned' | 'isArchived' | 'profileId' | 'projectId'> & {
+/** Detached metadata without history. Workers inherit their orchestrator's project and task folder. */
+export type ConversationSummary = Readonly<ConversationSelections & Pick<Conversation,
+  'id' | 'providerId' | 'title' | 'titleGenerationStatus' | 'selectedModel' | 'isPinned' | 'isArchived' | 'profileId'
+> & ConversationContext & {
+  parentSessionId?: string;
   usage?: Readonly<Pick<UsageInfo, 'model'>>;
 }>;
 
@@ -227,7 +266,8 @@ export type ConversationMatchFields = Readonly<Pick<Conversation, 'id' | 'origin
 
 export type ConversationMutablePatch = Partial<Omit<
   Conversation,
-  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'projectId' | 'origin' | 'isPinned' | 'isArchived'
+  'id' | 'providerId' | 'createdAt' | 'linkedContentPath' | 'profileId' | 'projectId'
+  | 'chatMembership' | 'origin' | 'isPinned' | 'isArchived'
 >>;
 
 /**
@@ -247,7 +287,7 @@ export interface ConversationModelRecoverySource {
 }
 
 /** Lightweight conversation metadata for the history dropdown. */
-export interface ConversationMeta {
+export interface ConversationMeta extends ConversationContext {
   id: string;
   providerId: ProviderId;
   /** Conversation-owned model selection, projected without hydrating history. */
@@ -258,8 +298,6 @@ export interface ConversationMeta {
   lastActivityAt: number;
   /** Vault-relative path of the file or directory linked to this session. */
   linkedContentPath?: string;
-  /** Raw project membership; resolve it through `ProjectReader.get` before use. */
-  projectId?: string;
   profileId?: string;
   /** Creation-only lineage; the named conversation may since have been deleted. */
   origin?: ConversationOrigin;
@@ -297,6 +335,11 @@ export interface SessionMetadata extends ConversationSelections {
   linkedContentPath?: string;
   projectId?: string;
   profileId?: string;
+  /** Persisted role key retained for existing Experimental Chat sessions. */
+  collaborationRole?: ChatRole;
+  /** Only workers store an owner ID. The immediate parent may have been deleted. */
+  orchestratorId?: string;
+  taskFolderPath?: string;
   origin?: ConversationOrigin;
   isPinned?: boolean;
   isArchived?: boolean;

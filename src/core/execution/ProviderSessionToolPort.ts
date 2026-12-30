@@ -1,5 +1,7 @@
 import type { UndeliveredMessageCount } from '../messaging/messageDelivery';
 import type {
+  SessionToolContextArgs,
+  SessionToolContextResult,
   SessionToolCreateSessionArgs,
   SessionToolDeletedTask,
   SessionToolDestinations,
@@ -26,6 +28,7 @@ type SessionToolResponse<T> = Promise<T & { readonly undeliveredMessages?: reado
  * model-facing messages.
  */
 export interface ProviderSessionToolPort {
+  context(args: SessionToolContextArgs, signal: AbortSignal): SessionToolResponse<SessionToolContextResult>;
   listProfiles(signal: AbortSignal): SessionToolResponse<{ profiles: SessionToolProfile[] }>;
   create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;
   list(args: SessionToolListDestinationsArgs, signal: AbortSignal): SessionToolResponse<SessionToolDestinations>;

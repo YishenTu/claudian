@@ -77,7 +77,7 @@ describe('ConversationTitleGeneration', () => {
     });
 
     expect(host.renameConversation).toHaveBeenCalledTimes(1);
-    expect(host.renameConversation).toHaveBeenCalledWith('conv-1', 'A'.repeat(49) + '...');
+    expect(host.renameConversation).toHaveBeenCalledWith('conv-1', 'A'.repeat(49) + '...', 'fallback');
     expect(service.generateTitle).not.toHaveBeenCalled();
     expect(host.updateConversation).not.toHaveBeenCalled();
     expect(host.completeConversationTitleGeneration).not.toHaveBeenCalled();

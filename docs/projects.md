@@ -18,7 +18,7 @@ A side chat opened from a member gets the same section, taken from its parent wh
 
 The memory file is an ordinary Markdown note in your vault, shared by every member. A new project's file starts from a template with Goal, Requirements, Decisions, State, Open questions and Dead ends sections.
 
-Agents are told to:
+In ordinary project chats, agents are told to:
 
 - read the file first, use it to guide their work, and treat your latest instructions as authoritative;
 - keep the goal, scope, constraints, acceptance criteria and open questions current, separating explicit requirements from assumptions;
@@ -26,6 +26,20 @@ Agents are told to:
 - update it only when something durable changes (a requirement, a decision, a milestone, a dead end, or a handoff), and leave it alone otherwise;
 - re-read it right before editing and make targeted edits, since other sessions edit it too;
 - not mention it in replies unless you ask about it.
+
+### Experimental Chat in a project
+
+You can start an experimental chat in a project or move it into one later. The orchestrator and its workers share the project's instructions and memory. They also share one `Task.md` in their own task folder for ongoing work.
+
+Project memory tracks goals, decisions, constraints, progress and open questions for the whole project. Each experimental chat uses its own `Task.md` for work specific to that chat. If an update matters to both, agents record it once in project memory and link to that entry from `Task.md` when useful.
+
+A registered task folder reserves its `Task.md` path, even before the note exists. A project can keep its memory in the same folder under a different name, such as `Memory.md`. This also applies to archived projects and chats. If a project and a chat try to claim the same path at once, the first successful change keeps it.
+
+If a folder rename or synced session puts `Task.md` at an existing project memory path, Claudian clears the folder registration and shows the path. It leaves all files in place. The project still treats any file at that path as its memory and can move it to the trash when deleted. Choose another task folder or change the project's memory path before registering the folder again.
+
+Moving the orchestrator or any worker to another project moves the whole group. New instructions apply on the next turn. Pinning still applies to individual sessions. Joining, switching or leaving a project leaves the task folder and both notes in place. Claudian does not copy or merge their contents.
+
+Deleting the orchestrator ends the workers' inherited membership. You can move the remaining chats into a project individually or together. See [Experimental Chat](cross-session-messaging.md#experimental-chat) for how forks and deletion affect the group.
 
 ### Editing the memory
 
@@ -43,7 +57,7 @@ Members are told to use the [cross-session tools](cross-session-messaging.md) wi
 
 - `claudian_list_destinations` with the project's `projectId` lists its non-archived sessions.
 - `claudian_read_session` reads a member. To hand off, delegate or coordinate work, an agent starts a session with `claudian_create_session` or messages an existing one with `claudian_send_message`. Messages must be self-contained, since the recipient cannot see the sender's conversation.
-- A session started with `claudian_create_session` joins the caller's project, unless the agent passes another project's `projectId`. `claudian_list_destinations` with `includeProjects: true` lists the projects. A session outside any project can start one in a project the same way.
+- [`claudian_create_session`](cross-session-messaging.md#starting-a-new-session) inherits the caller's project by default. Use `delegate` for the current work. Use `new_chat` or `quick_chat` for independent work in this project or pass a different `projectId`. A worker always shares the orchestrator's project. `claudian_list_destinations` with `includeProjects: true` lists available projects.
 
 Codex sessions that got these tools in an earlier version may be unable to list projects or choose one for a new session. See [Availability](cross-session-messaging.md#availability).
 

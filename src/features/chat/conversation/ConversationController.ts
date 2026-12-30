@@ -2,6 +2,7 @@ import type { ChatRewindMode, ConversationBranchResult } from '@/core/execution'
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ChatMessage,
+  ChatRole,
   Conversation,
   ConversationMutablePatch,
   ConversationSelections,
@@ -13,7 +14,7 @@ import { ConversationBranching } from '@/features/chat/conversation/Conversation
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
+import { resolveSessionForExecution, resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import {
@@ -31,13 +32,21 @@ export interface ConversationCreationOptions extends ConversationSelections {
   /** The frozen draft seed; the repository drops it if it no longer names a live project at creation. */
   projectId?: string;
   profileId?: string;
+  chatRole?: 'orchestrator';
 }
 
-interface DraftContext {
+type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'chatRole'>;
+
+interface DraftContext extends DraftSeedContext {
+  phase: 'editable' | 'frozen';
+}
+
+type ComposerContext = DraftContext | {
+  phase: 'bound';
   projectId?: string;
   profileId?: string;
-  frozen: boolean;
-}
+  chatRole?: ChatRole;
+};
 
 export interface ConversationCallbacks {
   onConversationLoaded?: () => void;
@@ -70,7 +79,7 @@ export interface ConversationControllerDeps {
   onConversationHydrated?: () => void;
   onPersistenceChanged?: () => void;
   onBranchPreviewCancelled?: () => void;
-  /** The draft's project, profile or lock changed. */
+  /** The draft's context or lock changed. */
   onDraftContextChanged?: () => void;
 }
 
@@ -81,10 +90,10 @@ export class ConversationController {
   private pendingSaves = 0;
   private creation: Promise<void> | null = null;
   /**
-   * A draft's project and profile have the same lifetime as its Linked content.
+   * A draft's project, profile and role have the same lifetime as its Linked content.
    * First-turn admission freezes it until creation settles, so the captured seed and the shown seed cannot diverge.
    */
-  #draftContext: DraftContext = { frozen: false };
+  #draftContext: DraftContext = { phase: 'editable' };
   get hasPendingPersistence(): boolean { return this.pendingSaves > 0 || !!this.pendingProgressSave || !!this.creation; }
   awaitCreation(): Promise<void> { return this.creation ?? Promise.resolve(); }
   readonly #setTransition: ReturnType<ChatState['claimTransitionWriter']>;
@@ -110,7 +119,7 @@ export class ConversationController {
       getSystemInstructions: async workingDirectory => {
         const { plugin, state } = this.deps;
         const id = state.currentConversationId;
-        const conversation = id ? plugin.getConversationSummary(id) : null;
+        const conversation = id ? await resolveSessionForExecution(plugin, id) : null;
         if (!conversation) throw new Error('Conversation is missing.');
         const promptSettings = { ...plugin.settings };
         const sessionInstructions = resolveSessionInstructions(plugin, conversation);
@@ -212,24 +221,32 @@ export class ConversationController {
   }
 
   /**
-   * The composer shows the bound conversation's project and profile, or the blank draft's seed. Only a
+   * The composer shows the bound conversation's context or the blank draft's seed. Only a
    * draft's seed can change, and not while first-turn admission holds it for the pending creation. Reads the
    * session's own conversation id, so it is right before any presentation publishes the runtime (draft handoff).
    */
-  get context(): { projectId?: string; profileId?: string; isDraft: boolean; changeable: boolean } {
+  get context(): ComposerContext {
     const { plugin, state } = this.deps;
     const conversationId = state.currentConversationId;
     if (conversationId) {
       const summary = plugin.getConversationSummary(conversationId);
-      return { projectId: summary?.projectId, profileId: summary?.profileId, isDraft: false, changeable: false };
+      return {
+        projectId: summary?.projectId, profileId: summary?.profileId, chatRole: summary?.chatMembership?.role,
+        phase: 'bound',
+      };
     }
-    const { projectId, profileId, frozen } = this.#draftContext;
-    return { projectId, profileId, isDraft: true, changeable: !frozen };
+    return { ...this.#draftContext };
   }
 
   selectProfile(profileId: string | undefined): void {
-    if (!this.context.changeable) return;
+    if (this.context.phase !== 'editable') return;
     this.#setDraftContext({ ...this.#draftContext, profileId });
+  }
+
+  /** Only an explicit new draft opts in. A later settings change leaves admitted work intact. */
+  seedExperimentalChat(): void {
+    if (!this.deps.plugin.settings.enableExperimentalChat || this.context.phase !== 'editable') return;
+    this.#setDraftContext({ ...this.#draftContext, chatRole: 'orchestrator' });
   }
 
   /**
@@ -237,39 +254,40 @@ export class ConversationController {
    * conversation, or frozen its seed, meanwhile; a started session keeps its project here.
    */
   selectProject(projectId: string | null): void {
-    if (this.deps.state.currentConversationId || this.#draftContext.frozen) return;
+    if (this.context.phase !== 'editable') return;
     this.seedDraftProject(projectId);
   }
 
   /** Seeds the project a blank draft joins when its first input creates the Conversation. */
   seedDraftProject(projectId: string | null): void {
     if (this.deps.state.currentConversationId) throw new Error('Only a blank draft can be seeded with a project');
-    if (this.#draftContext.frozen) throw new Error('The project seed cannot change while the Conversation is being created');
+    if (this.#draftContext.phase === 'frozen') throw new Error('The project seed cannot change while the Conversation is being created');
     this.#setDraftContext({ ...this.#draftContext, projectId: projectId ?? undefined });
   }
 
   /** Captures the seed for the first turn's creation; it stays frozen until creation or `releaseDraftContext`. */
-  freezeDraftContext(): Pick<ConversationCreationOptions, 'projectId' | 'profileId'> {
-    this.#setDraftContext({ ...this.#draftContext, frozen: true });
-    const { projectId, profileId } = this.#draftContext;
-    return { ...(projectId && { projectId }), ...(profileId && { profileId }) };
+  freezeDraftContext(): DraftSeedContext {
+    this.#setDraftContext({ ...this.#draftContext, phase: 'frozen' });
+    const { projectId, profileId, chatRole } = this.#draftContext;
+    return { ...(projectId && { projectId }), ...(profileId && { profileId }), ...(chatRole && { chatRole }) };
   }
 
   /** Returns the seed to the draft after its first turn failed before creating the Conversation. */
   releaseDraftContext(): void {
-    this.#setDraftContext({ ...this.#draftContext, frozen: false });
+    this.#setDraftContext({ ...this.#draftContext, phase: 'editable' });
   }
 
   #setDraftContext(next: DraftContext): void {
     const current = this.#draftContext;
-    if (current.projectId === next.projectId && current.profileId === next.profileId && current.frozen === next.frozen) return;
+    if (current.projectId === next.projectId && current.profileId === next.profileId
+      && current.chatRole === next.chatRole && current.phase === next.phase) return;
     this.#draftContext = next;
     this.deps.onDraftContextChanged?.();
   }
 
-  /** Creates the Conversation for its first admitted turn and freezes that turn's Linked content, profile and project. */
+  /** Creates the Conversation with its frozen draft context and any ordinary chat's Linked content. */
   async createConversation(
-    token: LinkedContentSubmissionToken,
+    token: LinkedContentSubmissionToken | null,
     options: ConversationCreationOptions,
   ): Promise<void> {
     const pending = this.createConversationShell(token, options);
@@ -279,18 +297,20 @@ export class ConversationController {
   }
 
   private async createConversationShell(
-    token: LinkedContentSubmissionToken,
+    token: LinkedContentSubmissionToken | null,
     options: ConversationCreationOptions,
   ): Promise<void> {
     const { plugin, state } = this.deps;
     const conversation = await plugin.createConversation({
       ...options,
-      ...(token.path ? { linkedContentPath: token.path } : {}),
+      ...(token?.path ? { linkedContentPath: token.path } : {}),
     });
     state.currentConversationId = conversation.id;
-    this.#setDraftContext({ frozen: false });
+    this.#setDraftContext({ phase: 'editable' });
 
-    this.deps.getLinkedContentController().commitSubmission(token);
+    const linkedContent = this.deps.getLinkedContentController();
+    if (token) linkedContent.commitSubmission(token);
+    else linkedContent.lock(undefined);
   }
 
   /**

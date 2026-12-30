@@ -27,7 +27,7 @@ export interface ChatSessionHost extends Pick<FeatureHost, 'app' | 'providerHost
   refreshModelControls(providerId: ProviderId): void;
 
   createConversation(options?: ConversationCreateInput): Promise<Conversation>;
-  renameConversation(id: string, title: string): Promise<void>;
+  renameConversation(id: string, title: string, source?: 'user' | 'fallback'): Promise<void>;
   /** Completes generation atomically; null records failure. A changed title takes precedence. */
   completeConversationTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void>;
   /**

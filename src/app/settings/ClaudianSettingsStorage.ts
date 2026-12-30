@@ -396,13 +396,13 @@ export class ClaudianSettingsStorage {
       hiddenCommands,
       providerConfigs,
     };
-    const storedSharedSettings = stripRetiredSharedFields({
-      ...normalizedProviderSettings,
-    });
+    // Keep the on-disk setting stable for vaults that already opted in.
+    const { enableCollaborationMode, ...storedSharedSettings } = stripRetiredSharedFields(normalizedProviderSettings);
 
     const normalizedSettings = {
       ...storedSharedSettings,
       colorBlindFriendlyColors: stored.colorBlindFriendlyColors === true,
+      enableExperimentalChat: enableCollaborationMode === true,
       sharedEnvironmentVariables: getSharedEnvironmentVariables(normalizedProviderSettings),
       envSnippets,
       hiddenCommands,
@@ -487,9 +487,11 @@ export class ClaudianSettingsStorage {
 
   async save(settings: StoredClaudianSettings): Promise<void> {
     const providerConfigs = projectPersistableProviderConfigs(settings);
+    const { enableExperimentalChat, ...shared } = settings;
     const content = JSON.stringify(
       stripRetiredSharedFields(pruneDeselectedProviderProjections({
-        ...settings,
+        ...shared,
+        enableCollaborationMode: enableExperimentalChat,
         providerConfigs,
         sessionManagerOrganization: normalizeSessionManagerOrganization(
           settings.sessionManagerOrganization,

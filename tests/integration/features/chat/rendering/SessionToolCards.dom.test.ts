@@ -56,6 +56,50 @@ function expand(container: HTMLElement, name: RegExp): HTMLElement {
   return header.closest<HTMLElement>('.claudian-tool-call')!;
 }
 
+it('displays the registered task folder, artifact files and backlink notes without raw context JSON', () => {
+  const h = setup();
+  try {
+    h.renderer.renderMessages([assistant([
+      { id: 'get', name: 'claudian_context', input: { action: 'get' }, status: 'completed',
+        result: JSON.stringify({ title: 'Travel', folderPath: 'Trip', role: 'orchestrator', orchestratorId: CALLER }) },
+      { id: 'artifacts', name: 'claudian_context', input: { action: 'artifacts' }, status: 'completed',
+        result: JSON.stringify({ folderPath: 'Trip', files: ['Trip/Map.html'], backlinks: ['Today.md'] }) },
+    ])], () => '');
+    const overview = expand(h.messagesEl, /Chat context/);
+    expect(within(overview).getByText('Travel')).toBeTruthy();
+    expect(within(overview).getByText('Trip')).toBeTruthy();
+    expect(overview.textContent).not.toContain(CALLER);
+    const artifacts = expand(h.messagesEl, /List artifacts/);
+    expect(within(artifacts).getByText('Trip/Map.html')).toBeTruthy();
+    expect(within(artifacts).getByText('Backlinks')).toBeTruthy();
+    expect(within(artifacts).getByText('Today.md')).toBeTruthy();
+  } finally { h.renderer.dispose(); }
+});
+
+it.each([false, true])('opens saved participant links and reports incomplete results when incomplete is %s', async incomplete => {
+  const h = setup();
+  try {
+    h.renderer.renderMessages([assistant([
+      { id: 'set', name: 'claudian_context', input: { action: 'set_folder', path: 'Trip' }, status: 'completed',
+        result: JSON.stringify({ folderPath: 'Trip' }) },
+      { id: 'read', name: 'claudian_context', input: { action: 'participants' }, status: 'completed',
+        result: JSON.stringify({ ...(incomplete && { incomplete }), participants: [
+          { sessionId: CALLER, title: 'Plan', role: 'orchestrator', self: true },
+          { sessionId: RECIPIENT, title: 'Check prices', role: 'worker', parentSessionId: CALLER },
+        ] }) },
+    ])], () => '');
+    expect(within(h.messagesEl).getByRole('button', { name: /Set task folder/ }).textContent).toContain('Trip');
+    const card = expand(h.messagesEl, /List participants/);
+    expect(Boolean(within(card).queryByText('Some participants may be missing.'))).toBe(incomplete);
+    expect(within(card).getByText('Orchestrator')).toBeTruthy();
+    expect(within(card).getByText('Worker')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Plan' })).toBeNull();
+    expect((await axe(h.messagesEl)).violations).toEqual([]);
+    fireEvent.click(within(card).getByRole('button', { name: 'Check prices' }));
+    await waitFor(() => expect(h.openConversation).toHaveBeenCalledWith(RECIPIENT));
+  } finally { h.renderer.dispose(); }
+});
+
 it('replays a destination listing with status badges, self marker and session links', async () => {
   const h = setup();
   try {
@@ -108,6 +152,7 @@ it('notes the provider catalog without listing it, and tolerates listings withou
 });
 
 it.each([
+  ['claudian_context', { action: 'rename', title: 'New name' }, /Rename chat/],
   ['claudian_list_destinations', { limit: 10 }, /List destinations/],
   ['claudian_send_message', { sessionId: RECIPIENT, text: MESSAGE }, /Message session/],
 ])('shows the error text of a failed %s call', (name, input, header) => {

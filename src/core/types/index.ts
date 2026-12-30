@@ -1,10 +1,16 @@
 // Chat types
 export {
+  type ChatContextUpdate,
+  type ChatMembership,
   type ChatMessage,
+  type ChatParticipant,
+  type ChatParticipants,
+  type ChatRole,
   type CitationEntry,
   type CitationGroup,
   type ContentBlock,
   type Conversation,
+  type ConversationContext,
   type ConversationCreateInput,
   type ConversationMatchFields,
   type ConversationMeta,
@@ -17,6 +23,7 @@ export {
   type ConversationSelections,
   type ConversationSummary,
   type ForkSource,
+  hasChosenTitle,
   type ImageAttachment,
   type ImageMediaType,
   isCanonicalUserMessage,
@@ -43,6 +50,7 @@ export {
   type ProjectReader,
   type ProjectRecord,
   type ProjectUpdatePatch,
+  TaskNoteConflictError,
 } from './project';
 export { type ProviderId } from './provider';
 

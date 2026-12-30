@@ -1,4 +1,6 @@
 import type {
+  ChatContextUpdate,
+  ChatParticipants,
   Conversation,
   ConversationCreateInput,
   ConversationMatchFields,
@@ -61,8 +63,13 @@ export class ConversationService {
     this.notifyConversationListChanged();
   }
 
-  async renameConversation(id: string, title: string): Promise<void> {
-    await this.deps.repository.rename(id, title);
+  async renameConversation(id: string, title: string, source?: 'user' | 'fallback'): Promise<void> {
+    await this.deps.repository.rename(id, title, source);
+    this.notifyConversationListChanged();
+  }
+
+  async updateChatContext(id: string, change: ChatContextUpdate): Promise<void> {
+    await this.#orderMutation(() => this.deps.repository.updateChatContext(id, change));
     this.notifyConversationListChanged();
   }
 
@@ -82,8 +89,17 @@ export class ConversationService {
 
   /** One write per conversation and one list refresh; see `ConversationRepository.setPlacement`. */
   async setConversationsPlacement(ids: readonly string[], placement: ConversationPlacement): Promise<void> {
-    await this.#orderMutation(() =>
-      this.#mutateConversations(ids, id => this.deps.repository.setPlacement(id, placement)));
+    const { repository, sessionMetadata } = this.deps;
+    await this.#orderMutation(async () => {
+      if (placement.projectId !== undefined && repository.missingOrchestrators(ids).length) {
+        await sessionMetadata.ensureLoaded(ids);
+      }
+      try {
+        await repository.setPlacement(ids, placement);
+      } finally {
+        this.notifyConversationListChanged();
+      }
+    });
   }
 
   async setLinkedContentPinned(contentPath: string, isPinned: boolean): Promise<void> {
@@ -125,14 +141,17 @@ export class ConversationService {
   }
 
   async #restoreProjectsOf(conversationIds: readonly string[]): Promise<void> {
-    const projects = this.deps.projects;
+    const { repository, projects, sessionMetadata } = this.deps;
+    if (repository.missingOrchestrators(conversationIds).length) {
+      await sessionMetadata.ensureLoaded(conversationIds);
+    }
     if (!projects) return;
-    const ids = new Set(conversationIds);
-    const projectIds = new Set(this.deps.repository.list().flatMap(conversation => (
-      ids.has(conversation.id) && projects.get(conversation.projectId)?.isArchived
-        ? [conversation.projectId!]
-        : []
-    )));
+    // Unresolved workers have no effective project. Their individual restore rejects without blocking the rest.
+    const projectIds = new Set<string>();
+    for (const id of conversationIds) {
+      const project = projects.get(repository.getSummary(id)?.projectId);
+      if (project?.isArchived) projectIds.add(project.id);
+    }
     for (const projectId of projectIds) await projects.setArchived(projectId, false);
   }
 
@@ -210,6 +229,11 @@ export class ConversationService {
   async loadConversationList(): Promise<ConversationMeta[]> {
     await this.ensureAllConversationMetadataLoaded().catch(() => undefined);
     return this.getConversationList();
+  }
+
+  async loadChatParticipants(callerId: string): Promise<ChatParticipants> {
+    const complete = await this.deps.sessionMetadata.ensureAllLoaded('chat-ownership').then(() => true, () => false);
+    return { complete, participants: this.deps.repository.listChatParticipants(callerId) };
   }
 
   ensureAllConversationMetadataLoaded(): Promise<void> {

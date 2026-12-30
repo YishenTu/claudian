@@ -4,7 +4,7 @@ import {
   isValidSessionMetadataId,
   SESSIONS_PATH,
 } from '@/core/bootstrap/storagePaths';
-import { decodeLinkedContentPathFields } from '@/core/path/LinkedContentPath';
+import { decodeLinkedContentPathFields, normalizeLinkedContentPath } from '@/core/path/LinkedContentPath';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import type {
   ConversationModelRecoverySource,
@@ -36,7 +36,7 @@ export interface SessionMetadataReadScanResult {
   /** False if a directory or a listed file could not be read. */
   complete: boolean;
   /** Files read successfully that did not contain valid session metadata. */
-  invalidMetadataCount: number;
+  invalidMetadataIds: readonly string[];
 }
 
 export interface SessionMetadataReadOptions {
@@ -46,8 +46,8 @@ export interface SessionMetadataReadOptions {
 }
 
 export interface SessionMetadataReader {
-  /** Missing and invalid records return null. Repeated I/O failure rejects. */
-  load(id: string): Promise<SessionMetadataReadResult | null>;
+  /** Missing records return null. Membership checks must distinguish malformed files from deletion. */
+  load(id: string, options?: { rejectInvalid: boolean }): Promise<SessionMetadataReadResult | null>;
   revalidate(records: readonly SessionMetadataReadResult[]): Promise<SessionMetadataRevalidation[]>;
   scan(options?: SessionMetadataReadOptions): Promise<SessionMetadataReadScanResult>;
 }
@@ -73,23 +73,26 @@ export class SessionStorage implements SessionMetadataReader {
     return `${SESSIONS_PATH}/${id}${METADATA_SUFFIX}`;
   }
 
-  async load(id: string): Promise<SessionMetadataReadResult | null> {
+  async load(id: string, options?: { rejectInvalid: boolean }): Promise<SessionMetadataReadResult | null> {
     if (!isValidSessionMetadataId(id)) {
       return null;
     }
 
     // A synced file can be between versions or authorities. Retry once before deciding.
     const first = await this.loadOnce(id).catch(() => null);
-    return first ?? this.loadOnce(id);
+    return first ?? this.loadOnce(id, options?.rejectInvalid);
   }
 
-  private async loadOnce(id: string): Promise<SessionMetadataReadResult | null> {
+  private async loadOnce(id: string, rejectInvalid = false): Promise<SessionMetadataReadResult | null> {
     const candidates = [
       { path: this.getMetadataPath(id), source: 'device' },
       { path: this.getUnscopedMetadataPath(id), source: 'unscoped' },
     ] as const;
     for (const { path, source } of candidates) {
-      if (await this.adapter.exists(path)) return this.readMetadata(path, id, source);
+      if (!await this.adapter.exists(path)) continue;
+      const record = await this.readMetadata(path, id, source);
+      if (!record && rejectInvalid) throw new Error('Invalid session metadata');
+      return record;
     }
     return null;
   }
@@ -117,7 +120,7 @@ export class SessionStorage implements SessionMetadataReader {
         }
       }
       try {
-        const current = await this.load(id);
+        const current = await this.load(id, { rejectInvalid: true });
         if (!current) return { status: 'absent', id };
         return equalPlainData(record, current)
           ? { status: 'unchanged', record }
@@ -136,7 +139,7 @@ export class SessionStorage implements SessionMetadataReader {
       return {
         records: [],
         complete: false,
-        invalidMetadataCount: 0,
+        invalidMetadataIds: [],
       };
     }
 
@@ -145,11 +148,11 @@ export class SessionStorage implements SessionMetadataReader {
       return {
         records: [],
         complete: false,
-        invalidMetadataCount: 0,
+        invalidMetadataIds: [],
       };
     }
     let complete = true;
-    let invalidMetadataCount = 0;
+    const invalidMetadataIds: string[] = [];
     const filesById = new Map<string, { path: string; source: SessionMetadataSource }>();
     for (const [listing, source] of [
       [deviceListing, 'device'],
@@ -184,7 +187,7 @@ export class SessionStorage implements SessionMetadataReader {
           return null;
         }
         if (!record) {
-          invalidMetadataCount += 1;
+          invalidMetadataIds.push(id);
           return null;
         }
         publish(record);
@@ -202,7 +205,7 @@ export class SessionStorage implements SessionMetadataReader {
         (record): record is SessionMetadataReadResult => record !== null,
       ),
       complete,
-      invalidMetadataCount,
+      invalidMetadataIds,
     };
   }
 
@@ -247,10 +250,17 @@ export class SessionStorage implements SessionMetadataReader {
       linkedContentPath: _rawLinkedContentPath,
       projectId: rawProjectId,
       profileId: rawProfileId,
+      collaborationRole: rawRole,
+      orchestratorId: rawOwnerId,
+      taskFolderPath: rawTaskFolder,
       origin: rawOrigin,
       ...metadataFields
     } = rawMetadata;
     const origin = parseConversationOrigin(rawOrigin);
+    const orchestratorId = rawRole === 'worker' && typeof rawOwnerId === 'string'
+      && rawOwnerId !== expectedId && isValidSessionMetadataId(rawOwnerId) ? rawOwnerId : undefined;
+    const chatRole = rawRole === 'orchestrator' ? rawRole : orchestratorId ? 'worker' : undefined;
+    const taskFolderPath = chatRole === 'orchestrator' ? normalizeLinkedContentPath(rawTaskFolder) ?? undefined : undefined;
     const profileId = typeof rawProfileId === 'string' && isValidSessionMetadataId(rawProfileId) ? rawProfileId : undefined;
     const projectId = typeof rawProjectId === 'string' && isValidSessionMetadataId(rawProjectId)
       ? rawProjectId
@@ -275,6 +285,9 @@ export class SessionStorage implements SessionMetadataReader {
       ...(modelRecoverySource ? { modelRecoverySource } : {}),
       ...(linkedContent.path ? { linkedContentPath: linkedContent.path } : {}),
       ...(profileId !== undefined ? { profileId } : {}),
+      ...(chatRole ? { collaborationRole: chatRole } : {}),
+      ...(orchestratorId ? { orchestratorId } : {}),
+      ...(taskFolderPath ? { taskFolderPath } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       ...(origin ? { origin } : {}),
       lastActivityAt,
@@ -285,6 +298,9 @@ export class SessionStorage implements SessionMetadataReader {
       || (rawSelectedModel !== undefined && selectedModel === undefined)
       || (rawModelRecoverySource !== undefined && modelRecoverySource === undefined)
       || (rawProfileId !== undefined && profileId === undefined)
+      || (rawRole !== undefined && chatRole === undefined)
+      || rawOwnerId !== orchestratorId
+      || rawTaskFolder !== taskFolderPath
       || (rawProjectId !== undefined && projectId === undefined)
       || (rawOrigin !== undefined && origin === undefined);
     const record = { metadata, needsMigration, source };

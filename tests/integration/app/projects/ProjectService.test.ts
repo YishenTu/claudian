@@ -14,6 +14,7 @@ import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { testDate } from '@test/helpers/testClock';
 
+import type { ConversationRecord } from '@/app/conversations/ConversationRecordFence';
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
 import { ConversationService } from '@/app/conversations/ConversationService';
 import { SessionMetadataLoader } from '@/app/conversations/SessionMetadataLoader';
@@ -29,6 +30,7 @@ import {
   ProjectMemoryConflictError,
   ProjectMemoryPathInvalidError,
   ProjectMemoryPathTakenError,
+  type SessionMetadata,
 } from '@/core/types';
 import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 
@@ -77,7 +79,7 @@ function conversation(id: string, projectId?: string): Conversation {
   };
 }
 
-async function fixture(options: { vault?: DesktopVault; conversations?: Conversation[] } = {}) {
+async function fixture(options: { vault?: DesktopVault; conversations?: ConversationRecord[] } = {}) {
   const vault = options.vault ?? await createVault();
   const files = vault.files;
   const settings = structuredClone(DEFAULT_CLAUDIAN_SETTINGS);
@@ -759,6 +761,15 @@ describe('ProjectService', () => {
     await projects.setArchived(project.id, initiallyArchived);
     const member = { ...conversation('late-member', project.id), selectedModel: 'sonnet', isArchived: initiallyArchived };
     await vault.write(sessions.getMetadataPath(member.id), JSON.stringify(member));
+    const root: SessionMetadata = {
+      ...member, id: 'orchestrator', collaborationRole: 'orchestrator', taskFolderPath: 'Launch event',
+    };
+    const worker = (id: string, parent: string): SessionMetadata => ({
+      ...conversation(id), selectedModel: 'sonnet', isArchived: initiallyArchived,
+      collaborationRole: 'worker', orchestratorId: root.id, origin: { kind: 'session-tool', conversationId: parent },
+    });
+    const team = [root, worker('planner', root.id), worker('reviewer', 'planner')];
+    for (const session of team) await vault.write(sessions.getMetadataPath(session.id), JSON.stringify(session));
     const scanEntered = deferred<void>();
     const releaseScan = deferred<void>();
     const scan = sessions.scan.bind(sessions);
@@ -787,6 +798,10 @@ describe('ProjectService', () => {
 
     expect(projects.get(project.id)?.isArchived).toBe(!initiallyArchived);
     expect(repository.getMetadataSync(member.id)?.isArchived).toBe(!initiallyArchived);
+    for (const { id } of team) {
+      expect(repository.getMetadataSync(id)).toMatchObject({ projectId: project.id, isArchived: !initiallyArchived });
+      expect(repository.getSummary(id)?.chatMembership?.taskFolderPath).toBe('Launch event');
+    }
     expect(persistence.saveMetadata).toHaveBeenCalledWith(expect.objectContaining({
       id: member.id, isArchived: !initiallyArchived,
     }));
@@ -801,7 +816,7 @@ describe('ProjectService', () => {
     let publishedTitle: string | undefined;
     const scanFiles = sessions.scan.bind(sessions);
     const scan = vi.spyOn(sessions, 'scan');
-    if (failure === 'incomplete') scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataCount: 0 });
+    if (failure === 'incomplete') scan.mockResolvedValueOnce({ records: [], complete: false, invalidMetadataIds: [] });
     else if (failure === 'failed') scan.mockRejectedValueOnce(new Error('scan unavailable'));
     else scan.mockImplementationOnce(async options => {
       const result = await scanFiles(options);
@@ -862,6 +877,33 @@ describe('ProjectService', () => {
 
     expect(repository.getMetadataSync('outside')).toMatchObject({ isPinned: true });
     expect(repository.getMetadataSync('outside')?.projectId).toBeUndefined();
+  });
+
+  it('keeps an unresolved worker archived while restoring other chats, then restores its project on retry', async () => {
+    const worker: ConversationRecord = {
+      ...conversation('worker'), chatRole: 'worker', orchestratorId: 'owner', isArchived: true,
+      origin: { kind: 'session-tool', conversationId: 'owner' },
+    };
+    const other = { ...conversation('other'), isArchived: true };
+    const { projects, vault, sessions, repository, conversations } = await fixture({ conversations: [worker, other] });
+    const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
+    await projects.setArchived(project.id, true);
+    const ownerPath = sessions.getMetadataPath('owner');
+    await vault.write(ownerPath, JSON.stringify({
+      ...conversation('owner', project.id), collaborationRole: 'orchestrator', isArchived: true,
+    }));
+    const reader = vi.spyOn(vault.app.vault.adapter, 'read').mockImplementation(file =>
+      file === ownerPath ? Promise.reject(new Error('Read failed')) : vault.read(file));
+    await expect(conversations.restoreConversation(worker.id)).rejects.toThrow(/orchestrator/i);
+    await expect(conversations.restoreConversations([worker.id, other.id])).rejects.toThrow(/orchestrator/i);
+    expect(repository.getSummary(worker.id)?.isArchived).toBe(true);
+    expect(repository.getSummary(other.id)?.isArchived).toBeFalsy();
+    expect(projects.get(project.id)?.isArchived).toBe(true);
+    reader.mockRestore();
+    await conversations.restoreConversation(worker.id);
+    expect(repository.getSummary(worker.id)?.isArchived).toBeFalsy();
+    expect(repository.getSummary(worker.id)?.projectId).toBe(project.id);
+    expect(projects.get(project.id)?.isArchived).toBe(false);
   });
 
   it.each(['move', 'restore', 'restore one', 'create'] as const)(
@@ -978,6 +1020,73 @@ describe('ProjectService', () => {
 
     expect(repository.getMetadataSync('member')?.projectId).toBeUndefined();
     expect(onConversationListChanged).toHaveBeenCalledTimes(3);
+  });
+
+  async function projectMoveFixture() {
+    const h = await fixture();
+    const target = await h.projects.create({ name: 'Target', instructions: '', memoryPath: 'Target.md' });
+    const root = await h.repository.create({ chatRole: 'orchestrator' });
+    const delegate = (conversationId: string) => h.repository.create({
+      chatRole: 'worker', origin: { kind: 'session-tool', conversationId },
+    });
+    const first = await delegate(root.id);
+    const second = await delegate(first.id);
+    const all = [root.id, first.id, second.id];
+    await h.conversations.setConversationsPlacement(all, { isPinned: true });
+    h.persistence.saveMetadata.mockClear();
+    h.onConversationListChanged.mockClear();
+    return { ...h, root: root.id, workers: [first.id, second.id], target };
+  }
+
+  it.each(['first', 'last', 'unselected'])('moves a chat once with the owner %s and unpins only selected sessions', async order => {
+    const { conversations, root, workers, repository, persistence, onConversationListChanged, target } = await projectMoveFixture();
+    const ids = order === 'unselected' ? workers : order === 'first' ? [root, ...workers] : [...workers, root];
+    await conversations.setConversationsPlacement(ids, { projectId: target.id, isPinned: false });
+    expect(persistence.saveMetadata.mock.calls.map(([record]) => record.id).sort()).toEqual([root, ...workers].sort());
+    for (const id of [root, ...workers]) {
+      expect(repository.getSummary(id)).toMatchObject({ projectId: target.id, isPinned: !ids.includes(id) });
+    }
+    expect(onConversationListChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a failed project move via selected workers or drop their pins, while moving independent sessions', async () => {
+    const { conversations, root, workers, repository, persistence, onConversationListChanged, target } = await projectMoveFixture();
+    const other = await repository.create();
+    persistence.saveMetadata.mockRejectedValueOnce(new Error('Cannot save project'));
+    await expect(conversations.setConversationsPlacement([root, ...workers, other.id], { projectId: target.id, isPinned: false }))
+      .rejects.toThrow('Cannot save project');
+    for (const id of [root, ...workers]) {
+      expect(repository.getSummary(id)?.projectId).toBeUndefined();
+      expect(repository.getSummary(id)?.isPinned).toBe(true);
+    }
+    expect(repository.getSummary(other.id)?.projectId).toBe(target.id);
+    expect(onConversationListChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an owner move and other worker pins when one local pin write fails', async () => {
+    const { conversations, root, workers, repository, persistence, target } = await projectMoveFixture();
+    persistence.saveMetadata.mockImplementationOnce(async () => undefined).mockRejectedValueOnce(new Error('Cannot save pin'));
+    await expect(conversations.setConversationsPlacement(workers, { projectId: target.id, isPinned: false }))
+      .rejects.toThrow('Cannot save pin');
+    expect(repository.getSummary(root)).toMatchObject({ projectId: target.id, isPinned: true });
+    expect(workers.map(id => repository.getSummary(id)?.isPinned).sort()).toEqual([false, true]);
+    await conversations.setConversationsPlacement(workers, { projectId: target.id, isPinned: false });
+    for (const worker of workers) expect(repository.getSummary(worker)?.isPinned).toBe(false);
+  });
+
+  it('refuses a project move through a worker if a synced task folder would alias project memory', async () => {
+    const { conversations, projects, repository } = await fixture({ conversations: [
+      { ...conversation('owner'), chatRole: 'orchestrator', taskFolderPath: 'Research' },
+      {
+        ...conversation('worker'), chatRole: 'worker', orchestratorId: 'owner', isPinned: true,
+        origin: { kind: 'session-tool', conversationId: 'owner' },
+      },
+    ] });
+    const project = await projects.create({ name: 'Project', instructions: '', memoryPath: 'research/task.md' });
+    await expect(conversations.setConversationsPlacement(['worker'], { projectId: project.id, isPinned: false }))
+      .rejects.toThrow(/research\/task.md/i);
+    expect(repository.getSummary('owner')?.projectId).toBeUndefined();
+    expect(repository.getSummary('worker')?.isPinned).toBe(true);
   });
 
   it('moves and unpins several sessions with one write each and one list change, and publishes once when refused', async () => {

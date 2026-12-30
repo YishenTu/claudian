@@ -1,5 +1,7 @@
 import type { ExecutionPlatformFamily } from '@/core/process/execution-target/types';
+import { renderExperimentalChatInstructions } from '@/core/prompt/experimentalChatPrompt';
 import { getWidgetInstructions } from '@/core/prompt/widgetGuide';
+import type { ChatMembership } from '@/core/types';
 
 export interface SystemPromptSettings {
   mediaFolder?: string;
@@ -8,6 +10,9 @@ export interface SystemPromptSettings {
   vaultPath?: string;
   platformFamily: ExecutionPlatformFamily;
   userName?: string;
+  /** What an independent new_chat starts, even if the current session was created under another default. */
+  newChatRole?: 'orchestrator';
+  experimentalChat?: Pick<ChatMembership, 'role' | 'taskFolderPath'>;
   /** Per-session section appended verbatim after the profile (for example, a project paragraph). */
   sessionInstructions?: string;
   /** Tells the agent it can answer with `claudian-widget` fences and where their guide is. */
@@ -31,18 +36,20 @@ function getRuntimeContext({ vaultPath, userName, platformFamily }: SystemPrompt
 ${lines.join('\n')}`;
 }
 
-function getUserMessageContext(): string {
+const LINKED_CONTENT_CONTEXT = `- \`<linked_content path="path/to/content" />\`: The Conversation's primary file, Note, or directory.
+- Inspect only the files needed for the user's request. A linked directory is not an instruction to recursively read or summarize the entire directory.
+- Linked content does not change the vault-root working directory, does not grant access outside the existing sandbox, and does not prevent work elsewhere in the Vault.
+- Missing Linked content may have been deleted or renamed. Report that state instead of guessing a replacement.
+`;
+
+function getUserMessageContext(experimental: boolean): string {
   return `## User Message Context
 
 The user's query comes first, followed by optional Claudian XML context tags. Treat content inside \`<![CDATA[...]]>\` as the user's literal text.
 
 Paths in Claudian XML context attributes are XML-escaped. Decode them exactly once before use: \`A &amp; B.md\` means \`A & B.md\`, while \`A &amp;amp; B.md\` means the literal filename \`A &amp; B.md\`. Paths outside these attributes are not subject to this decoding rule.
 
-- \`<linked_content path="path/to/content" />\`: The Conversation's primary file, Note, or directory.
-- Inspect only the files needed for the user's request. A linked directory is not an instruction to recursively read or summarize the entire directory.
-- Linked content does not change the vault-root working directory, does not grant access outside the existing sandbox, and does not prevent work elsewhere in the Vault.
-- Missing Linked content may have been deleted or renamed. Report that state instead of guessing a replacement.
-- \`<editor_selection path="path/to/note.md" lines="10-15">\`: Selected editor text.
+${experimental ? '' : LINKED_CONTENT_CONTEXT}- \`<editor_selection path="path/to/note.md" lines="10-15">\`: Selected editor text.
 - \`<editor_cursor path="path/to/note.md" line="8">\`: Text around the editor cursor.
 - \`<browser_selection source="browser:https://example.com" title="Example" url="https://example.com">\`: Selected browser-view text.
 - \`<canvas_selection path="boards/project.canvas">\`: Selected Canvas node IDs.
@@ -52,7 +59,7 @@ Paths in Claudian XML context attributes are XML-escaped. Decode them exactly on
 
 ### The open note
 
-When the user says "this note" or "the current note", always run \`obsidian vault="Vault Name" file\` first to get the note open in Obsidian. Do not assume it is the Linked content.`;
+When the user says "this note" or "the current note", always run \`obsidian vault="Vault Name" file\` first to get the note open in Obsidian.${experimental ? '' : ' Do not assume it is the Linked content.'}`;
 }
 
 function getPathConventions(): string {
@@ -103,10 +110,19 @@ function getCustomInstructions(customPrompt: string | undefined): string {
   return instructions ? `## Custom Instructions\n\n${instructions}` : '';
 }
 
+// Providers can cache the tool catalog. Resolve the configurable behavior with the turn's instructions.
+function getSessionCreationContext(role: SystemPromptSettings['newChatRole']): string {
+  return role === 'orchestrator'
+    ? 'With `claudian_create_session`, `new_chat` starts an independent conversation with its own orchestrator to coordinate agents, track progress in files and organize artifacts. Use `quick_chat` for a self-contained request that needs no dedicated task tracking.'
+    : 'With `claudian_create_session`, `new_chat` and `quick_chat` are currently equivalent. Both start an independent conversation without dedicated task tracking or artifact organization.';
+}
+
 export function buildSystemPrompt(settings: SystemPromptSettings): string {
+  const chat = settings.experimentalChat;
   return [
     getRuntimeContext(settings),
-    getUserMessageContext(),
+    getSessionCreationContext(settings.newChatRole),
+    getUserMessageContext(!!chat),
     getPathConventions(),
     getFileOperations(),
     getReferenceConventions(),
@@ -114,6 +130,7 @@ export function buildSystemPrompt(settings: SystemPromptSettings): string {
     settings.widgets ? getWidgetInstructions(settings.vaultPath) : '',
     getCustomInstructions(settings.customPrompt),
     settings.profilePrompt?.trim() ? `## Profile\n\n${settings.profilePrompt.trim()}` : '',
+    chat ? renderExperimentalChatInstructions(chat.role, !!settings.widgets, chat.taskFolderPath) : '',
     settings.sessionInstructions?.trim() ? settings.sessionInstructions : '',
   ].filter(Boolean).join('\n\n');
 }

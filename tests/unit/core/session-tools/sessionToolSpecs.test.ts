@@ -14,12 +14,20 @@ describe('session tool specs', () => {
     expect(send.inputSchema.required).toEqual(['sessionId']);
     const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
     expect(create.inputSchema.required).toEqual(['text']);
-    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
+    expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['intent', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
+    const context = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_context')!;
+    expect(context.inputSchema.required).toEqual(['action']);
+    expect(Object.keys(context.inputSchema.properties).sort()).toEqual(['action', 'path', 'title']);
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
     expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'at', 'mode', 'model', 'reasoning']);
     expect(create.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
+    const intents = create.inputSchema.properties.intent?.description;
+    expect(intents).toMatch(/"delegate".*current goal.*task folder/);
+    expect(intents).toMatch(/"new_chat".*independent.*revisit/);
+    expect(intents).toMatch(/"quick_chat".*self-contained.*task tracking/);
+    expect(JSON.stringify(SESSION_TOOL_SPECS)).not.toMatch(/Experimental Chat|Quick Chat/i);
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);
     expect(send.description).toContain('<session_message');
     expect(send.description).toMatch(/only if a response is needed/);
@@ -56,6 +64,23 @@ describe('session tool specs', () => {
 const localTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 describe('decodeSessionToolCall', () => {
+  it.each([
+    [{}, /action/], [{ action: 'write' }, /action/],
+    [{ action: 'get', sessionId: 'other' }, /sessionId/],
+    [{ action: 'participants', title: 'new' }, /title/],
+    [{ action: 'artifacts', path: 'folder' }, /path/],
+    [{ action: 'rename', title: '   ' }, /title/],
+    [{ action: 'set_folder', path: 42 }, /path/],
+    [{ action: 'set_folder', path: 'Folder', title: 'New' }, /title/],
+  ] as const)('rejects mismatched chat fields %j', (args, error) => {
+    expect(decodeSessionToolCall('claudian_context', args)).toEqual({ ok: false, error: expect.stringMatching(error) });
+  });
+
+  it('accepts native null placeholders on chat reads', () => {
+    expect(decodeSessionToolCall('claudian_context', { action: 'get', title: null, path: null }))
+      .toEqual({ ok: true, call: { tool: 'claudian_context', args: { action: 'get' } } });
+  });
+
   it('reads a send time as local unless it carries an offset', () => {
     const at = new Date(testDate({ days: 1 }).setSeconds(0, 0));
     for (const value of [localTime(at), at.toISOString(), `${localTime(at)}:00`]) {
@@ -132,6 +157,8 @@ describe('decodeSessionToolCall', () => {
       { tool: 'claudian_list_destinations', args: { includeProviders: false, limit: 50 } }],
     ['send to a session', 'claudian_send_message', { sessionId: 'conv-1', text: 'Hi' },
       { tool: 'claudian_send_message', args: { sessionId: 'conv-1', text: 'Hi' } }],
+    ['null intent uses the existing default', 'claudian_create_session', { text: 'Hi', intent: null },
+      { tool: 'claudian_create_session', args: { text: 'Hi' } }],
     ['send to a new session with provider and model', 'claudian_send_message',
       { text: 'Hi', provider: 'codex', model: 'gpt-5' },
       { tool: 'claudian_create_session', args: { text: 'Hi', provider: 'codex', model: 'gpt-5' } }],
@@ -174,6 +201,8 @@ describe('decodeSessionToolCall', () => {
     ['a non-string title filter', 'claudian_list_destinations', { query: true }, /query/],
     ['a zero limit', 'claudian_list_destinations', { limit: 0 }, /"limit" must be a positive integer/],
     ['a profile filter', 'claudian_list_profiles', { name: 'x' }, /unexpected argument/i],
+    ['unknown creation intent', 'claudian_create_session', { text: 'Hi', intent: 'worker' }, /intent.*delegate.*new_chat.*quick_chat/],
+    ['a creation intent on a send', 'claudian_send_message', { text: 'Hi', intent: 'quick_chat' }, /unexpected argument/i],
     ['a missing task', 'claudian_create_session', { profile: 'x' }, /text/],
     ['a profile with a provider', 'claudian_create_session', { text: 'x', profile: 'x', provider: 'claude' }, /profile/],
     ['a profile with a model', 'claudian_create_session', { text: 'x', profile: 'x', model: 'm' }, /profile/],

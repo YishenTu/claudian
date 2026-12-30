@@ -24,7 +24,7 @@ import {
   ChatHistoryUnavailableError,
   type ChatTurnSubmission,
 } from '@/features/chat/execution/ChatExecutionCoordinator';
-import { resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
+import { resolveSessionForExecution, resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { hasResponseOutput } from '@/features/chat/rendering/ResponseLayout';
 import type { ChatState } from '@/features/chat/state/ChatState';
@@ -427,12 +427,12 @@ export class MainTurnExecution {
   ): Promise<ChatTurnSubmission> {
     const { plugin, state } = this.deps;
     const settings = { ...this.deps.getSettings() };
-    const { systemPrompt, mediaFolder, userName, enableWidgets } = plugin.settings;
+    const { systemPrompt, mediaFolder, userName, enableWidgets, enableExperimentalChat } = plugin.settings;
     const providerId = this.deps.getProviderId();
     const workingDirectory = this.deps.getExecutionCoordinator()?.workingDirectory ?? getChatWorkingDirectory(plugin);
     // Membership and project edits apply from the next submission; a steer joins with the same prompt.
     const conversationId = state.currentConversationId;
-    const conversation = conversationId ? plugin.getConversationSummary(conversationId) : null;
+    const conversation = conversationId ? await resolveSessionForExecution(plugin, conversationId) : null;
     const sessionInstructions = resolveSessionInstructions(plugin, conversation);
 
     // Pin only missing choices, using the same snapshot as this turn, including newly discovered effort.
@@ -456,7 +456,7 @@ export class MainTurnExecution {
       ...submission,
       configuration: {
         ...buildChatExecutionConfiguration(settings, resolveChatSystemInstructions(
-          { systemPrompt, mediaFolder, userName, enableWidgets }, executionWorkspace, sessionInstructions,
+          { systemPrompt, mediaFolder, userName, enableWidgets, enableExperimentalChat }, executionWorkspace, sessionInstructions,
         )),
         promptSuggestions: true,
       },

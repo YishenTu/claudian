@@ -8,7 +8,7 @@ import { testDate } from '@test/helpers/testClock';
 import { fireEvent, within } from '@testing-library/dom';
 import { App, Notice } from 'obsidian';
 
-import type { ConversationMeta } from '@/core/types';
+import { type ConversationMeta, TaskNoteConflictError } from '@/core/types';
 import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
 import { t } from '@/i18n/i18n';
 
@@ -179,6 +179,13 @@ it('reports a placement that fails', async () => {
   drop(region('Sessions'));
   await settle();
   expect(Notice).toHaveBeenLastCalledWith('Failed to move sessions');
+
+  vi.mocked(Notice).mockClear();
+  vi.mocked(lifecycle.setPlacement).mockRejectedValueOnce(new TaskNoteConflictError('Launch/Task.md'));
+  await startDrag('pinned session');
+  drop(projectToggle('Launch'));
+  await settle();
+  expect(Notice).toHaveBeenCalledExactlyOnceWith(t('chat.projects.errors.taskNoteConflict', { path: 'Launch/Task.md' }));
 });
 
 it('clears the project, and unpins, when a session is dropped on Sessions', async () => {

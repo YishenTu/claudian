@@ -362,6 +362,11 @@
       "planComplete": "계획 완료",
       "messageAgent": "Agent에 메시지 보내기",
       "listProfiles": "프로필 목록 보기",
+      "chatContext": "채팅 컨텍스트",
+      "setTaskFolder": "작업 폴더 설정",
+      "listParticipants": "참여자 목록 보기",
+      "listArtifacts": "결과물 목록 보기",
+      "renameChat": "채팅 이름 변경",
       "createSession": "세션 만들기",
       "listTasks": "작업 목록 보기",
       "scheduleTask": "작업 예약",
@@ -675,6 +680,7 @@
       "unavailable": "Agent 실행을 사용할 수 없습니다. 플러그인을 다시 불러와 주세요.",
       "sessionUnavailable": "현재 CLI 구성에서는 이 대화의 네이티브 세션을 사용할 수 없습니다. 계속하려면 새 채팅을 시작하세요.",
       "unsentFallback": "메시지가 전송되지 않았습니다. 다시 시도해 주세요.",
+      "orchestratorUnavailable": "이 채팅의 오케스트레이터를 불러오지 못했습니다. 해당 세션을 사용할 수 있을 때 다시 시도하세요.",
       "providerRetry": "공급자 오류로 다시 시도하는 중(시도 {attempt}): {message}"
     },
     "images": {
@@ -794,7 +800,13 @@
       "profile": "프로필",
       "noProfiles": "프로필 없음",
       "archived": "보관됨",
+      "orchestrator": "조정 에이전트",
+      "worker": "작업 에이전트",
+      "taskFolder": "작업 폴더",
+      "artifactFiles": "파일",
+      "backlinks": "백링크",
       "thisSession": "이 세션",
+      "participantsIncomplete": "일부 참여자가 누락되었을 수 있습니다.",
       "truncated": "표시되지 않은 세션이 더 있습니다",
       "recipient": "받는 세션",
       "model": "모델",
@@ -932,6 +944,8 @@
         "pin": "프로젝트 고정 상태를 업데이트하지 못했습니다",
         "reorder": "프로젝트 순서를 변경하지 못했습니다",
         "move": "세션을 프로젝트로 이동하지 못했습니다",
+        "taskNoteConflict": "{path} 경로를 프로젝트 메모리와 작업 노트에 동시에 사용할 수 없습니다. 다른 메모리 경로나 작업 폴더를 선택하세요.",
+        "taskFolderUnregistered": "작업 폴더 등록이 해제되었습니다. 프로젝트가 {path} 파일을 메모리로 사용하므로 프로젝트를 삭제하면 이 파일이 휴지통으로 이동합니다. 다른 작업 폴더를 등록하거나 먼저 메모리 경로를 변경하세요.",
         "remove": "세션을 프로젝트에서 제거하지 못했습니다",
         "start": "이 프로젝트에서 세션을 시작하지 못했습니다"
       },
@@ -1192,6 +1206,10 @@
     "restoreTabsOnStartup": {
       "name": "시작할 때 탭 복원",
       "desc": "Obsidian을 시작하거나 Claudian을 다시 열 때 단일 창 모드에서는 모든 탭을, 이중 창 모드에서는 마지막 활성 탭만 복원합니다."
+    },
+    "enableExperimentalChat": {
+      "name": "실험적 채팅",
+      "desc": "에이전트가 작업을 위임하고 작업 폴더에서 파일을 공유할 수 있습니다. 기존 채팅과 프로젝트는 그대로 유지됩니다."
     },
     "allowPluginAPIActions": {
       "name": "다른 플러그인의 플러그인 API 사용 허용",

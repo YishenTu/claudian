@@ -15,7 +15,7 @@ import {
   type SessionToolProviderDestination,
   type SessionToolReasoningDestination,
 } from '@/core/session-tools/sessionToolSpecs';
-import type { ConversationSummary, StoredChatModelSelection } from '@/core/types';
+import type { ConversationContext, ConversationSummary, StoredChatModelSelection } from '@/core/types';
 import type { Profile, ProfileSelection } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 
@@ -127,6 +127,11 @@ function validateSessionOptions(args: SessionOptions): void {
   }
   const conflict = sessionChoiceError(args);
   if (conflict) throw new Error(conflict);
+}
+
+/** A pending worker's missing project ID does not mean it is outside a project. */
+export function assertResolvedOwner(caller: ConversationContext): void {
+  if (caller.chatMembership?.phase === 'pending') throw new Error('The chat’s orchestrator is unavailable.');
 }
 
 export function assertSessionProject(host: ChatFeatureHost, projectId: string, purpose: 'list' | 'create'): void {

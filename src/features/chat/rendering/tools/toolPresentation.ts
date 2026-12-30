@@ -5,6 +5,7 @@ import {
   TOOL_ASK_USER_QUESTION,
   TOOL_BASH,
   TOOL_BASH_OUTPUT,
+  TOOL_CLAUDIAN_CONTEXT,
   TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
@@ -46,6 +47,7 @@ import { getApplyPatchSummary, renderApplyPatchExpanded, setApplyPatchStatus } f
 import { renderAskUserQuestionContent } from '@/features/chat/rendering/tools/askUserQuestionContent';
 import { getScriptLanguage, getScriptSummary, renderScriptContent } from '@/features/chat/rendering/tools/scriptContent';
 import {
+  renderContextContent,
   renderListDestinationsContent,
   renderListProfilesContent,
   renderListTasksContent,
@@ -268,6 +270,19 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
   }],
   [TOOL_WRITE_STDIN, { summary: getWriteStdinSummary }],
   [TOOL_WORKFLOW, scriptPresentation('Workflow')],
+  [TOOL_CLAUDIAN_CONTEXT, {
+    name: input => {
+      switch (input.action) {
+        case 'set_folder': return t('chat.tools.setTaskFolder');
+        case 'participants': return t('chat.tools.listParticipants');
+        case 'artifacts': return t('chat.tools.listArtifacts');
+        case 'rename': return t('chat.tools.renameChat');
+        default: return t('chat.tools.chatContext');
+      }
+    },
+    summary: input => getInputText(input, input.action === 'set_folder' ? 'path' : 'title'),
+    body: renderContextContent,
+  }],
   [TOOL_CLAUDIAN_LIST_PROFILES, {
     name: () => t('chat.tools.listProfiles'),
     body: renderListProfilesContent,

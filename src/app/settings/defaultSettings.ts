@@ -64,6 +64,7 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   enableDualPane: true,
   dualPaneSide: 'right',
   restoreTabsOnStartup: true,
+  enableExperimentalChat: false,
   allowPluginAPIActions: false,
   skillsSynced: false,
   sessionManagerOrganization: 'list',

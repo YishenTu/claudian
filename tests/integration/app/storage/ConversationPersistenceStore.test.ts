@@ -699,6 +699,59 @@ test('a session joining an in-flight history read owns the binding during sync',
   expect(repository.getMetadataSync(metadata.id)?.sessionId).toBe('old');
 });
 
+test('a worker published first stays pending until a full scan confirms the owner is gone', async () => {
+  const repository = createRepository();
+  const worker = {
+    ...metadata, id: 'worker', collaborationRole: 'worker', orchestratorId: 'owner',
+    origin: { kind: 'session-tool', conversationId: 'owner' },
+  } as const;
+  await store.saveMetadata(worker, 'unscoped');
+  const scan = repository.beginMetadataScan();
+  const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
+  expect(repository.getSummary(worker.id)?.chatMembership).toEqual({ phase: 'pending', role: 'worker' });
+  await expect(repository.setPlacement(worker.id, { projectId: null })).rejects.toThrow(/orchestrator/i);
+  await scan.finalize(await store.metadataReader.revalidate(records));
+  expect(repository.getSummary(worker.id)?.chatMembership).toBeUndefined();
+  await expect(repository.setPlacement(worker.id, { projectId: null })).resolves.toBeUndefined();
+});
+
+async function revalidateChatMembership(change: 'worker removed' | 'owner removed' | 'both removed' | 'device replacement') {
+  const repository = createRepository();
+  const owner = { ...metadata, id: 'owner', projectId: 'launch', collaborationRole: 'orchestrator' } as const;
+  const worker = {
+    ...metadata, id: 'worker', collaborationRole: 'worker', orchestratorId: owner.id,
+    origin: { kind: 'session-tool', conversationId: owner.id },
+  } as const;
+  for (const record of [owner, worker]) await store.saveMetadata(record, 'unscoped');
+  const scan = repository.beginMetadataScan();
+  const { records } = await store.metadataReader.scan({ onBatch: scan.publishBatch });
+  expect(repository.getSummary(worker.id)?.projectId).toBe(owner.projectId);
+  if (change === 'owner removed' || change === 'both removed') await vault.remove(`${SESSIONS_PATH}/${owner.id}.meta.json`);
+  if (change === 'worker removed' || change === 'both removed') await vault.remove(`${SESSIONS_PATH}/${worker.id}.meta.json`);
+  if (change === 'device replacement') await store.saveMetadata({ ...worker, sessionId: 'corrected-session' });
+  await scan.finalize(await store.metadataReader.revalidate(records));
+  return { repository, worker };
+}
+
+test.each(['worker removed', 'both removed'] as const)('discards absent project workers during revalidation (%s)', async change => {
+  const { repository, worker } = await revalidateChatMembership(change);
+  expect(repository.getSummary(worker.id)).toBeNull();
+});
+
+test('treats a worker as an ordinary chat when revalidation removes its owner', async () => {
+  const { repository, worker } = await revalidateChatMembership('owner removed');
+  expect(repository.getSummary(worker.id)?.id).toBe(worker.id);
+  expect(repository.getSummary(worker.id)?.chatMembership).toBeUndefined();
+});
+
+test('accepts a synced project worker binding despite its inherited project', async () => {
+  const { repository, worker } = await revalidateChatMembership('device replacement');
+  await repository.rename(worker.id, 'After sync');
+  expect(await store.metadataReader.load(worker.id)).toMatchObject({
+    source: 'device', metadata: { sessionId: 'corrected-session', title: 'After sync' },
+  });
+});
+
 test('device metadata that arrives before revalidation replaces only an untouched published unscoped shell', async () => {
   const synced = { ...metadata, id: 'synced' };
   const local = { ...metadata, id: 'local' };
@@ -1033,6 +1086,6 @@ test.each([null, 42, {}, [], undefined])('leaves a malformed title record untouc
   })));
   const sections = organizeSessionList(repository.list(), { organization: 'list', sort: 'last-updated', language: 'en' });
   expect(sections[0].conversations.map(record => record.id)).toEqual([metadata.id]);
-  expect(scan).toMatchObject({ complete: true, invalidMetadataCount: 1 });
+  expect(scan).toMatchObject({ complete: true, invalidMetadataIds: [invalid.id] });
   expect(await adapter.read(invalidPath)).toBe(before);
 });

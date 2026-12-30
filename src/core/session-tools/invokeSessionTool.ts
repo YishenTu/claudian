@@ -4,6 +4,7 @@ import {
   type ProviderSessionToolPort,
 } from '@/core/execution/ProviderSessionToolPort';
 import {
+  TOOL_CLAUDIAN_CONTEXT,
   TOOL_CLAUDIAN_CREATE_SESSION,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
@@ -53,6 +54,7 @@ function toolError(text: string): SessionToolResult {
 
 function dispatch(call: SessionToolCall, port: ProviderSessionToolPort, signal: AbortSignal) {
   switch (call.tool) {
+    case TOOL_CLAUDIAN_CONTEXT: return port.context(call.args, signal);
     case TOOL_CLAUDIAN_LIST_DESTINATIONS: return port.list(call.args, signal);
     case TOOL_CLAUDIAN_LIST_PROFILES: return port.listProfiles(signal);
     case TOOL_CLAUDIAN_CREATE_SESSION: return port.create(call.args, signal);

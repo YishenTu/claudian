@@ -16,6 +16,7 @@ export function projectRecord(overrides: Partial<ProjectRecord> & Pick<ProjectRe
 
 /** Live project records behind the reader port; tests edit and delete them between turns. */
 export function createProjectsFake(records: readonly ProjectRecord[] = []): ProjectReader & ProjectMutations & ProjectMemoryOperations & {
+  writeTaskFolder(change: () => Promise<void>): Promise<void>;
   put(record: ProjectRecord): void;
   remove(id: string): void;
 } {
@@ -32,6 +33,7 @@ export function createProjectsFake(records: readonly ProjectRecord[] = []): Proj
     readMemory: unsupportedOperation,
     saveMemory: unsupportedOperation,
     recreateMemory: unsupportedOperation,
+    writeTaskFolder: change => change(),
     list: () => [...live.values()],
     get: id => (id === undefined ? null : live.get(id) ?? null),
     onChanged: () => () => undefined,

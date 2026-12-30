@@ -13,6 +13,8 @@ import { resolveConversationModel } from '@/core/providers/conversationModel';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderId } from '@/core/providers/types';
 import type {
+  ChatContextUpdate,
+  ChatParticipants,
   ClaudianSettings,
   Conversation,
   ConversationCreateInput,
@@ -162,8 +164,12 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     return this.domains.conversations.deleteConversation(id);
   }
 
-  renameConversation(id: string, title: string): Promise<void> {
-    return this.domains.conversations.renameConversation(id, title);
+  renameConversation(id: string, title: string, source?: 'user' | 'fallback'): Promise<void> {
+    return this.domains.conversations.renameConversation(id, title, source);
+  }
+
+  updateChatContext(id: string, change: ChatContextUpdate): Promise<void> {
+    return this.domains.conversations.updateChatContext(id, change);
   }
 
   completeConversationTitleGeneration(id: string, expectedTitle: string, title: string | null): Promise<void> {
@@ -223,6 +229,10 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
 
   loadConversationList(): Promise<ConversationMeta[]> {
     return this.domains.conversations.loadConversationList();
+  }
+
+  loadChatParticipants(callerId: string): Promise<ChatParticipants> {
+    return this.domains.conversations.loadChatParticipants(callerId);
   }
 
   ensureConversationMetadataLoaded(conversationIds: readonly string[]): Promise<void> {

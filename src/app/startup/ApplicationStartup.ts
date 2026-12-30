@@ -113,6 +113,10 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
   const projects = new ProjectService(loadedProjects.records, {
     store: storage.projects,
     memory: storage.getAdapter(),
+    isTaskFolder: async (folder): Promise<boolean> => {
+      await sessionMetadata.ensureAllLoaded('chat-ownership');
+      return conversationRepository.hasTaskFolder(folder);
+    },
   });
   const conversationRepository = new ConversationRepository({
     providers,
@@ -122,6 +126,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     getVaultPath: () => getVaultPath(plugin.app),
     persistence: storage.conversationPersistence,
     onConversationDeleted: conversationId => options.onConversationDeleted(conversationId),
+    onTaskFolderConflict: path => { new Notice(t('chat.projects.errors.taskFolderUnregistered', { path })); },
     projects,
   });
   const runtimeSettings = new RuntimeSettingsCoordinator({
