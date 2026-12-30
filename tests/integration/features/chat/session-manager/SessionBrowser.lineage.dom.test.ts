@@ -116,38 +116,41 @@ it('folds workers and their forks under their orchestrator with their combined s
   expect(view.queryByText('agent session')).toBeNull();
 });
 
-it.each(['Quick Chat', 'Experimental Chat'])('opens nested %s delegates one level at a time and preserves their expansion', async kind => {
+it.each(['Quick Chat', 'Experimental Chat'])('opens all %s delegates together while preserving the immediate parent for navigation', async kind => {
   const isTask = kind === 'Experimental Chat';
   const sessions = [
     session('parent', 3, { chatMembership: isTask ? orchestrator : undefined }),
     session('review', 2, { chatMembership: isTask ? worker : undefined, origin: { kind: 'session-tool', conversationId: 'parent' } }),
     session('agent', 1, { chatMembership: isTask ? worker : undefined, origin: { kind: 'session-tool', conversationId: 'review' } }),
   ];
-  const { container, view } = await setup(sessions);
-  const outer = view.getByRole('button', { name: /^1 Agent Session/ });
-  expect(within(outer).getByLabelText('Running')).toBeTruthy();
+  const { container, view, onSelectConversation } = await setup(sessions);
+  const toggle = view.getByRole('button', { name: /^2 Agent Sessions/ });
+  expect(within(toggle).getByLabelText('Running')).toBeTruthy();
   expect(view.queryByText('review session')).toBeNull();
-  fireEvent.click(outer);
+  expect(view.queryByText('agent session')).toBeNull();
+
+  fireEvent.click(toggle);
+  expect(view.getAllByRole('button', { name: /Agent Session/ })).toEqual([toggle]);
   expect(row(view, 'review session')).toBeTruthy();
-  expect(view.queryByText('agent session')).toBeNull();
-  const inner = view.getAllByRole('button', { name: /^1 Agent Session/ })[1];
-  expect(within(inner).getByLabelText('Running')).toBeTruthy();
-  fireEvent.click(inner);
-  expect(row(view, 'agent session')).toBeTruthy();
+  const delegate = row(view, 'agent session');
   expect(await axe(container)).toHaveNoViolations();
-  fireEvent.click(outer);
+
+  fireEvent.contextMenu(delegate);
+  menus().at(-1)!.items.find(item => item.title === 'Open parent session')!.clickHandler!();
+  await vi.waitFor(() => expect(onSelectConversation).toHaveBeenCalledWith('review'));
+
+  fireEvent.click(toggle);
+  expect(view.queryByText('review session')).toBeNull();
   expect(view.queryByText('agent session')).toBeNull();
-  fireEvent.click(outer);
-  expect(row(view, 'agent session')).toBeTruthy();
 });
 
-it('reveals a selected nested delegate and includes its entire branch in the parent action', async () => {
+it('reveals a selected indirect delegate and includes the full group in the root action', async () => {
   const { view, records } = await setup([
     session('parent', 3, { linkedContentPath: NOTE }),
     session('review', 2, { origin: { kind: 'session-tool', conversationId: 'parent' } }),
     session('deep', 1, { origin: { kind: 'session-tool', conversationId: 'review' } }),
   ], {}, 'deep');
-  expect(view.getAllByRole('button', { name: '1 Agent Session', expanded: true })).toHaveLength(2);
+  expect(view.getByRole('button', { name: '2 Agent Sessions', expanded: true })).toBeTruthy();
   expect(view.getByText('deep session')).toBeTruthy();
   fireEvent.contextMenu(row(view, 'parent session'));
   menus().at(-1)!.items.find(item => item.title === 'Archive with 2 folded sessions')!.clickHandler!();

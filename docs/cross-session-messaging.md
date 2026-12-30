@@ -79,14 +79,14 @@ An agent can pass a [`profile`](profiles.md) by name, ignoring case. The new ses
 
 Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed.
 
-In both Quick Chat and Experimental Chat, the sidebar nests delegates under the session that started them. If a chat delegates to a reviewer who then delegates to a fact-checker, expand the chat to see the reviewer and expand the reviewer to see the fact-checker. Each **Agent Sessions** count covers one level.
+In Quick Chat and Experimental Chat, the sidebar groups all delegates under the original chat. If a chat delegates to a reviewer and the reviewer delegates to a fact-checker, expanding **2 Agent Sessions** shows both in one list. **Open parent session** on the fact-checker still takes you to the reviewer.
 
-- Selecting a nested session opens the path to it unless you have explicitly closed a branch. A collapsed branch shows the combined status of all its descendants. When sorted by last update, activity at any depth moves the branch up.
+- Selecting a delegate opens its group unless you explicitly closed it. A collapsed group shows the combined status of its members. When sorted by last update, the group's position follows the latest activity in any member.
 - Independent chats and independent forks have their own rows. A pinned delegate or one in a different project or linked to a different note also keeps its own row. Search and compact history list each match separately.
-- Hover a session to see what started it and what it started. Use **Open parent session** while its parent is active.
-- **Archive** and **Restore** apply to the whole nested branch. Running sessions stay active. Deleting a session never deletes its children.
+- Hover a session to see which session started it and which sessions it started.
+- **Archive** and **Restore** on the original chat include its grouped delegates. Running sessions stay active. Deleting a session never deletes its children.
 
-Claudian records the immediate parent of a delegate or fork in `origin` in the session's `.meta.json`. Experimental Chat workers also store `orchestratorId`. Worker forks and workers whose immediate parent is unavailable appear under the orchestrator when it is visible.
+Claudian stores a delegate's or fork's immediate parent in `origin` in the session's `.meta.json`. Experimental Chat workers also store `orchestratorId`, so worker forks and workers whose immediate parent was deleted stay with the original chat.
 
 #### Switching an existing session's model
 

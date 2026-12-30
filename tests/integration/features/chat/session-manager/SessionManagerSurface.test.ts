@@ -625,7 +625,7 @@ describe('SessionManagerSurface session column rendering', () => {
     expect(findItem(container, 'worker').classList.contains('active')).toBe(true);
   });
 
-  it('keeps focus on a reopened nested branch during a status refresh', async () => {
+  it('keeps focus on the single delegate group during a status refresh', async () => {
     const h = await createHarness({
       conversations: [
         conversation('parent'),
@@ -636,21 +636,18 @@ describe('SessionManagerSurface session column rendering', () => {
     });
     h.surface.renderSidebar();
     const ui = within(h.sessionSurfaceEl);
-    const outer = ui.getByRole('button', { name: '1 Agent Session' });
-    fireEvent.click(outer);
-    expect(ui.getAllByRole('button', { name: '1 Agent Session' })).toHaveLength(2);
-    fireEvent.click(outer);
-    fireEvent.click(outer);
-    const inner = ui.getByRole('button', { name: '1 Agent Session', expanded: false });
-    inner.focus();
-    fireEvent.click(inner);
-    expect(renderedIds(h.sessionSurfaceEl)).toContain('nested');
+    const toggle = ui.getByRole('button', { name: '2 Agent Sessions' });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(renderedIds(h.sessionSurfaceEl)).toEqual(expect.arrayContaining(['child', 'nested']));
 
     h.navigation.getConversationStatus.mockImplementation(id => ({ openState: 'closed', isRunning: id === 'other' }));
     h.surface.refreshStatus();
     await nextAnimationFrame();
     expect(findItem(h.sessionSurfaceEl, 'other').classList.contains('running')).toBe(true);
-    expect(document.activeElement).toBe(inner);
+    expect(document.activeElement).toBe(toggle);
   });
 
   it('patches group headers in place when a group\'s first member starts and its last member stops', async () => {
