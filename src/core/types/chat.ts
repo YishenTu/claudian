@@ -37,7 +37,7 @@ export type ChatContextUpdate = { readonly taskFolderPath: string } | { readonly
 
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session
- * created by a session tool records its caller. Absent for sessions the user starts.
+ * delegated by a session tool records its caller. Independent chats have no parent.
  */
 export interface ConversationOrigin {
   readonly kind: ConversationOriginKind;
@@ -195,12 +195,12 @@ export interface ConversationCreateInput extends Readonly<ConversationSelections
   readonly providerId?: ProviderId;
   readonly selectedModel?: string;
   readonly linkedContentPath?: string;
-  /** Explicit destination. A delegation without one follows the caller's project at creation. */
+  /** A tool start without an explicit destination inherits the caller's live project at creation. */
   readonly projectId?: string;
   readonly profileId?: string;
-  /** Requests a role. A delegation into another project starts an independent session there. */
   readonly chatRole?: ChatRole;
-  readonly origin?: ConversationOrigin;
+  /** An independent start needs the caller for project inheritance only. It creates no stored parent. */
+  readonly origin?: ConversationOrigin | { readonly kind: 'independent'; readonly conversationId: string };
 }
 
 /** Persisted conversation with messages and session state. */

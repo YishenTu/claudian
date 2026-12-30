@@ -333,6 +333,7 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'Continue outside the project' });
       const standalone = systemInstructions(fixture, 2).instructions;
       expect(standalone).toContain('## Orchestrator');
+      expect(standalone).toMatch(/claudian_create_session.*delegate.*new_chat.*quick_chat/);
       expect(standalone).not.toMatch(/linked[ _]content|primary file/i);
       expect(standalone).toContain('Task.md');
       expect(standalone).not.toContain('## Project');
