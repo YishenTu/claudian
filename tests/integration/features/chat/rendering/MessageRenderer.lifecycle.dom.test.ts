@@ -81,14 +81,13 @@ it.each(['message', 'external clear', 'history replacement', 'owner unload'])(
 
 it.each(['message removal', 'owner unload', 'whole render', 'diverging snapshot'])(
   'keeps frozen streaming blocks, releases each replaced trailing block, and releases all after %s', async action => {
-    const options = { deferMath: true, deferDiagrams: true };
     const message = host.createDiv({ attr: { 'data-message-id': 'streamed' } });
     const target = message.createDiv();
-    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    await renderer.renderStreamingContent(target, 'embed one\n\n');
     const [frozen] = activeEmbeds;
-    await renderer.renderStreamingContent(target, 'embed one\n\nembed two', options);
+    await renderer.renderStreamingContent(target, 'embed one\n\nembed two');
     const [, replaced] = activeEmbeds;
-    await renderer.renderStreamingContent(target, 'embed one\n\nembed two more', options);
+    await renderer.renderStreamingContent(target, 'embed one\n\nembed two more');
     expect(activeEmbeds.has(frozen)).toBe(true);
     expect(activeEmbeds.has(replaced)).toBe(false);
     expect(activeEmbeds.size).toBe(2);
@@ -97,7 +96,7 @@ it.each(['message removal', 'owner unload', 'whole render', 'diverging snapshot'
     if (action === 'message removal') renderer.removeMessage('streamed');
     if (action === 'owner unload') owner.unload();
     if (action === 'whole render') await renderer.renderContent(target, 'plain');
-    if (action === 'diverging snapshot') await renderer.renderStreamingContent(target, 'plain', options);
+    if (action === 'diverging snapshot') await renderer.renderStreamingContent(target, 'plain');
     await Promise.resolve(); // MutationObserver delivery for externally removed DOM.
     expect(activeEmbeds.size).toBe(0);
     expect(target.textContent).toBe(action === 'whole render' || action === 'diverging snapshot'
@@ -106,7 +105,6 @@ it.each(['message removal', 'owner unload', 'whole render', 'diverging snapshot'
 );
 
 describe('a streaming render still in progress', () => {
-  const options = { deferMath: true, deferDiagrams: true };
   let target: HTMLElement;
   let committed: Component;
   let finish: () => void;
@@ -114,14 +112,14 @@ describe('a streaming render still in progress', () => {
 
   beforeEach(async () => {
     target = host.createDiv({ attr: { 'data-message-id': 'streamed' } }).createDiv();
-    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    await renderer.renderStreamingContent(target, 'embed one\n\n');
     [committed] = activeEmbeds;
     vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, markdown, el, _path, scope) => {
       el.textContent = markdown;
       addEmbed(scope);
       await new Promise<void>(resolve => { finish = resolve; });
     });
-    pending = renderer.renderStreamingContent(target, 'embed one\n\nembed two', options);
+    pending = renderer.renderStreamingContent(target, 'embed one\n\nembed two');
   });
 
   it('is released by message removal', async () => {
@@ -135,7 +133,7 @@ describe('a streaming render still in progress', () => {
 
   it('is superseded by a newer snapshot that renders, leaving every scope releasable', async () => {
     expect(activeEmbeds.size).toBe(2);
-    await renderer.renderStreamingContent(target, 'embed one\n\nplain', options);
+    await renderer.renderStreamingContent(target, 'embed one\n\nplain');
     expect(target.textContent).toBe('embed one\n\nplain');
     expect([...activeEmbeds]).toEqual([committed]);
     finish();
@@ -147,7 +145,7 @@ describe('a streaming render still in progress', () => {
 
   it('is superseded by a return to the committed snapshot', async () => {
     expect(activeEmbeds.size).toBe(2);
-    await renderer.renderStreamingContent(target, 'embed one\n\n', options);
+    await renderer.renderStreamingContent(target, 'embed one\n\n');
     expect([...activeEmbeds]).toEqual([committed]);
     finish();
     await pending;
@@ -228,9 +226,8 @@ describe('a streamed reply finishes as its whole render', () => {
   ])('with %s', async (_name, markdown) => {
     vi.mocked(MarkdownRenderer.render).mockImplementation(renderBlocks);
     const streamed = host.createDiv();
-    const options = { deferMath: true, deferDiagrams: true };
     for (let end = 1; end <= markdown.length; end++) {
-      await renderer.renderStreamingContent(streamed, markdown.slice(0, end), options);
+      await renderer.renderStreamingContent(streamed, markdown.slice(0, end));
     }
     await renderer.finishStreamingContent(streamed, markdown);
     const whole = host.createDiv();
@@ -243,11 +240,10 @@ describe('a streamed reply finishes as its whole render', () => {
     ['a label over 999 characters', `See [${'a'.repeat(1000)}].\n\n[${'a'.repeat(1000)}]: /target\n`],
     ['a ten-digit list marker', 'See [ref][label].\n\n1234567890. [label]: /target\n'],
   ])('renders whole when a link definition has %s', async (_name, markdown) => {
-    const options = { deferMath: true, deferDiagrams: true };
     const streamed = host.createDiv();
     const firstParagraph = markdown.slice(0, markdown.indexOf('\n\n') + 2);
-    await renderer.renderStreamingContent(streamed, firstParagraph, options);
-    await renderer.renderStreamingContent(streamed, markdown, options);
+    await renderer.renderStreamingContent(streamed, firstParagraph);
+    await renderer.renderStreamingContent(streamed, markdown);
     vi.mocked(MarkdownRenderer.render).mockClear();
     await renderer.finishStreamingContent(streamed, markdown);
     expect(vi.mocked(MarkdownRenderer.render).mock.calls.map(call => call[1])).toEqual([markdown]);
@@ -257,9 +253,8 @@ describe('a streamed reply finishes as its whole render', () => {
     vi.mocked(MarkdownRenderer.render).mockImplementation(renderBlocks);
     const markdown = 'Intro\n\n```python\ndef f() -> list[int]:\n    return values[0]: int\n```\n\nEnd\n';
     const streamed = host.createDiv();
-    const options = { deferMath: true, deferDiagrams: true };
     for (let end = 1; end <= markdown.length; end++) {
-      await renderer.renderStreamingContent(streamed, markdown.slice(0, end), options);
+      await renderer.renderStreamingContent(streamed, markdown.slice(0, end));
     }
     const frozen = [...streamed.children].slice(0, 2);
     await renderer.finishStreamingContent(streamed, markdown);

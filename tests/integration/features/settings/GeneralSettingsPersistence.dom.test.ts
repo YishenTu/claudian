@@ -11,7 +11,7 @@ import { Platform } from 'obsidian';
 
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings } from '@/core/types';
-import { createWriteEditBlock, renderStoredWriteEdit } from '@/features/chat/rendering/tools/WriteEditRenderer';
+import { renderStoredWriteEdit } from '@/features/chat/rendering/tools/WriteEditRenderer';
 import { ChatState } from '@/features/chat/state/ChatState';
 import { ThinkingIndicator } from '@/features/chat/turns/ThinkingIndicator';
 import { TurnCoordinator } from '@/features/chat/turns/TurnCoordinator';
@@ -29,12 +29,9 @@ const CHOICES: Partial<Record<string, Record<string, TranslationKey>>> = {
   colorBlindFriendlyColors: OFF_ON,
   enableZenMode: OFF_ON,
   enableDualPane: OFF_ON,
-  restoreTabsOnStartup: OFF_ON,
   showTabTitlesByDefault: OFF_ON,
   enableFlavorTexts: OFF_ON,
-  deferMathRenderingDuringStreaming: OFF_ON,
   enableWidgets: OFF_ON,
-  expandFileEditsByDefault: OFF_ON,
   chatViewPlacement: { 'right-sidebar': 'settings.chatViewPlacement.rightSidebar', 'main-tab': 'settings.chatViewPlacement.mainTab' },
   dualPaneSide: { left: 'settings.dualPaneSide.left', right: 'settings.dualPaneSide.right' },
   narrowChatContextPlacement: {
@@ -49,6 +46,8 @@ const CHOICES: Partial<Record<string, Record<string, TranslationKey>>> = {
   enableExperimentalChat: OFF_ON,
 };
 
+const openDualOptions = (container: HTMLElement) => fireEvent.click(within(container).getByRole('tab', { name: 'Dual' }));
+
 const cases = [
   ['chatViewPlacement', 'settings.chatViewPlacement.name', 'right-sidebar', 'main-tab'],
   ['chatFontScale', 'settings.chatFontScale.name', 100, 90],
@@ -57,13 +56,10 @@ const cases = [
   ['enableDualPane', 'settings.enableDualPane.name', true, false],
   ['dualPaneSide', 'settings.dualPaneSide.name', 'right', 'left'],
   ['narrowChatContextPlacement', 'settings.narrowChatContextPlacement.name', 'footer', 'header'],
-  ['restoreTabsOnStartup', 'settings.restoreTabsOnStartup.name', true, false],
   ['autoScrollMode', 'settings.autoScrollMode.name', 'prompt', 'always'],
   ['autoScrollMode', 'settings.autoScrollMode.name', 'always', 'off'],
   ['enableFlavorTexts', 'settings.enableFlavorTexts.name', true, false],
-  ['deferMathRenderingDuringStreaming', 'settings.deferMathRenderingDuringStreaming.name', true, false],
   ['enableWidgets', 'settings.enableWidgets.name', true, false],
-  ['expandFileEditsByDefault', 'settings.expandFileEditsByDefault.name', false, true],
   ['showTabTitlesByDefault', 'settings.showTabTitlesByDefault.name', true, false],
   ['enableAutoTitleGeneration', 'settings.autoTitle.name', true, false],
   ['titleGenerationModel', 'settings.titleModel.name', '', 'sonnet'],
@@ -88,6 +84,7 @@ describe.each(['persist-failure', 'publish-failure', 'success'] as const)('%s', 
     const tab = new ClaudianSettingTab(fixture.host.app, createObsidianPlugin(fixture.host.app), fixture.host);
     const dispose = mountSettingTab(tab, container);
     onTestFinished(dispose);
+    if (key === 'enableDualPane' || key === 'dualPaneSide') openDualOptions(container);
     const choices = CHOICES[key];
     const role = typeof initial === 'number' ? 'slider' : 'combobox';
     const group = () => within(within(container).getByRole('group', { name: t(label) }));
@@ -158,7 +155,7 @@ describe('pictures of the committed settings', () => {
   });
 
   it('compares every display option, one at a time, under its name', async () => {
-    const { ui } = await openSettings({ chatFontScale: 110, pluginRenderedFenceLanguages: [] });
+    const { ui, container, fixture } = await openSettings({ chatFontScale: 110, pluginRenderedFenceLanguages: [] });
     const shown = (key: TranslationKey) => ui.getAllByText(t(key)).map(el => el.closest('[aria-hidden="true"]') !== null);
     const point = (key: TranslationKey) => fireEvent.mouseEnter(ui.getAllByText(t(key)).at(-1)!.closest('.setting-item')!);
     point('settings.chatViewPlacement.name');
@@ -175,33 +172,29 @@ describe('pictures of the committed settings', () => {
     fireEvent.input(ui.getByRole('textbox', { name: t('settings.pluginRenderedFenceLanguages.name') }), { target: { value: 'vega-lite' } });
     expect(comparison(ui, 'Off', 'On')).toEqual(['Off', '[On]']);
     for (const option of [
-      'colorBlindFriendlyColors', 'enableZenMode', 'enableDualPane', 'restoreTabsOnStartup', 'showTabTitlesByDefault',
-      'deferMathRenderingDuringStreaming', 'enableWidgets', 'expandFileEditsByDefault',
+      'colorBlindFriendlyColors', 'enableZenMode', 'showTabTitlesByDefault', 'enableDualPane', 'enableWidgets',
     ] as const) {
-      point(`settings.${option}.name`);
-      expect(comparison(ui, 'Off', 'On').filter(label => label?.startsWith('['))).toHaveLength(1);
+      if (option === 'enableDualPane') openDualOptions(container);
+      const name = t(`settings.${option}.name`);
+      fireEvent.mouseEnter(ui.getByRole('group', { name }).closest('.setting-item')!);
+      expect(shown(`settings.${option}.name`)).toEqual([true, false]);
+      expect(comparison(ui, 'Off', 'On')).toEqual(fixture.settings[option] ? ['Off', '[On]'] : ['[Off]', 'On']);
     }
   });
 
-  it('sorts the display options into named subsections, with the dual-pane side beside its switch', async () => {
-    const { ui } = await openSettings({ enableDualPane: false });
+  it('sorts the display options into named subsections', async () => {
+    const { ui } = await openSettings({});
     const display = within(ui.getByRole('group', { name: t('settings.display') }));
     const subsections = () => display.getAllByRole('heading', { level: 3 }).map((heading) => {
       const section = display.getByRole('group', { name: heading.textContent });
       return [heading.textContent, ...Array.from(section.querySelectorAll('.claudian-display-option .setting-item-name'), el => el.textContent)];
     });
-    const layout = ['Layout', 'Open Claudian in', 'Enable dual-pane mode', 'Project and files position', 'Enable zen mode'];
-    const others = [
-      ['Tabs', 'Restore tabs on startup', 'Show tab titles by default'],
+    expect(subsections()).toEqual([
+      ['Layout', 'Open Claudian in', 'Enable zen mode'],
       ['Appearance', 'Chat font size', 'Color-blind friendly colors', 'Playful waiting messages'],
-      ['Responses', ...(['autoScrollMode', 'expandFileEditsByDefault', 'enableWidgets', 'deferMathRenderingDuringStreaming', 'pluginRenderedFenceLanguages'] as const)
+      ['Responses', ...(['autoScrollMode', 'enableWidgets', 'pluginRenderedFenceLanguages'] as const)
         .map(option => t(`settings.${option}.name`))],
-    ];
-    expect(subsections()).toEqual([layout, ...others]);
-    const on = within(display.getByRole('group', { name: t('settings.enableDualPane.name') })).getByRole('button', { name: t('common.on') });
-    fireEvent.click(on);
-    await controlChangeSettled(on);
-    expect(subsections()).toEqual([[...layout.slice(0, 3), t('settings.dualPaneSide.name'), ...layout.slice(3)], ...others]);
+    ]);
   });
 
   /** Leaves every element that `to` is outside of, as a browser does. */
@@ -241,6 +234,30 @@ describe('pictures of the committed settings', () => {
     expect(pictured()).toEqual([]);
   });
 
+  it.each(['pointer', 'keyboard'] as const)('stops picturing an option when its tab closes by %s', async (by) => {
+    const { ui } = await openSettings({});
+    const title = t('settings.showTabTitlesByDefault.name');
+    const row = ui.getByRole('group', { name: title }).closest<HTMLElement>('.setting-item')!;
+    const on = within(row).getByRole('button', { name: t('common.on') });
+    const single = ui.getByRole('tab', { name: 'Single' });
+    const dual = ui.getByRole('tab', { name: 'Dual' });
+    const pictured = () => ui.queryAllByText(/./, { selector: '[aria-hidden="true"]:not([hidden]) > .claudian-display-preview-name' })
+      .map(el => el.textContent);
+    if (by === 'pointer') fireEvent.mouseEnter(row);
+    else fireEvent.focusIn(on);
+    expect(pictured()).toEqual([title]);
+    if (by === 'pointer') {
+      movePointer(row, dual);
+      fireEvent.click(dual);
+    } else {
+      fireEvent.focusOut(on, { relatedTarget: single });
+      single.focus();
+      fireEvent.keyDown(single, { key: 'ArrowRight' });
+    }
+    expect(dual.getAttribute('aria-selected')).toBe('true');
+    expect(pictured()).toEqual([]);
+  });
+
   it('leaves the options alone while the pane has no room for pictures', async () => {
     const { ui, container } = await openSettings({});
     const style = document.head.createEl('style', { text: '.claudian-display-preview { display: none !important; }' });
@@ -256,13 +273,9 @@ describe('pictures of the committed settings', () => {
     expect(ui.getAllByText(t('settings.enableZenMode.name'))).toHaveLength(2);
   });
 
-  it('pictures the end of a deferred option as well as the wait', async () => {
+  it('pictures rendered fences and widgets beside their source', async () => {
     const { ui } = await openSettings({ pluginRenderedFenceLanguages: ['vega-lite'] });
     const state = (label: string) => ui.getAllByText(label).map(el => el.parentElement!).find(el => el.closest('[aria-hidden="true"]'))!;
-    const pictured = (label: string) => ({ raw: state(label).textContent.includes('$e^'), rendered: state(label).querySelector('sup') !== null });
-    fireEvent.focusIn(ui.getByRole('group', { name: t('settings.deferMathRenderingDuringStreaming.name') }));
-    expect(pictured('On')).toEqual({ raw: true, rendered: true });
-    expect(pictured('Off')).toEqual({ raw: false, rendered: true });
     // Rendered fences are code until the reply finishes; the others stay code.
     fireEvent.focusIn(ui.getByRole('textbox', { name: t('settings.pluginRenderedFenceLanguages.name') }));
     expect(state('On').textContent).toContain('vega-lite');
@@ -275,25 +288,18 @@ describe('pictures of the committed settings', () => {
     expect([charted('Off'), charted('On')]).toEqual([false, true]);
   });
 
-  it('pictures waiting messages and file edits as the chat shows them', async () => {
+  it('pictures waiting messages as the chat shows them', async () => {
     const { ui } = await openSettings({});
     const state = (label: string) => ui.getAllByText(label).map(el => el.parentElement!).find(el => el.closest('[aria-hidden="true"]'))!;
-    const point = (key: TranslationKey) => fireEvent.focusIn(ui.getByRole('group', { name: t(key) }));
-    point('settings.enableFlavorTexts.name');
+    fireEvent.focusIn(ui.getByRole('group', { name: t('settings.enableFlavorTexts.name') }));
     // Each wait has one message, beside the time since the reply began; only the next wait picks another.
     const waits = (label: string) => Array.from(state(label).querySelectorAll('.claudian-thinking'), el => el.firstElementChild!.textContent);
     expect(waits('Off')).toEqual(['Thinking...', 'Thinking...']);
     expect(waits('On')).toEqual(['Sipping coffee...', 'Brewing ideas...']);
     for (const label of ['Off', 'On']) expect(state(label).textContent).toContain(t('chat.busyIndicator.hint', { duration: '2s' }));
-
-    point('settings.expandFileEditsByDefault.name');
-    for (const label of ['Off', 'On']) expect(state(label).textContent).toContain('Editweek.md+1 -1');
-    const body = [t('chat.tools.writing'), 'status: draft', 'status: done'];
-    expect(body.map(text => state('On').textContent.includes(text))).toEqual([true, true, true]);
-    expect(body.map(text => state('Off').textContent.includes(text))).toEqual([false, false, false]);
   });
 
-  it('styles waiting messages and file edits with the elements the chat uses', async () => {
+  it('styles waiting messages and diffs with the elements the chat uses', async () => {
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
     const chatEl = document.body.createDiv();
@@ -304,8 +310,7 @@ describe('pictures of the committed settings', () => {
     onTestFinished(() => indicator.dispose());
     indicator.show();
     vi.advanceTimersByTime(1000);
-    const edit = { id: 'edit', name: 'Edit', input: { file_path: 'week.md' }, status: 'running' as const };
-    createWriteEditBlock(chatEl, edit, { initiallyExpanded: true });
+    const edit = { id: 'edit', name: 'Edit', input: { file_path: 'week.md' } };
     renderStoredWriteEdit(chatEl, {
       ...edit, status: 'completed',
       diffData: {
@@ -322,12 +327,12 @@ describe('pictures of the committed settings', () => {
     const { ui, container } = await openSettings({});
     for (const [key, block] of [
       ['settings.enableFlavorTexts.name', '.claudian-thinking'],
-      ['settings.expandFileEditsByDefault.name', '.claudian-write-edit-block'],
+      ['settings.colorBlindFriendlyColors.name', '.claudian-write-edit-diff'],
     ] as const) {
       fireEvent.focusIn(ui.getByRole('group', { name: t(key) }));
-      const pictures = Array.from(container.querySelectorAll('.claudian-display-picture'));
-      expect(pictures.map(picture => picture.querySelector(block) !== null)).toEqual([true, true]);
-      expect(pictures.flatMap(chatClasses).filter(cls => !known.has(cls))).toEqual([]);
+      const pictured = Array.from(container.querySelectorAll('.claudian-display-picture'), picture => picture.querySelector(block)!);
+      expect(pictured).toEqual([expect.any(Element), expect.any(Element)]);
+      expect(pictured.flatMap(chatClasses).filter(cls => !known.has(cls))).toEqual([]);
     }
   });
 

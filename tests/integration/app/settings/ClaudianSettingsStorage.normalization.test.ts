@@ -224,11 +224,14 @@ describe('ClaudianSettingsStorage', () => {
       expect(JSON.parse(mockAdapter.write.mock.calls.at(-1)![1]).narrowChatContextPlacement).toBe(expected);
     });
 
-    it('normalizes dual-pane preferences and removes the legacy file pane setting', async () => {
+    it('normalizes dual-pane preferences and removes retired display settings', async () => {
       mockAdapter.exists.mockResolvedValue(true);
       mockAdapter.read.mockResolvedValue(JSON.stringify({
         enableDualPane: 'yes',
         enableFilePane: 'yes',
+        restoreTabsOnStartup: false,
+        expandFileEditsByDefault: true,
+        deferMathRenderingDuringStreaming: false,
         dualPaneSide: 'top',
       }));
 
@@ -237,36 +240,12 @@ describe('ClaudianSettingsStorage', () => {
 
       expect(result.enableDualPane).toBe(true);
       expect(result.dualPaneSide).toBe('right');
-      expect(result).not.toHaveProperty('enableFilePane');
       expect(writtenContent.enableDualPane).toBe(true);
       expect(writtenContent.dualPaneSide).toBe('right');
-      expect(writtenContent).not.toHaveProperty('enableFilePane');
-    });
-
-    it('normalizes invalid startup tab restore values', async () => {
-      mockAdapter.exists.mockResolvedValue(true);
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        restoreTabsOnStartup: 'yes',
-      }));
-
-      const result = await storage.load();
-      const writtenContent = JSON.parse(mockAdapter.write.mock.calls[0][1]);
-
-      expect(result.restoreTabsOnStartup).toBe(true);
-      expect(writtenContent.restoreTabsOnStartup).toBe(true);
-    });
-
-    it('preserves a disabled startup tab restore toggle', async () => {
-      mockAdapter.exists.mockResolvedValue(true);
-      mockAdapter.read.mockResolvedValue(JSON.stringify({
-        restoreTabsOnStartup: false,
-      }));
-
-      const result = await storage.load();
-      const writtenContent = JSON.parse(mockAdapter.write.mock.calls[0][1]);
-
-      expect(result.restoreTabsOnStartup).toBe(false);
-      expect(writtenContent.restoreTabsOnStartup).toBe(false);
+      for (const retired of ['enableFilePane', 'restoreTabsOnStartup', 'expandFileEditsByDefault', 'deferMathRenderingDuringStreaming']) {
+        expect(result).not.toHaveProperty(retired);
+        expect(writtenContent).not.toHaveProperty(retired);
+      }
     });
 
     it.each([

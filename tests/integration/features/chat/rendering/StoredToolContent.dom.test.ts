@@ -46,13 +46,13 @@ it.each(['\n', '\r\n'])('retains legacy WebSearch source links before a %j bound
   expect(await axe(card)).toHaveNoViolations();
 });
 
-function createToolStream(expandFileEditsByDefault = false) {
+function createToolStream() {
   const parent = document.body.createDiv();
   const state = new ChatState();
   state.currentContentEl = parent;
   const stream = new ToolCallStream({
     state,
-    plugin: { app: {}, settings: { expandFileEditsByDefault } } as ToolCallStreamDeps['plugin'],
+    plugin: { app: {} } as ToolCallStreamDeps['plugin'],
     indicator: { show: () => undefined },
     getMessagesEl: () => parent,
   });
@@ -171,12 +171,13 @@ it('presents a title-only generic-to-Read refinement with retained logical ident
 });
 
 it('refreshes an expanded specialized Edit filename while preserving its state and diff', async () => {
-  const { parent, state, stream, message } = createToolStream(true);
+  const { parent, state, stream, message } = createToolStream();
   try {
     stream.use({ type: 'tool_use', id: 'refined-edit', name: 'Edit', input: {} }, message);
     stream.flush();
     const edit = state.writeEditStates.get('refined-edit')!;
-    const header = within(edit.wrapperEl).getByRole('button', { name: 'Edit: file - click to collapse' });
+    const header = within(edit.wrapperEl).getByRole('button', { name: 'Edit: file - click to expand' });
+    fireEvent.click(header);
     const loadingBody = edit.contentEl.firstElementChild;
 
     stream.use({ type: 'tool_use', id: 'refined-edit', name: 'Edit', input: { file_path: 'project/refined.md' } }, message);

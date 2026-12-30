@@ -1,4 +1,4 @@
-import { isWriteEditTool, TOOL_APPLY_PATCH, TOOL_WRITE_STDIN } from '@/core/tools/toolNames';
+import { isWriteEditTool, TOOL_WRITE_STDIN } from '@/core/tools/toolNames';
 import type { ToolCallInfo } from '@/core/types';
 import { renderStoredToolCall, renderToolCall, updateToolCallResult } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { createWriteEditBlock, finalizeWriteEditBlock, renderStoredWriteEdit, updateWriteEditWithDiff, type WriteEditState } from '@/features/chat/rendering/tools/WriteEditRenderer';
@@ -8,14 +8,13 @@ export function isSilentWriteStdinTool(tool: ToolCallInfo): boolean {
     && (typeof tool.input.chars !== 'string' || tool.input.chars.length === 0);
 }
 
-/** Chooses the same card and file-edit expansion policy for live and restored tools. */
+/** Chooses the same card for live and restored tools. */
 export function renderToolCard(
   parent: HTMLElement,
   tool: ToolCallInfo,
-  options: { mode: 'live' | 'stored'; expandFileEditsByDefault: boolean; initiallyExpanded?: boolean },
+  options: { mode: 'live' | 'stored'; initiallyExpanded?: boolean },
 ): { element: HTMLElement; writeEditState?: WriteEditState } {
-  const initiallyExpanded = options.initiallyExpanded
-    ?? ((isWriteEditTool(tool.name) || tool.name === TOOL_APPLY_PATCH) && options.expandFileEditsByDefault);
+  const { initiallyExpanded = false } = options;
   if (isWriteEditTool(tool.name)) {
     if (options.mode === 'stored') {
       return { element: renderStoredWriteEdit(parent, tool, { initiallyExpanded }) };

@@ -1080,8 +1080,18 @@
     "display": "Anzeige",
     "displaySections": {
       "layout": "Layout",
-      "tabs": "Tabs",
       "appearance": "Darstellung"
+    },
+    "paneLayouts": {
+      "label": "Layout nach Chatbreite",
+      "single": {
+        "name": "Eine Spalte",
+        "desc": "Gilt, wenn der Chat für zwei Spalten zu schmal ist oder der Zwei-Spalten-Modus deaktiviert ist."
+      },
+      "dual": {
+        "name": "Zwei Spalten",
+        "desc": "Gilt, wenn der Zwei-Spalten-Modus aktiviert und der Chat breit genug ist, ab 600 px."
+      }
     },
     "conversations": "Unterhaltungen",
     "content": "Inhalte",
@@ -1207,11 +1217,7 @@
     },
     "enableDualPane": {
       "name": "Zwei-Spalten-Modus aktivieren",
-      "desc": "Die Sitzungsverwaltung automatisch neben dem Chat anzeigen, wenn die Ansicht mindestens 600 px breit ist."
-    },
-    "restoreTabsOnStartup": {
-      "name": "Tabs beim Start wiederherstellen",
-      "desc": "Beim Start von Obsidian oder beim erneuten Öffnen von Claudian im Einzelbereichsmodus alle Tabs und im Zwei-Spalten-Modus nur den zuletzt aktiven Tab wiederherstellen."
+      "desc": "Die Sitzungsverwaltung neben dem Chat anzeigen."
     },
     "enableExperimentalChat": {
       "name": "Experimenteller Chat",
@@ -1242,7 +1248,7 @@
     },
     "narrowChatContextPlacement": {
       "name": "Position von Projekt und Dateien",
-      "desc": "Legt fest, wo Unterhaltungen im Einzelbereichsmodus ihr Projekt und ihre Dateien anzeigen.",
+      "desc": "Legt fest, wo der Chat sein Projekt und seine Dateien anzeigt.",
       "header": "Kopfzeile",
       "footer": "Fußzeile"
     },
@@ -1257,10 +1263,6 @@
       "name": "Verspielte Wartemeldungen",
       "desc": "Zeigt spielerische Wartemeldungen (z. B. „Mit dem Äther sprechen…“) an, während auf eine Antwort gewartet wird. Deaktivieren, um immer den schlichten Status „Nachdenken…“ anzuzeigen."
     },
-    "deferMathRenderingDuringStreaming": {
-      "name": "Mathe-Rendering beim Streaming aufschieben",
-      "desc": "Rohes LaTeX während des Streamings anzeigen und Formeln einmalig rendern, sobald der jeweilige Textblock abgeschlossen ist."
-    },
     "enableWidgets": {
       "name": "Interaktive Widgets",
       "desc": "Antworten und Notizen können Diagramme, Schaubilder und interaktive Erklärungen zeigen. Widgets laufen in einer Sandbox ohne Zugriff auf deinen Vault oder das Web, können WebRTC- oder DNS-Abfragen jedoch nicht vollständig blockieren. Deaktivieren, um Widget-Code als Code anzuzeigen."
@@ -1268,10 +1270,6 @@
     "pluginRenderedFenceLanguages": {
       "name": "Von Plugins gerenderte Codeblock-Sprachen",
       "desc": "Codeblock-Sprachen, eine pro Zeile, die an das Plugin übergeben werden, das sie in Notizen rendert (z. B. vega-lite). Sie werden gerendert, sobald die Antwort fertig ist. Andere Codeblöcke werden immer als Code angezeigt."
-    },
-    "expandFileEditsByDefault": {
-      "name": "Dateibearbeitungen standardmäßig ausklappen",
-      "desc": "Write- und Edit-Diffs beim ersten Erscheinen ausgeklappt anzeigen."
     },
     "chatViewPlacement": {
       "name": "Claudian öffnen in",

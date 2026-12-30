@@ -44,7 +44,7 @@ test('loads and saves canonical settings without reading or deleting retired sto
     permissionMode: DEFAULT_CLAUDIAN_SETTINGS.permissionMode,
     userName: DEFAULT_CLAUDIAN_SETTINGS.userName,
     requireCommandOrControlEnterToSend: false, titleGenerationLocale: '', lastSelectedChatModel: null,
-    enableDualPane: true, dualPaneSide: 'right', restoreTabsOnStartup: true, enableZenMode: true,
+    enableDualPane: true, dualPaneSide: 'right', enableZenMode: true,
     enableExperimentalChat: false,
   });
   expect(read).not.toHaveBeenCalled();

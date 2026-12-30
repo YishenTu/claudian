@@ -222,7 +222,7 @@ it.each([
   expect(widgetFrames()).toEqual([]);
 });
 
-const STREAMING = { deferMath: true, deferDiagrams: true, widgets: true } as const;
+const STREAMING = { widgets: true } as const;
 const chartOpener = '```claudian-widget title="Chart" libs="chartjs"';
 
 /** `frame` is still the one widget element; `toEqual` would accept an identical replacement. */

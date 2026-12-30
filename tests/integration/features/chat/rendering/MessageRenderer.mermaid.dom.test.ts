@@ -96,10 +96,10 @@ it('keeps source on a rejected render and cleans temporary DOM', async () => {
 });
 
 it('defers diagrams without losing code during streaming', async () => {
-  await renderer.renderContent(host, `\`\`\`mermaid\n${source}`, { deferDiagrams: true });
+  await renderer.renderStreamingContent(host, `\`\`\`mermaid\n${source}`);
   expect(within(host).queryByRole('img')).toBeNull();
   expect(within(host).getByRole('button', { name: 'Copy' })).toBeDefined();
-  await renderer.renderContent(host, `\`\`\`mermaid\n${source}\`\`\``);
+  await renderer.finishStreamingContent(host, `\`\`\`mermaid\n${source}\`\`\``);
   expect(within(host).getByRole('img', { name: 'Mermaid diagram' })).toBeDefined();
 });
 

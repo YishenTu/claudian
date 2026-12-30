@@ -46,13 +46,18 @@ export class DisplayPreview {
       this.#show(tracked);
     });
     rowEl.addEventListener('focusout', event => {
-      if (this.#sectionContains(event.relatedTarget)) return;
+      if ((event.relatedTarget as Element | null)?.closest('.claudian-display-option')) return;
       if (this.#driver === 'focus' || !this.#el.parentElement?.matches(':hover')) this.#hide(true);
     });
   }
 
   refresh(): void {
     if (this.#shown) this.#draw(this.#shown.tracked);
+  }
+
+  /** Stops picturing an option in `containerEl`, which is about to be hidden. */
+  dismiss(containerEl: HTMLElement): void {
+    if (this.#shown && containerEl.contains(this.#shown.tracked.rowEl)) this.#hide(true);
   }
 
   #draw(tracked: TrackedDisplayOption): void {
@@ -126,8 +131,4 @@ export class DisplayPreview {
     const { top } = this.#el.getBoundingClientRect();
     this.#hide(event.clientY >= top || top <= this.paneEl.getBoundingClientRect().top);
   };
-
-  #sectionContains(target: EventTarget | null): boolean {
-    return this.#el.parentElement?.contains(target as Node | null) === true;
-  }
 }

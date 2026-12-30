@@ -14,14 +14,12 @@ import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 let visibility: HTMLStyleElement;
 let host: HTMLElement;
 let renderer: MessageRenderer;
-let settings: { mediaFolder: string; expandFileEditsByDefault: boolean };
 
 beforeEach(async () => {
   visibility = document.head.appendChild(document.createElement('style'));
   visibility.textContent = '.claudian-hidden { display: none; }';
   host = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { expandFileEditsByDefault: false } });
-  settings = plugin.settings;
+  const plugin = await createChatFeatureHost();
   renderer = new MessageRenderer(plugin, new Component(), host);
 });
 
@@ -72,8 +70,7 @@ it('restores thinking duration labels and reveals the corresponding stored conte
   expect(await axe(host)).toHaveNoViolations();
 });
 
-it.each([false, true])('restores file edits using the conversation expansion setting (%s)', async expanded => {
-  settings.expandFileEditsByDefault = expanded;
+it('restores file edits collapsed, with their content one step away', async () => {
   const tools: ToolCallInfo[] = ['Edit', 'Write'].map(name => ({
     id: name, name, status: 'completed', input: { file_path: `${name}.md` },
     diffData: {
@@ -93,11 +90,9 @@ it.each([false, true])('restores file edits using the conversation expansion set
   });
   for (const [name, content] of [[/^Edit: Edit.md/, 'Edit content'], [/^Write: Write.md/, 'Write content'], [/^apply_patch:/, 'Patch content']] as const) {
     const header = within(host).getByRole('button', { name });
-    expect(header.getAttribute('aria-expanded')).toBe(String(expanded));
-    expect(within(host).queryByText(content) !== null).toBe(expanded);
-    if (!expanded) {
-      fireEvent.keyDown(header, { key: 'Enter' });
-    }
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(within(host).queryByText(content)).toBeNull();
+    fireEvent.keyDown(header, { key: 'Enter' });
     expect(header.getAttribute('aria-expanded')).toBe('true');
     expect(within(host).getByText(content)).toBeDefined();
   }

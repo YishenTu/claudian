@@ -36,6 +36,8 @@ afterEach(async () => {
 const choice = (container: HTMLElement, option: TranslationKey, on: boolean) => within(within(container).getByRole('group', { name: t(option) }))
   .getByRole('button', { name: t(on ? 'common.on' : 'common.off') });
 
+const openDualOptions = (container: HTMLElement) => fireEvent.click(within(container).getByRole('tab', { name: 'Dual' }));
+
 async function createSettings(
   overrides: Partial<ClaudianSettings> = {},
   beforePersist = async () => {},
@@ -380,6 +382,8 @@ it.each([
   let release = (): void => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   const h = await createSettings({ enableDualPane: true, dualPaneSide: 'right', autoScrollMode: 'prompt' }, () => held);
+  // The open tab outlives the rebuild too.
+  if (option !== 'autoScrollMode') openDualOptions(h.container);
   const group = () => within(h.container).getByRole('group', { name: t(`settings.${option}.name`) });
   const pressed = () => within(group()).getByRole('button', { pressed: true }).textContent;
   const change = within(group()).getByRole('button', { name: t(after) });
@@ -398,6 +402,7 @@ it.each([
 
 it('persists dual-pane changes before offering the side, keeping focus on the choice', async () => {
   const h = await createSettings({ enableDualPane: true });
+  openDualOptions(h.container);
   expect(within(h.container).getByText(t('settings.dualPaneSide.name'))).toBeDefined();
   const off = choice(h.container, 'settings.enableDualPane.name', false);
   off.focus();
@@ -406,7 +411,6 @@ it('persists dual-pane changes before offering the side, keeping focus on the ch
   expect(document.activeElement).toBe(choice(h.container, 'settings.enableDualPane.name', false));
   expect(within(h.container).queryByText(t('settings.dualPaneSide.name'))).toBeNull();
   expect((await h.storage.load()).enableDualPane).toBe(false);
-  expect(within(h.container).getByRole('group', { name: t('settings.restoreTabsOnStartup.name') })).toBeDefined();
   const on = choice(h.container, 'settings.enableDualPane.name', true);
   fireEvent.click(on);
   await controlChangeSettled(on);
@@ -414,17 +418,53 @@ it('persists dual-pane changes before offering the side, keeping focus on the ch
   expect((await h.storage.load()).enableDualPane).toBe(true);
 });
 
-it.each([
-  ['restoreTabsOnStartup', 'settings.restoreTabsOnStartup.name'],
-  ['enableZenMode', 'settings.enableZenMode.name'],
-] as const)('persists the %s choice through the settings owner', async (key, label) => {
+it('persists the zen mode choice through the settings owner', async () => {
   const h = await createSettings();
-  expect(h.settings[key]).toBe(true);
-  const button = choice(h.container, label, false);
+  expect(h.settings.enableZenMode).toBe(true);
+  const button = choice(h.container, 'settings.enableZenMode.name', false);
   fireEvent.click(button);
   await controlChangeSettled(button);
-  expect(h.settings[key]).toBe(false);
-  expect((await h.storage.load())[key]).toBe(false);
+  expect(h.settings.enableZenMode).toBe(false);
+  expect((await h.storage.load()).enableZenMode).toBe(false);
+});
+
+it('separates the options of single-pane and dual-pane chats into tabs that change no setting', async () => {
+  const h = await createSettings();
+  const ui = within(h.container);
+  const tab = (name: string) => ui.getByRole('tab', { name });
+  /** The options in the open panel, by the names their controls are exposed under. */
+  const options = (name: string) => {
+    expect(ui.getAllByRole('tab', { selected: true })).toEqual([tab(name)]);
+    const panel = ui.getByRole('tabpanel', { name });
+    expect(ui.getAllByRole('tabpanel')).toEqual([panel]);
+    return within(panel).getAllByRole('group').map(group => document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent);
+  };
+  const single = ['Project and files position', 'Show tab titles by default'];
+  const dual = ['Enable dual-pane mode', 'Dual-pane side'];
+  expect(options('Single')).toEqual(single);
+  fireEvent.click(tab('Dual'));
+  expect(options('Dual')).toEqual(dual);
+  expect(await axe(h.container.querySelector<HTMLElement>('.claudian-settings-panes')!)).toHaveNoViolations();
+  // One stop in the tab order, and arrow keys between the tabs.
+  expect([tab('Single').tabIndex, tab('Dual').tabIndex]).toEqual([-1, 0]);
+  tab('Dual').focus();
+  for (const [key, name, shown] of [['ArrowLeft', 'Single', single], ['ArrowLeft', 'Dual', dual], ['Home', 'Single', single], ['End', 'Dual', dual], ['ArrowRight', 'Single', single]] as const) {
+    fireEvent.keyDown(document.activeElement!, { key });
+    expect(document.activeElement).toBe(tab(name));
+    expect(options(name)).toEqual(shown);
+  }
+  // Requested changes, since saving them would come later.
+  expect(h.mutations).not.toHaveBeenCalled();
+});
+
+it('leaves out the dual-pane side when settings open with dual-pane mode off', async () => {
+  const h = await createSettings({ enableDualPane: false });
+  openDualOptions(h.container);
+  const on = choice(h.container, 'settings.enableDualPane.name', true);
+  expect(within(h.container).queryByText(t('settings.dualPaneSide.name'))).toBeNull();
+  fireEvent.click(on);
+  await controlChangeSettled(on);
+  expect(within(h.container).getByRole('group', { name: t('settings.dualPaneSide.name') })).toBeDefined();
 });
 
 it.each([false, true])('persists the tab-title default, on by default, with automatic title generation %s', async enableAutoTitleGeneration => {
@@ -442,17 +482,17 @@ it('publishes display preferences only after persistence completes', async () =>
   const gate = new Promise<void>(resolve => { finish = resolve; });
   let started!: () => void;
   const writing = new Promise<void>(resolve => { started = resolve; });
-  const h = await createSettings({ expandFileEditsByDefault: false }, () => { started(); return gate; });
-  const button = choice(h.container, 'settings.expandFileEditsByDefault.name', true);
+  const h = await createSettings({ colorBlindFriendlyColors: false }, () => { started(); return gate; });
+  const button = choice(h.container, 'settings.colorBlindFriendlyColors.name', true);
   fireEvent.click(button);
   try {
     await writing;
     expect(h.persist).toHaveBeenCalledTimes(1);
-    expect(h.settings.expandFileEditsByDefault).toBe(false);
+    expect(h.settings.colorBlindFriendlyColors).toBe(false);
   } finally { finish(); }
   await controlChangeSettled(button);
-  expect(h.settings.expandFileEditsByDefault).toBe(true);
-  expect((await h.storage.load()).expandFileEditsByDefault).toBe(true);
+  expect(h.settings.colorBlindFriendlyColors).toBe(true);
+  expect((await h.storage.load()).colorBlindFriendlyColors).toBe(true);
 });
 
 it('batches text changes and durably flushes the last draft on teardown', async () => {

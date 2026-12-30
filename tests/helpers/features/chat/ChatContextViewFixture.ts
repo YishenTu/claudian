@@ -73,7 +73,7 @@ export async function openContextView(options: {
     hasLoadedAllSessionMetadata: () => true,
   });
   const fixture = await createFeatureHostFixture({
-    settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, expandedProjectIds: ['launch'], ...options.settings },
+    settings: { enableAutoTitleGeneration: false, expandedProjectIds: ['launch'], ...options.settings },
     afterPublish: (settings, previous) => publisher.publishSettings(settings, previous),
   });
   const find = (id: string) => chats.find(record => record.id === id) ?? null;

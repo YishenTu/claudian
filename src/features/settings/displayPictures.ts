@@ -1,7 +1,3 @@
-import { setIcon } from 'obsidian';
-
-import { getToolIcon } from '@/core/tools/toolIcons';
-import { TOOL_EDIT } from '@/core/tools/toolNames';
 import type { ClaudianSettings } from '@/core/types/settings';
 import { t } from '@/i18n/i18n';
 import { drawRobot, mountDrawing } from '@/shared/art/robot';
@@ -9,8 +5,8 @@ import { formatDurationMmSs } from '@/utils/date';
 
 export type DisplayOption = keyof Pick<ClaudianSettings,
   | 'chatViewPlacement' | 'chatFontScale' | 'colorBlindFriendlyColors' | 'enableZenMode' | 'enableDualPane' | 'dualPaneSide'
-  | 'narrowChatContextPlacement' | 'restoreTabsOnStartup' | 'showTabTitlesByDefault' | 'autoScrollMode' | 'enableFlavorTexts'
-  | 'deferMathRenderingDuringStreaming' | 'enableWidgets' | 'expandFileEditsByDefault' | 'pluginRenderedFenceLanguages'
+  | 'narrowChatContextPlacement' | 'showTabTitlesByDefault' | 'autoScrollMode' | 'enableFlavorTexts'
+  | 'enableWidgets' | 'pluginRenderedFenceLanguages'
 >;
 
 /** A state an option can be pictured in. The fence languages are only pictured as listed or not. */
@@ -22,7 +18,6 @@ const LOOP_SECONDS = 6;
 /** How often the waiting time changes in a loop. The stylesheet shows each for a sixth of it. */
 const CLOCK_TICKS = 6;
 const FONT_SAMPLE = 'Aa';
-const FORMULA = { base: 'e', exponent: 'iπ', raw: '$e^{i\\pi}+1=0$' };
 const WIDGET_CODE = ['<svg>', '  <rect y="8"/>', '</svg>'];
 const FENCE_CODE = ['```vega-lite', '{"mark":"bar"}', '```'];
 
@@ -54,7 +49,7 @@ function stream(...els: HTMLElement[]): void {
 }
 
 /** Two moments in one place. The kind sets when the first gives way, and which one shows without motion. */
-function moments(parent: HTMLElement, kind: 'defers' | 'finishes' | 'restarts' | 'waits'): { before: HTMLElement; after: HTMLElement } {
+function moments(parent: HTMLElement, kind: 'finishes' | 'waits'): { before: HTMLElement; after: HTMLElement } {
   const el = part(parent, 'moments', `moments--${kind}`);
   return { before: part(el, 'before'), after: part(el, 'after') };
 }
@@ -114,13 +109,6 @@ function chart(parent: HTMLElement): HTMLElement {
   const chartEl = part(parent, 'chart');
   for (let bar = 0; bar < CHART_BARS; bar++) part(chartEl, 'bar').setCssProps({ '--claudian-picture-bar': String(bar) });
   return chartEl;
-}
-
-function formula(parent: HTMLElement): HTMLElement {
-  const mathEl = part(parent, 'math');
-  mathEl.createEl('i', { text: FORMULA.base }).createEl('sup', { text: FORMULA.exponent });
-  mathEl.createSpan({ text: ' + 1 = 0' });
-  return mathEl;
 }
 
 const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => void> = {
@@ -186,25 +174,6 @@ const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => voi
     part(chatEl, 'composer');
     if (value === 'footer') context();
   },
-  // Three tabs, then the app closes and opens again.
-  restoreTabsOnStartup: (scene, value) => {
-    const { before, after } = moments(appWindow(scene), 'restarts');
-    const openTabs = (parent: HTMLElement): void => {
-      const { chatEl, tabEls } = chatTabs(parent, ['1', '2', '3']);
-      tabEls[0].addClass('claudian-display-picture-tab--current');
-      lines(chatEl, 2);
-      robot(scene, chatEl);
-    };
-    openTabs(before);
-    if (value) {
-      openTabs(after);
-      return;
-    }
-    const { chatEl, tabEls } = chatTabs(after, ['1']);
-    tabEls[0].addClass('claudian-display-picture-tab--current');
-    robot(scene, chatEl);
-    part(chatEl, 'greeting').setText(t('chat.welcome.hey'));
-  },
   // A new tab opens beside one that keeps its number.
   showTabTitlesByDefault: (scene, value) => {
     const { chatEl, tabEls } = chatTabs(appWindow(scene), ['1', value ? t('settings.displayPreview.chatTitle') : '2']);
@@ -230,19 +199,6 @@ const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => voi
     lines(after, 2);
     waiting(part(trackEl, 'waits-again'), value ? 'brewingIdeas' : 'thinking');
   },
-  // Math is typeset as it streams in, or stays LaTeX until the block completes.
-  deferMathRenderingDuringStreaming: (scene, value) => {
-    const bubbleEl = speech(scene);
-    const firstEl = part(bubbleEl, 'line');
-    if (!value) {
-      stream(firstEl, formula(bubbleEl), part(bubbleEl, 'line'));
-      return;
-    }
-    const { before, after } = moments(bubbleEl, 'defers');
-    const rawEl = code(before, FORMULA.raw);
-    formula(after);
-    stream(firstEl, rawEl, part(bubbleEl, 'line'));
-  },
   // A widget can be used, so a pointer runs over the chart.
   enableWidgets: (scene, value) => {
     const bubbleEl = speech(scene);
@@ -260,27 +216,6 @@ const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => voi
     const { before, after } = value ? moments(bubbleEl, 'finishes') : { before: bubbleEl, after: null };
     stream(...FENCE_CODE.map(line => code(before, line)));
     if (after) chart(after);
-  },
-  // An edit appears while it is being written, open or as its header alone, and the reply goes on below it.
-  expandFileEditsByDefault: (scene, value) => {
-    const trackEl = transcript(scene);
-    const firstEl = part(trackEl, 'line');
-    const editEl = trackEl.createDiv({ cls: 'claudian-write-edit-block' });
-    stream(firstEl, editEl);
-    const headerEl = editEl.createDiv({ cls: 'claudian-write-edit-header' });
-    setIcon(headerEl.createDiv({ cls: 'claudian-write-edit-icon' }), getToolIcon(TOOL_EDIT));
-    headerEl.createDiv({ cls: 'claudian-write-edit-name', text: TOOL_EDIT });
-    headerEl.createDiv({ cls: 'claudian-write-edit-summary', text: 'week.md' });
-    const statsEl = headerEl.createDiv({ cls: 'claudian-write-edit-stats claudian-display-picture-after' });
-    statsEl.createSpan({ cls: 'added', text: '+1' });
-    statsEl.createSpan({ text: ' ' });
-    statsEl.createSpan({ cls: 'removed', text: '-1' });
-    if (value) {
-      const { before, after } = moments(editEl, 'finishes');
-      before.createDiv({ cls: 'claudian-write-edit-loading', text: t('chat.tools.writing') });
-      diff(after);
-    }
-    lines(part(trackEl, 'after'), 3);
   },
 };
 

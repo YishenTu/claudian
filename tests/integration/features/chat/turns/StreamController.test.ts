@@ -217,7 +217,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledWith(
         deps.state.currentTextEl,
-        'Hello World', { deferMath: true, deferDiagrams: true, widgets: true }
+        'Hello World', { widgets: true }
       );
     });
 
@@ -236,7 +236,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(2);
       expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
         deps.state.currentTextEl,
-        'First second', { deferMath: true, deferDiagrams: true, widgets: true }
+        'First second', { widgets: true }
       );
     });
 
@@ -328,7 +328,7 @@ describe('StreamController - Text Content', () => {
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledTimes(1);
       expect(deps.renderer.renderStreamingContent).toHaveBeenCalledWith(
         deps.state.currentTextEl,
-        'Hidden content', { deferMath: true, deferDiagrams: true, widgets: true }
+        'Hidden content', { widgets: true }
       );
     });
 
@@ -352,7 +352,7 @@ describe('StreamController - Text Content', () => {
       vi.advanceTimersByTime(16);
       await Promise.resolve();
       expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
-        deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true, widgets: true }
+        deps.state.currentTextEl, content, { widgets: true }
       );
       expect(await hostRendersDuringFinalization()).toBe(1);
     });
@@ -369,7 +369,7 @@ describe('StreamController - Text Content', () => {
       vi.advanceTimersByTime(16);
       await Promise.resolve();
       expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(
-        deps.state.currentTextEl, content, { deferMath: true, deferDiagrams: true, widgets: true }
+        deps.state.currentTextEl, content, { widgets: true }
       );
       expect(await hostRendersDuringFinalization()).toBe(1);
     });
@@ -1148,7 +1148,7 @@ describe('StreamController - Text Content', () => {
       fireEvent.click(within(vi.mocked(createThinkingBlock).mock.results[0].value.wrapperEl).getByRole('button'));
       vi.advanceTimersByTime(16);
       await Promise.resolve();
-      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(vi.mocked(createThinkingBlock).mock.results[0].value.contentEl, content, { deferMath: true, deferDiagrams: true, widgets: false });
+      expect(deps.renderer.renderStreamingContent).toHaveBeenLastCalledWith(vi.mocked(createThinkingBlock).mock.results[0].value.contentEl, content, { widgets: false });
       const hostRenders = vi.mocked(MarkdownRenderer.render).mock.calls.length;
       await controller.finalizeCurrentThinkingBlock(createTestMessage());
       expect(vi.mocked(MarkdownRenderer.render).mock.calls.length - hostRenders).toBe(1);

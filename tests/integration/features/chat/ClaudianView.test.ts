@@ -46,7 +46,7 @@ async function createView(options: {
 } = {}) {
   const records = ['one', 'two'].map(id => conversationRecord(id));
   const { settings, ...overrides } = options.host ?? {};
-  const fixture = options.fixture ?? await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, ...settings } });
+  const fixture = options.fixture ?? await createFeatureHostFixture({ settings: { enableAutoTitleGeneration: false, ...settings } });
   // Composition publishes pooled session status to the view, as main.ts does.
   let publishStatus = (): void => undefined;
   const { plugin, pool } = await createSessionBrowserHost({ onSessionStatusChanged: () => publishStatus(), conversations: records.map(record => ({ ...record, messageCount: 0, preview: '' })), host: {
@@ -128,7 +128,7 @@ describe('ClaudianView real tab lifecycle', () => {
   });
 
   it('restores the final working set and selection only once in a fresh leaf', async () => {
-    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
+    const fixture = await createFeatureHostFixture();
     const original = await openView({ fixture }, {
       tabWorkspace: {
         version: 1,
@@ -158,7 +158,7 @@ describe('ClaudianView real tab lifecycle', () => {
   });
 
   it('skips the closed workspace while another Claudian leaf is open', async () => {
-    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
+    const fixture = await createFeatureHostFixture();
     const existing = await openView({ fixture });
     const closed = await openView({ fixture }, workspaceState());
     await closed.view.onClose();
@@ -171,7 +171,7 @@ describe('ClaudianView real tab lifecycle', () => {
   });
 
   async function closeWorkspace() {
-    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true } });
+    const fixture = await createFeatureHostFixture();
     const { view } = await openView({ fixture }, workspaceState());
     await view.onClose();
     return fixture;
@@ -183,21 +183,8 @@ describe('ClaudianView real tab lifecycle', () => {
     expect(manager.getTabIdentities().map(tab => tab.id)).toEqual(['delivered']);
   });
 
-  it('ignores and clears the closed workspace when restoration is disabled', async () => {
-    const fixture = await closeWorkspace();
-    await fixture.coordinator.mutate(settings => { settings.restoreTabsOnStartup = false; });
-    const disabled = await openView({ fixture });
-    expect(disabled.manager.getTabCount()).toBe(1);
-    await disabled.view.startNewConversation();
-    await disabled.view.onClose();
-
-    await fixture.coordinator.mutate(settings => { settings.restoreTabsOnStartup = true; });
-    const enabled = await openView({ fixture });
-    expect(enabled.manager.getTabCount()).toBe(1);
-  });
-
   it('keeps restored tab displays and shows titles only on tabs opened while titles are on by default', async () => {
-    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, showTabTitlesByDefault: true } });
+    const fixture = await createFeatureHostFixture({ settings: { enableAutoTitleGeneration: false, showTabTitlesByDefault: true } });
     const { view, manager, contentEl } = await openView({ fixture }, {
       tabWorkspace: { ...workspaceState(['a', 'b', 'c']).tabWorkspace, expandedTitleTabIds: ['a', 'b'] },
     });
@@ -216,7 +203,7 @@ describe('ClaudianView real tab lifecycle', () => {
   });
 
   it('shows the title on the first tab of an empty workspace when titles are on by default', async () => {
-    const fixture = await createFeatureHostFixture({ settings: { restoreTabsOnStartup: true, enableAutoTitleGeneration: false, showTabTitlesByDefault: true } });
+    const fixture = await createFeatureHostFixture({ settings: { enableAutoTitleGeneration: false, showTabTitlesByDefault: true } });
     const { view, contentEl } = await openView({ fixture });
     await view.startNewConversation();
     const badges = () => within(contentEl.querySelector<HTMLElement>('.claudian-tab-badges')!).getAllByRole('button').map(badge => badge.textContent);
@@ -331,8 +318,8 @@ describe('ClaudianView real tab lifecycle', () => {
     expect(saveLayout).toHaveBeenCalledTimes(2);
   });
 
-  it('waits for admitted identity settlement before reopening, even with startup restoration disabled', async () => {
-    const { view, manager } = await openView({ host: { settings: { restoreTabsOnStartup: false } } });
+  it('waits for admitted identity settlement before reopening', async () => {
+    const { view, manager } = await openView();
     const tab = manager.getActiveTab()!;
     const started = deferred<void>();
     const release = deferred<void>();

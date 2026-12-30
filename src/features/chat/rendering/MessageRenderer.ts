@@ -759,9 +759,7 @@ export class MessageRenderer {
     ) {
       this.#renderProviderLifecycleSubagent(contentEl, toolCall, msg, live);
     } else {
-      const view = renderToolCard(contentEl, toolCall, {
-        mode: live?.open ? 'live' : 'stored', expandFileEditsByDefault: this.plugin.settings?.expandFileEditsByDefault === true,
-      });
+      const view = renderToolCard(contentEl, toolCall, { mode: live?.open ? 'live' : 'stored' });
       if (live?.open) live.options.onToolRendered(toolCall, view);
     }
   }
@@ -848,7 +846,7 @@ export class MessageRenderer {
     }
     const subagentAdapter = this.#resolveSubagentAdapter(spawnToolCall.name);
     if (!subagentAdapter || subagentAdapter.protocol !== 'lifecycle') {
-      renderToolCard(contentEl, spawnToolCall, { mode: 'stored', expandFileEditsByDefault: this.plugin.settings?.expandFileEditsByDefault === true });
+      renderToolCard(contentEl, spawnToolCall, { mode: 'stored' });
       return;
     }
 
@@ -935,12 +933,12 @@ export class MessageRenderer {
   }
 
   /** Renders a streaming snapshot, re-rendering only the blocks that changed since the last one. */
-  renderStreamingContent(el: HTMLElement, markdown: string, options: RenderContentOptions): Promise<void> {
+  renderStreamingContent(el: HTMLElement, markdown: string, options?: RenderContentOptions): Promise<void> {
     return this.#markdown.renderStreaming(el, markdown, options);
   }
 
   /** Brings a streamed element to its final render, keeping blocks that already match it. */
-  finishStreamingContent(el: HTMLElement, markdown: string, options?: Pick<RenderContentOptions, 'widgets'>): Promise<void> {
+  finishStreamingContent(el: HTMLElement, markdown: string, options?: RenderContentOptions): Promise<void> {
     return this.#markdown.finishStreaming(el, markdown, options);
   }
 

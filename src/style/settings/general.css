@@ -1,5 +1,70 @@
 /* What only the General page has. */
 
+/* ── Options of single-pane and dual-pane chats ── */
+
+.claudian-settings-pane-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin-inline: -16px;
+  padding: 8px 16px 0;
+  background: var(--claudian-ink-wash);
+}
+
+.setting-item.claudian-settings button.claudian-settings-pane-tab,
+.setting-item.claudian-settings button.claudian-settings-pane-tab:is(:hover, :focus, :focus-visible, :active) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 8px 8px 0 0;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  cursor: pointer;
+}
+
+/* The open tab continues into the card. */
+.setting-item.claudian-settings button.claudian-settings-pane-tab[aria-selected="true"],
+.setting-item.claudian-settings button.claudian-settings-pane-tab[aria-selected="true"]:is(:hover, :focus, :focus-visible, :active) {
+  background: var(--claudian-settings-card);
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+/* A chat, alone or with the session manager beside it. */
+.claudian-settings-pane-icon {
+  position: relative;
+  box-sizing: border-box;
+  width: 10px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+
+.claudian-settings-pane-icon--dual {
+  width: 20px;
+}
+
+.claudian-settings-pane-icon--dual::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 5px;
+  border-inline-start: 1.5px solid currentColor;
+  content: "";
+}
+
+.claudian-settings-pane-panel[hidden] {
+  display: none;
+}
+
+.claudian-settings-pane-desc {
+  padding: 12px 0 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
 /* ── Greeting and tags ── */
 
 .claudian-settings-greeting {

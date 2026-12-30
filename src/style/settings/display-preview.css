@@ -76,7 +76,8 @@
   position: relative;
 }
 
-.claudian-display-option :is(button, input, textarea) {
+.claudian-display-option :is(button, input, textarea),
+.claudian-settings-pane-tab {
   scroll-margin-top: 200px;
 }
 

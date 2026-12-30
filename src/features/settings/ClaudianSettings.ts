@@ -28,6 +28,9 @@ import { frameSettingsGroups } from '@/shared/settings/SettingsGroups';
 
 type SettingsTabId = 'general' | 'providers' | 'profiles' | 'skills';
 
+const PANE_LAYOUTS = ['single', 'dual'] as const;
+type PaneLayout = typeof PANE_LAYOUTS[number];
+
 /** Display options with a few fixed values, shown as buttons. */
 type DisplayChoice = Exclude<DisplayOption, 'chatFontScale' | 'pluginRenderedFenceLanguages'>;
 
@@ -49,6 +52,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
   private readonly host: SettingsFeatureHost;
   private activeTab: SettingsTabId = 'general';
   private activeProviderTab: ProviderId | null = null;
+  private activePaneLayout: PaneLayout = 'single';
   private panel: SettingsPanel | null = null;
   // Tab selection and edits survive Obsidian disposing and rebuilding the settings panel.
   private invalidNavigation?: { value: string; error: string };
@@ -264,6 +268,47 @@ export class ClaudianSettingTab extends PluginSettingTab {
     };
   }
 
+  /** Tabs for the options of single-pane and dual-pane chats. They only choose what is shown here. */
+  private renderPaneTabs(parent: HTMLElement, preview: DisplayPreview): Record<PaneLayout, HTMLElement> {
+    const el = parent.createDiv({ cls: 'claudian-settings-subsection claudian-settings-panes' });
+    const tabsEl = el.createDiv({ cls: 'claudian-settings-pane-tabs', attr: { role: 'tablist', 'aria-label': t('settings.paneLayouts.label') } });
+    const createTab = (layout: PaneLayout) => {
+      const id = `claudian-settings-pane-${layout}`;
+      const tabEl = tabsEl.createEl('button', {
+        cls: 'claudian-settings-pane-tab',
+        attr: { type: 'button', role: 'tab', id, 'aria-controls': `${id}-panel` },
+      });
+      tabEl.createSpan({ cls: `claudian-settings-pane-icon claudian-settings-pane-icon--${layout}`, attr: { 'aria-hidden': 'true' } });
+      tabEl.createSpan({ text: t(`settings.paneLayouts.${layout}.name`) });
+      const panelEl = el.createDiv({ cls: 'claudian-settings-pane-panel', attr: { role: 'tabpanel', id: `${id}-panel`, 'aria-labelledby': id } });
+      panelEl.createDiv({ cls: 'claudian-settings-pane-desc', text: t(`settings.paneLayouts.${layout}.desc`) });
+      tabEl.addEventListener('click', () => select(layout));
+      return { tabEl, panelEl };
+    };
+    const tabs = { single: createTab('single'), dual: createTab('dual') };
+    const select = (selected: PaneLayout): void => {
+      if (selected !== this.activePaneLayout) preview.dismiss(tabs[this.activePaneLayout].panelEl);
+      this.activePaneLayout = selected;
+      for (const layout of PANE_LAYOUTS) {
+        const { tabEl, panelEl } = tabs[layout];
+        tabEl.setAttribute('aria-selected', String(layout === selected));
+        tabEl.tabIndex = layout === selected ? 0 : -1;
+        panelEl.hidden = layout !== selected;
+      }
+    };
+    tabsEl.addEventListener('keydown', (event) => {
+      const other = this.activePaneLayout === 'single' ? 'dual' : 'single';
+      const targets: Partial<Record<string, PaneLayout>> = { ArrowLeft: other, ArrowRight: other, Home: 'single', End: 'dual' };
+      const target = targets[event.key];
+      if (!target) return;
+      event.preventDefault();
+      select(target);
+      tabs[target].tabEl.focus();
+    });
+    select(this.activePaneLayout);
+    return { single: tabs.single.panelEl, dual: tabs.dual.panelEl };
+  }
+
   private renderGeneralTab(container: HTMLElement): () => void {
     const textDraft = this.textEdits.projectDraft(this.host.settings);
     new AccessibleSetting(container)
@@ -334,6 +379,18 @@ export class ClaudianSettingTab extends PluginSettingTab {
       ['right-sidebar', t('settings.chatViewPlacement.rightSidebar')],
     ]);
 
+    displayChoices('enableZenMode', offOn);
+
+    const panePanels = this.renderPaneTabs(container, preview);
+    sectionEl = panePanels.single;
+    displayChoices('narrowChatContextPlacement', [
+      ['header', t('settings.narrowChatContextPlacement.header')],
+      ['footer', t('settings.narrowChatContextPlacement.footer')],
+    ]);
+    // Dual-pane chats have the session manager instead of a tab bar.
+    displayChoices('showTabTitlesByDefault', offOn);
+
+    sectionEl = panePanels.dual;
     const dualPaneSetting = displayChoices('enableDualPane', offOn, () => syncDualPaneSide());
     const dualPaneSideSetting = displayChoices('dualPaneSide', [
       ['left', t('settings.dualPaneSide.left')],
@@ -345,17 +402,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
       preview.refresh();
     };
     syncDualPaneSide();
-
-    // Dual-pane mode still narrows to a single pane, so this applies whether or not it is on.
-    displayChoices('narrowChatContextPlacement', [
-      ['header', t('settings.narrowChatContextPlacement.header')],
-      ['footer', t('settings.narrowChatContextPlacement.footer')],
-    ]);
-    displayChoices('enableZenMode', offOn);
-
-    startSection(t('settings.displaySections.tabs'));
-    displayChoices('restoreTabsOnStartup', offOn);
-    displayChoices('showTabTitlesByDefault', offOn);
 
     startSection(t('settings.displaySections.appearance'));
     // Compares the size in use with the ends of the slider.
@@ -379,9 +425,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
       ['prompt', t('settings.autoScrollMode.prompt')],
       ['always', t('settings.autoScrollMode.always')],
     ]);
-    displayChoices('expandFileEditsByDefault', offOn);
     displayChoices('enableWidgets', offOn);
-    displayChoices('deferMathRenderingDuringStreaming', offOn);
 
     // Follows the draft, which commits a moment after typing stops.
     let fenceLanguages = textDraft.pluginRenderedFenceLanguages;

@@ -51,6 +51,9 @@ const RETIRED_SHARED_SETTING_FIELDS = [
   'showMessageTimestamps',
   'pendingProviderSessionInvalidations',
   'customContextLimits',
+  'restoreTabsOnStartup',
+  'expandFileEditsByDefault',
+  'deferMathRenderingDuringStreaming',
 ] as const;
 
 function getProviderSettingsAdapters() {
@@ -125,12 +128,6 @@ function normalizeNarrowChatContextPlacement(value: unknown): NarrowChatContextP
     : DEFAULT_CLAUDIAN_SETTINGS.narrowChatContextPlacement;
 }
 
-function normalizeRestoreTabsOnStartup(value: unknown): boolean {
-  return typeof value === 'boolean'
-    ? value
-    : DEFAULT_CLAUDIAN_SETTINGS.restoreTabsOnStartup;
-}
-
 function normalizeSessionManagerOrganization(
   value: unknown,
 ): SessionManagerOrganization {
@@ -167,7 +164,6 @@ function shouldPersistChatViewNormalization(
   enableZenMode: boolean,
   enableDualPane: boolean,
   dualPaneSide: DualPaneSide,
-  restoreTabsOnStartup: boolean,
 ): boolean {
   return 'enableFilePane' in stored || (
     'enableZenMode' in stored
@@ -178,9 +174,6 @@ function shouldPersistChatViewNormalization(
   ) || (
     'dualPaneSide' in stored
     && stored.dualPaneSide !== dualPaneSide
-  ) || (
-    'restoreTabsOnStartup' in stored
-    && stored.restoreTabsOnStartup !== restoreTabsOnStartup
   );
 }
 
@@ -392,9 +385,6 @@ export class ClaudianSettingsStorage {
     const dualPaneSide = normalizeDualPaneSide(stored.dualPaneSide);
     const narrowChatContextPlacement = normalizeNarrowChatContextPlacement(stored.narrowChatContextPlacement);
     const skillsSynced = stored.skillsSynced === true;
-    const restoreTabsOnStartup = normalizeRestoreTabsOnStartup(
-      stored.restoreTabsOnStartup,
-    );
     const pinnedLinkedContentPaths = normalizePinnedLinkedContentPaths(
       stored.pinnedLinkedContentPaths,
     );
@@ -426,7 +416,6 @@ export class ClaudianSettingsStorage {
       enableDualPane,
       dualPaneSide,
       narrowChatContextPlacement,
-      restoreTabsOnStartup,
       skillsSynced,
       sessionManagerOrganization,
       pinnedLinkedContentPaths,
@@ -465,7 +454,6 @@ export class ClaudianSettingsStorage {
         enableZenMode,
         enableDualPane,
         dualPaneSide,
-        restoreTabsOnStartup,
       )
 
       || ('narrowChatContextPlacement' in stored && stored.narrowChatContextPlacement !== narrowChatContextPlacement)

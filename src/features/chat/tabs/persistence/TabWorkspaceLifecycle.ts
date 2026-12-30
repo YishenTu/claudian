@@ -26,7 +26,7 @@ type TabWorkspaceTitleState = Pick<TabBar, 'getExpandedTitleTabIds'>;
 type TabWorkspacePersistence = Pick<TabStatePersistenceCoordinator, 'update' | 'flush'>;
 
 export interface TabWorkspaceLifecycleHost {
-  getPlugin(): Pick<ChatFeatureHost, 'app' | 'settings' | 'ensureConversationMetadataLoaded'>;
+  getPlugin(): Pick<ChatFeatureHost, 'app' | 'ensureConversationMetadataLoaded'>;
   hasOtherChatLeaf(): boolean;
   getTabManager(): TabWorkspaceTabManager | null;
   getTabBar(): Pick<TabBar, 'getExpandedTitleTabIds' | 'expandTitles'> | null;
@@ -241,7 +241,7 @@ export class TabWorkspaceLifecycle {
       tabManager?.sealShutdownSnapshot();
     }
     if (!finalState) return;
-    this.saveClosedWorkspace(this.host.getPlugin().settings.restoreTabsOnStartup ? finalState : null);
+    this.saveClosedWorkspace(finalState);
     if (!persistence) return;
     try {
       persistence.update(finalState);
@@ -291,11 +291,9 @@ export class TabWorkspaceLifecycle {
   }
 
   private startupPlan(delivered: AppTabManagerState | null): AppTabManagerState | null {
-    const { app, settings } = this.host.getPlugin();
-    if (!settings.restoreTabsOnStartup) return null;
     if (delivered || this.host.hasOtherChatLeaf()) return delivered;
     try {
-      return decodeTabWorkspaceViewState(app.loadLocalStorage(CLOSED_WORKSPACE_KEY));
+      return decodeTabWorkspaceViewState(this.host.getPlugin().app.loadLocalStorage(CLOSED_WORKSPACE_KEY));
     } catch {
       return null;
     }

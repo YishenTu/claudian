@@ -46,13 +46,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each([true, false])('prepares streamed math once without a separate detection parse (defer=%s)', async deferMath => {
+it('defers streamed math in one parse', async () => {
   vi.useFakeTimers();
   const state = new ChatState();
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings: { ...settings, deferMathRenderingDuringStreaming: deferMath } }),
+    plugin: await createChatFeatureHost({ app, settings }),
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   const parse = vi.spyOn(parser, 'parse');
@@ -60,12 +60,12 @@ it.each([true, false])('prepares streamed math once without a separate detection
     const message = { id: 'streamed', role: 'assistant' as const, timestamp: testDate().getTime(), content: '' };
     await stream.handleStreamChunk({ type: 'text', content: 'Math $x$' }, message);
     await vi.advanceTimersByTimeAsync(20);
-    expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(app, deferMath ? 'Math \\$x\\$' : 'Math $x$', expect.anything(), '', expect.any(Component));
-    expect(parse).toHaveBeenCalledTimes(deferMath ? 1 : 0);
+    expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(app, 'Math \\$x\\$', expect.anything(), '', expect.any(Component));
+    expect(parse).toHaveBeenCalledTimes(1);
     await stream.handleStreamChunk({ type: 'text', content: ' and \\(y\\)' }, message);
     await vi.advanceTimersByTimeAsync(200);
     expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(app,
-      deferMath ? 'Math \\$x\\$ and \\$y\\$' : 'Math $x$ and $y$', expect.anything(), '', expect.any(Component));
+      'Math \\$x\\$ and \\$y\\$', expect.anything(), '', expect.any(Component));
   } finally {
     stream.dispose();
     subagents.clear();
@@ -81,7 +81,7 @@ it('keeps finalized collapsed thinking lazy and renders its final math on expans
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings: { ...settings, deferMathRenderingDuringStreaming: true } }),
+    plugin: await createChatFeatureHost({ app, settings }),
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   const readHeight = vi.fn(() => 1000);
@@ -122,7 +122,7 @@ it('settles an in-flight thinking render before finalizing a newly collapsed blo
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings: { ...settings, deferMathRenderingDuringStreaming: true } }),
+    plugin: await createChatFeatureHost({ app, settings }),
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   let finish!: () => void;
@@ -164,6 +164,13 @@ it('settles an in-flight thinking render before finalizing a newly collapsed blo
   }
 });
 
+/** The Markdown handed to Obsidian for one render; a stream hands it over in blocks. */
+async function renderedMarkdown(markdown: string, streaming: boolean): Promise<string> {
+  vi.mocked(MarkdownRenderer.render).mockClear();
+  await (streaming ? renderer.renderStreamingContent(host, markdown) : renderer.renderContent(host, markdown));
+  return vi.mocked(MarkdownRenderer.render).mock.calls.map(call => call[1]).join('');
+}
+
 it.each([
   [false, 'Use <meta_name>.', 'Use &lt;meta_name&gt;.'],
   [false, String.raw`Math \(a<b, c>d\) and <placeholder>.`, 'Math $a<b, c>d$ and &lt;placeholder&gt;.'],
@@ -176,13 +183,11 @@ it.each([
   [true, 'Inline \\(x<y\\).\n\\[y^2\\]\n`echo $PATH`', 'Inline \\$x<y\\$.\n\\$\\$y^2\\$\\$\n`echo $PATH`'],
   [false, 'Padded \\(  x + y  \\).', 'Padded $x + y$.'],
   [true, 'Padded \\(  x + y  \\).', 'Padded \\$x + y\\$.'],
-])('normalizes math before rendering and defers it only when requested (%s)', async (deferMath, markdown, expected) => {
-  await renderer.renderContent(host, markdown, { deferMath });
-
-  expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(app, expected, host, '', expect.any(Component));
+])('normalizes math before rendering and defers it only while streaming (%s)', async (streaming, markdown, expected) => {
+  expect(await renderedMarkdown(markdown, streaming)).toBe(expected);
 });
 
-it.each([false, true])('preserves reference-link definitions through the Markdown pipeline (deferMath=%s)', async deferMath => {
+it.each([false, true])('preserves reference-link definitions through the Markdown pipeline (streaming=%s)', async streaming => {
   const markdown = [
     '[Price][cost] and \\(visible\\).',
     '',
@@ -191,11 +196,9 @@ it.each([false, true])('preserves reference-link definitions through the Markdow
     '  <https://host/$next>',
     '  "Price $8"',
   ].join('\n');
-  const expected = markdown.replace('\\(visible\\)', deferMath ? '\\$visible\\$' : '$visible$');
+  const expected = markdown.replace('\\(visible\\)', streaming ? '\\$visible\\$' : '$visible$');
 
-  await renderer.renderContent(host, markdown, { deferMath });
-
-  expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(app, expected, host, '', expect.any(Component));
+  expect(await renderedMarkdown(markdown, streaming)).toBe(expected);
 });
 
 it('escapes authored HTML before injecting trusted images and then activates remaining wikilinks', async () => {
@@ -358,25 +361,21 @@ it.each([
   [true, '<https://en.wikipedia.org/wiki/Foo_(bar)>'],
   [false, '<https://[2001:db8::1]/guide>'],
   [true, '<https://[2001:db8::1]/guide>'],
-] as const)('retains valid angle autolinks through the Markdown pipeline (deferMath=%s, %s)', async (deferMath, link) => {
-  await renderer.renderContent(host, `${link} and $visible$ <meta-name>`, { deferMath });
-
-  const visible = deferMath ? '\\$visible\\$' : '$visible$';
-  expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(app,
-    `${link} and ${visible} &lt;meta-name&gt;`, host, '', expect.any(Component));
+] as const)('retains valid angle autolinks through the Markdown pipeline (streaming=%s, %s)', async (streaming, link) => {
+  const visible = streaming ? '\\$visible\\$' : '$visible$';
+  expect(await renderedMarkdown(`${link} and $visible$ <meta-name>`, streaming))
+    .toBe(`${link} and ${visible} &lt;meta-name&gt;`);
 });
 
-describe.each([false, true])('complete multiline link boundaries with deferMath=%s', deferMath => {
+describe.each([false, true])('complete multiline link boundaries with streaming=%s', streaming => {
   it.each([
     '[Price](\nhttps://host/$price\n)',
     '[Price](https://host/$price\n  "Price $10")',
     '[Price](<https://host/$price>\n  "Price $10 with <meta-name>")',
   ])('preserves the destination and title while transforming visible prose: %s', async link => {
-    await renderer.renderContent(host, `${link} and $visible$ <placeholder>`, { deferMath });
-
-    const visible = deferMath ? '\\$visible\\$' : '$visible$';
-    expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(app,
-      `${link} and ${visible} &lt;placeholder&gt;`, host, '', expect.any(Component));
+    const visible = streaming ? '\\$visible\\$' : '$visible$';
+    expect(await renderedMarkdown(`${link} and $visible$ <placeholder>`, streaming))
+      .toBe(`${link} and ${visible} &lt;placeholder&gt;`);
   });
 });
 
@@ -386,7 +385,7 @@ it.each([false, true])('coalesces expanded thinking and finalizes math before th
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings: { ...settings, deferMathRenderingDuringStreaming: true } }),
+    plugin: await createChatFeatureHost({ app, settings }),
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   vi.mocked(MarkdownRenderer.render).mockClear();
