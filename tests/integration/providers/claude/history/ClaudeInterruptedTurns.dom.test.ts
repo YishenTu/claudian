@@ -100,7 +100,7 @@ function expected(turn: Turn) {
 
 async function renderLive(turn: Turn): Promise<HTMLElement> {
   const messagesEl = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
   const turns = new TurnCoordinator();
   const state = new ChatState({}, undefined, turns);
@@ -216,7 +216,7 @@ async function renderClaudeReload(turn: Turn, promptIds = false): Promise<HTMLEl
   const assistants = replay.messages.filter(message => message.role === 'assistant');
   expect(assistants.map(message => message.isAutomaticResponse === true)).toEqual(assistants.map(() => turn.automatic));
   const messagesEl = document.body.createDiv();
-  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' } }),
+  const renderer = new MessageRenderer(await createChatFeatureHost(),
     new Component(), messagesEl);
   cleanups.push(() => renderer.dispose());
   renderer.renderMessages(replay.messages, () => 'Welcome');
@@ -276,7 +276,7 @@ it.each([true, false])('folds a turn a Stop hook continued after end_turn identi
   ]));
   expect(replay.error).toBeUndefined();
   const messagesEl = document.body.createDiv();
-  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' } }),
+  const renderer = new MessageRenderer(await createChatFeatureHost(),
     new Component(), messagesEl);
   cleanups.push(() => renderer.dispose());
   renderer.renderMessages(replay.messages, () => 'Welcome');
@@ -290,7 +290,7 @@ async function renderTranscript(records: unknown[]): Promise<HTMLElement> {
   const replay = await loadSDKSessionMessages('/vault', 'session', undefined, writeSession(records));
   expect(replay.error).toBeUndefined();
   const messagesEl = document.body.createDiv();
-  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' } }),
+  const renderer = new MessageRenderer(await createChatFeatureHost(),
     new Component(), messagesEl);
   cleanups.push(() => renderer.dispose());
   renderer.renderMessages(replay.messages, () => 'Welcome');
@@ -341,7 +341,7 @@ it.each([false, true])('keeps the reply a Stop hook sent back visible and folds 
   // Live: the native SDK messages through Claude's normalizer and the chat stream.
   const now = vi.spyOn(performance, 'now');
   const messagesEl = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
   const turnCoordinator = new TurnCoordinator();
   const state = new ChatState({}, undefined, turnCoordinator);

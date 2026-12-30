@@ -1102,15 +1102,11 @@
     "advanced": "進階",
     "userName": {
       "name": "希望 Claudian 如何稱呼你？",
-      "desc": "用於個人化問候的名稱（留空則使用一般問候）"
+      "placeholder": "你的名字（選填）"
     },
     "excludedTags": {
       "name": "排除的標籤",
       "desc": "包含這些標籤的筆記不會自動載入為上下文。每輸入一個標籤後按 Enter。"
-    },
-    "mediaFolder": {
-      "name": "媒體資料夾",
-      "desc": "存放附件/圖片的資料夾。當筆記使用 ![[image.jpg]] 時，Claude 會在此尋找。留空則使用儲存庫根目錄。"
     },
     "systemPrompt": {
       "name": "自訂系統提示詞",
@@ -1262,10 +1258,6 @@
     "enableFlavorTexts": {
       "name": "趣味等待文案",
       "desc": "等待回應時顯示趣味文案（如「感應以太中…」）。關閉後一律顯示樸素的「思考中…」狀態。"
-    },
-    "enableWidgets": {
-      "name": "互動式元件",
-      "desc": "允許在回覆和筆記中顯示圖表、示意圖和互動式講解。元件在沙盒中執行，無法存取你的儲存庫或網路，但無法完全阻擋 WebRTC 或 DNS 查詢。關閉後，元件程式碼會以程式碼形式顯示。"
     },
     "pluginRenderedFenceLanguages": {
       "name": "由外掛渲染的程式碼區塊語言",

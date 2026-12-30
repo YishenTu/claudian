@@ -1102,15 +1102,11 @@
     "advanced": "Avancé",
     "userName": {
       "name": "Comment Claudian doit-il vous appeler ?",
-      "desc": "Votre nom pour les salutations personnalisées (laissez vide pour les salutations génériques)"
+      "placeholder": "Votre nom (facultatif)"
     },
     "excludedTags": {
       "name": "Tags exclus",
       "desc": "Les notes avec ces tags ne seront pas chargées automatiquement comme contexte. Appuyez sur Entrée après chaque tag."
-    },
-    "mediaFolder": {
-      "name": "Dossier des médias",
-      "desc": "Dossier contenant les pièces jointes/images. Lorsque les notes utilisent ![[image.jpg]], Claude cherchera ici. Laissez vide pour la racine du coffre."
     },
     "systemPrompt": {
       "name": "Prompt système personnalisé",
@@ -1262,10 +1258,6 @@
     "enableFlavorTexts": {
       "name": "Messages d’attente ludiques",
       "desc": "Affiche des messages d’attente ludiques (p. ex. « Je communie avec l’éther… ») pendant la réponse. Désactivez pour toujours afficher le statut simple « Réflexion en cours… »."
-    },
-    "enableWidgets": {
-      "name": "Widgets interactifs",
-      "desc": "Permet aux réponses et aux notes d’afficher des graphiques, des schémas et des explications interactives. Les widgets s’exécutent dans un bac à sable sans accès à votre coffre ni au web, mais ne peuvent pas bloquer entièrement WebRTC ni les requêtes DNS. Désactivez pour afficher le code des widgets comme du code."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Langages de blocs de code rendus par des plugins",

@@ -47,7 +47,7 @@ it.each(['attached', 'detached', 'absent', 'late-text', 'late-thinking'] as cons
     const clock = testClock();
     const now = vi.spyOn(Date, 'now').mockImplementation(() => clock().getTime());
     const messagesEl = document.body.createDiv();
-    const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+    const plugin = await createChatFeatureHost();
     const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
     const state = new ChatState();
     const subagents = new SubagentManager(() => undefined);
@@ -110,7 +110,7 @@ it.each([false, true])('replay places the second notification before automatic o
   const replay = await loadSDKSessionMessages('/vault', 'session', undefined, sessionPath);
   expect(replay.error).toBeUndefined();
   const messagesEl = document.body.createDiv();
-  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' } }), new Component(), messagesEl);
+  const renderer = new MessageRenderer(await createChatFeatureHost(), new Component(), messagesEl);
   try {
     replay.messages.forEach((message, index) => renderer.renderStoredMessage(message, replay.messages, index));
     await Promise.resolve();
@@ -432,7 +432,7 @@ it.each([
 
 async function createBackgroundChat(withInput = false, { steerable = false } = {}) {
   const messagesEl = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin,
     new Component(), messagesEl);
   const lifecycleRegistry = new ProviderExecutionLifecycleRegistry();
@@ -571,7 +571,7 @@ it.each([
   [true, false], [false, false], [true, true], [false, true],
 ])('folds a stopped automatic reply under Interrupted after its notification, live and on reload (output: %s, opened before the notification: %s)', async (output, opensFirst) => {
   const messagesEl = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin, new Component(), messagesEl, undefined, vi.fn());
   const state = new ChatState();
   const manager = new SubagentManager(() => undefined);
@@ -652,7 +652,7 @@ it.each([
 
 async function createBackgroundSession(forkProviderId?: ProviderId) {
   const messagesEl = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = forkProviderId
     ? new MessageRenderer(plugin, new Component(), messagesEl, undefined, async () => undefined,
       () => ProviderRegistry.getCapabilities(forkProviderId))
@@ -991,7 +991,7 @@ it('keeps a completed Pi reply outside a later hidden-trigger interrupted disclo
     } },
   ].map(entry => JSON.stringify(entry)).join('\n'));
   const messagesEl = document.body.createDiv();
-  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' } }),
+  const renderer = new MessageRenderer(await createChatFeatureHost(),
     new Component(), messagesEl);
   try {
     renderer.renderMessages(messages, () => 'Welcome');

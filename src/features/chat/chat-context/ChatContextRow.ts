@@ -5,12 +5,12 @@ import { t } from '@/i18n/i18n';
 
 /** The files button in the context row. */
 export interface ChatFilesControl {
+  readonly kind: 'artifacts' | 'link-picker' | 'linked-file';
   readonly icon: string;
   /** Omitted while there is only an offer to link something. */
   readonly label?: string;
   readonly name: string;
   readonly missing?: boolean;
-  readonly opens?: 'menu' | 'dialog';
 }
 
 export interface ChatContextRowState {
@@ -66,6 +66,7 @@ export class ChatContextRow {
   }
 
   #renderFiles(files: ChatFilesControl | null): void {
+    this.rowEl.toggleClass('claudian-chat-context--artifacts', files?.kind === 'artifacts');
     this.filesEl.hidden = files === null;
     if (files) {
       this.#filesIconEl.empty();
@@ -74,8 +75,9 @@ export class ChatContextRow {
       this.#filesLabelEl.hidden = files.label === undefined;
       this.filesEl.setAttribute('aria-label', files.name);
       this.filesEl.toggleClass('claudian-chat-files--missing', files.missing === true);
-      if (files.opens) this.filesEl.setAttribute('aria-haspopup', files.opens);
-      else {
+      if (files.kind !== 'linked-file') {
+        this.filesEl.setAttribute('aria-haspopup', files.kind === 'artifacts' ? 'menu' : 'dialog');
+      } else {
         this.filesEl.removeAttribute('aria-haspopup');
         this.filesEl.removeAttribute('aria-expanded');
       }

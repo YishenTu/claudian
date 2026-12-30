@@ -31,7 +31,6 @@ const CHOICES: Partial<Record<string, Record<string, TranslationKey>>> = {
   enableDualPane: OFF_ON,
   showTabTitlesByDefault: OFF_ON,
   enableFlavorTexts: OFF_ON,
-  enableWidgets: OFF_ON,
   chatViewPlacement: { 'right-sidebar': 'settings.chatViewPlacement.rightSidebar', 'main-tab': 'settings.chatViewPlacement.mainTab' },
   dualPaneSide: { left: 'settings.dualPaneSide.left', right: 'settings.dualPaneSide.right' },
   narrowChatContextPlacement: {
@@ -59,7 +58,6 @@ const cases = [
   ['autoScrollMode', 'settings.autoScrollMode.name', 'prompt', 'always'],
   ['autoScrollMode', 'settings.autoScrollMode.name', 'always', 'off'],
   ['enableFlavorTexts', 'settings.enableFlavorTexts.name', true, false],
-  ['enableWidgets', 'settings.enableWidgets.name', true, false],
   ['showTabTitlesByDefault', 'settings.showTabTitlesByDefault.name', true, false],
   ['enableAutoTitleGeneration', 'settings.autoTitle.name', true, false],
   ['titleGenerationModel', 'settings.titleModel.name', '', 'sonnet'],
@@ -172,7 +170,7 @@ describe('pictures of the committed settings', () => {
     fireEvent.input(ui.getByRole('textbox', { name: t('settings.pluginRenderedFenceLanguages.name') }), { target: { value: 'vega-lite' } });
     expect(comparison(ui, 'Off', 'On')).toEqual(['Off', '[On]']);
     for (const option of [
-      'colorBlindFriendlyColors', 'enableZenMode', 'showTabTitlesByDefault', 'enableDualPane', 'enableWidgets',
+      'colorBlindFriendlyColors', 'enableZenMode', 'showTabTitlesByDefault', 'enableDualPane',
     ] as const) {
       if (option === 'enableDualPane') openDualOptions(container);
       const name = t(`settings.${option}.name`);
@@ -192,7 +190,7 @@ describe('pictures of the committed settings', () => {
     expect(subsections()).toEqual([
       ['Layout', 'Open Claudian in', 'Enable zen mode'],
       ['Appearance', 'Chat font size', 'Color-blind friendly colors', 'Playful waiting messages'],
-      ['Responses', ...(['autoScrollMode', 'enableWidgets', 'pluginRenderedFenceLanguages'] as const)
+      ['Responses', ...(['autoScrollMode', 'pluginRenderedFenceLanguages'] as const)
         .map(option => t(`settings.${option}.name`))],
     ]);
   });
@@ -273,7 +271,7 @@ describe('pictures of the committed settings', () => {
     expect(ui.getAllByText(t('settings.enableZenMode.name'))).toHaveLength(2);
   });
 
-  it('pictures rendered fences and widgets beside their source', async () => {
+  it('pictures rendered fences beside their source', async () => {
     const { ui } = await openSettings({ pluginRenderedFenceLanguages: ['vega-lite'] });
     const state = (label: string) => ui.getAllByText(label).map(el => el.parentElement!).find(el => el.closest('[aria-hidden="true"]'))!;
     // Rendered fences are code until the reply finishes; the others stay code.
@@ -281,10 +279,6 @@ describe('pictures of the committed settings', () => {
     expect(state('On').textContent).toContain('vega-lite');
     expect(state('Off').textContent).toContain('vega-lite');
     const charted = (label: string) => state(label).querySelector('.claudian-display-picture-chart') !== null;
-    expect([charted('Off'), charted('On')]).toEqual([false, true]);
-    // A widget is its source or something to use.
-    fireEvent.focusIn(ui.getByRole('group', { name: t('settings.enableWidgets.name') }));
-    expect(['Off', 'On'].map(label => state(label).textContent.includes('<svg>'))).toEqual([true, false]);
     expect([charted('Off'), charted('On')]).toEqual([false, true]);
   });
 
@@ -352,11 +346,18 @@ describe('pictures of the committed settings', () => {
     expect(picture()).not.toBe(listed);
   });
 
-  it('greets the user by the name being typed', async () => {
+  it('previews the greeting in the name row while typing and clearing the field', async () => {
     const { ui } = await openSettings({ userName: '' });
-    expect(ui.getByText(t('chat.welcome.hey'))).toBeDefined();
-    fireEvent.input(ui.getByRole('textbox', { name: t('settings.userName.name') }), { target: { value: ' Ada ' } });
-    expect(ui.getByText(t('chat.welcome.heyNamed', { name: 'Ada' }))).toBeDefined();
+    const input = ui.getByRole<HTMLInputElement>('textbox', { name: t('settings.userName.name') });
+    const row = input.closest<HTMLElement>('.setting-item')!;
+    const preview = within(row);
+    expect(preview.getByText(t('chat.welcome.hey'))).toBeDefined();
+    expect(input.placeholder).toBe('Your name (optional)');
+    fireEvent.input(input, { target: { value: ' Ada ' } });
+    expect(preview.getByText(t('chat.welcome.heyNamed', { name: 'Ada' }))).toBeDefined();
+    fireEvent.input(input, { target: { value: '' } });
+    expect(preview.getByText(t('chat.welcome.hey'))).toBeDefined();
+    expect(await axe(row)).toHaveNoViolations();
   });
 
   it('adds, pastes and removes excluded tags, and keeps an unfinished one when the panel reopens', async () => {

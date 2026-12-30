@@ -40,7 +40,7 @@ async function createView(fakeBackend?: FakeSideBackend) {
   Object.assign(app.workspace, { getActiveViewOfType: () => null });
   const settings: Partial<ClaudianSettings> = {
     model: 'claude-sonnet-4-5', effortLevel: 'high', permissionMode: 'normal',
-    enableAutoTitleGeneration: false, excludedTags: [], mediaFolder: '', systemPrompt: '', userName: '',
+    enableAutoTitleGeneration: false, excludedTags: [], systemPrompt: '', userName: '',
     providerConfigs: { claude: {
       ...claudeCatalogFixture(['claude-sonnet-4-5', 'claude-opus-4-6'], ['low', 'high']),
       promptSuggestions: true,

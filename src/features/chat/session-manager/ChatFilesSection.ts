@@ -1,4 +1,5 @@
 import { renderChatFileRows } from '@/features/chat/chat-context/chatFileRows';
+import { hasChatFileControls } from '@/features/chat/chat-context/ChatFiles';
 import type { TabChatContextPort } from '@/features/chat/tabs/ChatTab';
 import { t } from '@/i18n/i18n';
 
@@ -8,11 +9,15 @@ export class ChatFilesSection {
   readonly #headerEl: HTMLElement;
   readonly #rowsEl: HTMLElement;
   /** What the rows show, so an unrelated change keeps them with their focus and scroll position. */
-  #shown: { readonly context: TabChatContextPort; readonly key: string } | null = null;
+  #shown: {
+    readonly context: TabChatContextPort;
+    readonly folderPath: string | null;
+    readonly key: string;
+  } | null = null;
 
   constructor(parentEl: HTMLElement) {
     this.#sectionEl = parentEl.createDiv({ cls: 'claudian-chat-files-section', attr: { role: 'group' } });
-    this.#headerEl = this.#sectionEl.createDiv({ cls: 'claudian-chat-files-header', attr: { 'aria-hidden': 'true' } });
+    this.#headerEl = this.#sectionEl.createDiv({ cls: 'claudian-chat-files-header' });
     this.#rowsEl = this.#sectionEl.createDiv({ cls: 'claudian-chat-files-rows' });
     this.clear();
   }
@@ -28,41 +33,42 @@ export class ChatFilesSection {
       return;
     }
     const files = context.readFiles();
-    const { editableLink } = context;
-    if (files.files.length === 0 && editableLink !== null) {
+    if (!hasChatFileControls(files)) {
       this.clear();
       return;
     }
     const title = t(files.kind === 'artifacts' ? 'chat.context.artifacts' : 'chat.context.title');
-    const key = JSON.stringify([title, files, editableLink ?? null, editableLink === undefined]);
+    const key = JSON.stringify([title, files]);
     if (this.#shown?.context === context && this.#shown.key === key) return;
 
     const isSameChat = this.#shown?.context === context;
+    const folderPath = files.kind === 'artifacts' ? files.folderPath : null;
+    const isSameList = isSameChat && this.#shown?.folderPath === folderPath;
     const { scrollTop, ownerDocument } = this.#rowsEl;
     const active = ownerDocument.activeElement;
-    const wasFocused = this.#rowsEl.contains(active);
-    const focusedPath = active?.getAttribute('data-path');
-    this.#shown = { context, key };
+    const wasFocused = this.#sectionEl.contains(active);
+    const focusedPath = isSameList ? active?.getAttribute('data-path') : null;
+    this.#shown = { context, folderPath, key };
     this.#sectionEl.hidden = false;
     this.#sectionEl.setAttribute('aria-label', title);
-    this.#headerEl.setText(title);
     this.#rowsEl.empty();
     const rows = renderChatFileRows(this.#rowsEl, files, {
-      editableLink,
+      headerEl: this.#headerEl,
       onOpen: path => context.openFile(path),
       onLink: () => context.toggleLinkPicker(() => this.#rowsEl.querySelector<HTMLElement>('[aria-haspopup="dialog"]')),
     });
-    if (!isSameChat) return;
-    this.#rowsEl.scrollTop = scrollTop;
-    if (wasFocused) {
-      const row = editableLink !== undefined ? rows[0] : rows.find(item => item.dataset.path === focusedPath);
-      row?.focus({ preventScroll: true });
+    this.#rowsEl.scrollTop = isSameList ? scrollTop : 0;
+    if (isSameChat && wasFocused) {
+      const row = rows.find(item => item.dataset.path === focusedPath) ?? rows[0];
+      // Native focus reveals a row that moved outside the list viewport.
+      row?.focus();
     }
   }
 
   clear(): void {
     this.#shown = null;
     this.#sectionEl.hidden = true;
+    this.#headerEl.empty();
     this.#rowsEl.empty();
   }
 }

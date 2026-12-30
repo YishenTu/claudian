@@ -66,11 +66,10 @@ export class ClaudianSettingTab extends PluginSettingTab {
       let promptChanged = false;
       // Compare inside the serialized transaction, then restart only after a changed prompt commits.
       await host.mutateSettings((settings) => {
-        const { userName, systemPrompt, mediaFolder } = settings;
+        const { userName, systemPrompt } = settings;
         mutation(settings);
         promptChanged = settings.userName !== userName
-          || settings.systemPrompt !== systemPrompt
-          || settings.mediaFolder !== mediaFolder;
+          || settings.systemPrompt !== systemPrompt;
       });
       if (promptChanged) await this.restartServiceForPromptChange();
     }, error => {
@@ -425,7 +424,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
       ['prompt', t('settings.autoScrollMode.prompt')],
       ['always', t('settings.autoScrollMode.always')],
     ]);
-    displayChoices('enableWidgets', offOn);
 
     // Follows the draft, which commits a moment after typing stops.
     let fenceLanguages = textDraft.pluginRenderedFenceLanguages;
@@ -548,13 +546,12 @@ export class ClaudianSettingTab extends PluginSettingTab {
     new AccessibleSetting(container).setName(t('settings.content')).setHeading();
 
     const userNameSetting = new AccessibleSetting(container)
-      .setName(t('settings.userName.name'))
-      .setDesc(t('settings.userName.desc'));
-    const greet = drawGreeting(container);
+      .setName(t('settings.userName.name'));
+    const greet = drawGreeting(userNameSetting);
     greet(textDraft.userName);
     userNameSetting.addText((text) => {
       text
-        .setPlaceholder(t('settings.userName.name'))
+        .setPlaceholder(t('settings.userName.placeholder'))
         .setValue(textDraft.userName)
         .onChange((value) => {
           greet(value);
@@ -599,23 +596,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
       },
       onBlur: () => { void this.textEdits.flush(); },
     });
-
-    new AccessibleSetting(container)
-      .setName(t('settings.mediaFolder.name'))
-      .setDesc(t('settings.mediaFolder.desc'))
-      .addText((text) => {
-        text
-          .setPlaceholder('Attachments')
-          .setValue(textDraft.mediaFolder)
-          .onChange((value) => {
-            this.textEdits.schedule('mediaFolder', (settings) => {
-              settings.mediaFolder = value.trim();
-            });
-          });
-        text.inputEl.addEventListener('blur', () => {
-          void this.textEdits.flush();
-        });
-      });
 
     // --- Input ---
 

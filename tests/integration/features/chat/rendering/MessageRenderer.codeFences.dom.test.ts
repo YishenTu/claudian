@@ -22,7 +22,7 @@ beforeEach(async () => {
   style.textContent = readFileSync(path.resolve('src/style/components/code.css'), 'utf8');
   host = document.body.createDiv();
   renderer = new MessageRenderer(
-    await createChatFeatureHost({ settings: { mediaFolder: '' } }),
+    await createChatFeatureHost(),
     new Component(),
     host,
   );
@@ -249,7 +249,7 @@ describe('plugin-rendered fence languages', () => {
   beforeEach(async () => {
     renderer.dispose();
     renderer = new MessageRenderer(
-      await createChatFeatureHost({ settings: { mediaFolder: '', pluginRenderedFenceLanguages: ['vega-lite'] } }),
+      await createChatFeatureHost({ settings: { pluginRenderedFenceLanguages: ['vega-lite'] } }),
       new Component(),
       host,
     );

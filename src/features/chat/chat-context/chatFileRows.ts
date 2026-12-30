@@ -12,9 +12,8 @@ export function linkedFileName({ path, missing }: ChatFile): string {
 }
 
 export interface ChatFileRowsOptions {
-  /** The link a draft can still change, null while it has none. Omitted when nothing can change. */
-  readonly editableLink?: string | null;
   readonly role?: 'menuitem';
+  readonly headerEl?: HTMLElement;
   readonly onOpen: (path: string) => void;
   readonly onLink?: () => void;
 }
@@ -25,43 +24,57 @@ export interface ChatFileRowsOptions {
  */
 export function renderChatFileRows(
   parentEl: HTMLElement,
-  { kind, files }: ChatFiles,
-  { editableLink, role, onOpen, onLink }: ChatFileRowsOptions,
+  list: ChatFiles,
+  { role, headerEl, onOpen, onLink }: ChatFileRowsOptions,
 ): HTMLButtonElement[] {
-  const addRow = (row: { icon: string; text: string; name: string; path?: string; isLink: boolean }): HTMLButtonElement => {
+  const rows: HTMLButtonElement[] = [];
+  const { kind, files } = list;
+  const editable = kind === 'context' && list.editable;
+  const buttonAttrs = { type: 'button', ...(role ? { role, tabindex: '-1' } : {}) };
+  const header = headerEl ?? parentEl.createDiv({ cls: 'claudian-chat-files-header', attr: { role: 'none' } });
+  header.empty();
+  header.createSpan({ text: t(kind === 'artifacts' ? 'chat.context.artifacts' : 'chat.context.title'), attr: { 'aria-hidden': 'true' } });
+  if (list.kind === 'artifacts' && list.taskPath) {
+    const path = list.taskPath;
+    const task = header.createEl('button', {
+      cls: 'claudian-chat-files-task', attr: { ...buttonAttrs, 'aria-label': path, 'data-path': path },
+    });
+    setIcon(task, 'list-checks');
+    task.addEventListener('click', () => onOpen(path));
+    rows.push(task);
+  }
+
+  const addRow = (row: { icon: string; text: string; name: string; path?: string }): HTMLButtonElement => {
     const rowEl = parentEl.createEl('button', {
       cls: 'claudian-context-popover-item claudian-chat-file',
       attr: {
-        type: 'button', 'aria-label': row.name,
-        ...(role ? { role, tabindex: '-1' } : {}),
-        ...(row.isLink ? { 'aria-haspopup': 'dialog' } : {}),
+        ...buttonAttrs, 'aria-label': row.name,
+        ...(editable ? { 'aria-haspopup': 'dialog' } : {}),
         ...(row.path ? { 'data-path': row.path } : {}),
       },
     });
     setIcon(rowEl.createSpan({ cls: 'claudian-context-popover-icon', attr: { 'aria-hidden': 'true' } }), row.icon);
     rowEl.createSpan({ cls: 'claudian-context-popover-label', text: row.text });
-    const { path } = row;
-    rowEl.addEventListener('click', () => { if (row.isLink || !path) onLink?.(); else onOpen(path); });
+    rows.push(rowEl);
     return rowEl;
   };
-  const rows = files.map(file => {
-    const { path, missing } = file;
-    const isLink = path === editableLink;
+  for (const file of files) {
+    const { path, missing, alias } = file;
     const rowEl = addRow({
       icon: kind === 'context' && !missing ? 'link' : file.icon,
-      text: chatFileText(file),
-      name: isLink || kind === 'context' ? linkedFileName(file) : path,
-      path, isLink,
+      text: alias ?? chatFileText(file),
+      name: kind === 'context' ? linkedFileName(file) : alias && alias !== path ? `${alias} · ${path}` : path,
+      path,
     });
     rowEl.toggleClass('claudian-chat-file--linked', kind === 'context');
     rowEl.toggleClass('claudian-chat-file--missing', missing);
-    return rowEl;
-  });
-  if (editableLink === null) {
+    rowEl.addEventListener('click', () => { if (editable) onLink?.(); else onOpen(path); });
+  }
+  if (editable && !files.length) {
     const text = t('chat.context.link');
-    const rowEl = addRow({ icon: 'link', text, name: text, isLink: true });
+    const rowEl = addRow({ icon: 'link', text, name: text });
     rowEl.addClass('claudian-chat-file--empty');
-    rows.push(rowEl);
+    rowEl.addEventListener('click', () => onLink?.());
   }
   return rows;
 }

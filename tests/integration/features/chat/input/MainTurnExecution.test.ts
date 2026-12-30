@@ -161,7 +161,8 @@ describe('MainTurnExecution', () => {
 
   it('submits the Main Agent prompt resolved from current settings and the Vault root without changing input', async () => {
     const fixture = (await createFixture());
-    Object.assign(fixture.plugin.settings, { mediaFolder: 'media', systemPrompt: 'Prefer short answers.', userName: 'Ada' });
+    Object.assign(fixture.plugin.app.vault, { getConfig: (key: string) => key === 'attachmentFolderPath' ? '- Attachments' : undefined });
+    Object.assign(fixture.plugin.settings, { systemPrompt: 'Prefer short answers.', userName: 'Ada' });
 
     await fixture.controller.sendMessage({ content: 'list my projects' });
 
@@ -172,10 +173,12 @@ describe('MainTurnExecution', () => {
         kind: 'main-agent',
         instructions: buildSystemPrompt({
           platformFamily: resolveHostPlatformFamily(), vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined,
-          customPrompt: 'Prefer short answers.', mediaFolder: 'media', userName: 'Ada', widgets: true,
+          customPrompt: 'Prefer short answers.', attachmentFolder: { relativeTo: 'vault', path: '- Attachments' }, userName: 'Ada',
         }),
       } },
     });
+    expect(submission.configuration.systemInstructions.instructions)
+      .toContain('For unresolved embeds, check "- Attachments" relative to the Vault root.');
     expect(fixture.state.messages[0]?.content).toBe('list my projects');
   });
 
@@ -202,18 +205,12 @@ describe('MainTurnExecution', () => {
     }
   });
 
-  it('leaves widget instructions out of the prompt when widgets are off', async () => {
+  it('includes the widget guide in an ordinary chat without task instructions', async () => {
     const fixture = await createFixture();
-    Object.assign(fixture.plugin.settings, { enableWidgets: false });
-
     await fixture.controller.sendMessage({ content: 'chart this' });
-
-    expect(fixture.native.requests[0].configuration.systemInstructions).toEqual({
-      kind: 'main-agent',
-      instructions: buildSystemPrompt({
-        platformFamily: resolveHostPlatformFamily(), vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined,
-      }),
-    });
+    const prompt = fixture.native.requests[0].configuration.systemInstructions.instructions;
+    expect(prompt).toContain('## Interactive Widgets');
+    expect(prompt).not.toContain('## Working Model');
   });
 
   it('names the working directory the session runs in, not a later host value', async () => {
@@ -225,7 +222,7 @@ describe('MainTurnExecution', () => {
 
     const submission = fixture.native.requests[0];
     expect(submission.configuration.systemInstructions).toEqual({
-      kind: 'main-agent', instructions: buildSystemPrompt({ platformFamily: resolveHostPlatformFamily(), vaultPath: '/session-vault', widgets: true }),
+      kind: 'main-agent', instructions: buildSystemPrompt({ platformFamily: resolveHostPlatformFamily(), vaultPath: '/session-vault' }),
     });
   });
 
@@ -238,9 +235,23 @@ describe('MainTurnExecution', () => {
       kind: 'main-agent',
       instructions: buildSystemPrompt({
         platformFamily: resolveHostPlatformFamily(), vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined,
-        sessionInstructions, widgets: true,
+        sessionInstructions,
       }),
     });
+
+    function expectArtifactGuidance(prompt: string) {
+      expect(prompt).toContain('directly from `Task.md`');
+      expect(prompt).toContain('`## Artifacts`');
+      expect(prompt).toContain('[[Japan trip planning/Itinerary.html|Interactive itinerary]]');
+      expect(prompt).toContain('Agents can produce more than the user can absorb');
+      expect(prompt).toContain('Share drafts while feedback can still change the direction');
+      expect(prompt).toContain('preserve contributions from the user and other agents');
+      expect(prompt).toContain('Make the artifact understandable without the chat');
+      expect(prompt).toContain('A widget shown only in chat stays in that session');
+      expect(prompt).toContain('Embed it in a note to make it a lasting artifact');
+      expect(prompt).toContain('All other files follow');
+      expect(prompt).not.toContain('Other files');
+    }
 
     async function memberFixture() {
       const record = projectRecord({ id: 'project-1', name: 'Launch', instructions: 'Ship the beta.' });
@@ -276,9 +287,12 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage();
       const prompt = systemInstructions(fixture, 0).instructions;
       expect(prompt).toContain('## Worker');
+      expect(prompt).toContain('Make deliverables useful to someone who never saw your assignment');
+      expect(prompt).toContain('Report back explicitly');
+      expect(prompt).not.toContain('Synthesize related results');
       expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
       expect(prompt).toContain('[[vault-relative-path|display-name]]');
-      expect(prompt).toContain('directly from `Task.md`');
+      expectArtifactGuidance(prompt);
       expect(prompt).toContain('Event/Task.md');
       expect(prompt).toContain(record.memoryPath);
     });
@@ -301,6 +315,9 @@ describe('MainTurnExecution', () => {
       expect(after).not.toContain('own orchestrator');
       for (const prompt of [before, after]) {
         expect(prompt).toContain('## Orchestrator');
+        expect(prompt).toContain('Synthesize related results into one clear view');
+        expect(prompt).toContain('Link to the relevant work without repeating it');
+        expect(prompt).not.toContain('Make deliverables useful to someone who never saw your assignment');
         expect(prompt).not.toMatch(/Experimental Chat|Quick Chat/i);
       }
     });
@@ -311,7 +328,7 @@ describe('MainTurnExecution', () => {
         name: 'Writer', description: '', prompt: 'Use plain English.', providerId: 'claude', model: 'sonnet',
         reasoning: 'high', permissionMode: 'normal',
       });
-      Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.', enableWidgets: false });
+      Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.' });
       const task: { taskFolderPath?: string } = {};
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({
@@ -327,7 +344,7 @@ describe('MainTurnExecution', () => {
       expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
       expect(prompt).toContain('<editor_selection');
       expect(prompt).toContain('[[vault-relative-path|display-name]]');
-      expect(prompt).toContain('directly from `Task.md`');
+      expectArtifactGuidance(prompt);
       expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
       expect(prompt).toContain('## Orchestrator');
       expect(prompt).toContain('claudian_context');
@@ -350,7 +367,7 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('record it once in project memory');
       expect(prompt).toContain('Link to that entry from `Task.md` when useful');
       expect(prompt).not.toContain('Keep a State section on progress toward the goal');
-      expect(prompt).not.toContain('widgets');
+      expect(prompt).toContain('## Interactive Widgets');
 
       projects.put({ ...record, instructions: 'New shared goal.', memoryPath: 'Revised memory.md' });
       task.taskFolderPath = 'Launch';

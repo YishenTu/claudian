@@ -63,7 +63,7 @@ async function stopTurn(events: readonly (UnscopedExecutionEvent | typeof notifi
   const messagesEl = document.body.createDiv();
   const session = createTestSession();
   const state = new ChatState({}, undefined, session.turns);
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
   const subagents = new SubagentManager(() => undefined);
   const streamController = new StreamController({ plugin, state, renderer, subagentManager: subagents,
@@ -134,7 +134,7 @@ it('keeps the reply a Stop hook sent back visible across assistant messages, liv
   const messagesEl = document.body.createDiv();
   const session = createTestSession();
   const state = new ChatState({}, undefined, session.turns);
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
   const subagents = new SubagentManager(() => undefined);
   const streamController = new StreamController({ plugin, state, renderer, subagentManager: subagents,

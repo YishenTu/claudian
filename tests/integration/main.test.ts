@@ -294,7 +294,8 @@ describe('ClaudianPlugin', () => {
       return registration[1];
     }
 
-    it('copies a standalone widget from chat and renders it through the note processor until the section unloads', async () => {
+    it('copies a chat widget into a live note even when an older installation disabled widgets', async () => {
+      fixture.installVaultFiles({ '.claudian/claudian-settings.json': JSON.stringify({ enableWidgets: false }) });
       const events = new Events();
       Object.assign(fixture.app.workspace, {
         on: events.on.bind(events), offref: events.offref.bind(events), trigger: events.trigger.bind(events),
@@ -349,15 +350,6 @@ describe('ClaudianPlugin', () => {
         html: body, final: true, libraries: [expect.stringContaining('Chart.js')],
       }), '*');
       expect((await axe(el)).violations).toEqual([]);
-      await fixture.host.mutateSettings(settings => { settings.enableWidgets = false; });
-      expect(el.querySelector('iframe')).toBeNull();
-      expect(el.querySelector('code')?.textContent).toBe(body);
-      const copy = within(el).getByRole('button', { name: 'Copy claudian-widget code' });
-      expect((await axe(el)).violations).toEqual([]);
-      fireEvent.click(copy);
-      expect(writeText).toHaveBeenLastCalledWith(body);
-      await fixture.host.mutateSettings(settings => { settings.enableWidgets = true; });
-      expect(within(el).getByTitle('My chart')).toBeDefined();
       section.unload();
       expect(el.querySelector('iframe')).toBeNull();
     });
@@ -429,7 +421,7 @@ describe('ClaudianPlugin', () => {
       }
     });
 
-    it('applies the committed widget setting to running and off-screen frames without reopening chat', async () => {
+    it('keeps a running widget mounted when another widget enters the viewport', async () => {
       const events = new Events();
       Object.assign(fixture.app.workspace, {
         on: events.on.bind(events), offref: events.offref.bind(events), trigger: events.trigger.bind(events),
@@ -453,31 +445,20 @@ describe('ClaudianPlugin', () => {
       expect(visible.querySelector('iframe[srcdoc]')).not.toBeNull();
       expect(pending.querySelector('iframe')).toBeNull();
 
-      await chat.mutateSettings(settings => { settings.enableWidgets = false; });
+      const original = visible.querySelector('iframe');
       triggerIntersection(pending, true);
-      expect(root.querySelector('iframe')).toBeNull();
-      expect(within(root).getAllByRole('button', { name: 'Copy claudian-widget code' })).toHaveLength(2);
-
-      await chat.mutateSettings(settings => { settings.enableWidgets = true; });
-      expect(root.querySelector('iframe')).toBeNull();
-      triggerIntersection(visible, true);
-      expect(visible.querySelector('iframe[srcdoc]')).not.toBeNull();
-      expect(pending.querySelector('iframe')).toBeNull();
+      expect(visible.querySelector('iframe')).toBe(original);
+      expect(pending.querySelector('iframe[srcdoc]')).not.toBeNull();
     });
 
-    it('writes the widget guide after layout while widgets are on, and again when they are turned back on', async () => {
+    it('writes the widget guide after layout even with a legacy widget opt-out', async () => {
+      fixture.installVaultFiles({ '.claudian/claudian-settings.json': JSON.stringify({ enableWidgets: false }) });
       await fixture.plugin.onload();
       const ensure = vi.spyOn(fixture.storage.widgetGuide, 'ensure').mockResolvedValue(undefined);
-      await fixture.host.mutateSettings(settings => { settings.enableWidgets = false; });
       for (const [ready] of fixture.app.workspace.onLayoutReady.mock.calls) ready();
-      expect(ensure).not.toHaveBeenCalled();
-
-      await fixture.host.mutateSettings(settings => { settings.enableWidgets = true; });
       expect(ensure).toHaveBeenCalledTimes(1);
       await fixture.host.mutateSettings(settings => { settings.chatFontScale = 90; });
       expect(ensure).toHaveBeenCalledTimes(1);
-      for (const [ready] of fixture.app.workspace.onLayoutReady.mock.calls) ready();
-      expect(ensure).toHaveBeenCalledTimes(2);
     });
 
     it.each(['run', 'before-layout', 'before-timer'])('defers obsolete input cleanup until after layout and respects unload: %s', async mode => {

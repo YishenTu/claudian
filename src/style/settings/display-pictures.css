@@ -297,35 +297,6 @@
 .claudian-display-picture-bar:nth-child(6) { height: 20%; }
 .claudian-display-picture-bar:nth-child(7) { height: 55%; }
 
-/* Measures the pointer's way across, which a transform cannot take from the chart in percent. */
-.claudian-display-picture-chart--interactive {
-  container-type: inline-size;
-}
-
-/* The pointer rests on the bar it lights up. */
-.claudian-display-picture-chart--interactive > .claudian-display-picture-bar:nth-child(4) {
-  background: var(--text-normal);
-}
-
-.claudian-display-picture-pointer {
-  position: absolute;
-  top: 58%;
-  left: 0;
-  width: 11px;
-  height: 16px;
-  /* Sets it off from the lit bar. The shape is a child's, since it would cut this off too. */
-  filter: drop-shadow(0 0 1px var(--claudian-settings-surface)) drop-shadow(0 0 1px var(--claudian-settings-surface));
-  transform: translateX(50cqw);
-}
-
-.claudian-display-picture-pointer::before {
-  position: absolute;
-  inset: 0;
-  background: var(--text-normal);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0 0L100 68 58 70 80 96 60 100 40 74 0 92Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
-  content: "";
-}
-
 .claudian-display-picture .claudian-thinking {
   overflow: hidden;
   line-height: 14px;
@@ -363,8 +334,7 @@
   .claudian-display-picture-chat,
   .claudian-display-picture-zen,
   .claudian-display-picture-view,
-  .claudian-display-picture-sessions,
-  .claudian-display-picture-bar {
+  .claudian-display-picture-sessions {
     animation: var(--claudian-picture-loop) infinite;
   }
 
@@ -400,15 +370,6 @@
 
   .claudian-display-picture-track--prompt { animation: claudian-display-track-prompt var(--claudian-picture-loop) linear infinite; }
   .claudian-display-picture-track--always { animation: claudian-display-track-always var(--claudian-picture-loop) linear infinite; }
-
-  .claudian-display-picture-chart--interactive > .claudian-display-picture-bar.claudian-display-picture-bar {
-    background: color-mix(in srgb, var(--text-normal) 38%, transparent);
-    animation-name: claudian-display-hovered;
-    animation-delay: calc((var(--claudian-picture-bar) / 12 - 1) * var(--claudian-picture-loop));
-    animation-timing-function: linear;
-  }
-
-  .claudian-display-picture-pointer { animation: claudian-display-points var(--claudian-picture-loop) linear infinite; }
 }
 
 @keyframes claudian-display-arrives-1 {
@@ -513,16 +474,4 @@
 @keyframes claudian-display-track-always {
   0%, 12% { transform: none; }
   70%, 100% { transform: translateY(-142px); }
-}
-
-/* Lit for the twelfth of the loop the pointer takes to cross a bar. */
-@keyframes claudian-display-hovered {
-  0%, 10% { background-color: color-mix(in srgb, var(--text-normal) 38%, transparent); }
-  11%, 18% { background-color: var(--text-normal); }
-  19%, 100% { background-color: color-mix(in srgb, var(--text-normal) 38%, transparent); }
-}
-
-@keyframes claudian-display-points {
-  0%, 10% { transform: translateX(0); }
-  68%, 100% { transform: translateX(96cqw); }
 }

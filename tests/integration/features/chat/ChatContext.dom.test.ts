@@ -9,7 +9,7 @@ import { chat, member, NARROW, openContextView, WIDE } from '@test/helpers/featu
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
-import { Notice, Scope } from 'obsidian';
+import { Notice, Scope, TFile } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
 import { ZenModePanel } from '@/features/chat/zen/ZenModePanel';
@@ -57,6 +57,7 @@ function placement(h: View): 'header' | 'footer' | 'draft' | null {
   return 'header';
 }
 const section = (h: View, name: 'Artifacts' | 'Context') => within(h.sidebar()).queryByRole('group', { name });
+const editableNote = (path: string) => ({ kind: 'context', editable: true, files: [{ path }] });
 const rowNames = (el: HTMLElement) => within(el).getAllByRole('button').map(row => row.textContent);
 
 describe('New and Quick Chat', () => {
@@ -215,7 +216,7 @@ describe('New and Quick Chat', () => {
       await tab.controllers.inputController.sendMessage();
       expect(h.manager.getActiveTab()!.conversationId).toBeNull();
       expect(h.context()).toEqual({ phase: 'editable', projectId });
-      expect(h.manager.getActiveTab()!.chatContext.editableLink).toBe('Plan.md');
+      expect(h.manager.getActiveTab()!.chatContext.readFiles()).toMatchObject(editableNote('Plan.md'));
       expect(h.manager.getTabCount()).toBe(count);
     }
   });
@@ -499,7 +500,95 @@ describe('files', () => {
   const worker = () => chat('worker', { origin: { kind: 'session-tool', conversationId: 'owner' }, chatMembership: member('owner', 'worker', 'Swap') });
   const quick = () => chat('quick', { linkedContentPath: 'Notes/Brief.md' });
 
-  const expected = ['Task', 'Rota', 'Run of show', 'Room.html', 'Brief', 'Programme'];
+  function indexTask(h: View, names: (string | { link: string; displayText: string; original: string })[]) {
+    const cache = h.plugin.app.metadataCache;
+    const position = (offset: number) => {
+      const loc = { offset, line: offset, col: 0 };
+      return { start: loc, end: loc };
+    };
+    cache.getFileCache = file => file.path === 'Swap/Task.md' ? {
+      headings: [
+        { level: 2, heading: 'Artifacts', position: position(1) },
+        { level: 2, heading: 'State', position: position(20) },
+      ],
+      links: ['Notes/Brief.md', ...names, 'Swap/Sub/Rota.md'].map((name, index) => {
+        const at = position(index > names.length ? 21 : index * 2);
+        if (typeof name !== 'string') return { ...name, position: at };
+        // Obsidian supplies a breadcrumb even when a heading link has no alias.
+        const [link, displayText = link.replaceAll('#', ' > ')] = name.split('|');
+        return { link, displayText, original: '[[' + name + ']]', position: at };
+      }),
+    } : null;
+    cache.getFirstLinkpathDest = (path, source) => {
+      const file = h.plugin.app.vault.getAbstractFileByPath(path);
+      return source === 'Swap/Task.md' && file instanceof TFile ? file : null;
+    };
+    cache.trigger('resolved');
+  }
+
+  it('uses the task heading for priority and aliases and preserves access to every other file', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), files,
+      links: { ...links, 'Swap/Task.md': ['Notes/Other.md'] }, chats: [owner()] });
+    const openFile = vi.fn(async () => undefined);
+    vi.mocked(h.plugin.app.workspace.getLeaf).mockReturnValue({ openFile } as never);
+    await h.open('owner');
+    const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
+    indexTask(h, ['Swap/Room.html|Map', 'Missing', 'Notes/Other.md#Plan|Agenda', 'Swap/Room.html', 'Swap/Task.md']);
+    expect(rowNames(group)).toEqual(['', 'Map', 'Agenda', 'Run of show', 'Rota', 'Brief', 'Programme']);
+    fireEvent.click(within(group).getByRole('button', { name: 'Swap/Task.md' }));
+    expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'Swap/Task.md' }));
+    within(group).getByRole('button', { name: /Swap\/Room\.html/ }).focus();
+    indexTask(h, ['Notes/Other.md|Agenda']);
+    expect(rowNames(group)).toEqual(['', 'Agenda', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    expect(document.activeElement).toBe(within(group).getByRole('button', { name: 'Swap/Room.html' }));
+    indexTask(h, ['Notes/Other.md#Plan', 'Swap/Room.html|Room map']);
+    expect(rowNames(group)).toEqual(['', 'Other', 'Room map', 'Run of show', 'Rota', 'Brief', 'Programme']);
+    expect(within(group).getByRole('button', { name: 'Notes/Other.md' }).textContent).toBe('Other');
+    expect(document.activeElement).toBe(within(group).getByRole('button', { name: /Room map/ }));
+    indexTask(h, ['Missing']);
+    expect(rowNames(group)).toEqual(['', 'Other', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    expect(await axe(group)).toHaveNoViolations();
+  });
+
+  it('distinguishes duplicate basenames with explicit wiki and Markdown aliases equal to their paths', async () => {
+    const h = await openContextView({
+      width: WIDE, settings: experiment(true), chats: [owner()],
+      files: ['Swap/Task.md', 'Swap/A/Budget.md', 'Swap/B/Budget.md'],
+    });
+    await h.open('owner');
+    const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
+    indexTask(h, [
+      'Swap/A/Budget.md|Swap/A/Budget.md',
+      { link: 'Swap/B/Budget.md', displayText: 'Swap/B/Budget.md', original: '[Swap/B/Budget.md](Swap/B/Budget.md)' },
+    ]);
+    expect(rowNames(group)).toEqual(['', 'Swap/A/Budget.md', 'Swap/B/Budget.md']);
+    expect(within(group).getByRole('button', { name: 'Swap/A/Budget.md' })).toBeDefined();
+  });
+
+  it.each(['header', 'footer'] as const)('navigates directly from ordered to unlisted artifacts in the narrow %s', async chosen => {
+    const h = await openContextView({
+      settings: { ...experiment(true), narrowChatContextPlacement: chosen }, files: files.slice(0, 3), chats: [owner()],
+    });
+    await h.open('owner');
+    const trigger = within(h.panel()).getByRole('button', { name: 'Artifacts' });
+    indexTask(h, ['Swap/Room.html|Map']);
+    fireEvent.click(trigger);
+    const menu = within(document.body).getByRole('menu', { name: 'Artifacts' });
+    const map = within(menu).getByRole('menuitem', { name: /Map.*Swap\/Room\.html/ });
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['', 'Map', 'Run of show']);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(map);
+    fireEvent.keyDown(map, { key: 'ArrowDown' });
+    const last = within(menu).getByRole('menuitem', { name: 'Swap/Run of show.md' });
+    expect(document.activeElement).toBe(last);
+    expect(await axe(menu)).toHaveNoViolations();
+    fireEvent.keyDown(last, { key: 'Escape' });
+    indexTask(h, ['Swap/Room.html|Map', 'Swap/Run of show.md']);
+    fireEvent.click(trigger);
+    expect(within(document.body).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['', 'Map', 'Run of show']);
+  });
+
+  const expected = ['', 'Rota', 'Run of show', 'Room.html', 'Brief', 'Programme'];
 
   // An earlier version could store linked content with a task.
   it.each([undefined, 'Notes/Other.md', 'Swap/Task.md'])('lists the task\'s artifacts once each, and not its stored link %s', async linked => {
@@ -507,7 +596,7 @@ describe('files', () => {
     await h.open('owner');
     const names = () => rowNames(section(h, 'Artifacts')!);
     await waitFor(() => expect([...names()].sort()).toEqual([...expected].sort()));
-    expect(names()[0]).toBe('Task');
+    expect(within(section(h, 'Artifacts')!).getByRole('button', { name: 'Swap/Task.md' }).textContent).toBe('');
     expect(names().indexOf('Room.html')).toBeGreaterThan(names().indexOf('Run of show'));
     expect(names().at(-1)).toBe('Programme');
     expect(section(h, 'Context')).toBeNull();
@@ -517,6 +606,30 @@ describe('files', () => {
     await h.open('worker');
     await waitFor(() => expect(h.manager.getActiveTab()!.conversationId).toBe('worker'));
     expect(names()).toEqual(shared);
+  });
+
+  it('keeps the artifact scroll position during updates and resets it for another chat or folder', async () => {
+    const second = chat('second', { chatMembership: member('second', 'orchestrator', 'Trip') });
+    const notes = (folder: string) => Array.from({ length: 20 }, (_, i) => `${folder}/Note ${i}.md`);
+    const h = await openContextView({
+      width: WIDE, settings: experiment(true), chats: [owner(), second],
+      files: ['Swap/Task.md', ...notes('Swap'), ...notes('Trip'), ...notes('Field')],
+    });
+    await h.open('owner');
+    const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
+    const list = within(group).getByRole('button', { name: 'Swap/Note 0.md' }).parentElement!;
+    list.scrollTop = 112;
+    indexTask(h, ['Swap/Note 9.md|First']);
+    expect(rowNames(group)).toContain('First');
+    expect(list.scrollTop).toBe(112);
+    await h.open('second');
+    const next = await within(h.sidebar()).findByRole('button', { name: 'Trip/Note 0.md' });
+    expect(next.parentElement!.scrollTop).toBe(0);
+    next.parentElement!.scrollTop = 112;
+    h.chats[1] = { ...second, chatMembership: member('second', 'orchestrator', 'Field') };
+    h.publisher.notifyConversationListChanged();
+    const moved = await within(h.sidebar()).findByRole('button', { name: 'Field/Note 0.md' });
+    expect(moved.parentElement!.scrollTop).toBe(0);
   });
 
   it('follows the shown chat, and leaves when it has no files', async () => {
@@ -689,7 +802,7 @@ describe('files', () => {
   it('shows files added to the task folder without reopening the chat', async () => {
     const h = await openContextView({ width: WIDE, settings: experiment(true), files: ['Swap/Task.md'], chats: [owner()] });
     await h.open('owner');
-    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['Task']));
+    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['']));
     const folder = h.entries.find(entry => entry.path === 'Swap')! as { children?: unknown[] };
     const added = h.plugin.app.vault.getAbstractFileByPath('Swap/Task.md')!;
     const later = Object.assign(Object.create(Object.getPrototypeOf(added)), added, { path: 'Swap/Later.md', name: 'Later.md', basename: 'Later' });
@@ -697,7 +810,7 @@ describe('files', () => {
     h.entries.push(later);
     // Vault changes arrive as one coalesced list change.
     h.publisher.notifyConversationListChanged();
-    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['Task', 'Later']));
+    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['', 'Later']));
   });
 
   it.each(['header', 'footer'] as const)('opens the same artifact list from the narrow %s', async chosen => {
@@ -712,7 +825,7 @@ describe('files', () => {
     fireEvent.click(button);
     const list = within(document.body).getByRole('menu', { name: 'Artifacts' });
     const items = within(list).getAllByRole('menuitem');
-    expect(items.map(item => item.textContent)).toEqual(['Task', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    expect(items.map(item => item.textContent)).toEqual(['', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
     expect(await axe(list)).toHaveNoViolations();
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0], { key: 'ArrowDown' });
@@ -755,7 +868,7 @@ describe('files', () => {
       await h.manager.viewerSlot.startDraft({});
       panel.bind(h.view.getZenPresentation(), h.view.getZenProviderId());
       expect(h.context().chatRole).toBeUndefined();
-      expect(h.manager.getActiveTab()!.chatContext.editableLink).toBe('Notes/Brief.md');
+      expect(h.manager.getActiveTab()!.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
       expect(composer.getByRole('textbox', { name: 'Message' })).toBeDefined();
       for (const host of [slots.composerEl, slots.historyEl]) {
         expect(within(host).queryByRole('button', { name: /Link content|Linked content/ })).toBeNull();
@@ -860,13 +973,13 @@ describe('the current note in the composer', () => {
     await h.manager.createTab();
     h.openNote('Notes/Other.md');
     await h.manager.switchToTab(tab.id);
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     h.plugin.app.metadataCache.getFileCache = () => ({ tags: [] });
     await h.fixture.host.mutateSettings(settings => { settings.narrowChatContextPlacement = 'header'; });
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     await h.fixture.host.mutateSettings(settings => { settings.enableExperimentalChat = true; });
     await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
   });
 
   it.each([
@@ -878,7 +991,7 @@ describe('the current note in the composer', () => {
     const tab = h.manager.getActiveTab()!;
     h.plugin.app.metadataCache.getFileCache = () => ({ frontmatter: { tags: ['private'] } }) as never;
     if (choice === 'explicit') tab.linkedContent.selectExplicit('Notes/Brief.md');
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     expect(input(h).placeholder).toBe(HINT);
     if (inactive) await h.manager.createTab();
     await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });

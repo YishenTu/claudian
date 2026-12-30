@@ -125,7 +125,7 @@ async function createPiView() {
   Object.assign(app.workspace, { getActiveViewOfType: () => null });
   const settings = {
     model: MODEL, effortLevel: 'off', permissionMode: 'normal',
-    enableAutoTitleGeneration: false, excludedTags: [], mediaFolder: '', systemPrompt: '', userName: '',
+    enableAutoTitleGeneration: false, excludedTags: [], systemPrompt: '', userName: '',
     providerConfigs: { pi: {
       discoveredModels: [{
         encodedId: MODEL, id: 'claude-sonnet-4', input: ['text'], label: 'Claude Sonnet 4',

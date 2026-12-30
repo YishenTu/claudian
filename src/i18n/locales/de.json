@@ -1102,15 +1102,11 @@
     "advanced": "Erweitert",
     "userName": {
       "name": "Wie soll Claudian dich nennen?",
-      "desc": "Dein Name für personalisierte Begrüßungen (leer lassen für allgemeine Begrüßungen)"
+      "placeholder": "Dein Name (optional)"
     },
     "excludedTags": {
       "name": "Ausgeschlossene Tags",
       "desc": "Notizen mit diesen Tags werden nicht automatisch als Kontext geladen. Drücke nach jedem Tag Enter."
-    },
-    "mediaFolder": {
-      "name": "Medienordner",
-      "desc": "Ordner mit Anhängen/Bildern. Wenn Notizen ![[image.jpg]] verwenden, sucht Claude hier. Leer lassen für Vault-Stammverzeichnis."
     },
     "systemPrompt": {
       "name": "Benutzerdefinierter System-Prompt",
@@ -1262,10 +1258,6 @@
     "enableFlavorTexts": {
       "name": "Verspielte Wartemeldungen",
       "desc": "Zeigt spielerische Wartemeldungen (z. B. „Mit dem Äther sprechen…“) an, während auf eine Antwort gewartet wird. Deaktivieren, um immer den schlichten Status „Nachdenken…“ anzuzeigen."
-    },
-    "enableWidgets": {
-      "name": "Interaktive Widgets",
-      "desc": "Antworten und Notizen können Diagramme, Schaubilder und interaktive Erklärungen zeigen. Widgets laufen in einer Sandbox ohne Zugriff auf deinen Vault oder das Web, können WebRTC- oder DNS-Abfragen jedoch nicht vollständig blockieren. Deaktivieren, um Widget-Code als Code anzuzeigen."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Von Plugins gerenderte Codeblock-Sprachen",

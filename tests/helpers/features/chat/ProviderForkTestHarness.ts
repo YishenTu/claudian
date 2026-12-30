@@ -18,7 +18,7 @@ import { type ForkSourceOwner, handleForkRequest } from '@/features/chat/session
 export async function createForkTestEnvironment() {
   const plugin = await createChatFeatureHost({
     settings: {
-      model: 'claude-sonnet-4-5', permissionMode: 'normal', mediaFolder: 'media',
+      model: 'claude-sonnet-4-5', permissionMode: 'normal',
       providerConfigs: {
         claude: claudeCatalogFixture(['claude-sonnet-4-5']),
         pi: { enabled: true, visibleModels: ['pi:anthropic/claude-sonnet-4'], discoveredModels: [{

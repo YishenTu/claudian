@@ -61,7 +61,7 @@ describe('copying and quoting rendered math', () => {
     messagesEl = wrapperEl.createDiv({ cls: 'claudian-messages' });
     contentEl = messagesEl.createDiv({ cls: 'claudian-message' }).createDiv();
     renderer = new MessageRenderer(
-      await createChatFeatureHost({ settings: { mediaFolder: '' } }),
+      await createChatFeatureHost(),
       new Component(),
       messagesEl,
     );

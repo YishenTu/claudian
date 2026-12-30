@@ -1102,15 +1102,11 @@
     "advanced": "Advanced",
     "userName": {
       "name": "What should Claudian call you?",
-      "desc": "Your name for personalized greetings (leave empty for generic greetings)"
+      "placeholder": "Your name (optional)"
     },
     "excludedTags": {
       "name": "Excluded tags",
       "desc": "Notes with these tags will not auto-load as context. Press Enter after each tag."
-    },
-    "mediaFolder": {
-      "name": "Media folder",
-      "desc": "Folder containing attachments/images. When notes use ![[image.jpg]], Claude will look here. Leave empty for vault root."
     },
     "systemPrompt": {
       "name": "Custom system prompt",
@@ -1262,10 +1258,6 @@
     "enableFlavorTexts": {
       "name": "Playful waiting messages",
       "desc": "Show playful waiting messages (such as \"Communing with the ether...\") while a response is pending. Turn off to always show a plain \"Thinking...\" status."
-    },
-    "enableWidgets": {
-      "name": "Interactive widgets",
-      "desc": "Let replies and notes show charts, diagrams, and interactive explainers. Widgets run in a sandbox without access to your vault or the web, though they cannot fully block WebRTC or DNS lookups. Turn off to show widget code as code."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Fence languages rendered by plugins",

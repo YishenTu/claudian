@@ -92,7 +92,7 @@ describe('renderInlineEditMarkdownPreview', () => {
     );
   });
 
-  it('prefers the source note image over the media folder collision', async () => {
+  it('prefers the source note image over the attachment folder collision', async () => {
     const sourceImage = { path: 'section/image.png', basename: 'image' };
     const files = new Map<string, unknown>([
       ['media/image.png', { path: 'media/image.png', basename: 'image' }],
@@ -104,6 +104,7 @@ describe('renderInlineEditMarkdownPreview', () => {
       );
     const app = Object.assign(new App(), {
       vault: {
+        getConfig: () => 'media',
         getAbstractFileByPath: vi.fn((path: string) => files.get(path) ?? null),
         getResourcePath: vi.fn((file: { path: string }) => `app://local/${file.path}`),
       },
@@ -120,7 +121,6 @@ describe('renderInlineEditMarkdownPreview', () => {
       container,
       markdown: '![[image.png]]',
       sourcePath: 'section/note.md',
-      mediaFolder: 'media',
     });
 
     expect(MarkdownRenderer.renderMarkdown).toHaveBeenCalledWith(

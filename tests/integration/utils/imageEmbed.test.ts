@@ -1,5 +1,5 @@
 import { parser } from '@lezer/markdown';
-import type { App, TFile } from 'obsidian';
+import { App, TFile, TFolder } from 'obsidian';
 
 import { replaceImageEmbedsWithHTML } from '@/utils/imageEmbed';
 
@@ -252,61 +252,100 @@ describe('replaceImageEmbedsWithHTML', () => {
     });
   });
 
-  describe('media folder resolution', () => {
-    it('resolves image from media folder', () => {
-      const app = createMockApp(
-        new Map([['attachments/photo.png', 'app://local/attachments/photo.png']]),
-        () => null,
-      );
-      const result = replaceImageEmbedsWithHTML('![[photo.png]]', app, 'attachments');
-
-      expect(result).toContain('src="app://local/attachments/photo.png"');
-    });
-
-    it('prefers direct path over media folder', () => {
-      const app = createMockApp(
-        new Map([
-          ['image.png', 'app://local/image.png'],
-          ['attachments/image.png', 'app://local/attachments/image.png'],
-        ])
-      );
-      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, 'attachments');
-
-      expect(result).toContain('src="app://local/image.png"');
-    });
+  describe('Obsidian attachment preferences', () => {
     it.each([
-      ['media', 'media/image.png'],
-      ['media/', 'media/image.png'],
-      ['./media', 'media/image.png'],
-      ['media//', 'media/image.png'],
-      ['media/./', 'media/image.png'],
-      ['configured//media', 'configured/media/image.png'],
-      ['$TASK_LITERAL', '$TASK_LITERAL/image.png'],
-      ['~', '~/image.png'],
-    ])('keeps configured folder %s ahead of native basename resolution', (mediaFolder, expectedPath) => {
-      vi.stubEnv('TASK_LITERAL', 'expanded');
-      onTestFinished(() => { vi.unstubAllEnvs(); });
+      ['- Attachments', '', '- Attachments/image.png'],
+      ['configured//media/', '', 'configured/media/image.png'],
+      ['$TASK_LITERAL', '', '$TASK_LITERAL/image.png'],
+      ['~', '', '~/image.png'],
+      ['.', 'Trip/Plan.md', 'Trip/image.png'],
+      ['./', 'Trip/Plan.md', 'Trip/image.png'],
+      ['./media', 'Trip/Plan.md', 'Trip/media/image.png'],
+      ['./media', 'Plan.md', 'media/image.png'],
+    ])('looks in %s for a source of "%s"', (folder, sourcePath, expectedPath) => {
       const app = createMockApp(
-        new Map([
-          ['media/image.png', 'app://local/media/image.png'],
-          ['configured/media/image.png', 'app://local/configured/media/image.png'],
-          ['$TASK_LITERAL/image.png', 'app://local/$TASK_LITERAL/image.png'],
-          ['~/image.png', 'app://local/~/image.png'],
-          ['s/image.png', 'app://local/s/image.png'],
-        ]),
-        (linkPath, sourcePath, files) =>
-          linkPath === 'image.png' && sourcePath === ''
-            ? files.get('s/image.png') ?? null
-            : null
+        new Map([[expectedPath, 'app://local/' + expectedPath], ['Other/image.png', 'app://local/Other/image.png']]),
+        (_, source, files) => source ? null : files.get('Other/image.png'),
       );
+      Object.assign(app.vault, { getConfig: (key: string) => key === 'attachmentFolderPath' ? folder : undefined });
 
-      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, {
-        sourcePath: '',
-        mediaFolder,
-      });
-
+      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, { sourcePath });
       expect(result).toContain(`src="app://local/${expectedPath}"`);
-      expect(result).not.toContain('app://local/s/image.png');
+    });
+
+    it.each([
+      ['assets', '', 'Assets'],
+      ['Cafe\u0301', '', 'Café'],
+      ['Trip\\Photos', '', 'Trip/Photos'],
+      ['./photos', 'Trip/Plan.md', 'Trip/Photos'],
+    ])('prefers the actual attachment folder for %s over a duplicate basename', (preference, sourcePath, path) => {
+      const app = new App();
+      const folder = Object.assign(new TFolder(), { path });
+      const photo = Object.assign(new TFile(), { path: path + '/photo.png', basename: 'photo' });
+      const other = Object.assign(new TFile(), { path: 'A/photo.png', basename: 'photo' });
+      Object.assign(app.vault, { getConfig: () => preference });
+      app.vault.getAllLoadedFiles = () => [other, folder, photo];
+      app.vault.getResourcePath = file => 'app://local/' + file.path;
+      app.metadataCache.getFirstLinkpathDest = () => sourcePath ? null : other;
+
+      const result = replaceImageEmbedsWithHTML('![[photo.png]]', app, { sourcePath });
+      expect(result).toContain('src="app://local/' + photo.path + '"');
+    });
+
+    it('skips the attachment preference for non-images and images resolved by the note or exact path', () => {
+      const app = createMockApp(
+        new Map([['Trip/photo.png', 'app://local/Trip/photo.png']]),
+        (link, source, files) => source && link === 'photo.png' ? files.get('Trip/photo.png') : null,
+      );
+      const getConfig = vi.fn(() => 'assets');
+      Object.assign(app.vault, { getConfig });
+
+      expect(replaceImageEmbedsWithHTML('![[Notes.md]]', app)).toBe('![[Notes.md]]');
+      expect(replaceImageEmbedsWithHTML('![[Trip/photo.png]]', app)).toContain('app://local/Trip/photo.png');
+      expect(replaceImageEmbedsWithHTML('![[photo.png]]', app, { sourcePath: 'Trip/Plan.md' }))
+        .toContain('app://local/Trip/photo.png');
+      expect(getConfig).not.toHaveBeenCalled();
+    });
+
+    it.each(['assets', undefined])('reads the fallback folder %s only once per render', preference => {
+      const app = createMockApp(new Map([
+        ['Other/a.png', 'app://local/Other/a.png'],
+        ['Other/b.png', 'app://local/Other/b.png'],
+        ['assets/a.png', 'app://local/assets/a.png'],
+        ['assets/b.png', 'app://local/assets/b.png'],
+      ]));
+      const getConfig = vi.fn(() => preference);
+      Object.assign(app.vault, { getConfig });
+
+      const result = replaceImageEmbedsWithHTML('![[a.png]] ![[b.png]]', app);
+      const expected = preference ?? 'Other';
+      expect(result).toContain('app://local/' + expected + '/a.png');
+      expect(result).toContain('app://local/' + expected + '/b.png');
+      expect(getConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the current attachment setting and skips note-relative folders without a source', () => {
+      const app = createMockApp(new Map([
+        ['Other/image.png', 'app://local/Other/image.png'],
+        ['media/image.png', 'app://local/media/image.png'],
+      ]));
+      let folder = 'media';
+      Object.assign(app.vault, { getConfig: () => folder });
+      const render = () => replaceImageEmbedsWithHTML('![[image.png]]', app);
+      expect(render()).toContain('app://local/media/image.png');
+      folder = './media';
+      expect(render()).toContain('app://local/Other/image.png');
+      folder = '/';
+      expect(render()).toContain('app://local/Other/image.png');
+    });
+
+    it('prefers an exact vault path over the attachment folder', () => {
+      const app = createMockApp(new Map([
+        ['image.png', 'app://local/image.png'],
+        ['attachments/image.png', 'app://local/attachments/image.png'],
+      ]));
+      Object.assign(app.vault, { getConfig: () => 'attachments' });
+      expect(replaceImageEmbedsWithHTML('![[image.png]]', app)).toContain('src="app://local/image.png"');
     });
   });
 
@@ -333,7 +372,7 @@ describe('replaceImageEmbedsWithHTML', () => {
       expect(result).not.toContain('section-a/image.png');
     });
 
-    it('keeps direct path before media folder fallback when native resolution misses for a note source path', () => {
+    it('keeps direct path before attachment folder fallback when native resolution misses for a note source path', () => {
       const app = createMockApp(
         new Map([
           ['image.png', 'app://local/image.png'],
@@ -342,25 +381,21 @@ describe('replaceImageEmbedsWithHTML', () => {
         () => null
       );
 
-      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, {
-        sourcePath: 'note.md',
-        mediaFolder: 'attachments',
-      });
+      Object.assign(app.vault, { getConfig: () => 'attachments' });
+      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, { sourcePath: 'note.md' });
 
       expect(result).toContain('src="app://local/image.png"');
       expect(result).not.toContain('app://local/attachments/image.png');
     });
 
-    it('falls back to the media folder when native resolution and direct path miss for a note source path', () => {
+    it('falls back to the attachment folder when native resolution and direct path miss for a note source path', () => {
       const app = createMockApp(
         new Map([['attachments/image.png', 'app://local/attachments/image.png']]),
         () => null
       );
 
-      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, {
-        sourcePath: 'note.md',
-        mediaFolder: 'attachments',
-      });
+      Object.assign(app.vault, { getConfig: () => 'attachments' });
+      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, { sourcePath: 'note.md' });
 
       expect(result).toContain('src="app://local/attachments/image.png"');
     });
@@ -390,10 +425,8 @@ describe('replaceImageEmbedsWithHTML', () => {
             : null
       );
 
-      const result = replaceImageEmbedsWithHTML('![[image.png]]', app, {
-        sourcePath: '',
-        mediaFolder: 'media',
-      });
+      Object.assign(app.vault, { getConfig: () => 'media' });
+      const result = replaceImageEmbedsWithHTML('![[image.png]]', app);
 
       expect(result).toContain('src="app://local/section/image.png"');
       expect(result).not.toContain('claudian-embedded-image-fallback');

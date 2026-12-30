@@ -294,6 +294,10 @@ export class Vault extends Events {
   getAllLoadedFiles(): Array<TFile | TFolder> { return []; }
   getFiles(): TFile[] { return this.getAllLoadedFiles().filter((file): file is TFile => file instanceof TFile); }
   getMarkdownFiles(): TFile[] { return this.getFiles().filter(file => file.extension === 'md'); }
+  getAbstractFileByPathInsensitive(path: string): TFile | TFolder | null {
+    return this.getAbstractFileByPath(path)
+      ?? this.getAllLoadedFiles().find(file => file.path.toLowerCase() === path.toLowerCase()) ?? null;
+  }
   getAbstractFileByPath(path: string): TFile | TFolder | null {
     return this.getAllLoadedFiles().find(file => file.path === path) ?? null;
   }

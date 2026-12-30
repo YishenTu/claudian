@@ -11,7 +11,6 @@ interface RenderInlineEditMarkdownPreviewOptions {
   container: HTMLElement;
   markdown: string;
   sourcePath: string;
-  mediaFolder?: string;
 }
 
 function appendFallback(container: HTMLElement, markdown: string): void {
@@ -24,16 +23,12 @@ export async function renderInlineEditMarkdownPreview({
   container,
   markdown,
   sourcePath,
-  mediaFolder = '',
 }: RenderInlineEditMarkdownPreviewOptions): Promise<void> {
   container.replaceChildren();
 
   try {
     const normalizedMarkdown = normalizeLatexMathDelimiters(markdown);
-    const processedMarkdown = escapeWikilinkPipesForTables(replaceImageEmbedsWithHTML(normalizedMarkdown, app, {
-      mediaFolder,
-      sourcePath,
-    }));
+    const processedMarkdown = escapeWikilinkPipesForTables(replaceImageEmbedsWithHTML(normalizedMarkdown, app, { sourcePath }));
     await MarkdownRenderer.render(app, processedMarkdown, container, sourcePath, component);
 
     if (processedMarkdown.includes('[[') && app.metadataCache) {

@@ -1102,15 +1102,11 @@
     "advanced": "Avanzado",
     "userName": {
       "name": "¿Cómo debería llamarte Claudian?",
-      "desc": "Tu nombre para saludos personalizados (déjalo vacío para saludos genéricos)"
+      "placeholder": "Tu nombre (opcional)"
     },
     "excludedTags": {
       "name": "Etiquetas excluidas",
       "desc": "Las notas con estas etiquetas no se cargarán automáticamente como contexto. Pulsa Enter después de cada etiqueta."
-    },
-    "mediaFolder": {
-      "name": "Carpeta de medios",
-      "desc": "Carpeta que contiene archivos adjuntos e imágenes. Cuando las notas usan ![[image.jpg]], Claude buscará aquí. Déjala vacía para usar la raíz de la bóveda."
     },
     "systemPrompt": {
       "name": "Prompt del sistema personalizado",
@@ -1262,10 +1258,6 @@
     "enableFlavorTexts": {
       "name": "Mensajes de espera divertidos",
       "desc": "Muestra mensajes de espera divertidos (p. ej., «Comunicándome con el éter…») mientras se espera la respuesta. Desactívalo para mostrar siempre el estado sencillo «Pensando…»."
-    },
-    "enableWidgets": {
-      "name": "Widgets interactivos",
-      "desc": "Permite que las respuestas y las notas muestren gráficos, diagramas y explicaciones interactivas. Los widgets se ejecutan en un entorno aislado sin acceso a tu bóveda ni a la web, aunque no pueden bloquear por completo WebRTC ni las consultas DNS. Desactívalo para mostrar el código de los widgets como código."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Lenguajes de bloques de código renderizados por plugins",

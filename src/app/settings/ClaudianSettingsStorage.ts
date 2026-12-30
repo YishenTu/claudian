@@ -40,12 +40,19 @@ export {
 
 export type StoredClaudianSettings = ClaudianSettings;
 
-const RETIRED_SHARED_SETTING_FIELDS = [
+// Only these retired fields require a rewrite on load. The others disappear on the next save.
+const RETIRED_FIELDS_REQUIRING_REWRITE = [
   'pinnedLinkedNotePaths',
   'enableFilePane',
   'enableAutoScroll',
+  'enableWidgets',
+  'mediaFolder',
   'persistentExternalContextPaths',
   'hiddenProviderCommands',
+] as const;
+
+const RETIRED_SHARED_SETTING_FIELDS = [
+  ...RETIRED_FIELDS_REQUIRING_REWRITE,
   'maxWarmAgentProcesses',
   'projectSort',
   'showMessageTimestamps',
@@ -165,7 +172,7 @@ function shouldPersistChatViewNormalization(
   enableDualPane: boolean,
   dualPaneSide: DualPaneSide,
 ): boolean {
-  return 'enableFilePane' in stored || (
+  return (
     'enableZenMode' in stored
     && stored.enableZenMode !== enableZenMode
   ) || (
@@ -445,8 +452,7 @@ export class ClaudianSettingsStorage {
     );
 
     if (
-      'persistentExternalContextPaths' in stored
-      || 'enableAutoScroll' in stored
+      RETIRED_FIELDS_REQUIRING_REWRITE.some(key => key in stored)
       || ('autoScrollMode' in stored && stored.autoScrollMode !== autoScrollMode)
       || ('chatViewPlacement' in stored && stored.chatViewPlacement !== chatViewPlacement)
       || shouldPersistChatViewNormalization(
@@ -455,20 +461,17 @@ export class ClaudianSettingsStorage {
         enableDualPane,
         dualPaneSide,
       )
-
       || ('narrowChatContextPlacement' in stored && stored.narrowChatContextPlacement !== narrowChatContextPlacement)
       || (
         'sessionManagerOrganization' in stored
         && stored.sessionManagerOrganization !== sessionManagerOrganization
       )
-      || 'pinnedLinkedNotePaths' in stored
       || (
         'pinnedLinkedContentPaths' in stored
         && JSON.stringify(stored.pinnedLinkedContentPaths)
           !== JSON.stringify(pinnedLinkedContentPaths)
       )
       || JSON.stringify(envSnippets) !== JSON.stringify(stored.envSnippets ?? [])
-      || 'hiddenProviderCommands' in stored
       || (
         'hiddenCommands' in stored
         && JSON.stringify(hiddenCommands) !== JSON.stringify(stored.hiddenCommands)

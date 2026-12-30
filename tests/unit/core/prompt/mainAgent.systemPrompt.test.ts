@@ -54,11 +54,12 @@ describe('systemPrompt', () => {
       expect(prompt.match(/## Project/g)).toHaveLength(1);
     });
 
-    it('should append session instructions after the media section when no custom prompt is set', () => {
+    it('appends session instructions after the widget guide when no custom prompt is set', () => {
       const prompt = buildSystemPrompt({ ...unix, sessionInstructions: '## Project\n\nBody' });
 
       expect(prompt).not.toContain('## Custom Instructions');
-      expect(prompt.endsWith('use its absolute path for file operations.\n\n## Project\n\nBody')).toBe(true);
+      expect(prompt).toMatch(/## Vault Media[\s\S]*\n\n## Interactive Widgets/);
+      expect(prompt.endsWith('\n\n## Project\n\nBody')).toBe(true);
     });
 
     it.each([
@@ -179,31 +180,26 @@ describe('systemPrompt', () => {
     });
   });
 
-  describe('media folder instructions', () => {
-    it('should use vault root path when mediaFolder is empty', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: '' });
-      expect(prompt).toContain('Configured Vault media folder: `.`');
-      expect(prompt).toContain('relative to the Vault root');
-      expect(prompt).toContain('use its absolute path for file operations');
+  describe('attachment folder instructions', () => {
+    it.each([
+      ['vault', '', 'the Vault root'],
+      ['vault', '- Attachments', '"- Attachments" relative to the Vault root'],
+      ['note', '', "the source note's folder"],
+      ['note', 'Images', `"Images" relative to the source note's folder`],
+    ] as const)('describes %s attachments in "%s"', (relativeTo, path, expected) => {
+      const prompt = buildSystemPrompt({ ...unix, attachmentFolder: { relativeTo, path } });
+      expect(prompt).toContain(`For unresolved embeds, check ${expected}.`);
     });
 
-    it('should use vault root path when mediaFolder is whitespace only', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: '   ' });
-      expect(prompt).toContain('Configured Vault media folder: `.`');
-    });
-
-    it('should use custom mediaFolder path when provided', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: 'attachments' });
-      expect(prompt).toContain('Configured Vault media folder: `attachments`');
-    });
-
-    it('should handle mediaFolder with special characters', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: '- attachments' });
-      expect(prompt).toContain('Configured Vault media folder: `- attachments`');
+    it('keeps lookup instructions without guessing a location when the preference is unavailable', () => {
+      const prompt = buildSystemPrompt(unix);
+      expect(prompt).not.toContain('For unresolved embeds, check');
+      expect(prompt).toContain('vault-relative links for duplicate names');
+      expect(prompt).toContain('absolute paths for file operations');
     });
 
     it('should omit generic image recipes and relative operation paths', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: 'media' });
+      const prompt = buildSystemPrompt(unix);
       expect(prompt).not.toContain('WebFetch');
       expect(prompt).not.toContain('curl');
       expect(prompt).not.toContain('Read file_path=');
@@ -215,18 +211,12 @@ describe('systemPrompt', () => {
 
 describe('widget instructions', () => {
   it('points the agent at the Vault copy of the widget guide, before custom instructions', () => {
-    const prompt = buildSystemPrompt({ ...unix, vaultPath: '/vault/', customPrompt: 'Be brief.', widgets: true });
+    const prompt = buildSystemPrompt({ ...unix, vaultPath: '/vault/', customPrompt: 'Be brief.' });
     expect(prompt).toContain('## Interactive Widgets');
     expect(prompt).toContain('`/vault/.claudian/widget-guide/README.md`');
     expect(prompt).toMatch(/embed a widget in a note.*complete `claudian-widget` fence.*`title`.*`libs`/);
     expect(prompt).toContain('on its own, unindented, with a blank line before and after');
     expect(prompt).toContain('outside lists, blockquotes and callouts');
     expect(prompt.indexOf('## Interactive Widgets')).toBeLessThan(prompt.indexOf('## Custom Instructions'));
-  });
-
-  it('leaves the prompt unchanged when widgets are off', () => {
-    const settings = { ...unix, vaultPath: '/vault', customPrompt: 'Be brief.' };
-    expect(buildSystemPrompt({ ...settings, widgets: false })).toBe(buildSystemPrompt(settings));
-    expect(buildSystemPrompt(settings)).not.toContain('claudian-widget');
   });
 });

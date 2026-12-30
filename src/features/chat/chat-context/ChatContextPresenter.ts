@@ -2,7 +2,7 @@ import { setIcon } from 'obsidian';
 
 import { ChatContextRow, type ChatFilesControl } from '@/features/chat/chat-context/ChatContextRow';
 import { chatFileText, linkedFileName, renderChatFileRows } from '@/features/chat/chat-context/chatFileRows';
-import { type ChatFiles, readArtifactFiles, readLinkedFiles } from '@/features/chat/chat-context/ChatFiles';
+import { type ChatFiles, hasChatFileControls, readArtifactFiles, readLinkedFiles } from '@/features/chat/chat-context/ChatFiles';
 import type { ChatFeatureHost, NewChatKind } from '@/features/chat/ChatFeatureHost';
 import { hasChatArtifacts } from '@/features/chat/conversation/ChatArtifacts';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
@@ -88,7 +88,7 @@ export class ChatContextPresenter {
     if (shown) {
       const files = this.readFiles();
       if (!equalPlainData(shown, files)) {
-        this.closePopover(files.kind === 'context' ? this.deps.linkedContent.isEditable : files.files.length > 0);
+        this.closePopover(files.kind === 'context' ? files.editable : hasChatFileControls(files));
       }
     }
     if (this.#placement.kind === 'sidebar') {
@@ -108,18 +108,13 @@ export class ChatContextPresenter {
   /** The files of the chat shown. Agents working for a chat share its task folder. */
   readFiles(): ChatFiles {
     const { plugin, conversation, linkedContent } = this.deps;
-    if (!conversation.context.chatRole) return readLinkedFiles(plugin.app, linkedContent.getSnapshot().path);
+    if (!conversation.context.chatRole) return readLinkedFiles(plugin.app, linkedContent);
     return readArtifactFiles(plugin.app, this.#taskFolderPath);
   }
 
   get #taskFolderPath(): string | undefined {
     const id = this.deps.getConversationId();
     return id ? this.deps.plugin.getConversationSummary(id)?.chatMembership?.taskFolderPath : undefined;
-  }
-
-  /** The file a draft can still relink; null offers to link one. Undefined once nothing can change. */
-  get editableLink(): string | null | undefined {
-    return this.deps.linkedContent.isEditable ? this.deps.linkedContent.getSnapshot().path : undefined;
   }
 
   openFile(path: string): void {
@@ -153,15 +148,15 @@ export class ChatContextPresenter {
 
   /** Opens the link picker beside `anchor`, or closes the one it opened. */
   toggleLinkPicker(anchor: () => HTMLElement | null): void {
-    const linkedPath = this.editableLink;
-    if (linkedPath === undefined) return;
+    const files = this.readFiles();
+    if (files.kind !== 'context' || !files.editable) return;
     const popover = this.#togglePopover({
       role: 'dialog', label: t('chat.context.link'), cls: 'claudian-linked-content-picker', anchor,
-    }, this.readFiles());
+    }, files);
     if (!popover) return;
     new LinkedContentPicker(popover, {
       items: this.deps.pickerSource.list(),
-      linkedPath,
+      linkedPath: files.files[0]?.path ?? null,
       // The first turn can freeze the choice while the picker is open.
       onSelect: path => { if (this.deps.linkedContent.isEditable) this.deps.linkedContent.selectExplicit(path); },
     });
@@ -209,33 +204,31 @@ export class ChatContextPresenter {
       const folder = this.#taskFolderPath;
       if (!folder || !hasChatArtifacts(this.deps.plugin.app, folder)) return null;
       const label = t('chat.context.artifacts');
-      return { icon: 'files', label, name: label, opens: 'menu' };
+      return { kind: 'artifacts', icon: 'files', label, name: label };
     }
-    const { isEditable } = this.deps.linkedContent;
-    const linked = this.readFiles().files.at(0);
-    if (this.#placement.kind === 'sidebar' && isEditable) {
+    const { editable, files: [linked] } = readLinkedFiles(this.deps.plugin.app, this.deps.linkedContent);
+    if (this.#placement.kind === 'sidebar' && editable) {
       return {
-        icon: 'link',
+        kind: 'link-picker', icon: 'link',
         label: linked ? chatFileText(linked) : t('common.none'),
         name: linked ? linkedFileName(linked) : t('chat.context.link'),
         missing: linked?.missing,
-        opens: 'dialog',
       };
     }
     if (!linked) {
       const name = t('chat.context.link');
-      return isEditable ? { icon: 'file-plus', name, opens: 'dialog' } : null;
+      return editable ? { kind: 'link-picker', icon: 'file-plus', name } : null;
     }
     return {
+      kind: editable ? 'link-picker' : 'linked-file',
       icon: linked.icon, label: chatFileText(linked), name: linkedFileName(linked), missing: linked.missing,
-      ...(isEditable ? { opens: 'dialog' as const } : {}),
     };
   }
 
   #activateFiles(): void {
     const files = this.readFiles();
     if (files.kind === 'artifacts') this.#toggleArtifacts(files);
-    else if (this.deps.linkedContent.isEditable) this.toggleLinkPicker(() => this.#row.filesEl);
+    else if (files.editable) this.toggleLinkPicker(() => this.#row.filesEl);
     else if (files.files[0]) this.openFile(files.files[0].path);
   }
 

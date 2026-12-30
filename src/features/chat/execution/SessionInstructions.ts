@@ -3,10 +3,11 @@ import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import type { Conversation, ConversationContext, ConversationSummary } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { t } from '@/i18n/i18n';
+import { readAttachmentFolder } from '@/utils/AttachmentFolder';
 
 import { ChatHistoryUnavailableError } from './ChatExecutionCoordinator';
 
-export type SessionInstructions = Pick<SystemPromptSettings, 'profilePrompt' | 'experimentalChat' | 'sessionInstructions'>;
+export type SessionInstructions = Pick<SystemPromptSettings, 'attachmentFolder' | 'profilePrompt' | 'experimentalChat' | 'sessionInstructions'>;
 
 /** Only a pending worker needs I/O. Turns and forks each decide how to report a failed retry. */
 export async function reloadWorkerContext<T extends ConversationContext>(
@@ -31,7 +32,7 @@ export async function resolveSessionForExecution(host: ChatSessionHost, id: stri
 
 /** Main turns resolve live records each turn. A side chat captures its parent's sections once. */
 export function resolveSessionInstructions(
-  host: Pick<ChatSessionHost, 'projects' | 'profiles'>,
+  host: Pick<ChatSessionHost, 'app' | 'projects' | 'profiles'>,
   conversation: Pick<Conversation, 'projectId' | 'profileId' | 'chatMembership'> | null | undefined,
 ): SessionInstructions {
   const profilePrompt = conversation?.profileId ? host.profiles.get(conversation.profileId)?.prompt : undefined;
@@ -40,6 +41,7 @@ export function resolveSessionInstructions(
   const experimentalChat = membership?.phase === 'ready'
     ? { role: membership.role, taskFolderPath: membership.taskFolderPath } : undefined;
   return {
+    attachmentFolder: readAttachmentFolder(host.app.vault),
     profilePrompt,
     experimentalChat,
     sessionInstructions: project

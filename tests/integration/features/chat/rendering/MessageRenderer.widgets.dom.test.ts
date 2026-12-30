@@ -30,14 +30,14 @@ const WIDGET_POLICY_DIRECTIVES = [
 let owner: Component;
 let renderer: MessageRenderer;
 let host: HTMLElement;
-let settings: { enableWidgets: boolean; pluginRenderedFenceLanguages: string[] };
+let settings: { pluginRenderedFenceLanguages: string[] };
 let workspace: { trigger(name: string): void };
 let renderContent: MockInstance<MessageRenderer['renderContent']>;
 
 beforeEach(async () => {
   document.body.replaceChildren();
   host = document.body.createDiv();
-  const featureHost = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const featureHost = await createChatFeatureHost();
   settings = featureHost.settings;
   workspace = featureHost.app.workspace as unknown as typeof workspace;
   owner = new Component();
@@ -94,18 +94,6 @@ it('keeps widget fences in thinking and task notifications as code', async () =>
   await rendered();
   expect(within(host).getAllByText(widgetText)).toHaveLength(2);
   expect(widgetFrames()).toEqual([]);
-});
-
-it('keeps widget fences as code when widgets are turned off', async () => {
-  settings.enableWidgets = false;
-  renderer.renderMessages([assistant('a1', widgetFence)], () => 'Hello');
-  await rendered();
-  expect(within(host).getByText(widgetText)).toBeDefined();
-  expect(widgetFrames()).toEqual([]);
-  settings.enableWidgets = true;
-  renderer.renderMessages([assistant('a1', widgetFence)], () => 'Hello');
-  await rendered();
-  expect(widgetFrames()).toHaveLength(1);
 });
 
 it('keeps widget fences Claudian\'s own when the plugin fence list names their language', async () => {

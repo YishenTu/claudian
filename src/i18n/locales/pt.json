@@ -1102,15 +1102,11 @@
     "advanced": "Avançado",
     "userName": {
       "name": "Como o Claudian deve chamar você?",
-      "desc": "Seu nome para saudações personalizadas (deixe vazio para saudações genéricas)"
+      "placeholder": "Seu nome (opcional)"
     },
     "excludedTags": {
       "name": "Tags excluídas",
       "desc": "Notas com estas tags não serão carregadas automaticamente como contexto. Pressione Enter após cada tag."
-    },
-    "mediaFolder": {
-      "name": "Pasta de mídia",
-      "desc": "Pasta que contém anexos e imagens. Quando as notas usarem ![[image.jpg]], o Claude procurará aqui. Deixe vazio para usar a raiz do cofre."
     },
     "systemPrompt": {
       "name": "Prompt de sistema personalizado",
@@ -1262,10 +1258,6 @@
     "enableFlavorTexts": {
       "name": "Mensagens de espera divertidas",
       "desc": "Mostra mensagens de espera divertidas (como «Comungando com o éter…») enquanto aguarda a resposta. Desative para mostrar sempre o status simples «Pensando…»."
-    },
-    "enableWidgets": {
-      "name": "Widgets interativos",
-      "desc": "Permite que as respostas e as notas mostrem gráficos, diagramas e explicações interativas. Os widgets rodam em uma sandbox sem acesso ao seu cofre nem à web, embora não consigam bloquear totalmente WebRTC ou consultas DNS. Desative para mostrar o código dos widgets como código."
     },
     "pluginRenderedFenceLanguages": {
       "name": "Linguagens de blocos de código renderizadas por plugins",

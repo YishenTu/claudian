@@ -17,7 +17,7 @@ it.each(['live', 'history'])('shows the sender safely in %s and keeps the envelo
   const records = new Map([['source-session', { id: 'source-session', providerId: 'claude' } as Conversation]]);
   const getConversationMetadata = vi.fn((id: string) => records.get(id) ?? null);
   const openConversation = vi.fn(async (_id: string) => undefined);
-  const renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' }, ensureConversationMetadataLoaded: async () => undefined, getConversationMetadata, getConversationSummary: (id: string) => records.get(id) ?? null }), new Component(), host, undefined, undefined, undefined, undefined, openConversation);
+  const renderer = new MessageRenderer(await createChatFeatureHost({ ensureConversationMetadataLoaded: async () => undefined, getConversationMetadata, getConversationSummary: (id: string) => records.get(id) ?? null }), new Component(), host, undefined, undefined, undefined, undefined, openConversation);
   vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, el) => {
     el.textContent = markdown;
   });

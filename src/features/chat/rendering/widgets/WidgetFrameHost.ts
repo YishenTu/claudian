@@ -9,14 +9,12 @@ import { bindToOwnerDocument, CHAT_FONT_SCALE_CHANGE } from '@/features/chat/uti
  * widgets always run. Chosen, not measured: a few charts scrolled past stay instant to scroll back to.
  */
 export const LIVE_WIDGET_CAP = 8;
-export const WIDGET_SETTING_CHANGE = 'claudian:widget-setting-change';
 
 /** A widget the host keeps: loaded when seen, unloaded when the cap needs room, reloaded when the theme changes. */
 export interface HostedWidget {
   /** The element whose visibility decides when the widget runs, shown even while its source is. */
   readonly container: HTMLElement;
   readonly running: boolean;
-  setEnabled(enabled: boolean): void;
   setHovered(hovered: boolean): void;
   receives(source: MessageEventSource | null): boolean;
   receive(data: unknown): void;
@@ -42,7 +40,6 @@ export class WidgetFrameHost extends Component {
   constructor(
     private readonly app: App,
     private readonly rootEl: HTMLElement,
-    private readonly enabled: () => boolean,
   ) {
     super();
   }
@@ -51,29 +48,17 @@ export class WidgetFrameHost extends Component {
     this.register(bindToOwnerDocument(this.rootEl, doc => this.#bind(doc)));
     const workspace: Events = this.app.workspace;
     this.registerEvent(workspace.on('css-change', () => this.#refreshTheme()));
-    this.registerEvent(workspace.on(WIDGET_SETTING_CHANGE, () => {
-      this.#observer?.disconnect();
-      this.#offscreen.clear();
-      for (const widget of this.#widgets.values()) this.#present(widget);
-    }));
   }
 
   add(widget: HostedWidget): void {
     this.#widgets.set(widget.container, widget);
-    this.#present(widget);
-  }
-
-  #present(widget: HostedWidget): void {
-    const enabled = this.enabled();
-    widget.setEnabled(enabled);
-    if (!enabled) return;
     // Without viewport observation every widget runs, uncapped.
     if (this.#observer) this.#observer.observe(widget.container);
     else widget.boot(this.#currentTheme(widget));
   }
 
   restart(widget: HostedWidget): void {
-    if (this.enabled()) widget.boot(this.#currentTheme(widget));
+    widget.boot(this.#currentTheme(widget));
   }
 
   /** Takes a frame's report that the pointer is over it, or no longer is. */
@@ -114,7 +99,7 @@ export class WidgetFrameHost extends Component {
     this.#observer = win.IntersectionObserver
       ? new win.IntersectionObserver(entries => this.#onIntersection(entries))
       : null;
-    if (this.enabled()) for (const container of this.#widgets.keys()) this.#observer?.observe(container);
+    for (const container of this.#widgets.keys()) this.#observer?.observe(container);
     // Another window can resolve another theme; on first binding no widget has one yet.
     this.#refreshTheme();
     return () => {
@@ -127,7 +112,6 @@ export class WidgetFrameHost extends Component {
   }
 
   #onIntersection(entries: IntersectionObserverEntry[]): void {
-    if (!this.enabled()) return;
     for (const entry of entries) {
       const widget = this.#widgets.get(entry.target);
       if (!widget) continue;
