@@ -275,7 +275,7 @@ export class SideChatController {
         providerState: capture.context.sourceProviderState,
         resumeAt: capture.context.resumeAt,
         sessionId: capture.context.sourceSessionId,
-        sessionInstructions: resolveSessionInstructions(this.deps.plugin, capture.context, 'side-chat'),
+        sessionInstructions: resolveSessionInstructions(this.deps.plugin, capture.context),
       };
 
       this.deps.drafts.changeDestination(() => this.#createRuntime(source));

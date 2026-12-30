@@ -1,9 +1,5 @@
 import { TOOL_CLAUDIAN_CONTEXT } from '@/core/tools/toolNames';
-import type { ChatMembership } from '@/core/types';
-
-export type ExperimentalChatPromptContext = Pick<ChatMembership, 'role' | 'taskFolderPath'> & {
-  scope: 'main' | 'side-chat';
-};
+import type { ChatRole } from '@/core/types';
 
 const ORCHESTRATOR = `## Orchestrator
 
@@ -21,9 +17,7 @@ Carry out and verify your assignment directly. Delegate further only when a dist
 
 Report back explicitly to the assigning agent with results, artifact paths and unresolved issues. Flag blockers and consequential findings as soon as they arise.`;
 
-export function renderExperimentalChatInstructions(
-  { role, taskFolderPath, scope }: ExperimentalChatPromptContext, widgets: boolean,
-): string {
+export function renderExperimentalChatInstructions(role: ChatRole, widgets: boolean, taskFolderPath?: string): string {
   const taskNote = taskFolderPath
     ? `${JSON.stringify(`${taskFolderPath}/Task.md`)} (vault-relative)`
     : '`Task.md` in the task folder';
@@ -32,7 +26,7 @@ export function renderExperimentalChatInstructions(
     folderInstructions = role === 'orchestrator'
       ? `When the work needs files, reuse its task folder or create one at the vault root named after the work, such as \`Japan trip planning/\`. Register it with \`${TOOL_CLAUDIAN_CONTEXT}\` using action \`set_folder\` and its vault-relative \`path\` before delegating work that needs it.`
       : `Before saving artifacts, check \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for the task folder. If none is registered, ask the orchestrator which folder to use.`;
-  } else if (role === 'orchestrator' && scope === 'main') {
+  } else if (role === 'orchestrator') {
     folderInstructions += ` When the work shifts to a different task, you may register another folder using \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`set_folder\`. A change in direction within the same task usually belongs in the existing folder. Before switching, update the current \`Task.md\` if needed, check the destination for existing work, and coordinate with affected workers. Leave existing files in place unless the user requests otherwise.`;
   }
   return `## Working Model

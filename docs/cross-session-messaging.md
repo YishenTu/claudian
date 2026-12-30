@@ -203,5 +203,6 @@ The tools are available in main chat and side chat sessions on these providers:
 
 - On providers or threads without the read tool, an @ mention still carries the session id, but the agent cannot read the session.
 - Calls that Claudian cannot tie to a running chat session are rejected with "Session tools are only available in Claudian main chat sessions with the default tool policy." For example, a Codex subagent or a session on a shared OpenCode or DeepSeek Harness process may see the tools listed without being bound to a Claudian chat; its calls fail.
-- A side chat acts as its parent session: its `self` entry and the sender of its messages are the parent, so it can message its own parent only at a set time. A side chat on a draft that hasn't been sent yet has no session tools.
+- A side chat captures the parent’s full instructions and role when it starts. It uses the parent’s session tools. If an orchestrator’s side chat switches task folders, it changes the registration for the parent and its workers. A worker’s side chat cannot change the registration.
+- The parent is the side chat’s `self` entry and the sender of its messages, so a side chat can message its own parent only at a set time. A side chat on an unsent draft has no session tools.
 - Antigravity, Codex, OpenCode, DeepSeek Harness and Grok Build sessions reach the tools through a listener that accepts connections from 127.0.0.1 only.
