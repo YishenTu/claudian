@@ -14,14 +14,13 @@ import { t } from '@/i18n/i18n';
 import { equalPlainData } from '@/utils/plainData';
 
 /**
- * Where a chat's project and files show. A single pane has one row, above the transcript or under the composer.
+ * Where a chat's project and files show. Single-pane chats keep the row below the composer and can show a separate title.
  * In wide mode the sidebar lists the files. Drafts show their choices above the editor.
  */
 export type ChatContextPlacement =
-  | { readonly kind: 'header'; readonly hostEl: HTMLElement }
-  | { readonly kind: 'footer' }
+  | { readonly kind: 'footer'; readonly titleHost?: HTMLElement }
   | { readonly kind: 'zen' }
-  | { readonly kind: 'sidebar' };
+  | { readonly kind: 'sidebar'; readonly focusArtifacts: () => void };
 
 export interface ChatContextPresenterDeps {
   readonly plugin: Pick<ChatFeatureHost,
@@ -40,6 +39,7 @@ export interface ChatContextPresenterDeps {
 /** Shows one chat's project, kind and files. It reads them from their owners and keeps no copy. */
 export class ChatContextPresenter {
   readonly #row: ChatContextRow;
+  #titleEl?: HTMLElement;
   #placement: ChatContextPlacement = { kind: 'footer' };
   #popover: { panel: ContextPopover; files?: ChatFiles } | null = null;
 
@@ -62,19 +62,18 @@ export class ChatContextPresenter {
 
   setPlacement(placement: ChatContextPlacement): void {
     const { rowEl, footerEl } = this.deps;
-    const current = this.#placement;
-    if (current.kind !== placement.kind || (placement.kind === 'header' && rowEl.parentElement !== placement.hostEl)) {
+    if (this.#placement.kind !== placement.kind) {
       this.closePopover();
       const focused = rowEl.querySelector<HTMLElement>(':focus');
-      this.#placement = placement;
       if (placement.kind === 'zen') rowEl.remove();
       else if (placement.kind === 'sidebar') this.#row.setPlacement('draft');
       else {
-        (placement.kind === 'header' ? placement.hostEl : footerEl).appendChild(rowEl);
+        footerEl.appendChild(rowEl);
         this.#row.setPlacement(placement.kind);
       }
       if (focused?.isConnected) focused.focus({ preventScroll: true });
     }
+    this.#placement = placement;
     this.refresh();
   }
 
@@ -82,6 +81,7 @@ export class ChatContextPresenter {
   refresh(): void {
     const { conversation, footerEl, rowEl } = this.deps;
     if (conversation.context.phase === 'frozen') this.closePopover();
+    this.#refreshTitle();
     if (this.#placement.kind === 'zen') return;
     // Open pickers and menus capture the paths and the selection they displayed.
     const shown = this.#popover?.files;
@@ -98,11 +98,12 @@ export class ChatContextPresenter {
       }
       if (footerEl.firstElementChild !== rowEl) footerEl.prepend(rowEl);
     }
-    this.#row.render({ title: this.#title, isQuick: this.#isQuick, files: this.#filesControl() });
-  }
-
-  fit(): void {
-    if (this.#placement.kind === 'header') this.#row.fit();
+    const files = this.#filesControl();
+    this.#row.render({
+      files,
+      isQuick: this.#isQuick,
+      taskFolderPath: files?.kind === 'sidebar-artifacts' ? undefined : this.#taskFolderPath,
+    });
   }
 
   get draft() {
@@ -194,6 +195,7 @@ export class ChatContextPresenter {
 
   destroy(): void {
     this.closePopover();
+    this.#titleEl?.remove();
     this.deps.rowEl.remove();
   }
 
@@ -202,10 +204,25 @@ export class ChatContextPresenter {
     return this.deps.plugin.settings.enableExperimentalChat && !this.deps.conversation.context.chatRole;
   }
 
-  get #title(): string {
-    const conversationId = this.deps.getConversationId();
-    if (conversationId) return this.deps.plugin.getConversationSummary(conversationId)?.title ?? '';
-    return t(this.#isQuick ? 'chat.context.quickChat' : 'chat.context.newChat');
+  #refreshTitle(): void {
+    const host = this.#placement.kind === 'footer' ? this.#placement.titleHost : undefined;
+    const { plugin } = this.deps;
+    const id = this.deps.getConversationId();
+    const title = host && id && plugin.settings.showChatTitle ? plugin.getConversationSummary(id)?.title : undefined;
+    if (!host || !title) {
+      this.#titleEl?.remove();
+      this.#titleEl = undefined;
+      return;
+    }
+    this.#titleEl ??= host.createSpan({
+      cls: 'claudian-chat-context-title',
+      attr: { role: 'heading', 'aria-level': '2' },
+    });
+    if (this.#titleEl.textContent !== title) {
+      this.#titleEl.setText(title);
+      this.#titleEl.title = title;
+    }
+    if (this.#titleEl.parentElement !== host) host.appendChild(this.#titleEl);
   }
 
   #filesControl(): ChatFilesControl | null {
@@ -213,6 +230,9 @@ export class ChatContextPresenter {
       const folder = this.#taskFolderPath;
       if (!folder || !hasChatArtifacts(this.deps.plugin.app, folder)) return null;
       const label = t('chat.context.artifacts');
+      if (this.#placement.kind === 'sidebar') {
+        return { kind: 'sidebar-artifacts', icon: 'list-checks', label: folder.split('/').pop(), name: t('chat.context.folderArtifacts', { path: folder }) };
+      }
       return { kind: 'artifacts', icon: 'files', label, name: label };
     }
     const { editable, files: [linked] } = readLinkedFiles(this.deps.plugin.app, this.deps.linkedContent);
@@ -236,7 +256,8 @@ export class ChatContextPresenter {
 
   #activateFiles(): void {
     const files = this.readFiles();
-    if (files.kind === 'artifacts') this.#toggleArtifacts(files);
+    if (files.kind === 'artifacts' && this.#placement.kind === 'sidebar') this.#placement.focusArtifacts();
+    else if (files.kind === 'artifacts') this.#toggleArtifacts(files);
     else if (files.editable) this.toggleLinkPicker(() => this.#row.filesEl);
     else if (files.files[0]) this.openFile(files.files[0].path);
   }

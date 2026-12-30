@@ -413,6 +413,7 @@
     "context": {
       "newChat": "Neue Unterhaltung",
       "quickChat": "Schnellchat",
+      "folderArtifacts": "Artefakte · {path}",
       "artifacts": "Artefakte",
       "title": "Kontext",
       "link": "Inhalt verknüpfen",
@@ -1391,11 +1392,9 @@
       "left": "Links",
       "right": "Rechts"
     },
-    "narrowChatContextPlacement": {
-      "name": "Position von Projekt und Dateien",
-      "desc": "Legt fest, wo der Chat sein Projekt und seine Dateien anzeigt.",
-      "header": "Kopfzeile",
-      "footer": "Fußzeile"
+    "showChatTitle": {
+      "name": "Unterhaltungstitel anzeigen",
+      "desc": "Zeigt den Titel nach Beginn der Unterhaltung über den Nachrichten an."
     },
     "autoScrollMode": {
       "name": "Automatisches Scrollen beim Streaming",

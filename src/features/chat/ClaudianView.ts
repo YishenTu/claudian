@@ -131,7 +131,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.presentation = new ChatPresentationPlacement({
       getActiveTab: () => this.getActiveTab(),
       isWide: () => this.layout.isWide,
-      getContextPlacement: () => this.plugin.settings.narrowChatContextPlacement,
+      focusArtifacts: () => {
+        this.layout.setSidebarHidden(false);
+        this.sessions.focusArtifacts();
+      },
       getTabCount: () => this.tabManager?.getTabCount() ?? null,
     });
 

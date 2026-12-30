@@ -1,8 +1,4 @@
-/*
- * A chat's project, kind and files. A single pane shows them in one row, over the transcript or under the composer;
- * dual-pane mode lists the files in the session sidebar and offers draft choices above the editor.
- */
-
+/* Narrow chats keep context below the composer. Only the current title goes above the transcript. */
 /* Keep accessible names on the regions and feathers without Obsidian's hover tooltip. */
 .claudian-quick-chat-mark,
 .claudian-session-quick-chat,
@@ -27,21 +23,22 @@
   color: var(--text-muted);
 }
 
-.claudian-chat-context--header {
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
+.claudian-chat-context-title {
+  display: block;
+  padding-inline: 14px;
+  overflow: hidden;
+  color: var(--text-normal);
   font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 600;
+  line-height: max(32px, 1.5em);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Project and files share the available width. The Quick Chat feather and Artifacts occupy the same trailing slot. */
 .claudian-chat-context--draft,
 .claudian-chat-context--footer {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, max-content) 1fr;
-  box-sizing: border-box;
-  gap: 8px;
-  padding: 0 14px;
+  gap: 12px;
+  padding-inline: 14px;
   font-size: calc(12 * var(--claudian-font-px));
 }
 
@@ -49,32 +46,26 @@
   padding-bottom: 4px;
 }
 
-.claudian-chat-context--footer.claudian-chat-context--artifacts {
-  grid-template-columns: minmax(0, max-content) 1fr max-content;
+.claudian-task-folder {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.claudian-chat-context > :is(.claudian-chat-project, .claudian-chat-files) {
+  margin: 0;
 }
 
 .claudian-chat-context--footer.claudian-chat-context--artifacts .claudian-chat-files,
-:is(.claudian-chat-context--draft, .claudian-chat-context--footer) .claudian-quick-chat-mark {
-  grid-column: 3;
-  justify-self: end;
+.claudian-chat-context .claudian-quick-chat-mark {
+  margin-inline-start: auto;
+  flex-shrink: 0;
 }
 
-.claudian-chat-context-separator {
-  flex: none;
-  color: var(--text-faint);
-}
-
-:is(.claudian-chat-context--footer, .claudian-chat-context--draft) .claudian-chat-context-separator {
-  display: none;
-}
-
-.claudian-chat-context-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-normal);
-  font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.claudian-chat-context--footer.claudian-chat-context--artifacts .claudian-chat-files {
+  max-width: 32%;
 }
 
 /* Kept out of the resets below, which would outrank the rule for hidden parts. */
@@ -91,7 +82,6 @@
   gap: 6px;
   min-width: 0;
   height: 24px;
-  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -119,12 +109,6 @@
 .claudian-chat-context > button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
-}
-
-.claudian-chat-context--header > button.claudian-chat-project.claudian-chat-project {
-  flex: none;
-  max-width: 40%;
-  font-size: calc(12.5 * var(--claudian-font-px));
 }
 
 .claudian-chat-project-icon,
@@ -162,34 +146,13 @@
   color: var(--text-muted);
 }
 
-/* Reads as part of the title that follows. */
-.claudian-chat-context--header .claudian-quick-chat-mark {
-  margin-inline-end: -3px;
-}
-
 :is(.claudian-chat-context--footer, .claudian-chat-context--draft) :is(.claudian-chat-project-icon, .claudian-chat-files-icon, .claudian-quick-chat-mark) svg {
   width: 13px;
   height: 13px;
 }
 
-.claudian-chat-context--header > button.claudian-chat-files.claudian-chat-files {
-  flex: none;
-  gap: 5px;
-  justify-content: flex-end;
-  min-width: 22px;
-  max-width: 45%;
-  margin-inline-start: auto;
-  font-size: calc(12 * var(--claudian-font-px));
-}
-
 .claudian-chat-files--missing .claudian-chat-files-icon {
   color: var(--text-error);
-}
-
-/* A title that does not fit takes the room of these, in this order. */
-.claudian-chat-context--no-icon .claudian-chat-project-icon,
-.claudian-chat-context--no-label .claudian-chat-files-label {
-  display: none;
 }
 
 .claudian-chat-context--draft > button:is(.claudian-chat-project, .claudian-chat-files):is(button, :hover, :focus, :active) {

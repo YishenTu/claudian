@@ -413,6 +413,7 @@
     "context": {
       "newChat": "新對話",
       "quickChat": "快速對話",
+      "folderArtifacts": "成果 · {path}",
       "artifacts": "成果",
       "title": "上下文",
       "link": "關聯內容",
@@ -1391,11 +1392,9 @@
       "left": "左側",
       "right": "右側"
     },
-    "narrowChatContextPlacement": {
-      "name": "專案和檔案位置",
-      "desc": "選擇對話的專案和檔案顯示在哪裡。",
-      "header": "頂部",
-      "footer": "底部"
+    "showChatTitle": {
+      "name": "顯示對話標題",
+      "desc": "對話開始後，在訊息上方顯示標題。"
     },
     "autoScrollMode": {
       "name": "串流回應時自動捲動",

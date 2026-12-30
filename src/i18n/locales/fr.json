@@ -413,6 +413,7 @@
     "context": {
       "newChat": "Nouvelle discussion",
       "quickChat": "Discussion rapide",
+      "folderArtifacts": "Artefacts · {path}",
       "artifacts": "Artefacts",
       "title": "Contexte",
       "link": "Lier du contenu",
@@ -1391,11 +1392,9 @@
       "left": "Gauche",
       "right": "Droite"
     },
-    "narrowChatContextPlacement": {
-      "name": "Position du projet et des fichiers",
-      "desc": "Choisissez où le chat affiche son projet et ses fichiers.",
-      "header": "En-tête",
-      "footer": "Pied de page"
+    "showChatTitle": {
+      "name": "Afficher le titre de la discussion",
+      "desc": "Afficher le titre au-dessus des messages une fois la discussion commencée."
     },
     "autoScrollMode": {
       "name": "Défilement automatique pendant le streaming",

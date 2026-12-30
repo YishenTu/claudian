@@ -413,6 +413,7 @@
     "context": {
       "newChat": "Novo chat",
       "quickChat": "Chat rápido",
+      "folderArtifacts": "Artefatos · {path}",
       "artifacts": "Artefatos",
       "title": "Contexto",
       "link": "Vincular conteúdo",
@@ -1391,11 +1392,9 @@
       "left": "Esquerda",
       "right": "Direita"
     },
-    "narrowChatContextPlacement": {
-      "name": "Posição do projeto e dos arquivos",
-      "desc": "Escolha onde o chat mostra o projeto e os arquivos.",
-      "header": "Cabeçalho",
-      "footer": "Rodapé"
+    "showChatTitle": {
+      "name": "Mostrar título do chat",
+      "desc": "Mostrar o título acima das mensagens após o início do chat."
     },
     "autoScrollMode": {
       "name": "Rolagem automática durante o streaming",

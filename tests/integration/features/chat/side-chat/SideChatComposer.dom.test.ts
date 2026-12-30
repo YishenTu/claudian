@@ -402,7 +402,7 @@ function mountChipPlacement(context: {
   const placement = new ChatPresentationPlacement({
     getActiveTab: () => ({ ...context.getActiveTab(), chatContext: { setPlacement: () => undefined } }) as never,
     isWide: () => context.isWide(),
-    getContextPlacement: () => 'footer',
+    focusArtifacts: () => undefined,
     getTabCount: () => context.getTabCount(),
   });
   placement.mount(chatPanelEl);

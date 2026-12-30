@@ -413,6 +413,7 @@
     "context": {
       "newChat": "新对话",
       "quickChat": "快速对话",
+      "folderArtifacts": "成果 · {path}",
       "artifacts": "成果",
       "title": "上下文",
       "link": "关联内容",
@@ -1391,11 +1392,9 @@
       "left": "左侧",
       "right": "右侧"
     },
-    "narrowChatContextPlacement": {
-      "name": "项目和文件位置",
-      "desc": "选择对话的项目和文件显示在哪里。",
-      "header": "顶部",
-      "footer": "底部"
+    "showChatTitle": {
+      "name": "显示对话标题",
+      "desc": "对话开始后，在消息上方显示标题。"
     },
     "autoScrollMode": {
       "name": "流式传输时自动滚动",

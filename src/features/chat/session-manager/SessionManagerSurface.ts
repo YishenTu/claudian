@@ -145,6 +145,10 @@ export class SessionManagerSurface {
     if (this.deps.plugin.settings.enableExperimentalChat) this.refreshStatus();
   }
 
+  focusArtifacts(): void {
+    this.sidebar.focusArtifacts();
+  }
+
   /** The history button and its menu, wherever they are shown. */
   get historyControlEl(): HTMLElement | null {
     return this.dropdown.controlEl;

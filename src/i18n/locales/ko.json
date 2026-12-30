@@ -413,6 +413,7 @@
     "context": {
       "newChat": "새 채팅",
       "quickChat": "빠른 채팅",
+      "folderArtifacts": "결과물 · {path}",
       "artifacts": "결과물",
       "title": "컨텍스트",
       "link": "콘텐츠 연결",
@@ -1391,11 +1392,9 @@
       "left": "왼쪽",
       "right": "오른쪽"
     },
-    "narrowChatContextPlacement": {
-      "name": "프로젝트 및 파일 위치",
-      "desc": "채팅의 프로젝트와 파일을 표시할 위치를 선택합니다.",
-      "header": "머리글",
-      "footer": "바닥글"
+    "showChatTitle": {
+      "name": "채팅 제목 표시",
+      "desc": "채팅이 시작되면 메시지 위에 제목을 표시합니다."
     },
     "autoScrollMode": {
       "name": "스트리밍 중 자동 스크롤",

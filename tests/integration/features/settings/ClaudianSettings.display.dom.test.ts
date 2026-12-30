@@ -439,7 +439,7 @@ it('separates the options of single-pane and dual-pane chats into tabs that chan
     expect(ui.getAllByRole('tabpanel')).toEqual([panel]);
     return within(panel).getAllByRole('group').map(group => document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent);
   };
-  const single = ['Project and files position', 'Show tab titles by default'];
+  const single = ['Show chat title', 'Show tab titles by default'];
   const dual = ['Enable dual-pane mode', 'Dual-pane side'];
   expect(options('Single')).toEqual(single);
   fireEvent.click(tab('Dual'));

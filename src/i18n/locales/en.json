@@ -413,6 +413,7 @@
     "context": {
       "newChat": "New chat",
       "quickChat": "Quick Chat",
+      "folderArtifacts": "Artifacts · {path}",
       "artifacts": "Artifacts",
       "title": "Context",
       "link": "Link content",
@@ -1391,11 +1392,9 @@
       "left": "Left",
       "right": "Right"
     },
-    "narrowChatContextPlacement": {
-      "name": "Project and files position",
-      "desc": "Choose where the chat shows its project and files.",
-      "header": "Header",
-      "footer": "Footer"
+    "showChatTitle": {
+      "name": "Show chat title",
+      "desc": "Show the title above the messages once a chat starts."
     },
     "autoScrollMode": {
       "name": "Auto-scroll during streaming",

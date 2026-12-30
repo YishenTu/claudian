@@ -65,6 +65,10 @@ export class ChatFilesSection {
     }
   }
 
+  focusFirst(): void {
+    this.#sectionEl.querySelector('button')?.focus();
+  }
+
   clear(): void {
     this.#shown = null;
     this.#sectionEl.hidden = true;

@@ -194,6 +194,11 @@ export class SessionSidebar {
     if (this.deps.isShown()) this.column?.files.render(this.deps.getActiveTab()?.chatContext ?? null);
   }
 
+  focusArtifacts(): void {
+    this.refreshFiles();
+    this.column?.files.focusFirst();
+  }
+
   /**
    * Brings the shown column up to date: a stale list renders whole; otherwise only rows whose session status
    * changed are re-presented and group headers patched, unless that status reaches a fold or the recency groups

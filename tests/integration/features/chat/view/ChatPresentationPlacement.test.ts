@@ -34,7 +34,7 @@ function createPlacement(tabs: ReturnType<typeof createPlacedTab>[]) {
   const placement = new ChatPresentationPlacement({
     getActiveTab: () => active,
     isWide: () => isWide,
-    getContextPlacement: () => 'footer',
+    focusArtifacts: () => undefined,
     getTabCount: () => tabs.length,
   });
   const chatPanelEl = document.body.createDiv();

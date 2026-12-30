@@ -89,7 +89,7 @@ it('switches directly between project and link pickers and closes on layout chan
   expect(expanded()).toEqual(['true', 'false']);
   expect(view.queryByRole('dialog')).toBeNull();
   expect(document.activeElement).toBe(view.getByRole('menuitemradio', { name: 'No project', checked: true }));
-  h.presenter.setPlacement({ kind: 'header', hostEl: document.body.createDiv() });
+  h.presenter.setPlacement({ kind: 'sidebar', focusArtifacts: () => undefined });
   expect(expanded()).toEqual(['false', 'false']);
   expect(view.queryByRole('menu')).toBeNull();
 });
@@ -199,33 +199,12 @@ it('keeps the project button focused, with its icon, after its project is edited
   expect(await axe(h.footerEl)).toHaveNoViolations();
 });
 
-it('gives a header title that does not fit the room of the folder icon, then of the files label', () => {
-  const headerEl = document.body.createDiv();
-  const h = createChatContextHarness({ entries: [createFile('Notes/Plan.md')], placement: { kind: 'header', hostEl: headerEl } });
-  h.linkedContent.selectExplicit('Notes/Plan.md');
-  const rowEl = within(headerEl).getByRole('group', { name: 'Chat context' });
-  const titleEl = within(rowEl).getByRole('heading');
-  const [hidesIcon, hidesLabel] = ['claudian-chat-context--no-icon', 'claudian-chat-context--no-label'];
-  const dropped = () => [hidesIcon, hidesLabel].filter(cls => rowEl.classList.contains(cls));
-  // jsdom has no layout: the title needs 100px, and gets what the two parts leave.
-  let room = 0;
-  Object.defineProperty(rowEl, 'offsetWidth', { value: 300 });
-  Object.defineProperty(titleEl, 'scrollWidth', { value: 100 });
-  Object.defineProperty(titleEl, 'clientWidth', {
-    get: () => room + (rowEl.classList.contains(hidesIcon) ? 20 : 0) + (rowEl.classList.contains(hidesLabel) ? 50 : 0),
+it('keeps the registered task visible even when there are no artifacts to open', () => {
+  const h = createChatContextHarness({
+    entries: [createFolder('Trips/Kyoto')],
+    context: { phase: 'editable', chatRole: 'orchestrator', taskFolderPath: 'Trips/Kyoto' },
   });
-  const shown: string[][] = [];
-  for (room of [100, 80, 50, 30, 0]) {
-    h.presenter.fit();
-    shown.push(dropped());
-  }
-  expect(shown).toEqual([[], [hidesIcon], [hidesLabel], [hidesIcon, hidesLabel], [hidesIcon, hidesLabel]]);
-  room = 100;
-  h.presenter.fit();
-  expect(dropped()).toEqual([]);
-  room = 0;
-  h.presenter.setPlacement({ kind: 'footer' });
-  expect(dropped()).toEqual([]);
-  // Nothing dropped is lost to assistive technology.
-  expect(within(h.footerEl).getByRole('button', { name: 'Linked content: Notes/Plan.md' })).toBeDefined();
+  const row = within(h.footerEl).getByRole('group', { name: 'Chat context' });
+  expect(within(row).getByText('Kyoto')).toBeDefined();
+  expect(within(row).queryByRole('button', { name: 'Artifacts' })).toBeNull();
 });

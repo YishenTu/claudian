@@ -413,6 +413,7 @@
     "context": {
       "newChat": "新しいチャット",
       "quickChat": "クイックチャット",
+      "folderArtifacts": "成果物 · {path}",
       "artifacts": "成果物",
       "title": "コンテキスト",
       "link": "コンテンツをリンク",
@@ -1391,11 +1392,9 @@
       "left": "左",
       "right": "右"
     },
-    "narrowChatContextPlacement": {
-      "name": "プロジェクトとファイルの位置",
-      "desc": "チャットのプロジェクトとファイルを表示する位置を選択します。",
-      "header": "ヘッダー",
-      "footer": "フッター"
+    "showChatTitle": {
+      "name": "チャットのタイトルを表示",
+      "desc": "チャットの開始後、メッセージの上にタイトルを表示します。"
     },
     "autoScrollMode": {
       "name": "ストリーミング中の自動スクロール",
