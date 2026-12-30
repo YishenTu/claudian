@@ -69,22 +69,34 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
   });
   afterAll(async () => { if (hostCwd) await fs.rm(hostCwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
+  // Create fixtures via the WSL share so setup and cleanup need no launcher probes.
+  async function linuxFixture(prefix: string) {
+    const mapper = createExecutionPathMapper(resolvedTarget);
+    const hostRoot = await fs.mkdtemp(path.join(mapper.toHostPath('/tmp')!, prefix));
+    return {
+      hostRoot,
+      root: mapper.toTargetPath(hostRoot)!,
+      remove: () => fs.rm(hostRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    };
+  }
+
   describe('Pi adoption with a Linux-only fixture CLI', () => {
-    let linuxRoot: string;
+    let piDirectory: Awaited<ReturnType<typeof linuxFixture>>;
     let command: string;
     let sessionFile: string;
     let piConfig: Record<string, unknown>;
     let piHost: ProviderRuntimeHost;
     beforeAll(async () => {
-      linuxRoot = (await probe(buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command: 'mktemp', args: ['-d', '/tmp/claudian-pi-XXXXXX'] })))!.trim();
+      piDirectory = await linuxFixture('claudian-pi-');
+      const { hostRoot: fixtureRoot, root: linuxRoot } = piDirectory;
       const mapper = createExecutionPathMapper(resolvedTarget);
-      const fixtureRoot = mapper.toHostPath(linuxRoot)!;
       for (const name of ['PiSessionProcess.mjs', 'PiSessionManager.mjs']) {
         await fs.copyFile(path.resolve('tests/fixtures/providers/pi', name), path.join(fixtureRoot, name));
       }
       command = `${linuxRoot}/pi`;
       await fs.writeFile(path.join(fixtureRoot, 'pi'), '#!/bin/sh\nexec node "$(dirname "$0")/PiSessionProcess.mjs" "$@"\n');
-      await probe(buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command: 'chmod', args: ['+x', command] }));
+      const chmod = buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command: 'chmod', args: ['+x', command] });
+      if (await probe(chmod) === null) throw new Error(`Failed to make the Pi fixture executable at ${command}`);
       // Fail setup with the interpreter's stderr instead of an opaque null probe/RPC close.
       const fixtureVersion = execFileSync('wsl.exe', [
         '--distribution', resolvedTarget.distroName!, '--exec', '/usr/bin/env', 'node', `${linuxRoot}/PiSessionProcess.mjs`, '--version',
@@ -116,9 +128,7 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
       });
       piHost = fixture.host.getRuntimeHost('pi');
     });
-    afterAll(async () => {
-      if (linuxRoot) await probe(buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command: 'rm', args: ['-rf', linuxRoot] }));
-    });
+    afterAll(() => piDirectory?.remove());
 
     it('detects the Linux CLI and runs model and command probes through the same target', async () => {
       expect(await inspectPiInstallation(piHost)).toEqual({ path: command, version: '1.1.0', source: 'custom' });
@@ -147,7 +157,7 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
         const details = await kernel.request<{ cwd: string; args: string[]; prompt: string; promptFile: string; sessionDir: string; customValue: string }>('fixture_launch');
         expect(details.prompt).toBe(promptText);
         expect(details.cwd).toBe(createExecutionPathMapper(resolvedTarget).toTargetPath(hostCwd));
-        expect(details.sessionDir).toBe(linuxRoot);
+        expect(details.sessionDir).toBe(piDirectory.root);
         expect(details.customValue).toBe('literal $HOME');
         promptFile = piHostPath(details.promptFile, resolvedTarget);
         extensionFiles = details.args.flatMap((arg, index) => arg === '--extension' ? [piHostPath(details.args[index + 1], resolvedTarget)] : []);
@@ -272,11 +282,11 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
   });
 
   it('probes a Linux-only CLI with spaces and quotes in its path through the same launch wrapper', async () => {
-    const root = (await probe(buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command: 'mktemp', args: ['-d'] })))!.trim();
+    const { root, remove } = await linuxFixture('claudian-cli-');
     const command = `${root}/CLI with 'quotes'`;
     const launch = (cmd: string, args: string[]) => probe(buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command: cmd, args }));
     try {
-      await launch('sh', ['-c', 'printf \'#!/bin/sh\nprintf "test-cli 1.2.3\\n"\n\' > "$1" && chmod +x "$1"', 'fixture', command]);
+      expect(await launch('sh', ['-c', 'printf \'#!/bin/sh\nprintf "test-cli 1.2.3\\n"\n\' > "$1" && chmod +x "$1"', 'fixture', command])).toBe('');
       expect(await probeTargetCLIInstallation({ target: resolvedTarget, hostCwd, env, command, configuredPath: command, args: ['--version'] }))
         .toEqual({ path: command, version: '1.2.3', source: 'custom' });
       const referenceEnv = { ...env, HOME: root };
@@ -292,13 +302,13 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
         .toEqual({ path: command, version: '1.2.3', source: 'custom' });
       expect(await probeTargetCLIInstallation({ target: resolvedTarget, hostCwd, env, command: `${root}/missing`, configuredPath: '', args: ['--version'] }))
         .toEqual({ path: null, version: null, source: 'auto' });
-    } finally { await launch('rm', ['-rf', root]); }
+    } finally { await remove(); }
   });
 
   // Each shell gets a private Linux home and startup files. Only the read-only working directory is shared.
   for (const shell of shells) it.skipIf(!installedShells.has(shell)).concurrent(`preserves the real ${shell} environment, argv and protocol stdout`, async () => {
     const launch = (command: string, args: string[]) => probe(buildTargetLaunchSpec({ target: resolvedTarget, hostCwd, env, command, args }));
-    const root = (await launch('mktemp', ['-d', '/tmp/claudian-shell-XXXXXX']))!.trim();
+    const { root, remove } = await linuxFixture('claudian-shell-');
     try {
       const writeFixture = async (behavior: WSLShellBehavior = 'ordinary') => {
         const files = Object.entries(wslShellFixtureFiles(behavior)).flatMap(([relative, content]) => [`${root}/${relative}`, content]);
@@ -349,7 +359,7 @@ describe.skipIf(!available)('native Windows to WSL execution', { timeout: 60_000
       expect(await probe(specFor('/bin/sh', ['-c', 'file=$(cat "$HOME/capture-path"); test ! -e "$file" && cat "$HOME/capture-mode"'])))
         .toMatch(/^-rw-------/);
 
-    } finally { await launch('rm', ['-rf', root]); }
+    } finally { await remove(); }
   });
 
 });

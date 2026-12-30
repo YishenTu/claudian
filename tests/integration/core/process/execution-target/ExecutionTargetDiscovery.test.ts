@@ -1,4 +1,5 @@
 // @test-ci {"native":true}
+import { hasNativeWSL } from '@test/helpers/WSLNativeTarget';
 import { createWSLDistroFixture } from '@test/helpers/WSLProcessFixture';
 
 import {
@@ -62,4 +63,23 @@ it.skipIf(process.platform === 'win32')('bounds synchronous distro discovery bef
   expect(resolveExecutionTarget({
     hostPlatform: 'win32', settings: { installationMethod: 'wsl', wslDistroOverride: '' },
   }).distroName).toBeUndefined();
+});
+
+it.skipIf(process.platform === 'win32')('distinguishes missing WSL discovery from a failed native launch in required CI', async () => {
+  const fixture = await createWSLDistroFixture(Buffer.from('* Ubuntu  Running  2', 'utf16le'));
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  try {
+    await fixture.fail();
+    vi.stubEnv('CLAUDIAN_REQUIRE_WSL', '1');
+    expect(hasNativeWSL).toThrow(/default distro/);
+
+    // This fixture supports listing distros, but rejects execution commands.
+    await fixture.succeed();
+    expect(hasNativeWSL).toThrow(/\/bin\/true/);
+    vi.stubEnv('CLAUDIAN_REQUIRE_WSL', undefined);
+    expect(hasNativeWSL()).toBe(false);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
 });
