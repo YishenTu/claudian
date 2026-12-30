@@ -1834,6 +1834,31 @@ describe('ClaudianPlugin', () => {
     expect(fixture.host.getConversationSummary(root.id)?.chatMembership?.taskFolderPath).toBeUndefined();
   });
 
+  it('reserves the task note of an orchestrator repaired after the startup scan', async () => {
+    const vault = await DesktopVault.create();
+    const { adapter } = fixture.app.vault;
+    Object.assign(fixture.app.vault, { adapter: vault.app.vault.adapter });
+    onTestFinished(async () => {
+      Object.assign(fixture.app.vault, { adapter });
+      await vault.dispose();
+    });
+    const path = `${getDeviceSessionsPath(getHostnameKey())}/owner.meta.json`;
+    await vault.mkdir('Research');
+    await vault.write(path, '{"id":');
+    await fixture.plugin.onload();
+    await fixture.plugin['sessionMetadata'].ensureAllLoaded();
+    await vault.write(path, JSON.stringify({
+      id: 'owner', title: 'Fieldwork', providerId: 'claude', sessionId: null, selectedModel: 'sonnet',
+      createdAt: testDate().getTime(), lastActivityAt: testDate().getTime(), collaborationRole: 'orchestrator',
+      taskFolderPath: 'Research',
+    }));
+    const memoryPath = 'Research/Task.md';
+    await expect(fixture.host.projects.create({ name: 'Launch', instructions: '', memoryPath }))
+      .rejects.toThrow(memoryPath);
+    expect(fixture.host.getConversationSummary('owner')?.chatMembership?.taskFolderPath).toBe('Research');
+    expect(await vault.files.exists(memoryPath)).toBe(false);
+  });
+
   it.each(['create', 'move'])('protects a registered task note before it exists when projects %s a memory file', async operation => {
     const project = projectRecord({ id: 'planning', memoryPath: 'Planning.md' });
     vi.spyOn(ProjectStore.prototype, 'load').mockResolvedValue({ records: [project], invalidCount: 0 });
