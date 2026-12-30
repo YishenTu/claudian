@@ -3,6 +3,7 @@ import type { App } from 'obsidian';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, ProjectReader } from '@/core/types';
 import type { NewChatKind } from '@/features/chat/ChatFeatureHost';
+import { defaultChatSeed } from '@/features/chat/conversation/chatCreation';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { NavigationRequestCheck } from '@/features/chat/tabs/TabConversationNavigation';
 import type { DraftSeed } from '@/features/chat/tabs/types';
@@ -21,11 +22,6 @@ export function linkedContentExists(app: Pick<App, 'vault'>, contentPath: string
   const { vault } = app;
   return typeof vault.getAbstractFileByPath !== 'function'
     || vault.getAbstractFileByPath(contentPath) !== null;
-}
-
-/** The kind of chat New starts. Automation and delegation choose their own and never read this. */
-export function defaultChatSeed(settings: Pick<ClaudianSettings, 'enableExperimentalChat'>): Pick<DraftSeed, 'chatRole'> {
-  return settings.enableExperimentalChat ? { chatRole: 'orchestrator' } : {};
 }
 
 /** Both kinds keep the current live project. Only the default kind follows the experiment setting. */

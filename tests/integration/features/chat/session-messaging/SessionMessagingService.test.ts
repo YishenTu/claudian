@@ -51,6 +51,7 @@ const isInteraction = (interactionId: string, pending: boolean) => (entry: Signa
 async function setup(options: {
   providerId?: string;
   syncedProfiles?: readonly Profile[];
+  experimental?: boolean;
   projects?: ReturnType<typeof createProjectsFake>;
   members?: Record<string, string>;
   onTurnEnded?: (id: string) => void;
@@ -65,6 +66,7 @@ async function setup(options: {
   delete (catalog.discoveredModels[1] as { supportedEffortLevels?: string[] }).supportedEffortLevels;
   let settings: ClaudianSettings = Object.assign(structuredClone(DEFAULT_CLAUDIAN_SETTINGS), {
     model: 'claude-sonnet-4-5', permissionMode: 'normal', effortLevel: 'high', excludedTags: [], allowPluginAPIActions: true,
+    enableExperimentalChat: options.experimental ?? false,
     lastSelectedChatModel: { providerId: 'claude', model: 'claude-sonnet-4-5' },
     providerConfigs: { claude: catalog },
   });
@@ -245,11 +247,89 @@ describe('project scope', () => {
   });
 
   it.each([
-    { caller: 'orchestrator', requested: 'old', expected: 'old', worker: false },
+    { caller: 'orchestrator', intent: 'delegate', expected: 'worker' },
+    { caller: 'orchestrator', intent: 'new_chat', expected: 'orchestrator' },
+    { caller: 'orchestrator', intent: 'quick_chat', expected: undefined },
+    { caller: 'worker', intent: 'delegate', expected: 'worker' },
+    { caller: 'worker', intent: 'new_chat', expected: 'orchestrator' },
+    { caller: 'worker', intent: 'quick_chat', expected: undefined },
+    { caller: 'ordinary', intent: 'delegate', expected: undefined },
+    { caller: 'ordinary', intent: 'new_chat', expected: 'orchestrator' },
+    { caller: 'ordinary', intent: 'quick_chat', expected: undefined },
+  ])('runs $intent in the same project (caller $caller)', async ({ caller, intent, expected }) => {
+    const project = projectRecord({ id: 'project-1', memoryPath: 'Shared.md' });
+    const h = await setup({ members, projects: createProjectsFake([project]), experimental: true });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.conversations.createConversation(options));
+    const root = await h.repository.create({ projectId: project.id, chatRole: 'orchestrator' });
+    await h.conversations.updateChatContext(root.id, { taskFolderPath: 'Launch' });
+    const worker = await h.repository.create({
+      chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    });
+    const sender = { ordinary: 'sender', orchestrator: root.id, worker: worker.id }[caller]!;
+    const binding = h.service.bindSessionTools(sender);
+    onTestFinished(() => binding.dispose());
+    const first = h.backend.nextRequest(() => true);
+    const result = await invokeSessionTool('claudian_create_session', { text: 'Plan the launch', intent }, {
+      port: binding.port, toolPolicy: { kind: 'provider-default' }, signal: signal(),
+    });
+    expect(result.isError).toBe(false);
+    const { sessionId } = JSON.parse(result.text);
+    const request = await first;
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+
+    const session = h.repository.getMetadataSync(sessionId)!;
+    expect(session.projectId).toBe(project.id);
+    expect(session.origin).toEqual(intent === 'delegate' ? { kind: 'session-tool', conversationId: sender } : undefined);
+    expect(session.chatMembership?.role).toBe(expected);
+    const owner = expected === 'worker' ? root.id : expected === 'orchestrator' ? sessionId : undefined;
+    expect(session.chatMembership?.orchestratorId).toBe(owner);
+    const prompt = request.configuration.systemInstructions.instructions;
+    expect(prompt).toContain(project.memoryPath);
+    expect(prompt.includes('## Orchestrator')).toBe(expected === 'orchestrator');
+    expect(prompt.includes('## Worker')).toBe(expected === 'worker');
+    expect(prompt.includes('Launch/Task.md')).toBe(expected === 'worker');
+    expect(requestText(request)).toContain(`session_id="${sender}"`);
+    expect(requestText(request)).toContain('Plan the launch');
+  });
+
+  it('keeps New independent and ordinary when the experiment is disabled', async () => {
+    const h = await setup();
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.conversations.createConversation(options));
+    const root = await h.repository.create({ chatRole: 'orchestrator' });
+    const binding = h.service.bindSessionTools(root.id);
+    onTestFinished(() => binding.dispose());
+    const first = h.backend.nextRequest(() => true);
+    const { sessionId } = await binding.port.create({ text: 'Start over', intent: 'new_chat' }, signal());
+    const request = await first;
+    h.backend.latest.complete();
+    await h.pool.get(sessionId)!.turns.drain();
+    expect(h.repository.getMetadataSync(sessionId)?.origin).toBeUndefined();
+    expect(request.configuration.systemInstructions.instructions).not.toContain('## Experimental Chat');
+  });
+
+  it('rejects a conflicting worker project before creating a session instead of changing the intent', async () => {
+    const target = projectRecord({ id: 'other' });
+    const h = await setup({ projects: createProjectsFake([target]) });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.conversations.createConversation(options));
+    const root = await h.repository.create({ chatRole: 'orchestrator' });
+    const binding = h.service.bindSessionTools(root.id);
+    onTestFinished(() => binding.dispose());
+    const before = h.repository.list();
+    await expect(binding.port.create({ text: 'Review', intent: 'delegate', projectId: target.id }, signal()))
+      .rejects.toThrow(/new_chat.*quick_chat/);
+    expect(h.repository.list()).toEqual(before);
+    expect(h.backend.sessions).toHaveLength(0);
+  });
+
+  it.each([
+    { caller: 'orchestrator', requested: 'old', expected: 'old', worker: false, intent: 'quick_chat' },
+    { caller: 'worker', requested: undefined, expected: 'new', worker: false, intent: 'new_chat' },
     { caller: 'worker', requested: 'new', expected: 'new', worker: true },
     { caller: 'orchestrator', requested: undefined, expected: 'new', worker: true },
     { caller: 'ordinary', requested: undefined, expected: 'new', worker: false },
-  ])('resolves $caller delegation to $requested after an earlier project move commits', async ({ caller, requested, expected, worker }) => {
+  ] as const)('resolves $caller creation in $requested after an earlier project move commits', async row => {
+    const { caller, requested, expected, worker } = row;
     const projects = createProjectsFake([projectRecord({ id: 'old' }), projectRecord({ id: 'new' })]);
     const h = await setup({ projects });
     const { conversations } = h;
@@ -274,7 +354,9 @@ describe('project scope', () => {
     const moving = conversations.setConversationsPlacement([root.id], { projectId: 'new' });
     await saving.promise;
     const first = h.backend.nextRequest(() => true);
-    const creating = binding.port.create({ text: 'Check the figures', projectId: requested }, signal());
+    const creating = binding.port.create({
+      text: 'Check the figures', projectId: requested, intent: 'intent' in row ? row.intent : undefined,
+    }, signal());
     await enqueued.promise;
     release.resolve();
     await moving;
@@ -301,27 +383,34 @@ describe('project scope', () => {
     ]);
   });
 
-  it.each(['project chat', 'standalone orchestrator', 'project orchestrator'])('honors a different project destination from a %s', async scope => {
+  it.each([
+    ['project chat', 'new_chat'],
+    ['standalone orchestrator', 'quick_chat'],
+    ['project orchestrator', 'new_chat'],
+    ['project orchestrator', 'quick_chat'],
+  ] as const)('starts work from a %s in another project with %s', async (scope, intent) => {
     const target = projectRecord({ id: 'project-2', instructions: 'Use the project glossary.' });
-    const h = await setup({ members, projects: createProjectsFake([projectRecord({ id: 'project-1' }), target]) });
+    const h = await setup({ members, projects: createProjectsFake([projectRecord({ id: 'project-1' }), target]), experimental: true });
     vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
     const caller = scope === 'project chat' ? 'sender' : (await h.repository.create({
       chatRole: 'orchestrator', projectId: scope === 'project orchestrator' ? 'project-1' : undefined,
     })).id;
     const binding = h.service.bindSessionTools(caller);
     const first = h.backend.nextRequest(() => true);
-    const { sessionId } = await binding.port.create({ text: 'Draft the post', projectId: target.id }, signal());
+    const { sessionId } = await binding.port.create({ text: 'Draft the post', intent, projectId: target.id }, signal());
     const prompt = (await first).configuration.systemInstructions.instructions;
     h.backend.latest.complete();
     await h.pool.get(sessionId)!.turns.drain();
     binding.dispose();
     expect(h.host.createConversation).toHaveBeenCalledTimes(1);
     expect(h.repository.getSummary(sessionId)?.projectId).toBe(target.id);
+    expect(h.repository.getMetadataSync(sessionId)?.origin).toBeUndefined();
     expect(prompt).toContain(target.instructions);
-    expect(prompt).not.toContain('## Experimental Chat');
+    expect(prompt.includes('## Orchestrator')).toBe(intent === 'new_chat');
+    expect(prompt).not.toContain('## Worker');
   });
 
-  it('withholds delegation when the explicit project is archived during creation', async () => {
+  it('withholds an independent chat when the explicit project is archived during creation', async () => {
     const target = projectRecord({ id: 'launch' });
     const projects = createProjectsFake([target]);
     const h = await setup({ projects });
@@ -332,7 +421,7 @@ describe('project scope', () => {
       projects.put({ ...target, isArchived: true });
       return h.conversations.createConversation(options);
     });
-    await expect(binding.port.create({ text: 'Use the project glossary', projectId: target.id }, signal()))
+    await expect(binding.port.create({ text: 'Use the project glossary', intent: 'new_chat', projectId: target.id }, signal()))
       .rejects.toThrow(/project.*unavailable/i);
     expect(h.backend.sessions).toHaveLength(0);
     expect(h.host.storage.mailbox.recipientIds).toEqual([]);
@@ -930,7 +1019,22 @@ it('distinguishes a pending owner from an unassigned project in scoped destinati
   });
 });
 
-it('checks an unreadable owner before interpreting an explicit project as a handoff', async () => {
+it('requires an available owner to inherit a project but allows an explicit independent destination', async () => {
+  const { h, project } = await setupPendingWorker();
+  vi.mocked(h.host.createConversation).mockImplementation(options => h.conversations.createConversation(options));
+  const options = { text: 'Review', intent: 'quick_chat' } as const;
+  await expect(h.binding.port.create(options, signal())).rejects.toThrow(/orchestrator/i);
+  expect(h.host.createConversation).not.toHaveBeenCalled();
+  const first = h.backend.nextRequest(() => true);
+  const { sessionId } = await h.binding.port.create({ ...options, projectId: project.id }, signal());
+  const prompt = (await first).configuration.systemInstructions.instructions;
+  h.backend.latest.complete();
+  await h.pool.get(sessionId)!.turns.drain();
+  expect(prompt).toContain(project.memoryPath);
+  expect(h.repository.getMetadataSync(sessionId)?.origin).toBeUndefined();
+});
+
+it('checks an unreadable owner before delegating to an explicit project', async () => {
   const { h, project, recover } = await setupPendingWorker();
   vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
   const delegate = () => h.binding.port.create({ text: 'Review', projectId: project.id }, signal());

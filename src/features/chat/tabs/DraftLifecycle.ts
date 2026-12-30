@@ -2,9 +2,10 @@ import { TFolder } from 'obsidian';
 
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { formatComposerVaultMention } from '@/features/chat/composer/composerWikilinks';
+import { defaultChatSeed } from '@/features/chat/conversation/chatCreation';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { DraftSessionHold } from '@/features/chat/sessions/SessionRuntimePool';
-import { defaultChatSeed, type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
+import { type DraftRequest, linkedContentExists } from '@/features/chat/tabs/draftSeed';
 import { generateTabId, type TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
 import { refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';

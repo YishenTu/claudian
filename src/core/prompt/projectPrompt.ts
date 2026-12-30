@@ -18,7 +18,7 @@ const EXPERIMENTAL_CHAT_MEMORY = 'Read and maintain it as the main record for pr
 export function renderProjectMemberInstructions(record: ProjectPromptRecord, mode: 'chat' | 'experimental-chat' = 'chat'): string {
   const experimental = mode === 'experimental-chat';
   const delegation = experimental
-    ? 'Omit `projectId` to delegate within this chat. Passing a different project ID starts an independent session in that project.'
+    ? 'Delegates share this chat’s project. Use `new_chat` or `quick_chat` for a separate conversation. Omit `projectId` to stay in this project or pass a different one.'
     : 'Sessions you start with `claudian_create_session` join this project unless you pass another project\'s `projectId`.';
   return `## Project
 
