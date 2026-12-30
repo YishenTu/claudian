@@ -41,6 +41,7 @@ it('creates a project with long instructions and runs the follow-up once it exis
   const afterCreate = vi.fn().mockResolvedValue(undefined);
   createProject(projectHost.ui, { run: afterCreate, failureMessage: 'move failed' });
   const dialog = screen.getByRole('dialog', { name: t('chat.projects.editor.titleNew') });
+  expect(document.activeElement).toBe(field(dialog, t('chat.projects.editor.name')));
   expect((await axe(dialog)).violations).toEqual([]);
   expect(field(dialog, t('chat.projects.editor.memoryPath')).value).toBe('.claudian/projects/project/MEMORY.md');
 

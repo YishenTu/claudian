@@ -24,6 +24,8 @@
   margin-inline-end: 12px;
   padding-block: 4px;
   padding-inline-end: 4px;
+  /* The current tab scrolls clear of the edge, so its mark and part of its neighbour show. */
+  scroll-padding-inline: 12px;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -60,7 +62,7 @@ button.claudian-tab-badge {
   background: var(--claudian-tab-fill);
   box-shadow: var(--claudian-tab-tray, none);
   white-space: nowrap;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease, background var(--claudian-motion-quick) ease;
 }
 
 button.claudian-tab-badge-expanded {
@@ -405,7 +407,7 @@ button.claudian-tab-undo-close {
   background: var(--background-modifier-hover);
   box-shadow: none;
   overflow: hidden;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 button.claudian-tab-undo-close:hover,
@@ -433,7 +435,7 @@ button.claudian-tab-undo-close:focus-visible {
   z-index: -1;
   background: var(--claudian-tab-undo-fill);
   transform-origin: left center;
-  transition: background 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease;
   animation: claudian-tab-undo-countdown var(--claudian-tab-undo-duration, 8s) linear forwards;
 }
 

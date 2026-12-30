@@ -4,7 +4,7 @@
   text-decoration: none;
   cursor: pointer;
   border-radius: 3px;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-file-link:hover {

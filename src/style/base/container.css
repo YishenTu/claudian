@@ -14,6 +14,9 @@
 }
 
 .claudian-chat-panel {
+  /* In a wide pane the transcript and composer share one centred column of readable lines; narrower panes use it all. */
+  --claudian-column-inset: max(0px, calc((100% - 820 * var(--claudian-font-px)) / 2));
+
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;

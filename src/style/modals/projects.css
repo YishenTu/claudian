@@ -1,4 +1,10 @@
 /* Project editor and project memory modals. */
+
+/* Every field has a visible label; Obsidian would show its aria-label as a tooltip too. The icon and colour buttons keep theirs. */
+.claudian-project-modal :is(input, textarea) {
+  --no-tooltip: true;
+}
+
 .claudian-project-instructions {
   box-sizing: border-box;
   width: 100%;
@@ -74,7 +80,7 @@
   color: var(--text-faint);
   cursor: pointer;
   appearance: none;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-project-memory-modal .claudian-project-memory-icon-btn:is(:hover, :focus-visible) {

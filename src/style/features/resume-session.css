@@ -54,7 +54,7 @@ body.theme-dark .claudian-resume-dropdown {
   padding: 8px 12px;
   cursor: pointer;
   border-bottom: 1px solid var(--background-modifier-border);
-  transition: background 0.1s ease;
+  transition: background var(--claudian-motion-quick) ease;
 }
 
 .claudian-resume-item:last-child {

@@ -142,6 +142,9 @@ export class TabBar {
     },
   });
   private lastKnownScrollLeft = 0;
+  /** The current tab and shown title that were last scrolled into view. */
+  private revealed = '';
+  private resizeObserver: ResizeObserver | null = null;
   private readonly handleScroll = (): void => {
     this.captureScrollPosition();
   };
@@ -156,6 +159,10 @@ export class TabBar {
   private build(): void {
     this.containerEl.addClass('claudian-tab-badges');
     this.containerEl.addEventListener('scroll', this.handleScroll);
+    // A narrower pane can push the current tab out of view, and a hidden bar has nowhere to scroll until it shows.
+    const Observer = this.containerEl.ownerDocument.defaultView?.ResizeObserver;
+    this.resizeObserver = Observer ? new Observer(() => this.#revealCurrent(true)) : null;
+    this.resizeObserver?.observe(this.containerEl);
   }
 
   /**
@@ -221,6 +228,19 @@ export class TabBar {
       if (!this.badgeEls.has(focusedSlot.key)) this.captureScrollPosition();
     }
     this.restoreScrollPosition();
+    this.#revealCurrent();
+  }
+
+  /** Scrolls to the current tab once it, its shown title or the bar's width changes; the user's own scrolling then stands. */
+  #revealCurrent(resized = false): void {
+    const current = Array.from(this.badgeEls).find(([, el]) => el.hasAttribute('aria-current'));
+    if (!current) return;
+    const [key, el] = current;
+    const shown = `${key} ${el.textContent}`;
+    if (shown === this.revealed && !resized) return;
+    this.revealed = shown;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.captureScrollPosition();
   }
 
   getExpandedTitleTabIds(): TabId[] {
@@ -716,6 +736,7 @@ export class TabBar {
     this.containerEl.empty();
     this.containerEl.removeClass('claudian-tab-badges');
     this.containerEl.removeEventListener('scroll', this.handleScroll);
+    this.resizeObserver?.disconnect();
     this.#sorter.dispose();
     this.expandedTitleTabIds.clear();
     this.badgeEls.clear();
@@ -734,7 +755,7 @@ export class TabBar {
 
     scheduleAnimationFrame(() => {
       if (this.containerEl.scrollLeft !== 0) return;
-      this.containerEl.scrollLeft = scrollLeft;
+      this.containerEl.scrollLeft = this.lastKnownScrollLeft;
     }, this.containerEl.ownerDocument.defaultView ?? null);
   }
 
@@ -762,6 +783,7 @@ export class TabBar {
     }
 
     this.#refreshBadge(tabId);
+    this.#revealCurrent();
     this.callbacks.onDisplayStateChanged?.();
   }
 

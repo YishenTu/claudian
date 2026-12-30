@@ -16,11 +16,17 @@
   visibility: visible;
 }
 
+/* Beside the text in a wide pane, where the pane's edge can be far away or border the session list. */
+.claudian-nav-rail,
+.claudian-nav-toc-popover {
+  --claudian-nav-inset: max(0px, calc(var(--claudian-column-inset, 0px) - 28px));
+}
+
 /* The rail keeps to the transcript's 14px inline padding, so it never covers text. */
 .claudian-nav-rail {
   position: absolute;
   top: 50%;
-  inset-inline-end: 0;
+  inset-inline-end: var(--claudian-nav-inset);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -181,7 +187,7 @@
   --claudian-surface-from: 0;
 
   position: absolute;
-  inset-inline-end: 20px;
+  inset-inline-end: calc(var(--claudian-nav-inset) + 20px);
   top: 50%;
   transform: translateY(-50%);
   width: min(280px, calc(100% - 40px));

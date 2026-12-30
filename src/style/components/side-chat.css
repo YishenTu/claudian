@@ -96,7 +96,8 @@
 /* Expanded: one outer border wraps the panel and the composer together. */
 .claudian-input-composer.claudian-side-chat-expanded {
   border: 1px solid var(--claudian-side-chat);
-  border-radius: 6px;
+  /* Nests the composer's 12px corners. */
+  border-radius: 16px;
   padding: 8px;
 }
 

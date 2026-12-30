@@ -15,7 +15,7 @@
 
 .claudian-citations-chevron {
   color: var(--text-faint);
-  transition: transform 0.15s ease;
+  transition: transform var(--claudian-motion-quick) ease;
 }
 
 .claudian-citations.expanded .claudian-citations-chevron {

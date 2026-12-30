@@ -56,7 +56,7 @@ export class NavigationSidebar {
   private current = -1;
   /** The reader's own disclosure is growing the transcript; that is not new content. */
   private readerResized = false;
-  private lastView?: { height: number; below: number; unread: boolean };
+  private lastView?: { height: number; width: number; below: number; unread: boolean };
 
   constructor(
     private parentEl: HTMLElement,
@@ -201,15 +201,15 @@ export class NavigationSidebar {
   }
 
   #applyVisibility(): void {
-    const { scrollTop, scrollHeight, clientHeight } = this.messagesEl;
+    const { scrollTop, scrollHeight, clientHeight, clientWidth } = this.messagesEl;
     // Scrolling up changes only the distance to the end. Expansion above a
-    // stationary reader changes only the height. New output below changes both.
+    // stationary reader changes only the height. New output below changes both, as does rewrapping at a new width.
     const below = scrollHeight - clientHeight - scrollTop;
     const previous = this.lastView;
     const unread = below > 1 && !!previous && (previous.unread
-      || (!this.readerResized && scrollHeight > previous.height && below > previous.below + 1));
+      || (!this.readerResized && clientWidth === previous.width && scrollHeight > previous.height && below > previous.below + 1));
     if (previous && scrollHeight !== previous.height) this.readerResized = false;
-    if (clientHeight > 0) this.lastView = { height: scrollHeight, below, unread };
+    if (clientHeight > 0) this.lastView = { height: scrollHeight, width: clientWidth, below, unread };
     const isScrollable = unread || scrollHeight > clientHeight + 50;
     const entries = this.entries ??= this.#readEntries();
     // Read every position before the writes below invalidate layout.

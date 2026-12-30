@@ -49,7 +49,7 @@
   width: 1px;
   background: transparent;
   content: "";
-  transition: background 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease;
 }
 
 .claudian-session-resizer:hover::after,
@@ -105,7 +105,7 @@
   background-image: linear-gradient(var(--background-primary), var(--background-primary));
   visibility: hidden;
   transform: translateX(100%);
-  transition: transform 0.14s ease-out, visibility 0s 0.14s;
+  transition: transform var(--claudian-motion-enter) var(--claudian-ease-out), visibility 0s var(--claudian-motion-enter);
 }
 
 body.theme-dark .claudian-wide-session-layout.claudian-session-sidebar-hidden .claudian-session-sidebar {
@@ -120,13 +120,13 @@ body.theme-dark .claudian-wide-session-layout.claudian-session-sidebar-hidden .c
 }
 
 .claudian-wide-session-layout.claudian-session-sidebar-hidden.claudian-session-sidebar-peeking .claudian-session-sidebar {
-  box-shadow: var(--shadow-l);
+  box-shadow: var(--claudian-surface-shadow);
   visibility: visible;
   transform: none;
-  transition: transform 0.14s ease-out, visibility 0s;
+  transition: transform var(--claudian-motion-enter) var(--claudian-ease-out), visibility 0s;
 }
 
-/* The edge lies in the container's side padding, clear of the transcript's scrollbar and navigation buttons. */
+/* Shows nothing but keyboard focus. It lies in the container's side padding, clear of the transcript's scrollbar. */
 button.claudian-session-edge,
 button.claudian-session-edge:hover,
 button.claudian-session-edge:focus,
@@ -155,32 +155,6 @@ button.claudian-session-edge:active {
 
 .claudian-session-sidebar-left button.claudian-session-edge {
   inset-inline: 0 auto;
-}
-
-.claudian-session-edge::after {
-  position: absolute;
-  inset: calc(50% - 24px) 4px auto;
-  height: 48px;
-  border-radius: 2px;
-  background: var(--background-modifier-border-hover);
-  content: "";
-  transition: background 0.15s ease;
-}
-
-.claudian-session-edge:hover::after {
-  background: var(--text-muted);
-}
-
-.claudian-session-edge[data-status="unread"]::after {
-  background: var(--interactive-accent);
-}
-
-.claudian-session-edge[data-status="action-required"]::after {
-  background: var(--claudian-warning-text, var(--color-orange));
-}
-
-.claudian-session-edge[data-status="error"]::after {
-  background: var(--text-error);
 }
 
 button.claudian-session-edge:focus-visible {
@@ -278,7 +252,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   font-weight: 500;
   cursor: pointer;
   border-radius: 6px;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 :is(.claudian-session-new-control, .claudian-session-search-control, .claudian-session-scheduled-control):is(:hover, :focus-visible) {
@@ -291,6 +265,9 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
 }
 
 .claudian-session-search-field {
+  /* The placeholder already names the field; Obsidian would repeat its aria-label on hover. */
+  --no-tooltip: true;
+
   display: flex;
   align-items: center;
   gap: 8px;
@@ -324,6 +301,24 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   background: transparent;
   box-shadow: none;
   outline: none;
+}
+
+/* In the sidebar the field replaces the Search button in place, so it keeps that button's box and nothing around it moves. */
+.claudian-session-surface > .claudian-session-search-field {
+  padding-block: 8px;
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 500;
+}
+
+.claudian-session-surface > .claudian-session-search-field input[type='search'].claudian-session-search-input {
+  height: 1lh;
+  min-height: 0;
+  padding: 0;
+  /* Rounded corners would clip the caret at the start of the text. */
+  border-radius: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
 }
 
 .claudian-session-search-input::-webkit-search-cancel-button {
@@ -450,7 +445,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   width: var(--claudian-session-action-size);
   height: var(--claudian-session-action-size);
   color: var(--text-faint);
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-session-header-btn:hover .claudian-session-header-icon,
@@ -718,7 +713,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   border-radius: 4px;
   color: var(--text-faint);
   opacity: 0;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 :is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header:is(:hover, :focus-within) :is(.claudian-session-group-menu-action, .claudian-session-group-new-action) {
@@ -1337,7 +1332,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   gap: 10px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--background-modifier-border);
-  transition: background 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease;
 }
 
 .claudian-history-item-icon {
@@ -1438,7 +1433,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   gap: 4px;
   margin-inline-start: 8px;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--claudian-motion-quick) ease;
 }
 
 .claudian-history-item:hover .claudian-history-item-actions,
@@ -1453,7 +1448,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   padding: 4px;
   border-radius: 4px;
   color: var(--text-muted);
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
 }
 
 .claudian-action-btn:hover {
@@ -1479,7 +1474,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   border: none;
   box-shadow: none;
   color: var(--text-muted);
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-history-menu .claudian-history-item-actions .claudian-action-btn:hover,

@@ -11,7 +11,7 @@
 .claudian-messages {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 0 0;
+  padding: 12px var(--claudian-column-inset, 0) 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -150,7 +150,7 @@ body.theme-dark .claudian-message-user ::selection {
   cursor: pointer;
   font: inherit;
   opacity: 0;
-  transition: opacity 0.15s ease, color 0.15s ease;
+  transition: opacity var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -443,7 +443,7 @@ button.claudian-work-header:disabled {
   justify-content: center;
   color: var(--text-muted);
   font: inherit;
-  transition: color 0.15s;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-user-msg-actions.claudian-message-actions button svg {

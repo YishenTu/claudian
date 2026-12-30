@@ -69,7 +69,7 @@ body.theme-light .claudian-message-content pre {
   border-radius: 3px;
   cursor: pointer;
   z-index: 2;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease, background var(--claudian-motion-quick) ease;
 }
 
 .claudian-code-wrapper .claudian-code-lang-label:hover,
@@ -114,7 +114,7 @@ body.theme-light .claudian-message-content pre {
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition: opacity var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease, background var(--claudian-motion-quick) ease;
   border-radius: 3px;
   z-index: 2;
 }

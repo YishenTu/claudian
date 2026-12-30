@@ -7,7 +7,7 @@
 .claudian-input-footer {
   position: relative;
   flex-shrink: 0;
-  padding: 6px 0 0;
+  padding: 6px var(--claudian-column-inset, 0) 0;
 }
 
 .claudian-active-input-slot > .claudian-input-composer > .claudian-input-container {

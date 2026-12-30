@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 
 import { axe } from '@test/helpers/accessibility';
 import { firePointer } from '@test/helpers/dom/pointer';
+import { triggerResize } from '@test/helpers/dom/ResizeObserver';
 import { testDate } from '@test/helpers/testClock';
 import { createEvent, fireEvent, within } from '@testing-library/dom';
 import { Menu } from 'obsidian';
@@ -735,6 +736,30 @@ describe('TabBar groups', () => {
     container.scrollLeft = 20;
     tabBar.update(moved);
     expect(container.scrollLeft).toBe(20);
+  });
+
+  it('brings the current tab into view when it, its shown title or the bar width changes, and leaves the scroll alone otherwise', () => {
+    // jsdom has no layout, so the request to the browser is the observable result.
+    const revealed: (string | null)[] = [];
+    const reveal = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+      revealed.push(this.textContent);
+    });
+    try {
+      const tabs = (current: string, title = 'New Chat') => ['tab-1', 'tab-2'].map((id, index) => (
+        item({ id, index: index + 1, title, isActive: id === current })
+      ));
+      const { container, tabBar } = setup(tabs('tab-1'));
+      tabBar.expandTitles(['tab-2']);
+      revealed.length = 0;
+      tabBar.update(tabs('tab-2'));
+      expect(revealed).toEqual(['New Chat']);
+      tabBar.update(tabs('tab-2').map(tab => ({ ...tab, isWorking: true })));
+      expect(revealed).toHaveLength(1);
+      tabBar.update(tabs('tab-2', 'Plan my reviews'));
+      expect(revealed).toEqual(['New Chat', 'Plan my reviews']);
+      triggerResize(container, { contentRect: new DOMRectReadOnly(), contentBoxSize: [], borderBoxSize: [], devicePixelContentBoxSize: [] });
+      expect(revealed).toHaveLength(3);
+    } finally { reveal.mockRestore(); }
   });
 
   it('groups, regroups and ungroups tabs from the menus', () => {

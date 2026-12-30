@@ -207,6 +207,21 @@ it('offers the way back to the end only away from it, and brightens it only for 
   expect(tone()).toBe(dim);
 });
 
+it('does not report the longer transcript of a narrower pane as new, but still reports output after it', async () => {
+  const { messagesEl, view } = mount(true);
+  const bottom = view.getByRole('button', { name: 'Scroll to bottom' });
+  const tone = () => getComputedStyle(bottom).color;
+  await scrollTo(messagesEl, 1000);
+  const dim = tone();
+  Object.defineProperty(messagesEl, 'clientWidth', { configurable: true, value: 300 });
+  grow(messagesEl, 2_600);
+  await nextFrame();
+  expect(tone()).toBe(dim);
+  grow(messagesEl, 2_700);
+  await nextFrame();
+  expect(tone()).not.toBe(dim);
+});
+
 it('does not report content the reader expanded as new, but still reports output after it', async () => {
   const { messagesEl, view } = mount(true);
   const bottom = view.getByRole('button', { name: 'Scroll to bottom' });

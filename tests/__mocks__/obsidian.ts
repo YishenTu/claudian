@@ -932,6 +932,8 @@ export class Modal {
     this.app.keymap.pushScope(this.scope);
     (activeDocument ?? hostDocument()).body.appendChild(this.containerEl);
     this.onOpen();
+    // Obsidian 1.16.2 app.js pi.open: the first control takes the focus, over any choice onOpen made.
+    this.modalEl.querySelector<HTMLElement>('input, textarea, select, button, [tabindex="0"]')?.focus();
   }
   close(): void {
     this.app.keymap.popScope(this.scope);
