@@ -51,11 +51,6 @@
         "one": "{count} 個代理程式工作階段",
         "few": "{count} 個代理程式工作階段",
         "other": "{count} 個代理程式工作階段"
-      },
-      "forks": {
-        "one": "{count} 個分支",
-        "few": "{count} 個分支",
-        "other": "{count} 個分支"
       }
     },
     "titleGeneration": {

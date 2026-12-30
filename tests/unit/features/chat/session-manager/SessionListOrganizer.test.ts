@@ -438,7 +438,7 @@ describe('deriveSessionListModel delegated sessions', () => {
     model.sections.map(section => [section.key, section.conversations.map(({ id }) => id)])
   );
   const folded = (model: ReturnType<typeof deriveSessionListModel>) => Object.fromEntries(
-    [...model.foldedChildren].map(([parentId, children]) => [parentId, children.map(({ id }) => id)]),
+    [...model.delegatesByRoot].map(([parentId, children]) => [parentId, children.map(({ id }) => id)]),
   );
   function reader(records: readonly ProjectRecord[]): Pick<ProjectReader, 'list' | 'get'> {
     return { list: () => records, get: id => records.find(record => record.id === id) ?? null };
@@ -517,7 +517,7 @@ describe('deriveSessionListModel delegated sessions', () => {
     expect(folded(model)).toEqual({ root: ['child'] });
   });
 
-  it('groups workers and their forks under the orchestrator across recency groups', () => {
+  it('lists legacy worker forks separately without moving the original group by fork activity', () => {
     const day = 86_400_000;
     const now = 100 * day;
     const model = deriveSessionListModel([
@@ -527,8 +527,8 @@ describe('deriveSessionListModel delegated sessions', () => {
       createConversation('plain', { lastActivityAt: now - 3 * day }),
     ], { ...base, organization: 'list', groupByRecency: { now } });
 
-    expect(rows(model)).toEqual([['recency:7d', ['root', 'plain']]]);
-    expect(folded(model)).toEqual({ root: ['grandchild', 'child'] });
+    expect(rows(model)).toEqual([['recency:7d', ['grandchild', 'root', 'plain']]]);
+    expect(folded(model)).toEqual({ root: ['child'] });
   });
 
   it.each([
@@ -578,13 +578,13 @@ describe('deriveSessionListModel delegated sessions', () => {
     const now = 100 * day;
     const model = deriveSessionListModel([
       createConversation('old-parent', { ...owner('old-parent'), lastActivityAt: now - 40 * day }),
-      createConversation('busy-fork', { ...worker('old-parent'), ...forked('removed-worker'), lastActivityAt: now - day / 2 }),
+      createConversation('busy-worker', { ...worker('old-parent'), ...spawned('removed-worker'), lastActivityAt: now - day / 2 }),
       createConversation('yesterday', { lastActivityAt: now - day }),
       createConversation('also-old', { lastActivityAt: now - 41 * day }),
     ], { ...base, organization: 'list', groupByRecency: { now } });
 
     expect(rows(model)).toEqual([['recency:7d', ['old-parent', 'yesterday']], ['recency:older', ['also-old']]]);
-    expect(folded(model)).toEqual({ 'old-parent': ['busy-fork'] });
+    expect(folded(model)).toEqual({ 'old-parent': ['busy-worker'] });
   });
 
   it('lists every session as its own row on a surface without worker groups', () => {
@@ -594,7 +594,7 @@ describe('deriveSessionListModel delegated sessions', () => {
     ], { ...base, organization: 'list', foldLineage: undefined });
 
     expect(rows(model)).toEqual([['list', ['parent', 'child']]]);
-    expect(model.foldedChildren.size).toBe(0);
+    expect(model.delegatesByRoot.size).toBe(0);
   });
 
   it('compares live project membership in the archive, where active projects are not listed', () => {
@@ -615,6 +615,6 @@ describe('deriveSessionListModel delegated sessions', () => {
     ], { ...base, organization: 'list', searchQuery: 'task' });
 
     expect(rows(model)).toEqual([['list', ['parent', 'child']]]);
-    expect(model.foldedChildren.size).toBe(0);
+    expect(folded(model)).toEqual({ parent: ['child'] });
   });
 });

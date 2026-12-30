@@ -51,11 +51,6 @@
         "one": "{count} Agentensitzung",
         "few": "{count} Agentensitzungen",
         "other": "{count} Agentensitzungen"
-      },
-      "forks": {
-        "one": "{count} Abzweigung",
-        "few": "{count} Abzweigungen",
-        "other": "{count} Abzweigungen"
       }
     },
     "titleGeneration": {

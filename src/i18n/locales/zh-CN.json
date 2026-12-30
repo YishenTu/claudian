@@ -51,11 +51,6 @@
         "one": "{count} 个智能体会话",
         "few": "{count} 个智能体会话",
         "other": "{count} 个智能体会话"
-      },
-      "forks": {
-        "one": "{count} 个分支",
-        "few": "{count} 个分支",
-        "other": "{count} 个分支"
       }
     },
     "titleGeneration": {

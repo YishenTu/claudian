@@ -897,6 +897,22 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   height: 12px;
 }
 
+.claudian-session-parent {
+  position: relative;
+}
+
+/* The row spans the full width and leaves the trailing action slot to its delegate count. */
+.claudian-session-sidebar .claudian-session-parent > .claudian-history-item {
+  padding-inline-end: calc(
+    var(--claudian-session-inline-inset) + var(--claudian-session-action-size) + var(--claudian-session-action-gap)
+  );
+}
+
+/* The count overlays the row, so pointing at it still hovers the row. */
+.claudian-session-parent:hover > .claudian-history-item {
+  background: var(--background-modifier-hover);
+}
+
 /*
  * Each chat has one native disclosure button for all its delegates. Obsidian
  * restores button chrome on interaction states, so the reset covers them.
@@ -910,30 +926,52 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   cursor: pointer;
 }
 
-:is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-children-toggle {
+.claudian-session-sidebar .claudian-session-children-toggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--claudian-session-inline-inset);
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 4px;
-  width: 100%;
-  height: 22px;
-  margin: 0;
-  padding: 0 12px 0 14px;
-  border-radius: 6px;
-  color: var(--text-faint);
-  font: inherit;
-  font-size: calc(12 * var(--claudian-font-px));
-  font-weight: 400;
-}
-
-:is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-children-toggle:hover {
-  background: var(--background-modifier-hover);
+  justify-content: center;
+  width: var(--claudian-session-action-size);
+  height: var(--claudian-session-action-size);
+  margin: auto 0;
+  padding: 0;
+  border-radius: 4px;
   color: var(--text-muted);
+  font: inherit;
+  font-size: calc(11 * var(--claudian-font-px));
+  font-variant-numeric: tabular-nums;
 }
 
-:is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-children-toggle:focus-visible {
+.claudian-session-sidebar .claudian-session-children-toggle:is(:hover, :focus-visible) {
+  color: var(--text-normal);
+}
+
+.claudian-session-sidebar .claudian-session-children-toggle:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
+}
+
+.claudian-session-sidebar .claudian-session-children-sign {
+  display: none;
+}
+
+/* The count turns into the chevron in the same slot. Touch has no hover, so mobile keeps the count. */
+body:not(.is-mobile) .claudian-session-parent:hover .claudian-session-children-sign:not(.claudian-hidden),
+body:not(.is-mobile) .claudian-session-parent > .claudian-history-item:focus-within + .claudian-session-children-toggle .claudian-session-children-sign:not(.claudian-hidden),
+body:not(.is-mobile) .claudian-session-parent > .claudian-session-children-toggle:focus-visible .claudian-session-children-sign:not(.claudian-hidden) {
+  display: flex;
+}
+
+body:not(.is-mobile) .claudian-session-parent:hover .claudian-session-children-count,
+body:not(.is-mobile) .claudian-session-parent > .claudian-history-item:focus-within + .claudian-session-children-toggle .claudian-session-children-count,
+body:not(.is-mobile) .claudian-session-parent > .claudian-session-children-toggle:focus-visible .claudian-session-children-count {
+  display: none;
+}
+
+.claudian-session-parent [aria-expanded="true"] .claudian-session-children-sign {
+  transform: rotate(90deg);
 }
 
 .claudian-session-children-sign {
@@ -955,7 +993,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   white-space: nowrap;
 }
 
-/* A guide line ties the folded rows to their toggle's chevron. */
+/* The guide line marks all delegates of the same chat. */
 .claudian-session-children {
   position: relative;
 }
@@ -968,13 +1006,9 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   content: "";
 }
 
-.claudian-session-children .claudian-history-item-title {
-  color: var(--text-faint);
-}
-
-/* The persistent sidebar aligns the fold with its row inset, one step further inside a group. */
-.claudian-session-sidebar .claudian-session-children-toggle {
-  padding-inline: calc(var(--claudian-session-inline-inset) + 2px) var(--claudian-session-inline-inset);
+/* The guide line already marks these as agent sessions. */
+.claudian-session-sidebar .claudian-session-children .claudian-history-item-lineage {
+  display: none;
 }
 
 .claudian-session-sidebar .claudian-session-children::before {
@@ -983,12 +1017,6 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
 
 .claudian-session-sidebar .claudian-session-children .claudian-history-item {
   padding-inline-start: calc(var(--claudian-session-inline-inset) + 18px);
-}
-
-.claudian-session-sidebar .claudian-session-group-body .claudian-session-children-toggle {
-  padding-inline-start: calc(
-    var(--claudian-session-inline-inset) + var(--claudian-session-icon-size) + var(--claudian-session-icon-gap) + 2px
-  );
 }
 
 .claudian-session-sidebar .claudian-session-group-body .claudian-session-children::before {
@@ -1081,9 +1109,10 @@ body.theme-dark .claudian-session-metadata-popover {
   display: none;
 }
 
-.claudian-session-sidebar .claudian-history-item:hover .claudian-history-item-actions,
+.claudian-session-sidebar :is(.claudian-history-item, .claudian-session-parent):hover .claudian-history-item-actions,
 .claudian-session-sidebar .claudian-history-item:focus-within .claudian-history-item-actions {
   display: flex;
+  opacity: 1;
 }
 
 .claudian-session-sidebar .claudian-history-item-actions .claudian-action-btn {

@@ -51,11 +51,6 @@
         "one": "에이전트 세션 {count}개",
         "few": "에이전트 세션 {count}개",
         "other": "에이전트 세션 {count}개"
-      },
-      "forks": {
-        "one": "분기 {count}개",
-        "few": "분기 {count}개",
-        "other": "분기 {count}개"
       }
     },
     "titleGeneration": {

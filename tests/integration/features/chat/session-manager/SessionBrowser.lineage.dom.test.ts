@@ -76,7 +76,7 @@ async function setup(
     ...renderOptions,
   });
   render();
-  return { container, onSelectConversation, records, render, view: within(container) };
+  return { browser, container, onSelectConversation, records, render, view: within(container) };
 }
 
 const row = (view: ReturnType<typeof within>, title: string) => view.getByRole('button', { name: title });
@@ -86,30 +86,29 @@ afterEach(() => {
   menus().length = 0;
 });
 
-it('folds workers and their forks under their orchestrator with their combined status', async () => {
+it('folds workers while keeping a saved worker fork visible outside the group', async () => {
   const { container, view } = await setup();
-  const toggle = view.getByRole('button', { name: /^1 Agent Session · 1 Fork/ });
+  const toggle = view.getByRole('button', { name: /^1 Agent Session$/ });
 
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   const running = within(toggle).getByLabelText('Running');
   expect(running.hasClass('claudian-session-group-running-indicator--visible')).toBe(true);
   expect(view.queryByText('agent session')).toBeNull();
-  expect(view.queryByText('fork session')).toBeNull();
+  expect(row(view, 'fork session')).toBeTruthy();
   // A child whose parent is gone keeps its own row in Unlinked.
   expect(row(view, 'orphan session').closest('.claudian-session-group-body')?.previousElementSibling?.textContent)
     .toContain('Unlinked');
   expect(row(view, 'parent session').compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   fireEvent.click(toggle);
-  const expanded = view.getByRole('button', { name: /^1 Agent Session · 1 Fork/ });
+  const expanded = view.getByRole('button', { name: /^1 Agent Session$/ });
   expect(expanded.getAttribute('aria-expanded')).toBe('true');
   // The rows show their own status once open.
   expect(running.hasClass('claudian-session-group-running-indicator--visible')).toBe(false);
-  const children = [row(view, 'agent session'), row(view, 'fork session')];
-  for (const child of children) {
-    expect(expanded.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(child.closest('.claudian-session-group-body')).toBe(row(view, 'parent session').closest('.claudian-session-group-body'));
-  }
+  const child = row(view, 'agent session');
+  expect(expanded.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(child.closest('.claudian-session-group-body')).toBe(row(view, 'parent session').closest('.claudian-session-group-body'));
+  expect(row(view, 'fork session')).toBeTruthy();
   expect(await axe(container)).toHaveNoViolations();
 
   fireEvent.click(expanded);
@@ -125,11 +124,14 @@ it.each(['Quick Chat', 'Experimental Chat'])('opens all %s delegates together wh
   ];
   const { container, view, onSelectConversation } = await setup(sessions);
   const toggle = view.getByRole('button', { name: /^2 Agent Sessions/ });
+  expect(toggle.textContent).toBe('2');
+  expect(toggle.getAttribute('aria-description')).toBe('parent session · Running');
   expect(within(toggle).getByLabelText('Running')).toBeTruthy();
   expect(view.queryByText('review session')).toBeNull();
   expect(view.queryByText('agent session')).toBeNull();
 
   fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-description')).toBe('parent session');
   expect(view.getAllByRole('button', { name: /Agent Session/ })).toEqual([toggle]);
   expect(row(view, 'review session')).toBeTruthy();
   const delegate = row(view, 'agent session');
@@ -162,13 +164,13 @@ it('names a worker group even if the creation record is missing', async () => {
     session('parent', 3, { chatMembership: orchestrator }),
     session('helper', 1, { chatMembership: worker }),
   ]);
-  fireEvent.click(view.getByRole('button', { name: /^1 Agent Session/ }));
+  fireEvent.click(view.getByRole('button', { name: /^1 Agent Session$/ }));
   expect(row(view, 'helper session')).toBeTruthy();
 });
 
 it('keeps keyboard focus on the disclosure while it opens and closes in place', async () => {
   const { view } = await setup();
-  const toggle = view.getByRole('button', { name: /^1 Agent Session · 1 Fork/ });
+  const toggle = view.getByRole('button', { name: /^1 Agent Session$/ });
   toggle.focus();
 
   fireEvent.click(toggle);
@@ -183,6 +185,38 @@ it('keeps keyboard focus on the disclosure while it opens and closes in place', 
   expect(view.queryByText('agent session')).toBeNull();
 });
 
+it('keeps the count when a collapsed group would repeat the running status on the parent', async () => {
+  const { view } = await setup(task(), {
+    getConversationStatus: (id: string): HistoryConversationStatus => ({
+      openState: 'closed', isRunning: id === 'parent' || id === 'agent',
+    }),
+  });
+  const toggle = view.getByRole('button', { name: '1 Agent Session', expanded: false });
+  expect(toggle.textContent).toBe('1');
+  expect(within(toggle).queryByLabelText('Running')).toBeNull();
+  // The delegates' status stays available without the second icon.
+  expect(toggle.getAttribute('aria-description')).toBe('parent session · Running');
+  fireEvent.click(toggle);
+  expect(row(view, 'agent session').closest('.claudian-history-item')!.querySelector('[aria-label="Running"]')).toBeTruthy();
+});
+
+it('restores the delegate status and the focused disclosure when the parent stops running first', async () => {
+  const running = new Set(['parent', 'agent']);
+  const { browser, container, render, view } = await setup(task(), {
+    getConversationStatus: (id: string): HistoryConversationStatus => ({ openState: 'closed', isRunning: running.has(id) }),
+  });
+  const toggle = () => view.getByRole('button', { name: '1 Agent Session' });
+  toggle().focus();
+
+  running.delete('parent');
+  // The count must give way to the status, which only a rebuild presents.
+  expect(browser.refreshStatus(container)).toBe(false);
+  render();
+
+  expect(within(toggle()).getByLabelText('Running')).toBeTruthy();
+  expect(document.activeElement).toBe(toggle());
+});
+
 it('shows a running worker on the collapsed group containing its orchestrator', async () => {
   const { view } = await setup();
   const groupHeader = view.getByText('Unlinked').closest<HTMLElement>('.claudian-session-group-header')!;
@@ -195,8 +229,8 @@ it('shows a running worker on the collapsed group containing its orchestrator', 
 
 it('nests a Quick Chat delegate, keeping its parent link and the independent fork row', async () => {
   const { view } = await setup(lineage());
-  const toggle = view.getByRole('button', { name: /^1 Agent Session/ });
-  expect(toggle.textContent).toBe('1 Agent Session');
+  const toggle = view.getByRole('button', { name: /^1 Agent Session$/ });
+  expect(toggle.textContent).toBe('1');
   expect(view.queryByText('agent session')).toBeNull();
   expect(row(view, 'fork session')).toBeTruthy();
   fireEvent.click(toggle);
@@ -228,7 +262,7 @@ it('uses the active locale and its plural forms for session lineage', async () =
       chatMembership: worker, origin: { kind: 'fork', conversationId: 'agent' },
     })),
   ]);
-  fireEvent.click(view.getByRole('button', { name: /^2 сеанса агента · 5 ответвлений/ }));
+  fireEvent.click(view.getByRole('button', { name: /^2 сеанса агента$/ }));
   const metadata = (title: string) => {
     const item = row(view, title);
     fireEvent.focusIn(item);
@@ -244,7 +278,7 @@ it('uses the active locale and its plural forms for session lineage', async () =
 
 it('opens the parent session from a child row menu, and offers it only while the parent exists', async () => {
   const { onSelectConversation, view } = await setup(lineage());
-  fireEvent.click(view.getByRole('button', { name: /^1 Agent Session/ }));
+  fireEvent.click(view.getByRole('button', { name: /^1 Agent Session$/ }));
 
   fireEvent.contextMenu(row(view, 'agent session'));
   const menu = menus().at(-1)!;
@@ -288,52 +322,56 @@ it('archives a Quick Chat and its idle delegate while leaving the independent fo
   await vi.waitFor(() => expect(records.filter(item => item.isArchived).map(item => item.id)).toEqual(['parent', 'agent']));
 });
 
-it('archives a parent with the idle sessions folded under it, leaving running ones', async () => {
-  const conversations = [...task(), session('loose', 5)];
-  const { records, view } = await setup(conversations);
+it.each(['', 'parent'])('archives only idle delegates with the parent for search %j', async searchQuery => {
+  const conversations = [
+    ...task(), session('loose', 5),
+    session('idle', 1, { chatMembership: worker, origin: { kind: 'session-tool', conversationId: 'agent' } }),
+  ];
+  const { records, view } = await setup(conversations, { searchQuery });
 
-  // The running agent session stays, so the action names only the idle fork.
+  expect(view.queryAllByRole('button', { name: /Agent Session/ })).toHaveLength(searchQuery ? 0 : 1);
+  // Neither the running delegate nor the standalone fork is archived with the parent.
   expect(view.getByRole('button', { name: 'Archive with 1 folded session' })).toBeTruthy();
   fireEvent.contextMenu(row(view, 'parent session'));
   menus().at(-1)!.items.find(item => item.title === 'Archive with 1 folded session')!.clickHandler!();
   await vi.waitFor(() => expect(records.find(({ id }) => id === 'parent')!.isArchived).toBe(true));
 
   const archived = Object.fromEntries(records.map(({ id, isArchived }) => [id, !!isArchived]));
-  expect(archived).toEqual({ parent: true, fork: true, agent: false, orphan: false, loose: false });
+  expect(archived).toEqual({ parent: true, fork: false, agent: false, orphan: false, loose: false, idle: true });
 });
 
-it('restores an archived parent with the archived sessions folded under it', async () => {
+it.each(['', 'parent'])('restores archived delegates with the parent for search %j', async searchQuery => {
   const conversations = task().map(conversation => ({ ...conversation, isArchived: conversation.id !== 'orphan' }));
   const { records, view } = await setup(conversations, {
-    sessionScope: 'archived', sessionActionMode: 'archived', showArchivedSection: true, showPinnedSection: false,
+    searchQuery, sessionScope: 'archived', sessionActionMode: 'archived', showArchivedSection: true, showPinnedSection: false,
   });
 
   fireEvent.contextMenu(row(view, 'parent session'));
-  menus().at(-1)!.items.find(item => item.title === 'Restore with 2 folded sessions')!.clickHandler!();
+  menus().at(-1)!.items.find(item => item.title === 'Restore with 1 folded session')!.clickHandler!();
   await vi.waitFor(() => expect(records.find(({ id }) => id === 'parent')!.isArchived).toBe(false));
 
   const archived = Object.fromEntries(records.map(({ id, isArchived }) => [id, !!isArchived]));
-  expect(archived).toEqual({ parent: false, agent: false, fork: false, orphan: false });
+  expect(archived).toEqual({ parent: false, agent: false, fork: true, orphan: false });
 });
 
 it('opens a fold that holds the current session until the user collapses it', async () => {
-  const { render, view } = await setup(task(), {}, 'fork');
-  const toggle = () => view.getByRole('button', { name: /^1 Agent Session · 1 Fork/ });
+  const { render, view } = await setup(task(), {}, 'agent');
+  const toggle = () => view.getByRole('button', { name: /^1 Agent Session$/ });
 
   expect(toggle().getAttribute('aria-expanded')).toBe('true');
   // The current session's row is not a selectable button.
-  expect(view.getByText('fork session')).toBeTruthy();
+  expect(view.getByText('agent session')).toBeTruthy();
   fireEvent.click(toggle());
   render();
 
   expect(toggle().getAttribute('aria-expanded')).toBe('false');
-  expect(view.queryByText('fork session')).toBeNull();
+  expect(view.queryByText('agent session')).toBeNull();
 });
 
 it('lists every session as its own row on a surface that does not fold lineage', async () => {
   const { view } = await setup(task(), { showLineageFolds: false });
 
-  expect(view.queryByRole('button', { name: /^1 Agent Session · 1 Fork/ })).toBeNull();
+  expect(view.queryByRole('button', { name: /^1 Agent Session$/ })).toBeNull();
   for (const title of ['parent session', 'agent session', 'fork session', 'orphan session']) {
     expect(row(view, title)).toBeTruthy();
   }
@@ -365,7 +403,7 @@ it('offers the parent only while it is active, and never in the archive', async 
   const archive = await setup(lineage().map(conversation => ({ ...conversation, isArchived: true })), {
     sessionScope: 'archived', sessionActionMode: 'archived', showArchivedSection: true, showPinnedSection: false,
   });
-  fireEvent.click(archive.view.getByRole('button', { name: /^1 Agent Session/ }));
+  fireEvent.click(archive.view.getByRole('button', { name: /^1 Agent Session$/ }));
   fireEvent.contextMenu(row(archive.view, 'agent session'));
   expect(titles(menus().at(-1)!)).toEqual(expect.arrayContaining(['Restore']));
   expect(titles(menus().at(-1)!)).not.toContain('Open parent session');

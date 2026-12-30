@@ -51,11 +51,6 @@
         "one": "{count} session d’agent",
         "few": "{count} sessions d’agent",
         "other": "{count} sessions d’agent"
-      },
-      "forks": {
-        "one": "{count} branche",
-        "few": "{count} branches",
-        "other": "{count} branches"
       }
     },
     "titleGeneration": {

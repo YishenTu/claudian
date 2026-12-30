@@ -51,11 +51,6 @@
         "one": "{count} сеанс агента",
         "few": "{count} сеанса агента",
         "other": "{count} сеансов агента"
-      },
-      "forks": {
-        "one": "{count} ответвление",
-        "few": "{count} ответвления",
-        "other": "{count} ответвлений"
       }
     },
     "titleGeneration": {

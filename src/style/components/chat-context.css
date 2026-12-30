@@ -251,17 +251,17 @@
   stroke-width: 1.7;
 }
 
-.claudian-session-sidebar .claudian-history-item:is(:hover, :focus-within) .claudian-history-item-content--quick {
+.claudian-session-sidebar :is(.claudian-history-item:is(:hover, :focus-within), .claudian-session-parent:hover) .claudian-history-item-content--quick {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.claudian-session-sidebar .claudian-history-item:is(:hover, :focus-within) .claudian-history-item-content--quick .claudian-history-item-title {
+.claudian-session-sidebar :is(.claudian-history-item:is(:hover, :focus-within), .claudian-session-parent:hover) .claudian-history-item-content--quick .claudian-history-item-title {
   min-width: 0;
 }
 
-.claudian-session-sidebar .claudian-history-item:is(:hover, :focus-within) .claudian-session-quick-mark {
+.claudian-session-sidebar :is(.claudian-history-item:is(:hover, :focus-within), .claudian-session-parent:hover) .claudian-session-quick-mark {
   display: flex;
 }
 

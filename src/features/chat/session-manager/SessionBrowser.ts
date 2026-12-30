@@ -19,7 +19,7 @@ import { SessionDrag } from '@/features/chat/session-manager/SessionDrag';
 import { SessionInlineRename } from '@/features/chat/session-manager/SessionInlineRename';
 import {
   indexLineage,
-  lineageChildrenLabel,
+  lineageCount,
   lineageFoldKey,
   lineageIcon,
   type SessionLineage,
@@ -122,7 +122,7 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
 
 /** One list render's options with the model's folded sessions, which every row and group of the render reads. */
 type ListRenderOptions = HistoryRenderOptions & {
-  readonly foldedChildren: ReadonlyMap<string, readonly ConversationMeta[]>;
+  readonly delegatesByRoot: ReadonlyMap<string, readonly ConversationMeta[]>;
   readonly rendered: RenderedList;
 };
 
@@ -338,7 +338,8 @@ export class SessionBrowser {
     let lineageOf: ((conversation: ConversationMeta) => SessionLineage) | null = null;
     const listOptions: ListRenderOptions = {
       ...options,
-      foldedChildren: model.foldedChildren,
+      delegatesByRoot: model.delegatesByRoot,
+      showLineageFolds: options.showLineageFolds && !model.hasSearchTerms,
       rendered: { rows: [], aggregates: [], statuses: new Map() },
       getLineage: options.getLineage ?? (conversation => {
         lineageOf ??= indexLineage(conversations.filter(candidate => (
@@ -950,9 +951,12 @@ export class SessionBrowser {
   ): void {
     if (options.signal?.aborted) return;
 
-    this.#createConversationItem(list, conversation, options);
-    const children = options.foldedChildren.get(conversation.id);
-    if (children?.length) this.#renderDelegateFold(list, conversation.id, children, options);
+    const children = options.showLineageFolds ? options.delegatesByRoot.get(conversation.id) : undefined;
+    // The disclosure overlays the row as its sibling, so it stays put when the row refreshes or shows actions.
+    // The scheduled recipient drawer uses its own full-width envelope tab.
+    const line = children?.length && !options.isPicker ? list.createDiv({ cls: 'claudian-session-parent' }) : list;
+    this.#createConversationItem(line, conversation, options);
+    if (children?.length) this.#renderDelegateFold(line, conversation, children, options);
   }
 
   /** Appends a session row presenting its current status, recorded so a status refresh can replace it alone. */
@@ -1060,7 +1064,7 @@ export class SessionBrowser {
       status,
       attention: canShowAttention(options) ? status.attention ?? null : null,
       beginRename: () => this.#beginRename(item, conversation, options),
-      folded: options.foldedChildren.get(conversation.id)?.map(child => ({
+      folded: options.delegatesByRoot.get(conversation.id)?.map(child => ({
         id: child.id,
         isRunning: this.#statusOf(child, options).isRunning,
       })),
@@ -1099,22 +1103,26 @@ export class SessionBrowser {
    */
   #renderDelegateFold(
     list: HTMLElement,
-    parentId: string,
+    parent: ConversationMeta,
     children: readonly ConversationMeta[],
     options: ListRenderOptions,
   ): void {
-    const key = lineageFoldKey(parentId);
-    const presentStatus = (): { kind: SessionStatusKind | null; isCollapsed: boolean } => {
+    const key = lineageFoldKey(parent.id);
+    const presentStatus = (): { kind: SessionStatusKind | null; repeatsParent: boolean; isCollapsed: boolean } => {
       const statuses = children.map(child => this.#renderStatus(child, options));
       // The current session is never hidden in a fold unless the user closed it.
       const holdsCurrent = statuses.some(status => status.openState === 'current');
+      const kind = groupIndicatorKind(statuses, options);
       return {
-        kind: groupIndicatorKind(statuses, options),
+        kind,
+        // The original chat's row already shows this status, so its count stays instead of a second icon.
+        repeatsParent: !options.isPicker && kind !== null
+          && kind === sessionIndicatorKind(this.#renderStatus(parent, options), options),
         isCollapsed: options.isGroupCollapsed?.(key, !holdsCurrent) ?? false,
       };
     };
     const initial = presentStatus();
-    const statusKind = initial.kind;
+    const { kind: statusKind, repeatsParent } = initial;
     let isCollapsed = initial.isCollapsed;
     const toggle = list.createEl('button', {
       cls: 'claudian-session-children-toggle',
@@ -1123,20 +1131,40 @@ export class SessionBrowser {
     options.rendered.aggregates.push({
       isStale: () => {
         const current = presentStatus();
-        return current.kind !== statusKind || current.isCollapsed !== isCollapsed;
+        return current.kind !== statusKind
+          || current.repeatsParent !== repeatsParent
+          || current.isCollapsed !== isCollapsed;
       },
     });
-    // The corner arrow reads as "started from the row above"; the revealed rows show the open state.
     const sign = toggle.createSpan({ cls: 'claudian-session-children-sign', attr: { 'aria-hidden': 'true' } });
-    setIcon(sign, 'corner-down-right');
-    toggle.createSpan({ cls: 'claudian-session-children-label', text: lineageChildrenLabel(children) });
-    const statusIndicator = statusKind === null
+    setIcon(sign, options.isPicker ? 'corner-down-right' : 'chevron-right');
+    const label = lineageCount('agents', children.length);
+    let count: HTMLElement | null = null;
+    if (options.isPicker) {
+      toggle.createSpan({ cls: 'claudian-session-children-label', text: label });
+    } else {
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('data-toggle-key', key);
+      count = toggle.createSpan({
+        cls: 'claudian-session-children-count', text: String(children.length), attr: { 'aria-hidden': 'true' },
+      });
+    }
+    const statusIndicator = statusKind === null || repeatsParent
       ? null
       : this.#createSessionStatusIndicator(toggle, statusKind, true, isCollapsed);
     let childList: HTMLElement | null = null;
 
     const present = (): void => {
       toggle.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      if (count) {
+        const showsStatus = isCollapsed && statusIndicator !== null;
+        sign.toggleClass('claudian-hidden', showsStatus);
+        count.toggleClass('claudian-hidden', showsStatus);
+        toggle.setAttribute('aria-description', [
+          parent.title,
+          isCollapsed && statusKind ? indicatorPresentation(statusKind).label : '',
+        ].filter(Boolean).join(' · '));
+      }
       statusIndicator?.toggleClass(
         statusKind === 'running'
           ? 'claudian-session-group-running-indicator--visible'
@@ -1150,7 +1178,7 @@ export class SessionBrowser {
       }
       if (childList) return;
       childList = (toggle.ownerDocument.win as typeof window).createDiv({ cls: 'claudian-session-children' });
-      toggle.after(childList);
+      (options.isPicker ? toggle : list).after(childList);
       for (const child of children) {
         this.#createConversationItem(childList, child, options);
       }
@@ -1169,9 +1197,10 @@ export class SessionBrowser {
     conversations: readonly ConversationMeta[],
     options: ListRenderOptions,
   ): readonly ConversationMeta[] {
+    if (!options.showLineageFolds) return conversations;
     const members = new Set(conversations);
     for (const session of conversations) {
-      for (const child of options.foldedChildren.get(session.id) ?? []) members.add(child);
+      for (const child of options.delegatesByRoot.get(session.id) ?? []) members.add(child);
     }
     return [...members];
   }

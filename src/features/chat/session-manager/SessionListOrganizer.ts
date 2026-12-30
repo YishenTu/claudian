@@ -279,19 +279,20 @@ export interface SessionListModel {
   /** Session list rows shown when every expanded group is fully paged in. */
   readonly visibleConversationTotal: number;
   /**
-   * All delegates in display order, keyed by the original chat. Each session is listed once.
+   * All delegates by original chat, including non-matches during search for Archive and Restore.
    * A fold stays within one top-level section (Pinned, projects, sessions).
    */
-  readonly foldedChildren: ReadonlyMap<string, readonly ConversationMeta[]>;
+  readonly delegatesByRoot: ReadonlyMap<string, readonly ConversationMeta[]>;
 }
 
 function delegationParent(
   session: ConversationMeta,
   byId: ReadonlyMap<string, ConversationMeta>,
 ): ConversationMeta | undefined {
-  if (session.isPinned) return undefined;
   const { origin, chatMembership } = session;
-  // Workers share one task even when their immediate parent is gone or they were forked.
+  // Older forks can still carry worker membership. They have their own row like any other fork.
+  if (session.isPinned || origin?.kind === 'fork') return undefined;
+  // Delegates stay under the task even when their immediate parent is gone.
   if (chatMembership) {
     if (chatMembership.role !== 'worker' || chatMembership.phase !== 'ready') return undefined;
     const owner = byId.get(chatMembership.orchestratorId);
@@ -305,29 +306,30 @@ function delegationParent(
   return caller;
 }
 
-function foldDelegates(
+function groupDelegates(
   listed: readonly ConversationMeta[],
-  projectIdOf: (conversation: ConversationMeta) => string | undefined,
-  foldedChildren: Map<string, ConversationMeta[]>,
-): void {
+  sameSection: (session: ConversationMeta, parent: ConversationMeta) => boolean,
+): Map<string, ConversationMeta[]> {
   const byId = new Map(listed.map(session => [session.id, session]));
   const nested = new Set<string>();
   const byParent = groupBy(listed, session => {
     const parent = delegationParent(session, byId);
-    if (!parent || projectIdOf(session) !== projectIdOf(parent)) return undefined;
+    if (!parent || !sameSection(session, parent)) return undefined;
     nested.add(session.id);
     return parent.id;
   });
 
   // Only expand from roots, so cyclic origins stay visible. Appended delegates join the same queue.
+  const groups = new Map<string, ConversationMeta[]>();
   for (const [rootId, delegates] of byParent) {
     if (nested.has(rootId)) continue;
     for (const delegate of delegates) {
       const children = byParent.get(delegate.id);
       if (children) delegates.push(...children);
     }
-    foldedChildren.set(rootId, delegates);
+    groups.set(rootId, delegates);
   }
+  return groups;
 }
 
 function getSearchTerms(searchQuery: string | undefined): string[] {
@@ -433,43 +435,37 @@ export function deriveSessionListModel(
     const contentPath = linkedContentPathOf(conversation);
     return !!contentPath && pinnedLinkedContentPaths.has(contentPath);
   };
+  const inPinned = (session: ConversationMeta): boolean => !!options.showPinnedSection && (
+    !!session.isPinned || isInPinnedContentGroup(session) || !!projects?.get(session.projectId)?.isPinned
+  );
   const pinnedContentRows = filteredConversations.filter(isInPinnedContentGroup);
   const pinnedRows = options.showPinnedSection
-    ? filteredConversations.filter(conversation => (
-        conversation.isPinned && !isInPinnedContentGroup(conversation)
-      ))
+    ? filteredConversations.filter(conversation => conversation.isPinned && !isInPinnedContentGroup(conversation))
     : [];
   const sessionRows = options.showPinnedSection
-    ? filteredConversations.filter(conversation => (
-        !conversation.isPinned && !isInPinnedContentGroup(conversation)
-      ))
+    ? filteredConversations.filter(conversation => !inPinned(conversation))
     : filteredConversations;
 
-  // Each top-level section folds on its own, so a fold never pulls a session out of Pinned, its project or the
-  // session list. Search lists every match as its own row.
-  const foldedChildren = new Map<string, ConversationMeta[]>();
-  if (options.foldLineage && searchTerms.length === 0) {
-    const membersOf = (sections: readonly ProjectListSection[]) => sections.flatMap(section => section.conversations);
-    // Membership, not the scope's listing: the archive lists no active project, yet its members differ.
-    const projectIdOf = (conversation: ConversationMeta) => options.projects?.get(conversation.projectId)?.id;
-    for (const rows of [
-      [...membersOf(pinnedProjectSections), ...pinnedContentRows, ...pinnedRows],
-      membersOf(unpinnedProjectSections ?? []),
-      sessionRows,
-    ]) {
-      foldDelegates(rows, projectIdOf, foldedChildren);
-    }
-  }
+  // Search changes the visible rows, never which sessions Archive and Restore act on.
+  const delegatesByRoot = options.foldLineage
+    ? groupDelegates(scopedConversations, (session, parent) => (
+        // Active project membership still matters in the archive, where those projects are not listed.
+        options.projects?.get(session.projectId)?.id === options.projects?.get(parent.projectId)?.id
+        && inPinned(session) === inPinned(parent)
+      ))
+    : new Map<string, ConversationMeta[]>();
   const foldedIds = new Set<string>();
   const activity = new Map<string, number>();
   const activityOf = (session: ConversationMeta) => Math.max(session.lastActivityAt, activity.get(session.id) ?? 0);
   const timestampOf = sortTimestampOf(sort, activityOf);
-  for (const [rootId, delegates] of foldedChildren) {
-    for (const delegate of delegates) {
-      foldedIds.add(delegate.id);
-      activity.set(rootId, Math.max(activity.get(rootId) ?? 0, delegate.lastActivityAt));
+  if (searchTerms.length === 0) {
+    for (const [rootId, delegates] of delegatesByRoot) {
+      for (const delegate of delegates) {
+        foldedIds.add(delegate.id);
+        activity.set(rootId, Math.max(activity.get(rootId) ?? 0, delegate.lastActivityAt));
+      }
+      delegates.sort((left, right) => compareConversations(left, right, timestampOf));
     }
-    delegates.sort((left, right) => compareConversations(left, right, timestampOf));
   }
   const isListed = (conversation: ConversationMeta): boolean => !foldedIds.has(conversation.id);
   const listedProjectSection = (section: ProjectListSection): ProjectListSection => ({
@@ -515,7 +511,7 @@ export function deriveSessionListModel(
       conversationsByLinkedContent,
       conversationsByProject,
       visibleConversationTotal: 0,
-      foldedChildren,
+      delegatesByRoot,
     };
   }
 
@@ -551,7 +547,7 @@ export function deriveSessionListModel(
       : null,
     conversationsByLinkedContent,
     conversationsByProject,
-    foldedChildren,
+    delegatesByRoot,
     visibleConversationTotal: countExpanded(pinnedContentSections)
       + sortedPinnedConversations.length
       + visibleSessionConversationTotal,

@@ -51,11 +51,6 @@
         "one": "{count} sessão de agente",
         "few": "{count} sessões de agente",
         "other": "{count} sessões de agente"
-      },
-      "forks": {
-        "one": "{count} ramificação",
-        "few": "{count} ramificações",
-        "other": "{count} ramificações"
       }
     },
     "titleGeneration": {
