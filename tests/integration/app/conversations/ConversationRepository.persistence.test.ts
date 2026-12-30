@@ -569,6 +569,35 @@ test('a pending orchestrator deletion keeps its task path reserved through rollb
   await expect(claim()).resolves.toMatchObject({ memoryPath: 'Research/Task.md' });
 });
 
+test('persists a folder rename queued behind a title write when deletion then fails', async () => {
+  const owner = await repository.create({ chatRole: 'orchestrator' });
+  const other = await repository.create({ chatRole: 'orchestrator' });
+  for (const { id } of [owner, other]) await repository.updateChatContext(id, { taskFolderPath: 'Event' });
+
+  const titleStarted = deferred<void>();
+  const release = deferred<void>();
+  const renameStarted = deferred<void>();
+  const save = store.saveMetadata.bind(store);
+  vi.spyOn(store, 'saveMetadata').mockImplementation(async (metadata, target) => {
+    if (metadata.id === owner.id && metadata.taskFolderPath === 'Event') {
+      titleStarted.resolve();
+      await release.promise;
+    }
+    if (metadata.id === other.id && metadata.taskFolderPath === 'Field') renameStarted.resolve();
+    await save(metadata, target);
+  });
+  vi.spyOn(store, 'deleteCurrentMetadata').mockRejectedValueOnce(new Error('Delete failed'));
+  const title = repository.rename(owner.id, 'Planning');
+  await titleStarted.promise;
+  const rename = repository.rewriteLinkedContentPaths('Event', 'Field', { includeDescendants: true });
+  // Both path saves have been queued when the other chat reaches storage.
+  await renameStarted.promise;
+  const deleting = repository.delete(owner.id);
+  release.resolve();
+  await Promise.all([title, rename, expect(deleting).rejects.toThrow('Delete failed')]);
+  expect(await readMetadata(owner.id)).toMatchObject({ title: 'Planning', taskFolderPath: 'Field' });
+});
+
 test('only a committed orchestrator deletion ends membership and surviving chats can be moved independently', async () => {
   const project = await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Launch.md' });
   const owner = await repository.create({ chatRole: 'orchestrator', projectId: project.id });
@@ -589,10 +618,12 @@ test('only a committed orchestrator deletion ends membership and surviving chats
   const deleting = repository.delete(owner.id);
   await started.promise;
   const whileDeleting = repository.getSummary(id);
+  await repository.rewriteLinkedContentPaths('Event', 'Field', { includeDescendants: true });
   removal.reject(new Error('Delete failed'));
   await expect(deleting).rejects.toThrow('Delete failed');
   expect(whileDeleting).toMatchObject(inherited);
-  expect(repository.getSummary(id)).toMatchObject(inherited);
+  expect(repository.getSummary(id)?.chatMembership?.taskFolderPath).toBe('Field');
+  expect((await readMetadata(owner.id)).taskFolderPath).toBe('Field');
 
   await repository.delete(owner.id);
   expect(repository.getSummary(id)).toMatchObject({ isPinned: true });
