@@ -51,11 +51,6 @@
         "one": "エージェントセッション {count} 件",
         "few": "エージェントセッション {count} 件",
         "other": "エージェントセッション {count} 件"
-      },
-      "forks": {
-        "one": "分岐 {count} 件",
-        "few": "分岐 {count} 件",
-        "other": "分岐 {count} 件"
       }
     },
     "titleGeneration": {

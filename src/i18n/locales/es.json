@@ -51,11 +51,6 @@
         "one": "{count} sesión de agente",
         "few": "{count} sesiones de agente",
         "other": "{count} sesiones de agente"
-      },
-      "forks": {
-        "one": "{count} bifurcación",
-        "few": "{count} bifurcaciones",
-        "other": "{count} bifurcaciones"
       }
     },
     "titleGeneration": {

@@ -233,6 +233,6 @@ export async function handleForkRequest<T extends ForkSourceOwner>(
     linkedContentPath: source.linkedContentPath,
     projectId: source.projectId,
     profileId: source.profileId,
-    chatRole: source.chatMembership?.role,
+    chatRole: source.chatMembership ? 'orchestrator' : undefined,
   });
 }

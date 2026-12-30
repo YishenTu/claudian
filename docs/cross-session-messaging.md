@@ -79,14 +79,14 @@ An agent can pass a [`profile`](profiles.md) by name, ignoring case. The new ses
 
 Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed.
 
-In Quick Chat and Experimental Chat, the sidebar groups all delegates under the original chat. If a chat delegates to a reviewer and the reviewer delegates to a fact-checker, expanding **2 Agent Sessions** shows both in one list. **Open parent session** on the fact-checker still takes you to the reviewer.
+In Quick Chat and Experimental Chat, the sidebar groups all delegates under the original chat. If a chat delegates to a reviewer and the reviewer delegates to a fact-checker, select the small chevron and count beside the original chat to see both in one list. **Open parent session** on the fact-checker still takes you to the reviewer.
 
 - Selecting a delegate opens its group unless you explicitly closed it. A collapsed group shows the combined status of its members. When sorted by last update, the group's position follows the latest activity in any member.
-- Independent chats and independent forks have their own rows. A pinned delegate or one in a different project or linked to a different note also keeps its own row. Search and compact history list each match separately.
+- Independent chats and all forks have their own rows. A pinned delegate or one in a different project or linked to a different note also keeps its own row. Search and compact history list each match separately.
 - Hover a session to see which session started it and which sessions it started.
-- **Archive** and **Restore** on the original chat include its grouped delegates. Running sessions stay active. Deleting a session never deletes its children.
+- **Archive** and **Restore** on the original chat include its grouped delegates, even when you find the chat through Search. Running sessions stay active. Deleting a session never deletes its children.
 
-Claudian stores a delegate's or fork's immediate parent in `origin` in the session's `.meta.json`. Experimental Chat workers also store `orchestratorId`, so worker forks and workers whose immediate parent was deleted stay with the original chat.
+Claudian stores a delegate's or fork's immediate parent in `origin` in the session's `.meta.json`. Experimental Chat workers also store `orchestratorId`, so workers whose immediate parent was deleted stay with the original chat.
 
 #### Switching an existing session's model
 
@@ -120,8 +120,8 @@ The **Experimental Chat** setting applies to new drafts. Existing sessions and p
 - An experimental chat lists its task folder's files, and the notes that link to them, under **Artifacts**. Its agents show the same list.
 - Experimental chats have no linked content. Mention files with `@` instead. In any empty chat composer, including Quick Chat and side chats, Tab inserts the open note as an editable reference. This leaves the chat’s linked content unchanged.
 - Use [`delegate`](#starting-a-new-session) to add a worker. Use `new_chat` or `quick_chat` to start a separate conversation, including in the same project.
-- A fork of the orchestrator starts a separate experimental chat with no registered folder. A fork of a worker stays with its orchestrator.
-- Deleting a worker leaves its workers and forks connected to the orchestrator. Archiving the orchestrator keeps the group intact.
+- Forking an orchestrator or a worker starts a separate Experimental Chat in the same project, with its own task and no registered folder. Existing forks saved as workers keep their previous task context.
+- Deleting a worker leaves its delegates connected to the orchestrator. Archiving the orchestrator keeps the group intact.
 - Deleting the orchestrator makes each worker an independent session. Workers lose their inherited project and can join projects individually. Pins, conversation history and vault files stay in place.
 
 If Claudian temporarily cannot read the orchestrator, workers stay attached. Your unsent message stays in the composer. Try again when the orchestrator is available. Queued messages retry automatically.

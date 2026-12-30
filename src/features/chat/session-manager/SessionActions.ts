@@ -702,10 +702,7 @@ export class SessionActions {
       }));
   }
 
-  /**
-   * A row archives and restores the sessions folded under it, so what it shows moves as one; running ones stay,
-   * as group archiving leaves them.
-   */
+  /** The original chat takes its delegates with it even from Search. Running sessions stay active. */
   #setArchivedWithFolded(row: SessionRow, isArchived: boolean): Promise<void> {
     const lifecycle = this.deps.plugin.conversationLifecycle;
     const { id } = row.conversation;
