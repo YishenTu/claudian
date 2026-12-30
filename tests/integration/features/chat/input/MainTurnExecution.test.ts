@@ -276,11 +276,18 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage();
       const prompt = systemInstructions(fixture, 0).instructions;
       expect(prompt).toContain('## Worker');
+      expect(prompt).toContain('Make deliverables useful to someone who never saw your assignment');
+      expect(prompt).toContain('Report back explicitly');
+      expect(prompt).not.toContain('Synthesize related results');
       expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
       expect(prompt).toContain('[[vault-relative-path|display-name]]');
       expect(prompt).toContain('directly from `Task.md`');
       expect(prompt).toContain('`## Artifacts`');
       expect(prompt).toContain('[[Japan trip planning/Itinerary.html|Interactive itinerary]]');
+      expect(prompt).toContain('Agents can produce more than the user can absorb');
+      expect(prompt).toContain('Share drafts while feedback can still change the direction');
+      expect(prompt).toContain('preserve contributions from the user and other agents');
+      expect(prompt).toContain('Make the artifact understandable without the chat');
       expect(prompt).toContain('All other files follow');
       expect(prompt).not.toContain('Other files');
       expect(prompt).toContain('Event/Task.md');
@@ -305,6 +312,9 @@ describe('MainTurnExecution', () => {
       expect(after).not.toContain('own orchestrator');
       for (const prompt of [before, after]) {
         expect(prompt).toContain('## Orchestrator');
+      expect(prompt).toContain('Synthesize related results into one clear view');
+      expect(prompt).toContain('Link to the relevant work without repeating it');
+      expect(prompt).not.toContain('Make deliverables useful to someone who never saw your assignment');
         expect(prompt).not.toMatch(/Experimental Chat|Quick Chat/i);
       }
     });
@@ -334,6 +344,10 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('directly from `Task.md`');
       expect(prompt).toContain('`## Artifacts`');
       expect(prompt).toContain('[[Japan trip planning/Itinerary.html|Interactive itinerary]]');
+      expect(prompt).toContain('Agents can produce more than the user can absorb');
+      expect(prompt).toContain('Share drafts while feedback can still change the direction');
+      expect(prompt).toContain('preserve contributions from the user and other agents');
+      expect(prompt).toContain('Make the artifact understandable without the chat');
       expect(prompt).toContain('All other files follow');
       expect(prompt).not.toContain('Other files');
       expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
