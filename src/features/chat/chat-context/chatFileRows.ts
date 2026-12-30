@@ -63,7 +63,7 @@ export function renderChatFileRows(
     const rowEl = addRow({
       icon: kind === 'context' && !missing ? 'link' : file.icon,
       text: alias ?? chatFileText(file),
-      name: kind === 'context' ? linkedFileName(file) : alias ? `${alias} · ${path}` : path,
+      name: kind === 'context' ? linkedFileName(file) : alias && alias !== path ? `${alias} · ${path}` : path,
       path,
     });
     rowEl.toggleClass('claudian-chat-file--linked', kind === 'context');

@@ -21,7 +21,12 @@ interface LinkedFiles {
 /** Experimental chats share task artifacts. Other chats show linked content. */
 export type ChatFiles =
   | LinkedFiles
-  | { readonly kind: 'artifacts'; readonly taskPath: string | null; readonly files: readonly ChatFile[] };
+  | {
+      readonly kind: 'artifacts';
+      readonly folderPath: string | null;
+      readonly taskPath: string | null;
+      readonly files: readonly ChatFile[];
+    };
 
 export function hasChatFileControls(files: ChatFiles): boolean {
   return files.files.length > 0 || (files.kind === 'context' ? files.editable : files.taskPath !== null);
@@ -64,14 +69,14 @@ function orderArtifactFiles({ metadataCache }: App, task: TFile, files: ChatFile
     // Obsidian also generates display text for unaliased heading links.
     const unaliasedWikiLink = link.original.startsWith('[[') && !link.original.includes('|');
     const alias = unaliasedWikiLink ? undefined : link.displayText?.trim();
-    ordered.push(alias && alias !== link.link ? { ...file, alias } : file);
+    ordered.push(alias ? { ...file, alias } : file);
   }
   return ordered.concat([...remaining.values()]);
 }
 
 export function readArtifactFiles(app: App, folderPath: string | undefined): ChatFiles {
   const artifacts = folderPath ? readChatArtifacts(app, folderPath) : null;
-  if (!artifacts) return { kind: 'artifacts', taskPath: null, files: [] };
+  if (!artifacts) return { kind: 'artifacts', folderPath: null, taskPath: null, files: [] };
   const taskPath = `${artifacts.folderPath}/Task.md`;
   const task = artifacts.files.includes(taskPath) ? getVaultFileByPath(app, taskPath) : null;
   const files = [
@@ -82,6 +87,7 @@ export function readArtifactFiles(app: App, folderPath: string | undefined): Cha
   ];
   return {
     kind: 'artifacts',
+    folderPath: artifacts.folderPath,
     taskPath: task?.path ?? null,
     files: task ? orderArtifactFiles(app, task, files) : files,
   };

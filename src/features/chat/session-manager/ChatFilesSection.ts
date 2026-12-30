@@ -9,7 +9,11 @@ export class ChatFilesSection {
   readonly #headerEl: HTMLElement;
   readonly #rowsEl: HTMLElement;
   /** What the rows show, so an unrelated change keeps them with their focus and scroll position. */
-  #shown: { readonly context: TabChatContextPort; readonly key: string } | null = null;
+  #shown: {
+    readonly context: TabChatContextPort;
+    readonly folderPath: string | null;
+    readonly key: string;
+  } | null = null;
 
   constructor(parentEl: HTMLElement) {
     this.#sectionEl = parentEl.createDiv({ cls: 'claudian-chat-files-section', attr: { role: 'group' } });
@@ -38,11 +42,13 @@ export class ChatFilesSection {
     if (this.#shown?.context === context && this.#shown.key === key) return;
 
     const isSameChat = this.#shown?.context === context;
+    const folderPath = files.kind === 'artifacts' ? files.folderPath : null;
+    const isSameList = isSameChat && this.#shown?.folderPath === folderPath;
     const { scrollTop, ownerDocument } = this.#rowsEl;
     const active = ownerDocument.activeElement;
     const wasFocused = this.#sectionEl.contains(active);
-    const focusedPath = active?.getAttribute('data-path') ?? undefined;
-    this.#shown = { context, key };
+    const focusedPath = isSameList ? active?.getAttribute('data-path') : null;
+    this.#shown = { context, folderPath, key };
     this.#sectionEl.hidden = false;
     this.#sectionEl.setAttribute('aria-label', title);
     this.#rowsEl.empty();
@@ -51,7 +57,7 @@ export class ChatFilesSection {
       onOpen: path => context.openFile(path),
       onLink: () => context.toggleLinkPicker(() => this.#rowsEl.querySelector<HTMLElement>('[aria-haspopup="dialog"]')),
     });
-    this.#rowsEl.scrollTop = isSameChat ? scrollTop : 0;
+    this.#rowsEl.scrollTop = isSameList ? scrollTop : 0;
     if (isSameChat && wasFocused) {
       const row = rows.find(item => item.dataset.path === focusedPath) ?? rows[0];
       // Native focus reveals a row that moved outside the list viewport.

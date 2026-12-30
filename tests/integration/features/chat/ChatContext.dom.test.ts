@@ -500,7 +500,7 @@ describe('files', () => {
   const worker = () => chat('worker', { origin: { kind: 'session-tool', conversationId: 'owner' }, chatMembership: member('owner', 'worker', 'Swap') });
   const quick = () => chat('quick', { linkedContentPath: 'Notes/Brief.md' });
 
-  function indexTask(h: View, names: string[]) {
+  function indexTask(h: View, names: (string | { link: string; displayText: string; original: string })[]) {
     const cache = h.plugin.app.metadataCache;
     const position = (offset: number) => {
       const loc = { offset, line: offset, col: 0 };
@@ -512,9 +512,11 @@ describe('files', () => {
         { level: 2, heading: 'State', position: position(20) },
       ],
       links: ['Notes/Brief.md', ...names, 'Swap/Sub/Rota.md'].map((name, index) => {
+        const at = position(index > names.length ? 21 : index * 2);
+        if (typeof name !== 'string') return { ...name, position: at };
         // Obsidian supplies a breadcrumb even when a heading link has no alias.
         const [link, displayText = link.replaceAll('#', ' > ')] = name.split('|');
-        return { link, displayText, original: '[[' + name + ']]', position: position(index > names.length ? 21 : index * 2) };
+        return { link, displayText, original: '[[' + name + ']]', position: at };
       }),
     } : null;
     cache.getFirstLinkpathDest = (path, source) => {
@@ -546,6 +548,21 @@ describe('files', () => {
     indexTask(h, ['Missing']);
     expect(rowNames(group)).toEqual(['', 'Other', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
     expect(await axe(group)).toHaveNoViolations();
+  });
+
+  it('distinguishes duplicate basenames with explicit wiki and Markdown aliases equal to their paths', async () => {
+    const h = await openContextView({
+      width: WIDE, settings: experiment(true), chats: [owner()],
+      files: ['Swap/Task.md', 'Swap/A/Budget.md', 'Swap/B/Budget.md'],
+    });
+    await h.open('owner');
+    const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
+    indexTask(h, [
+      'Swap/A/Budget.md|Swap/A/Budget.md',
+      { link: 'Swap/B/Budget.md', displayText: 'Swap/B/Budget.md', original: '[Swap/B/Budget.md](Swap/B/Budget.md)' },
+    ]);
+    expect(rowNames(group)).toEqual(['', 'Swap/A/Budget.md', 'Swap/B/Budget.md']);
+    expect(within(group).getByRole('button', { name: 'Swap/A/Budget.md' })).toBeDefined();
   });
 
   it.each(['header', 'footer'] as const)('navigates directly from ordered to unlisted artifacts in the narrow %s', async chosen => {
@@ -591,12 +608,12 @@ describe('files', () => {
     expect(names()).toEqual(shared);
   });
 
-  it('keeps the artifact scroll position during updates and resets it for another chat', async () => {
+  it('keeps the artifact scroll position during updates and resets it for another chat or folder', async () => {
     const second = chat('second', { chatMembership: member('second', 'orchestrator', 'Trip') });
     const notes = (folder: string) => Array.from({ length: 20 }, (_, i) => `${folder}/Note ${i}.md`);
     const h = await openContextView({
       width: WIDE, settings: experiment(true), chats: [owner(), second],
-      files: ['Swap/Task.md', ...notes('Swap'), ...notes('Trip')],
+      files: ['Swap/Task.md', ...notes('Swap'), ...notes('Trip'), ...notes('Field')],
     });
     await h.open('owner');
     const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
@@ -608,6 +625,11 @@ describe('files', () => {
     await h.open('second');
     const next = await within(h.sidebar()).findByRole('button', { name: 'Trip/Note 0.md' });
     expect(next.parentElement!.scrollTop).toBe(0);
+    next.parentElement!.scrollTop = 112;
+    h.chats[1] = { ...second, chatMembership: member('second', 'orchestrator', 'Field') };
+    h.publisher.notifyConversationListChanged();
+    const moved = await within(h.sidebar()).findByRole('button', { name: 'Field/Note 0.md' });
+    expect(moved.parentElement!.scrollTop).toBe(0);
   });
 
   it('follows the shown chat, and leaves when it has no files', async () => {
