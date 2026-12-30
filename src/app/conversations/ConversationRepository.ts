@@ -455,19 +455,21 @@ export class ConversationRepository {
 
   /** Resolve both the project and the requested worker role after earlier moves have committed. */
   #creationMembership({ origin, chatRole, projectId }: ConversationCreateInput = {}): CreationMembership {
-    const delegation = origin?.kind === 'session-tool';
-    const parent = origin && (delegation || chatRole === 'worker')
+    const toolStart = origin && origin.kind !== 'fork';
+    const inheritProject = toolStart && projectId === undefined;
+    const parent = origin && (inheritProject || chatRole === 'worker')
       ? this.#getRecord(origin.conversationId) : null;
     const owner = parent && this.#requireAvailableOwner(parent);
-    const destination = projectId ?? (delegation ? owner?.projectId : undefined);
+    const destination = inheritProject ? owner?.projectId : projectId;
     const project = this.deps.projects?.get(destination);
     const liveProject = project && !project.isArchived ? project : null;
-    if (delegation && projectId !== undefined && !liveProject) {
+    if (toolStart && projectId !== undefined && !liveProject) {
       throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
-    // Only an explicit handoff to a different project leaves the chat. Forks retain membership.
-    if (chatRole === 'worker' && owner?.chatRole === 'orchestrator'
-      && (!delegation || destination === owner.projectId)) {
+    if (chatRole === 'worker' && owner?.chatRole === 'orchestrator') {
+      if (toolStart && destination !== owner.projectId) {
+        throw new Error('Workers share this chat’s project. Use "new_chat" or "quick_chat" to start in another project.');
+      }
       return { chatRole: 'worker', orchestratorId: owner.id };
     }
     return {
@@ -509,7 +511,7 @@ export class ConversationRepository {
         && { linkedContentPath: assertLinkedContentPath(options.linkedContentPath) }),
       ...(options?.profileId ? { profileId: options.profileId } : {}),
       ...membership,
-      ...(options?.origin ? { origin: { kind: options.origin.kind, conversationId: options.origin.conversationId } } : {}),
+      ...(options?.origin && options.origin.kind !== 'independent' && { origin: { ...options.origin } }),
     };
 
     options?.onIdAllocated?.(conversation.id);

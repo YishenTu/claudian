@@ -28,6 +28,7 @@ import {
 import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
+import { sessionToolSeed } from '@/features/chat/conversation/chatCreation';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
 import { runContextTool } from '@/features/chat/session-messaging/runContextTool';
@@ -79,7 +80,7 @@ type StartRequest = {
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
 } & (
   | { readonly kind: 'plugin'; readonly title?: string; onCreated(id: string): void }
-  | { readonly kind: 'delegation'; readonly caller: ConversationSummary }
+  | { readonly kind: 'session-tool'; readonly sender: MessageSender; readonly seed: ReturnType<typeof sessionToolSeed> }
   | { readonly kind: 'scheduled'; readonly sender: MessageSender; readonly savedId: string; readonly permissionMode?: string }
 );
 
@@ -551,7 +552,6 @@ export class SessionMessagingService {
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
     const choice = resolveNewSessionOptions(host, options);
-    const caller = request.kind === 'delegation' ? request.caller : undefined;
     throwIfAborted(signal, 'Session tool call was cancelled');
     const created = await host.createConversation({
       onIdAllocated,
@@ -559,8 +559,7 @@ export class SessionMessagingService {
       ...(request.kind === 'plugin' && request.title ? { title: request.title } : {}),
       ...(request.kind === 'scheduled' && request.permissionMode ? { selectedPermissionMode: request.permissionMode } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
-      ...(caller ? { origin: { kind: 'session-tool', conversationId: caller.id } } : {}),
-      ...(caller?.chatMembership ? { chatRole: 'worker' } : {}),
+      ...(request.kind === 'session-tool' && request.seed),
     });
     // The session is now published. A failed first delivery must leave it addressable.
     if (request.kind === 'plugin') request.onCreated(created.id);
@@ -572,7 +571,7 @@ export class SessionMessagingService {
       throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
     const mailbox = await this.ensureRecipient(target, signal);
-    const sender = request.kind === 'scheduled' ? request.sender : caller ? fromSession(caller) : USER;
+    const sender = request.kind === 'plugin' ? USER : request.sender;
     const savedId = request.kind === 'scheduled' ? request.savedId : undefined;
     return { target, status: await mailbox.deliver({ message: { sender, text }, id: savedId, signal }) };
   }
@@ -619,11 +618,14 @@ export class SessionMessagingService {
     try { this.deps.refreshModelControls(target.providerId); } catch { /* The switch already committed. */ }
   }
 
-  private async create(callerId: string, options: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
+  private async create(callerId: string, args: SessionToolCreateSessionArgs, signal: AbortSignal): Promise<SessionToolSendMessageResult> {
     const caller = await this.resolve(callerId, signal);
-    // An explicit project may be the worker's own. Only a resolved owner can distinguish a handoff.
-    assertResolvedOwner(caller);
-    const { target, status } = await this.startSession({ kind: 'delegation', options, caller }, signal);
+    const { intent = 'delegate', ...options } = args;
+    if (intent === 'delegate' || options.projectId === undefined) assertResolvedOwner(caller);
+    const { target, status } = await this.startSession({
+      kind: 'session-tool', options, sender: fromSession(caller),
+      seed: sessionToolSeed(this.deps.getHost().settings, caller, intent),
+    }, signal);
     return { sessionId: target.id, title: target.title, provider: target.providerId, status };
   }
 

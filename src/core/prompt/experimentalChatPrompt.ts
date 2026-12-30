@@ -1,4 +1,4 @@
-import { TOOL_CLAUDIAN_CONTEXT } from '@/core/tools/toolNames';
+import { TOOL_CLAUDIAN_CONTEXT, TOOL_CLAUDIAN_CREATE_SESSION } from '@/core/tools/toolNames';
 import type { ChatRole } from '@/core/types';
 
 const ORCHESTRATOR = `## Orchestrator
@@ -33,6 +33,8 @@ In this mode, the user can work with several agents through one conversation. Th
 **The user may never see this session.** Bring important results, discoveries and decisions back to the conversation. Coordinate directly with other agents so the user never has to relay messages.
 
 **Sessions are temporary.** Keep anything that needs to last in a file.
+
+Use \`${TOOL_CLAUDIAN_CREATE_SESSION}\` with the default \`delegate\` intent for work on this task. For a separate conversation, choose \`new_chat\` for New or \`quick_chat\` for Quick Chat. Both start independently without this task folder.
 
 ### Continuity
 
