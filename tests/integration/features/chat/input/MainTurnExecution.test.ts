@@ -279,6 +279,7 @@ describe('MainTurnExecution', () => {
       expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
       expect(prompt).toContain('[[vault-relative-path|display-name]]');
       expect(prompt).toContain('directly from `Task.md`');
+      expect(prompt).toContain('`## Artifacts`');
       expect(prompt).toContain('Event/Task.md');
       expect(prompt).toContain(record.memoryPath);
     });
@@ -328,6 +329,7 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('<editor_selection');
       expect(prompt).toContain('[[vault-relative-path|display-name]]');
       expect(prompt).toContain('directly from `Task.md`');
+      expect(prompt).toContain('`## Artifacts`');
       expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
       expect(prompt).toContain('## Orchestrator');
       expect(prompt).toContain('claudian_context');

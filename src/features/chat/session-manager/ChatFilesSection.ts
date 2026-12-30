@@ -1,4 +1,5 @@
 import { renderChatFileRows } from '@/features/chat/chat-context/chatFileRows';
+import { hasChatFiles } from '@/features/chat/chat-context/ChatFiles';
 import type { TabChatContextPort } from '@/features/chat/tabs/ChatTab';
 import { t } from '@/i18n/i18n';
 
@@ -12,7 +13,7 @@ export class ChatFilesSection {
 
   constructor(parentEl: HTMLElement) {
     this.#sectionEl = parentEl.createDiv({ cls: 'claudian-chat-files-section', attr: { role: 'group' } });
-    this.#headerEl = this.#sectionEl.createDiv({ cls: 'claudian-chat-files-header', attr: { 'aria-hidden': 'true' } });
+    this.#headerEl = this.#sectionEl.createDiv({ cls: 'claudian-chat-files-header' });
     this.#rowsEl = this.#sectionEl.createDiv({ cls: 'claudian-chat-files-rows' });
     this.clear();
   }
@@ -29,7 +30,7 @@ export class ChatFilesSection {
     }
     const files = context.readFiles();
     const { editableLink } = context;
-    if (files.files.length === 0 && editableLink !== null) {
+    if (!hasChatFiles(files) && editableLink !== null) {
       this.clear();
       return;
     }
@@ -40,15 +41,15 @@ export class ChatFilesSection {
     const isSameChat = this.#shown?.context === context;
     const { scrollTop, ownerDocument } = this.#rowsEl;
     const active = ownerDocument.activeElement;
-    const wasFocused = this.#rowsEl.contains(active);
-    const focusedPath = active?.getAttribute('data-path');
+    const wasFocused = this.#sectionEl.contains(active);
+    const focusedPath = active?.getAttribute('data-path') ?? undefined;
     this.#shown = { context, key };
     this.#sectionEl.hidden = false;
     this.#sectionEl.setAttribute('aria-label', title);
-    this.#headerEl.setText(title);
+    const expanded = isSameChat && !!this.#rowsEl.querySelector('.claudian-chat-file--other[aria-expanded="true"]');
     this.#rowsEl.empty();
     const rows = renderChatFileRows(this.#rowsEl, files, {
-      editableLink,
+      editableLink, headerEl: this.#headerEl, expanded,
       onOpen: path => context.openFile(path),
       onLink: () => context.toggleLinkPicker(() => this.#rowsEl.querySelector<HTMLElement>('[aria-haspopup="dialog"]')),
     });
@@ -56,13 +57,16 @@ export class ChatFilesSection {
     this.#rowsEl.scrollTop = scrollTop;
     if (wasFocused) {
       const row = editableLink !== undefined ? rows[0] : rows.find(item => item.dataset.path === focusedPath);
-      row?.focus({ preventScroll: true });
+      // A task edit can move the focused file behind the collapsed disclosure.
+      const target = row?.hidden ? rows.find(item => item.hasAttribute('aria-expanded')) : row;
+      (target ?? rows[0])?.focus({ preventScroll: true });
     }
   }
 
   clear(): void {
     this.#shown = null;
     this.#sectionEl.hidden = true;
+    this.#headerEl.empty();
     this.#rowsEl.empty();
   }
 }

@@ -63,6 +63,8 @@ Use the operating system’s temporary directory for scratch files and intermedi
 
 Treat file mentions as context for the current request. When a file will help with ongoing work, link it directly from \`Task.md\` so it appears in Artifacts.
 
+To highlight deliverables, list their links in display order under \`## Artifacts\` in \`Task.md\`. Use aliases for clear labels, such as \`[[Itinerary.html|Interactive itinerary]]\`. Keep useful links from other directions. Remaining files stay available under Other files.
+
 Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context or \`artifacts\` for task files, direct references from \`Task.md\` and backlink notes.
 
 Choose the format that best communicates the work.

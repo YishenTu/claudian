@@ -34,7 +34,7 @@
   font-size: calc(13 * var(--claudian-font-px));
 }
 
-/* Project and files share the available width. Reserve the far end for the Quick Chat feather. */
+/* Project and files share the available width. The Quick Chat feather and Artifacts occupy the same trailing slot. */
 .claudian-chat-context--draft,
 .claudian-chat-context--footer {
   display: grid;
@@ -49,6 +49,11 @@
   padding-bottom: 4px;
 }
 
+.claudian-chat-context--footer.claudian-chat-context--artifacts {
+  grid-template-columns: minmax(0, max-content) 1fr max-content;
+}
+
+.claudian-chat-context--footer.claudian-chat-context--artifacts .claudian-chat-files,
 :is(.claudian-chat-context--draft, .claudian-chat-context--footer) .claudian-quick-chat-mark {
   grid-column: 3;
   justify-self: end;
@@ -276,6 +281,7 @@
 
 .claudian-chat-files-header {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   flex: none;
   height: 36px;
@@ -285,6 +291,38 @@
   font-weight: 600;
   letter-spacing: 0.5px;
   text-transform: uppercase;
+}
+
+.claudian-chat-files-menu .claudian-chat-files-header {
+  height: 32px;
+  padding-inline: 8px;
+}
+
+.claudian-chat-files-header .claudian-chat-files-task:is(button, button:hover, button:focus, button:active, button:disabled) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: -5px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.claudian-chat-files-header .claudian-chat-files-task:is(button:hover, button:focus-visible) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.claudian-chat-files-task svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.8;
 }
 
 .claudian-chat-files-rows {
@@ -331,6 +369,14 @@
   background: var(--background-modifier-hover);
 }
 
+:is(.claudian-chat-files-rows, .claudian-chat-files-menu) button.claudian-chat-file--other:not(:hover, :focus) {
+  color: var(--text-muted);
+}
+
+.claudian-chat-file--other[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
 /* The check marks the current link. Keep the icons aligned without a padded highlight. */
 .claudian-linked-content-picker-list button.claudian-linked-content-picker-option[aria-current='true'] {
   width: calc(100% - 16px);
@@ -345,6 +391,7 @@
   padding-block: 5px;
 }
 
+.claudian-chat-files-header button.claudian-chat-files-task:focus-visible,
 :is(.claudian-chat-files-rows, .claudian-context-popover) button.claudian-context-popover-item:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
@@ -484,6 +531,7 @@ body.theme-dark .claudian-context-popover {
 
 /* Obsidian's and this module's display rules would otherwise show hidden parts. */
 .claudian-chat-context [hidden][hidden],
+:is(.claudian-chat-files-rows, .claudian-chat-files-menu) button.claudian-context-popover-item.claudian-chat-file[hidden],
 .claudian-chat-files-section[hidden],
 .claudian-session-new-row [hidden][hidden],
 .claudian-chat-context-header-slot:empty {

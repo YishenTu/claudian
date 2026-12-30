@@ -2,7 +2,7 @@ import { setIcon } from 'obsidian';
 
 import { ChatContextRow, type ChatFilesControl } from '@/features/chat/chat-context/ChatContextRow';
 import { chatFileText, linkedFileName, renderChatFileRows } from '@/features/chat/chat-context/chatFileRows';
-import { type ChatFiles, readArtifactFiles, readLinkedFiles } from '@/features/chat/chat-context/ChatFiles';
+import { type ChatFiles, hasChatFiles, readArtifactFiles, readLinkedFiles } from '@/features/chat/chat-context/ChatFiles';
 import type { ChatFeatureHost, NewChatKind } from '@/features/chat/ChatFeatureHost';
 import { hasChatArtifacts } from '@/features/chat/conversation/ChatArtifacts';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
@@ -88,7 +88,7 @@ export class ChatContextPresenter {
     if (shown) {
       const files = this.readFiles();
       if (!equalPlainData(shown, files)) {
-        this.closePopover(files.kind === 'context' ? this.deps.linkedContent.isEditable : files.files.length > 0);
+        this.closePopover(files.kind === 'context' ? this.deps.linkedContent.isEditable : hasChatFiles(files));
       }
     }
     if (this.#placement.kind === 'sidebar') {

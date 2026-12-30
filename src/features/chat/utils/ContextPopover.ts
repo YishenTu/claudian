@@ -46,12 +46,13 @@ export class ContextPopover {
   /** Menus move focus among buttons. A searchable dialog keeps focus in its input instead. */
   showMenu(items: readonly HTMLButtonElement[], initial = items[0]): void {
     this.el.addEventListener('keydown', event => {
-      const index = items.indexOf(event.target as HTMLButtonElement);
+      const visible = items.filter(item => !item.hidden);
+      const index = visible.indexOf(event.target as HTMLButtonElement);
       const next = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1
-        : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : null;
+        : event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1 : null;
       if (next === null) return;
       event.preventDefault();
-      items[(next + items.length) % items.length].focus();
+      visible[(next + visible.length) % visible.length].focus();
     });
     this.position();
     initial?.focus();

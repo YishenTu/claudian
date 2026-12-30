@@ -66,6 +66,7 @@ export class ChatContextRow {
   }
 
   #renderFiles(files: ChatFilesControl | null): void {
+    this.rowEl.toggleClass('claudian-chat-context--artifacts', files?.opens === 'menu');
     this.filesEl.hidden = files === null;
     if (files) {
       this.#filesIconEl.empty();

@@ -148,6 +148,17 @@ Brief exchanges need no folder. For ongoing work the orchestrator chooses or cre
 
 Experimental Chat starts without a primary file, even when you have a note open. A file mentioned with `@` supplies context for that request. To keep an external file in Artifacts, you or an agent can link to it directly from the registered folder's `Task.md`. Claudian follows only those direct links.
 
+Open the shared `Task.md` from the checklist icon in the Artifacts heading. You or an agent can choose which files appear first by adding an optional section to that note.
+
+```md
+## Artifacts
+
+- [[Japan trip/Itinerary.html|Interactive itinerary]]
+- [[Japan trip/Budget.md|Travel budget]]
+```
+
+Claudian shows the linked files in order, using the first link's alias when present. The remaining task files, direct references and backlinks are available under **Other files**. Without any matching links in this section, the full list stays visible. All chats using the folder see the same ordering.
+
 ## How messages are delivered
 
 Each session has its own mailbox. A queued message waits for the current turn, including an automatic reply, and any question or approval awaiting your answer. Your queued input always goes first. Background subagents, shell tasks and side chats can keep running between turns. If a provider needs to finish stopping, apply a permission change or restart after an external history change before it can take a new prompt, the message waits.

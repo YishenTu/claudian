@@ -9,7 +9,7 @@ import { chat, member, NARROW, openContextView, WIDE } from '@test/helpers/featu
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
-import { Notice, Scope } from 'obsidian';
+import { Notice, Scope, TFile } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
 import { ZenModePanel } from '@/features/chat/zen/ZenModePanel';
@@ -499,7 +499,76 @@ describe('files', () => {
   const worker = () => chat('worker', { origin: { kind: 'session-tool', conversationId: 'owner' }, chatMembership: member('owner', 'worker', 'Swap') });
   const quick = () => chat('quick', { linkedContentPath: 'Notes/Brief.md' });
 
-  const expected = ['Task', 'Rota', 'Run of show', 'Room.html', 'Brief', 'Programme'];
+  function indexTask(h: View, names: string[]) {
+    const cache = h.plugin.app.metadataCache;
+    const position = (offset: number) => {
+      const loc = { offset, line: offset, col: 0 };
+      return { start: loc, end: loc };
+    };
+    cache.getFileCache = file => file.path === 'Swap/Task.md' ? {
+      headings: [
+        { level: 2, heading: 'Artifacts', position: position(1) },
+        { level: 2, heading: 'State', position: position(20) },
+      ],
+      links: ['Notes/Brief.md', ...names, 'Swap/Sub/Rota.md'].map((name, index) => {
+        const [link, displayText] = name.split('|');
+        return { link, displayText, original: '[[' + name + ']]', position: position(index > names.length ? 21 : index * 2) };
+      }),
+    } : null;
+    cache.getFirstLinkpathDest = (path, source) => {
+      const file = h.plugin.app.vault.getAbstractFileByPath(path);
+      return source === 'Swap/Task.md' && file instanceof TFile ? file : null;
+    };
+    cache.trigger('resolved');
+  }
+
+  it('uses the task heading for priority and aliases and preserves access to every other file', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), files,
+      links: { ...links, 'Swap/Task.md': ['Notes/Other.md'] }, chats: [owner()] });
+    const openFile = vi.fn(async () => undefined);
+    vi.mocked(h.plugin.app.workspace.getLeaf).mockReturnValue({ openFile } as never);
+    await h.open('owner');
+    const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
+    indexTask(h, ['Swap/Room.html|Map', 'Missing', 'Notes/Other.md#Plan|Agenda', 'Swap/Room.html', 'Swap/Task.md']);
+    expect(rowNames(group)).toEqual(['', 'Map', 'Agenda', 'Other files']);
+    fireEvent.click(within(group).getByRole('button', { name: 'Swap/Task.md' }));
+    expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'Swap/Task.md' }));
+    within(group).getByRole('button', { name: /Swap\/Room\.html/ }).focus();
+    indexTask(h, ['Notes/Other.md|Agenda']);
+    const toggle = within(group).getByRole('button', { name: 'Other files', expanded: false });
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(rowNames(group)).toEqual(['', 'Agenda', 'Other files', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    indexTask(h, ['Notes/Other.md', 'Swap/Room.html|Room map']);
+    expect(rowNames(group).slice(1, 4)).toEqual(['Other', 'Room map', 'Other files']);
+    expect(within(group).getByRole('button', { name: 'Other files', expanded: true })).toBeTruthy();
+    indexTask(h, ['Missing']);
+    expect(rowNames(group)).toEqual(['', 'Other', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    expect(await axe(group)).toHaveNoViolations();
+  });
+
+  it('navigates only visible menu items and omits the fold when all files are featured', async () => {
+    const h = await openContextView({ settings: experiment(true), files: files.slice(0, 3), chats: [owner()] });
+    await h.open('owner');
+    const trigger = within(h.panel()).getByRole('button', { name: 'Artifacts' });
+    indexTask(h, ['Swap/Room.html|Map']);
+    fireEvent.click(trigger);
+    const menu = within(document.body).getByRole('menu', { name: 'Artifacts' });
+    expect(within(menu).getByRole('menuitem', { name: /Map.*Swap\/Room\.html/ })).toBeTruthy();
+    const toggle = within(menu).getByRole('menuitem', { name: 'Other files' });
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    fireEvent.keyDown(toggle, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Swap/Run of show.md' }));
+    expect(await axe(menu)).toHaveNoViolations();
+    fireEvent.keyDown(toggle, { key: 'Escape' });
+    indexTask(h, ['Swap/Room.html|Map', 'Swap/Run of show.md']);
+    fireEvent.click(trigger);
+    expect(within(document.body).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['', 'Map', 'Run of show']);
+  });
+
+  const expected = ['', 'Rota', 'Run of show', 'Room.html', 'Brief', 'Programme'];
 
   // An earlier version could store linked content with a task.
   it.each([undefined, 'Notes/Other.md', 'Swap/Task.md'])('lists the task\'s artifacts once each, and not its stored link %s', async linked => {
@@ -507,7 +576,7 @@ describe('files', () => {
     await h.open('owner');
     const names = () => rowNames(section(h, 'Artifacts')!);
     await waitFor(() => expect([...names()].sort()).toEqual([...expected].sort()));
-    expect(names()[0]).toBe('Task');
+    expect(within(section(h, 'Artifacts')!).getByRole('button', { name: 'Swap/Task.md' }).textContent).toBe('');
     expect(names().indexOf('Room.html')).toBeGreaterThan(names().indexOf('Run of show'));
     expect(names().at(-1)).toBe('Programme');
     expect(section(h, 'Context')).toBeNull();
@@ -689,7 +758,7 @@ describe('files', () => {
   it('shows files added to the task folder without reopening the chat', async () => {
     const h = await openContextView({ width: WIDE, settings: experiment(true), files: ['Swap/Task.md'], chats: [owner()] });
     await h.open('owner');
-    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['Task']));
+    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['']));
     const folder = h.entries.find(entry => entry.path === 'Swap')! as { children?: unknown[] };
     const added = h.plugin.app.vault.getAbstractFileByPath('Swap/Task.md')!;
     const later = Object.assign(Object.create(Object.getPrototypeOf(added)), added, { path: 'Swap/Later.md', name: 'Later.md', basename: 'Later' });
@@ -697,7 +766,7 @@ describe('files', () => {
     h.entries.push(later);
     // Vault changes arrive as one coalesced list change.
     h.publisher.notifyConversationListChanged();
-    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['Task', 'Later']));
+    await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['', 'Later']));
   });
 
   it.each(['header', 'footer'] as const)('opens the same artifact list from the narrow %s', async chosen => {
@@ -712,7 +781,7 @@ describe('files', () => {
     fireEvent.click(button);
     const list = within(document.body).getByRole('menu', { name: 'Artifacts' });
     const items = within(list).getAllByRole('menuitem');
-    expect(items.map(item => item.textContent)).toEqual(['Task', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    expect(items.map(item => item.textContent)).toEqual(['', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
     expect(await axe(list)).toHaveNoViolations();
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0], { key: 'ArrowDown' });
