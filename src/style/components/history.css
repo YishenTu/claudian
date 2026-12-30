@@ -898,7 +898,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
 }
 
 /*
- * Each delegating session has a native disclosure button above its children. Obsidian
+ * Each chat has one native disclosure button for all its delegates. Obsidian
  * restores button chrome on interaction states, so the reset covers them.
  */
 :is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-children-toggle,
@@ -1001,14 +1001,6 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   padding-inline-start: calc(
     var(--claudian-session-inline-inset) + var(--claudian-session-icon-size) + var(--claudian-session-icon-gap) + 18px
   );
-}
-
-/* Line up each branch with its delegator while leaving room for titles in narrow sidebars. */
-.claudian-session-sidebar .claudian-session-children > :is(.claudian-session-children-toggle, .claudian-session-children) {
-  --claudian-delegate-inset: clamp(0px, 100% - 140px, 16px);
-
-  width: calc(100% - var(--claudian-delegate-inset));
-  margin-inline-start: var(--claudian-delegate-inset);
 }
 
 .claudian-session-metadata-popover {

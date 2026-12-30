@@ -477,19 +477,20 @@ describe('deriveSessionListModel delegated sessions', () => {
     expect(folded(model)).toEqual({ root: ['child'], next: ['nested'] });
   });
 
-  it.each(['Quick Chat', 'Experimental Chat'])('groups each %s delegate under its immediate parent and sorts by subtree activity', kind => {
+  it.each(['Quick Chat', 'Experimental Chat'])('lists all %s delegates together under the original chat, ordered by activity', kind => {
     const isTask = kind === 'Experimental Chat';
     const member = isTask ? worker('root') : {};
     const sessions = [
+      createConversation('deep', { ...member, ...spawned('nested'), lastActivityAt: 60 }),
       createConversation('nested', { ...member, ...spawned('first'), lastActivityAt: 50 }),
-      createConversation('other', { lastActivityAt: 40 }),
+      createConversation('other', { lastActivityAt: 55 }),
       createConversation('sibling', { ...member, ...spawned('root'), lastActivityAt: 30 }),
       createConversation('root', { ...isTask && owner('root'), lastActivityAt: 20 }),
       createConversation('first', { ...member, ...spawned('root'), lastActivityAt: 10 }),
     ];
     const model = deriveSessionListModel(sessions, { ...base, organization: 'list' });
     expect(rows(model)).toEqual([['list', ['root', 'other']]]);
-    expect(folded(model)).toEqual({ root: ['first', 'sibling'], first: ['nested'] });
+    expect(folded(model)).toEqual({ root: ['deep', 'nested', 'sibling', 'first'] });
   });
 
   it('leaves sessions with cyclic delegation records visible', () => {

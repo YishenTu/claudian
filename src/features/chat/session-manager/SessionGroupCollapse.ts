@@ -6,7 +6,7 @@ import { isProjectSectionKey } from '@/features/chat/session-manager/SessionList
 
 /**
  * Which groups and sections one session list shows collapsed, by key. Linked content groups and whole sections
- * start expanded. Each branch remembers the user's choice and otherwise opens for the current session.
+ * start expanded. Delegate groups remember the user's choice and otherwise open for the current session.
  * Projects use saved expansion when a host is provided. Without a host they start collapsed unless
  * `projectsStartExpanded` (search shows matching projects open without changing saved preferences).
  */
