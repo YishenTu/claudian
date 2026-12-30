@@ -718,6 +718,12 @@ test('CI starts independent checks immediately and runs affected WSL suites toge
   assert.ok(imports.length > 0);
   for (const command of imports) assert.match(command, /--version 2(?:\s|$)/, 'Every CI distro must use WSL2');
   const suites = wsl.steps.find(step => step.env?.WSL_TESTS);
+  // Every worker runs against the same distro, including its concurrent shell and provider cases.
+  const workers = Number(suites.run.match(/--maxWorkers=(\d+)/)?.[1]);
+  const perWorker = Number(suites.run.match(/--maxConcurrency=(\d+)/)?.[1]);
+  assert.ok(workers > 0 && perWorker > 0 && workers * perWorker <= 4,
+    'Bound the combined number of native WSL cases sharing the runner');
+  assert.equal(suites.env.CLAUDIAN_REQUIRE_WSL, '1');
   assert.equal(suites.env.WSL_TESTS, "${{ join(fromJSON(needs.test-scope.outputs.wsl-suites), ' ') }}");
   assert.equal(wsl.if, "needs.test-scope.outputs.wsl-windows == 'true'");
   for (const job of ['typecheck', 'lint']) assert.ok(workflow.jobs.build.needs.includes(job), job);
