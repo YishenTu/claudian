@@ -75,18 +75,30 @@ describe('ClaudianSettingsStorage', () => {
     });
 
     it.each([
+      ['pinnedLinkedNotePaths', ['Old.md']],
+      ['enableFilePane', true],
+      ['enableAutoScroll', false],
+      ['persistentExternalContextPaths', ['/old/project']],
+      ['hiddenProviderCommands', {}],
       ['enableWidgets', false],
       ['mediaFolder', 'Old attachments'],
     ] as const)('removes retired %s even when no other settings need migration', async (key, value) => {
       mockAdapter.exists.mockResolvedValue(true);
-      await storage.save(DEFAULT_SETTINGS);
-      const stored = JSON.parse(mockAdapter.write.mock.calls.at(-1)![1]);
-      mockAdapter.write.mockClear();
-      mockAdapter.read.mockResolvedValue(JSON.stringify({ ...stored, [key]: value }));
+      mockAdapter.read.mockResolvedValue(JSON.stringify({ lastSelectedChatModel: null, [key]: value }));
 
       const loaded = await storage.load();
       expect(loaded).not.toHaveProperty(key);
-      expect(JSON.parse(mockAdapter.write.mock.calls.at(-1)![1])).not.toHaveProperty(key);
+      expect(mockAdapter.write).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(mockAdapter.write.mock.calls[0][1])).not.toHaveProperty(key);
+    });
+
+    it('drops retired display fields without forcing an immediate rewrite', async () => {
+      mockAdapter.exists.mockResolvedValue(true);
+      mockAdapter.read.mockResolvedValue(JSON.stringify({ lastSelectedChatModel: null, showMessageTimestamps: true }));
+
+      const loaded = await storage.load();
+      expect(loaded).not.toHaveProperty('showMessageTimestamps');
+      expect(mockAdapter.write).not.toHaveBeenCalled();
     });
 
     it('should parse valid JSON and merge with defaults', async () => {
