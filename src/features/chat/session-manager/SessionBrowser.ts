@@ -150,16 +150,6 @@ interface RenderedList {
   readonly statuses: Map<string, HistoryConversationStatus>;
 }
 
-function statusKey(status: HistoryConversationStatus): string {
-  return JSON.stringify([
-    status.openState,
-    status.isRunning,
-    status.attention ?? null,
-    status.location ?? null,
-    status.tabIndex ?? null,
-  ]);
-}
-
 type HistorySurfaceRenderOptions = Omit<HistoryRenderOptions, 'onRerender'> & {
   onRerender?: () => void;
 };
@@ -251,7 +241,7 @@ export class SessionBrowser {
     if (list.aggregates.some(aggregate => aggregate.isStale?.())) return false;
     const connected = list.rows.filter(row => row.item.isConnected);
     const changed = connected.filter(row => (
-      statusKey(this.#renderStatus(row.conversation, options)) !== row.statusKey
+      this.#rowStatusKey(row.conversation, options) !== row.statusKey
     ));
     // A row being renamed keeps its editor only through a rebuild.
     if (changed.some(row => row.item.querySelector('.claudian-rename-input'))) return false;
@@ -1048,8 +1038,22 @@ export class SessionBrowser {
     if (sessionStatusKind) {
       this.#createSessionStatusIndicator(item, sessionStatusKind);
     }
-    options.rendered.rows.push({ item, conversation, statusKey: statusKey(conversationStatus) });
+    options.rendered.rows.push({ item, conversation, statusKey: this.#rowStatusKey(conversation, options) });
     return item;
+  }
+
+  /** Inline Archive captures which delegates are idle, even when search hides the fold. */
+  #rowStatusKey(conversation: ConversationMeta, options: ListRenderOptions): string {
+    const status = this.#renderStatus(conversation, options);
+    const delegates = options.delegatesByRoot.get(conversation.id);
+    return JSON.stringify([
+      status.openState,
+      status.isRunning,
+      status.attention ?? null,
+      status.location ?? null,
+      status.tabIndex ?? null,
+      delegates?.map(child => this.#renderStatus(child, options).isRunning),
+    ]);
   }
 
   /** A row's context menu and inline buttons. */
@@ -1059,16 +1063,19 @@ export class SessionBrowser {
     conversationStatus: HistoryConversationStatus,
     options: ListRenderOptions,
   ): void {
-    const row = (status: HistoryConversationStatus): SessionRow => ({
-      conversation,
-      status,
-      attention: canShowAttention(options) ? status.attention ?? null : null,
-      beginRename: () => this.#beginRename(item, conversation, options),
-      folded: options.delegatesByRoot.get(conversation.id)?.map(child => ({
-        id: child.id,
-        isRunning: this.#statusOf(child, options).isRunning,
-      })),
-    });
+    const row = (menuStatus?: HistoryConversationStatus): SessionRow => {
+      const status = menuStatus ?? conversationStatus;
+      return {
+        conversation,
+        status,
+        attention: canShowAttention(options) ? status.attention ?? null : null,
+        beginRename: () => this.#beginRename(item, conversation, options),
+        folded: options.delegatesByRoot.get(conversation.id)?.map(child => ({
+          id: child.id,
+          isRunning: (menuStatus ? this.#statusOf(child, options) : this.#renderStatus(child, options)).isRunning,
+        })),
+      };
+    };
 
     // A right-press must not focus the row: Obsidian returns focus there when Esc closes the menu, and focus
     // arriving by key draws the focus ring.
@@ -1094,7 +1101,7 @@ export class SessionBrowser {
 
     const actionsEl = item.createDiv({ cls: 'claudian-history-item-actions' });
     this.#renderTitleGenerationAction(actionsEl, conversation);
-    this.actions.renderRowButtons(actionsEl, row(conversationStatus), options);
+    this.actions.renderRowButtons(actionsEl, row(), options);
   }
 
   /**
