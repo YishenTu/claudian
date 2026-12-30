@@ -8,13 +8,24 @@
 .claudian-thinking {
   display: flex;
   align-items: center;
-  gap: 10px;
+  /* A hint that does not fit moves under the text, so the mark hangs in the padding. */
+  flex-wrap: wrap;
+  gap: 0 10px;
   margin: 2px 0;
   padding: 4px 0;
-  padding-inline-start: 2px;
+  padding-inline-start: 24px;
   color: var(--text-normal);
   font-size: calc(13 * var(--claudian-font-px));
   text-align: start;
+}
+
+.claudian-thinking::before {
+  margin-inline-start: -22px;
+}
+
+/* Text as wide as the row still starts beside the mark. */
+.claudian-thinking > span {
+  max-width: 100%;
 }
 
 @media (prefers-reduced-motion: no-preference) {

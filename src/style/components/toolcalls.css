@@ -365,18 +365,20 @@
 
 /* An agent call's card: its action sits at the end of the header row, beside the status. */
 .claudian-agent-tool-call {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .claudian-agent-tool-call > .claudian-tool-header {
+  grid-area: 1 / 1;
   padding-inline-end: 28px;
 }
 
 .claudian-agent-tool-call > button.claudian-agent-tool-open,
 .claudian-agent-tool-call > button.claudian-agent-tool-open:is(:hover, :focus, :focus-visible, :active) {
-  position: absolute;
-  top: 4px;
-  right: 0;
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   justify-content: center;

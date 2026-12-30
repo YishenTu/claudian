@@ -298,6 +298,7 @@
 .claudian-display-picture-bar:nth-child(7) { height: 55%; }
 
 .claudian-display-picture .claudian-thinking {
+  flex-wrap: nowrap;
   overflow: hidden;
   line-height: 14px;
   white-space: nowrap;

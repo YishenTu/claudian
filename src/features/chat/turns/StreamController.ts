@@ -9,7 +9,7 @@ import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
 import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import type { LiveTranscriptOptions, MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
-import { createResponseTextBlock, renderStopHook } from '@/features/chat/rendering/ResponseLayout';
+import { createResponseTextBlock, formatResponseError, renderStopHook } from '@/features/chat/rendering/ResponseLayout';
 import type { AsyncSubagentHistoryRecovery } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
 import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import {
@@ -265,8 +265,7 @@ export class StreamController {
         break;
 
       case 'error':
-        this.#tools.flush();
-        await this.appendError(chunk.content, msg, '❌ **Error:**');
+        await this.appendError(chunk.content, msg);
         break;
 
       case 'done':
@@ -340,12 +339,15 @@ export class StreamController {
   // ============================================
 
   /** Renders a terminal error and publishes it as the latest activity and progress. */
-  async appendError(message: string, msg: ChatMessage, label = '**Error:**'): Promise<void> {
-    // Like text, an error closes open thinking so it lands in its own block.
-    if (this.deps.state.currentThinkingBlock) await this.finalizeCurrentThinkingBlock(msg);
-    await this.appendText(`\n\n${label} ${message}`, 'error');
-    this.deps.state.recordActivity({ kind: 'error', message });
-    this.#reportBlock('text', msg, this.deps.state.currentTextContent);
+  async appendError(message: string, msg: ChatMessage): Promise<void> {
+    const { state, renderer } = this.deps;
+    await this.#closeOpenBlocks(msg);
+    this.thinkingIndicator.hide();
+    // Reported before it joins the message, whose block count is then this block's index.
+    this.#reportBlock('text', msg, formatResponseError(message));
+    (msg.contentBlocks ??= []).push({ type: 'error', content: message });
+    state.recordActivity({ kind: 'error', message });
+    if (state.currentContentEl) await renderer?.renderError(state.currentContentEl, message);
   }
 
   async appendText(text: string, source: ResponseTextSource = 'text'): Promise<void> {

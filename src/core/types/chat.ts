@@ -99,6 +99,8 @@ export type ContentBlock =
   | { type: 'subagent'; subagentId: string; mode?: SubagentMode }
   | { type: 'citations'; citations: CitationGroup }
   | { type: 'task_notification'; content: string }
+  /** An error the provider or Claudian reported during the turn, as Markdown without a label. */
+  | { type: 'error'; content: string }
   /**
    * A Stop hook blocked the turn's end: the reply before it had ended the turn,
    * and the same turn continues after it. `elapsedSeconds` is the turn time at

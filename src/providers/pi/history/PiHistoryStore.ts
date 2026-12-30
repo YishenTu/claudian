@@ -651,9 +651,8 @@ function mapPiSessionEntries(
   let pendingError: { message: ChatMessage; text: string } | undefined;
   const flushPendingError = (): void => {
     if (!pendingError) return;
-    const content = `\n\n**Error:** ${pendingError.text}`;
-    pendingError.message.content += content;
-    (pendingError.message.contentBlocks ??= []).push({ type: 'text', content });
+    pendingError.message.content += `\n\n**Error:** ${pendingError.text}`;
+    (pendingError.message.contentBlocks ??= []).push({ type: 'error', content: pendingError.text });
     pendingError = undefined;
   };
 

@@ -301,6 +301,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   background: transparent;
   box-shadow: none;
   outline: none;
+  font-size: calc(13 * var(--claudian-font-px));
 }
 
 /* In the sidebar the field replaces the Search button in place, so it keeps that button's box and nothing around it moves. */
@@ -1375,13 +1376,16 @@ body.theme-dark .claudian-nav-dropup-menu {
 
 .claudian-history-item.active,
 .claudian-history-item.open {
-  background: var(--background-modifier-hover);
   border-inline-start: 2px solid var(--interactive-accent);
   padding-inline-start: 10px;
 }
 
-.claudian-history-item.active:hover,
-.claudian-history-item.open:hover {
+/* Only the session on screen is filled; one open in another tab says so with its icon and label. */
+.claudian-history-item.active {
+  background: var(--background-modifier-hover);
+}
+
+.claudian-history-item.active:hover {
   background: var(--background-modifier-active-hover, var(--background-modifier-hover));
 }
 
@@ -1405,6 +1409,10 @@ body.theme-dark .claudian-nav-dropup-menu {
 .claudian-history-item.running .claudian-history-item-date {
   color: var(--interactive-accent);
   font-weight: 500;
+}
+
+.claudian-history-item.claudian-history-item--needs-input :is(.claudian-history-item-icon, .claudian-history-item-date) {
+  color: var(--claudian-warning-text, var(--color-orange));
 }
 
 .claudian-history-item-content {

@@ -1,9 +1,11 @@
+import { setIcon } from 'obsidian';
+
 import type { ChatMessage, ContentBlock } from '@/core/types';
 import { getResponseSegments } from '@/features/chat/rendering/NotificationBoundaries';
 import { t } from '@/i18n/i18n';
 
 /** Semantic roles survive streaming updates and DOM reparenting without depending on CSS. */
-type ResponseElementKind = 'text' | 'citations' | 'notification' | 'interrupt' | 'hook' | 'work';
+type ResponseElementKind = 'text' | 'citations' | 'notification' | 'interrupt' | 'hook' | 'error' | 'work';
 const elementKinds = new WeakMap<HTMLElement, ResponseElementKind>();
 const stopHookElapsed = new WeakMap<HTMLElement, number>();
 
@@ -30,6 +32,20 @@ export function renderStopHook(parent: HTMLElement, content: string, elapsedSeco
   if (content) element.createDiv({ cls: 'claudian-stop-hook-content', text: content });
   if (elapsedSeconds !== undefined) stopHookElapsed.set(element, elapsedSeconds);
   return element;
+}
+
+/** A failed turn's error, set apart from the reply it cut short. Returns the element for its Markdown. */
+export function createResponseErrorBlock(parent: HTMLElement): HTMLElement {
+  const element = markResponseElement(parent.createDiv({
+    cls: 'claudian-response-error', attr: { role: 'group', 'aria-label': t('common.error') },
+  }), 'error');
+  setIcon(element.createSpan({ cls: 'claudian-response-error-icon', attr: { 'aria-hidden': 'true' } }), 'circle-alert');
+  return element.createDiv({ cls: 'claudian-response-error-content' });
+}
+
+/** An error as Markdown, wherever a response leaves the transcript as text. */
+export function formatResponseError(content: string): string {
+  return `**Error:** ${content}`;
 }
 
 /** The turn time at a rendered Stop hook, when known. */
@@ -61,11 +77,13 @@ export function getAutomaticNotificationPredecessor(message: ChatMessage, messag
 }
 
 function isAnswerBlock(block: ContentBlock): boolean {
-  return block.type === 'text' || block.type === 'citations';
+  return block.type === 'text' || block.type === 'citations' || block.type === 'error';
 }
 
-function joinText(blocks: readonly ContentBlock[]): string {
-  return blocks.flatMap(block => block.type === 'text' ? [block.content] : []).join('\n\n');
+/** The text of a response's blocks, with an error labelled as one. */
+export function joinText(blocks: readonly ContentBlock[]): string {
+  return blocks.flatMap(block => block.type === 'text' ? [block.content]
+    : block.type === 'error' ? [formatResponseError(block.content)] : []).join('\n\n');
 }
 
 function getResponseBlocks(message: ChatMessage) {
@@ -229,7 +247,7 @@ export function getResponseLayout(message: ChatMessage, messages: ChatMessage[],
   return {
     blocks, finalText, answer: joinAnswers(turnBlocks, finalText), canCollapse, interrupted, automaticTurn, notificationPredecessor, automaticNotification,
     earlierMessages, hasContinuation: interrupted ? earlierMessages.length > 0 : hasContinuation,
-    finalBlockCount: finalBlocks.filter(block => block.type === 'citations'
+    finalBlockCount: finalBlocks.filter(block => block.type === 'citations' || block.type === 'error'
       || (block.type === 'text' && block.content.trim())).length,
   };
 }

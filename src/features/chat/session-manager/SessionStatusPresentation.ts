@@ -62,10 +62,17 @@ export function indicatorPresentation(kind: SessionStatusKind): {
   return { icon: SESSION_STATUS_ICONS[kind], label: INDICATOR_LABELS[kind] };
 }
 
+/** A row that labels its state says the session waits for the user, which outranks its running turn. */
+export function showsNeedsInput(status: HistoryConversationStatus, display: SessionStatusDisplay): boolean {
+  return display.showOpenStateLabels !== false && status.attention?.kind === 'action-required';
+}
+
 export function sessionItemIcon(
   openState: HistoryConversationOpenState,
   isRunning: boolean,
+  needsInput: boolean,
 ): string {
+  if (needsInput) return SESSION_STATUS_ICONS['action-required']!;
   if (isRunning) return 'loader-2';
   if (openState === 'current') return 'message-square-dot';
   return 'message-square';

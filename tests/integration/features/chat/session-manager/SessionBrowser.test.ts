@@ -862,6 +862,24 @@ describe('SessionBrowser', () => {
         expect(findItem('idle').querySelector<HTMLElement>('.claudian-session-status-indicator')!).toBeNull();
       });
 
+      it('marks a labelled row waiting for the user as waiting, not running', () => {
+        const container = document.body.createDiv();
+        (deps.plugin.getConversationList as Mock).mockReturnValue([{ id: 'waiting', title: 'Waiting', createdAt: 5000 }]);
+
+        controller.renderHistoryDropdown(container, {
+          onSelectConversation: vi.fn(),
+          getConversationStatus: () => ({
+            openState: 'open', isRunning: true, attention: { kind: 'action-required', since: 1 },
+          }),
+        });
+
+        const item = container.querySelector<HTMLElement>('[data-conversation-id="waiting"]')!;
+        expect(item.textContent).toContain('Needs input');
+        const icon = item.querySelector<HTMLElement>('.claudian-history-item-icon')!;
+        expect(setIcon).toHaveBeenCalledWith(icon, 'alert-circle');
+        expect(setIcon).not.toHaveBeenCalledWith(icon, 'loader-2');
+      });
+
       it('displays the timestamp selected by the session sort mode', () => {
         const container = document.body.createDiv();
         const createdAt = testDate({ days: -40 }).getTime();

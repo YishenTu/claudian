@@ -1,6 +1,6 @@
 import type { StreamingThinkingBlock } from '@/features/chat/state/types';
 
-export type ResponseTextSource = 'text' | 'notice' | 'error';
+export type ResponseTextSource = 'text' | 'notice';
 
 type OpenBlock =
   | { kind: 'empty' }

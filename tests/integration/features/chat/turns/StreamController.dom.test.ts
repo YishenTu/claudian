@@ -51,7 +51,7 @@ const chunks: Array<[string, StreamChunk, RegExp | null]> = [
   ['text', { type: 'text', content: 'Next output' }, /Next output/],
   ['thinking', { type: 'thinking', content: 'Considering the next step' }, /Thinking/],
   ['warning', { type: 'notice', level: 'warning', content: 'Command blocked' }, /Warning.*Command blocked/],
-  ['error', { type: 'error', content: 'Something went wrong' }, /Error.*Something went wrong/],
+  ['error', { type: 'error', content: 'Something went wrong' }, /Something went wrong/],
   ['done', { type: 'done' }, null],
 ];
 
@@ -146,6 +146,29 @@ it('renders buffered task progress through the real TodoWrite card', async () =>
   expect(within(host).getByText('Review changes')).toBeDefined();
   vi.useRealTimers();
   expect(await axe(host)).toHaveNoViolations();
+});
+
+it('sets a terminal error apart from the partial answer, live and after reload', async () => {
+  await stream.handleStreamChunk({ type: 'text', content: 'Partial answer.' }, message);
+  await stream.appendError('The service is overloaded.', message);
+  await vi.advanceTimersByTimeAsync(20);
+
+  const expectError = () => {
+    const error = within(host).getByRole('group', { name: 'Error' });
+    expect(error.textContent).toBe('The service is overloaded.');
+    expect(error.contains(within(host).getByText('Partial answer.'))).toBe(false);
+  };
+  expectError();
+  expect(message.contentBlocks).toEqual([
+    { type: 'text', content: 'Partial answer.' }, { type: 'error', content: 'The service is overloaded.' },
+  ]);
+
+  host.empty();
+  renderer.renderStoredMessage(message, [message], 0);
+  await vi.advanceTimersByTimeAsync(20);
+  expectError();
+  fireEvent.click(within(host).getByRole('button', { name: /copy/i }));
+  expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('Partial answer.\n\n**Error:** The service is overloaded.');
 });
 
 it('starts the text after a notice as a new paragraph', async () => {

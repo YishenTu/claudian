@@ -521,6 +521,43 @@ button.claudian-work-header:disabled {
   overflow-wrap: anywhere;
 }
 
+/* A failed turn's error, beside the reply it cut short. */
+.claudian-response-error {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-radius: var(--claudian-surface-radius);
+  background: color-mix(in srgb, var(--text-error) 9%, transparent);
+}
+
+.claudian-response-error-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: calc(1em * var(--line-height-normal));
+  color: var(--text-error);
+}
+
+.claudian-response-error-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.claudian-response-error-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.claudian-response-error-content > :first-child {
+  margin-block-start: 0;
+}
+
+.claudian-response-error-content > :last-child {
+  margin-block-end: 0;
+}
+
 .claudian-earlier-messages {
   display: flex;
   justify-content: center;

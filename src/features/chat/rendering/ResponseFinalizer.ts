@@ -6,6 +6,7 @@ import {
   getResponseElementKind,
   getResponseLayout,
   getStopHookElapsedSeconds,
+  joinText,
   markResponseElement,
 } from '@/features/chat/rendering/ResponseLayout';
 import { t } from '@/i18n/i18n';
@@ -54,8 +55,7 @@ export class ResponseFinalizer {
       for (const child of Array.from(contentEl.children) as HTMLElement[]) {
         if (getResponseElementKind(child) === 'notification') {
           history = child.querySelector<HTMLElement>('.claudian-work-history');
-        } else if (history && getResponseElementKind(child) !== 'text'
-          && getResponseElementKind(child) !== 'citations') {
+        } else if (history && !isAnswerElement(child)) {
           history.appendChild(child);
         }
       }
@@ -116,7 +116,7 @@ export class ResponseFinalizer {
 
     if (interrupted) return { answer: null };
     return { answer: canCollapse ? answer
-      : blocks.filter(block => block.type === 'text').map(block => block.content).join('\n\n') || msg.content };
+      : joinText(blocks) || msg.content };
   }
 
   /** Moves elements into a collapsed disclosure placed before `before` in `parent`. */
@@ -165,7 +165,7 @@ export class ResponseFinalizer {
 
 function isAnswerElement(element: HTMLElement): boolean {
   const kind = getResponseElementKind(element);
-  return kind === 'text' || kind === 'citations';
+  return kind === 'text' || kind === 'citations' || kind === 'error';
 }
 
 /**

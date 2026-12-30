@@ -49,6 +49,7 @@ import {
   sessionItemIcon,
   type SessionStatusDisplay,
   sessionStatusText,
+  showsNeedsInput,
 } from '@/features/chat/session-manager/SessionStatusPresentation';
 import type { SessionStatusKind } from '@/features/chat/state/sessionStatus';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
@@ -956,7 +957,8 @@ export class SessionBrowser {
     const attention = canShowAttention(options) ? conversationStatus.attention ?? null : null;
     const showReviewState = attention !== null && isCompletedReview(attention);
     const sessionStatusKind = sessionIndicatorKind(conversationStatus, options);
-    const showRunningPresentation = isRunning
+    const needsInput = showsNeedsInput(conversationStatus, options);
+    const showRunningPresentation = isRunning && !needsInput
       && sessionStatusKind !== 'action-required';
     const isCurrent = openState === 'current';
     const isOpen = openState === 'open';
@@ -967,6 +969,7 @@ export class SessionBrowser {
         isCurrent ? 'active' : '',
         isOpen ? 'open' : '',
         showRunningPresentation ? 'running' : '',
+        needsInput ? 'claudian-history-item--needs-input' : '',
         showReviewState ? 'claudian-history-item--attention' : '',
         options.allowConversationSelection === false
           ? 'claudian-history-item--noninteractive'
@@ -986,7 +989,7 @@ export class SessionBrowser {
     }
 
     const iconEl = item.createDiv({ cls: 'claudian-history-item-icon' });
-    setIcon(iconEl, sessionItemIcon(openState, showRunningPresentation));
+    setIcon(iconEl, sessionItemIcon(openState, showRunningPresentation, needsInput));
 
     const content = item.createDiv({ cls: 'claudian-history-item-content' });
     const titleEl = content.createDiv({

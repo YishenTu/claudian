@@ -15,6 +15,7 @@ import { getResponseSegments } from '@/features/chat/rendering/NotificationBound
 import { ResponseFinalizer } from '@/features/chat/rendering/ResponseFinalizer';
 import {
   appendInterruptLabel,
+  createResponseErrorBlock,
   createResponseTextBlock,
   isConsumedInterruptMarker,
   isFoldedByLaterInterrupt,
@@ -638,6 +639,7 @@ export class MessageRenderer {
         if (block.type === 'context_compacted') return true;
         if (block.type === 'task_notification') return true;
         if (block.type === 'stop_hook') return true;
+        if (block.type === 'error') return true;
         if (block.type === 'subagent') return true;
         if (block.type === 'tool_use') {
           const toolCall = msg.toolCalls?.find(tc => tc.id === block.toolId);
@@ -661,6 +663,10 @@ export class MessageRenderer {
 
   renderTaskNotification(contentEl: HTMLElement, content: string): void {
     this.#finalizer.renderTaskNotification(contentEl, content);
+  }
+
+  renderError(contentEl: HTMLElement, content: string): Promise<void> {
+    return this.renderContent(createResponseErrorBlock(contentEl), content);
   }
 
   /**
@@ -696,6 +702,8 @@ export class MessageRenderer {
           }
         } else if (block.type === 'task_notification') {
           this.#finalizer.renderTaskNotification(contentEl, block.content);
+        } else if (block.type === 'error') {
+          void this.renderError(contentEl, block.content);
         } else if (block.type === 'stop_hook') {
           renderStopHook(contentEl, block.content, block.elapsedSeconds);
         } else if (block.type === 'context_compacted') {
