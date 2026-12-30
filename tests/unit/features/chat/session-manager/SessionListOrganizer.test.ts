@@ -608,6 +608,23 @@ describe('deriveSessionListModel delegated sessions', () => {
     expect(folded(model)).toEqual({ parent: ['same-project'] });
   });
 
+  it.each(['active', 'archived'] as const)('skips an intermediate in the opposite archive scope (%s)', scope => {
+    const isArchived = scope === 'archived';
+    const model = deriveSessionListModel([
+      createConversation('root', { isArchived }),
+      createConversation('middle', { ...spawned('root'), isArchived: !isArchived }),
+      createConversation('grandchild', { ...spawned('middle'), isArchived }),
+      createConversation('fork', { ...forked('root'), isArchived: !isArchived }),
+      createConversation('fork-child', { ...spawned('fork'), isArchived }),
+      createConversation('loop-a', { ...spawned('loop-b'), isArchived: !isArchived }),
+      createConversation('loop-b', { ...spawned('loop-a'), isArchived: !isArchived }),
+      createConversation('off-loop', { ...spawned('loop-a'), isArchived }),
+    ], { ...base, organization: 'list', scope });
+    expect(folded(model)).toEqual({ root: ['grandchild'] });
+    expect(model.sections.flatMap(section => section.conversations.map(row => row.id)).sort())
+      .toEqual(['fork-child', 'off-loop', 'root']);
+  });
+
   it('lists every match as its own row while searching', () => {
     const model = deriveSessionListModel([
       createConversation('parent', { ...owner('parent'), title: 'Task parent', lastActivityAt: 10 }),

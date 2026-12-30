@@ -105,6 +105,16 @@ export class TabConversationNavigation {
     operation: (isCurrent: NavigationRequestCheck) => Promise<T>,
     onRelease: NavigationRequest['onRelease'] = 'cancel',
   ): Promise<T | undefined> {
+    const isCurrent = this.beginRequest(sourceTab, onRelease);
+    if (!isCurrent) return;
+    return this.#queue.run(() => !this.#fence && isCurrent() ? operation(isCurrent) : undefined);
+  }
+
+  /** Claim intent before asynchronous preparation without blocking later navigation on that work. */
+  beginRequest(
+    sourceTab: AssembledTabRuntime | null,
+    onRelease: NavigationRequest['onRelease'] = 'cancel',
+  ): NavigationRequestCheck | undefined {
     const { membership } = this.host;
     if (
       membership.isDestroyed()
@@ -113,10 +123,9 @@ export class TabConversationNavigation {
     ) return;
     const request = { onRelease };
     this.#latest = request;
-    const isCurrent = (): boolean => this.#latest === request
+    return () => this.#latest === request
       && !membership.isDestroyed()
       && (!sourceTab || membership.isTabAlive(sourceTab));
-    return this.#queue.run(() => !this.#fence && isCurrent() ? operation(isCurrent) : undefined);
   }
 
   /**

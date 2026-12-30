@@ -972,7 +972,8 @@ export class TabManager implements TabManagerInterface {
     const focus = this.navigation.captureComposerFocus(request.kind === 'command' ? 'preserve' : 'request', source);
     const conversation = source?.session.runtime.model.conversationController;
     if (request.kind !== 'replace' && conversation?.context.phase === 'pending') {
-      if (!await conversation.retryPendingContext() || source !== this.getActiveTab()) return;
+      const isCurrent = this.navigation.beginRequest(source);
+      if (!isCurrent || !await conversation.retryPendingContext() || !isCurrent() || source !== this.getActiveTab()) return;
     }
     const seed = request.kind === 'replace' ? request.seed
       : inheritedDraftSeed(this.plugin, conversation?.context.projectId, request.kind === 'new-tab' ? 'default' : request.chatKind);

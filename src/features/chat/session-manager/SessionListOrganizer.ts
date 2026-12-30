@@ -307,27 +307,36 @@ function delegationParent(
 }
 
 function groupDelegates(
+  conversations: readonly ConversationMeta[],
   listed: readonly ConversationMeta[],
   sameSection: (session: ConversationMeta, parent: ConversationMeta) => boolean,
 ): Map<string, ConversationMeta[]> {
-  const byId = new Map(listed.map(session => [session.id, session]));
+  const byId = new Map(conversations.map(session => [session.id, session]));
+  const inScope = new Set(listed);
   const nested = new Set<string>();
-  const byParent = groupBy(listed, session => {
+  const byParent = groupBy(conversations, session => {
     const parent = delegationParent(session, byId);
     if (!parent || !sameSection(session, parent)) return undefined;
     nested.add(session.id);
     return parent.id;
   });
 
-  // Only expand from roots, so cyclic origins stay visible. Appended delegates join the same queue.
+  // Follow the entire chain across archive boundaries. The first in-scope chat on each
+  // branch owns its visible descendants. Cycles have no root and stay unfolded.
   const groups = new Map<string, ConversationMeta[]>();
-  for (const [rootId, delegates] of byParent) {
-    if (nested.has(rootId)) continue;
-    for (const delegate of delegates) {
-      const children = byParent.get(delegate.id);
-      if (children) delegates.push(...children);
+  const queue: { session: ConversationMeta; root?: string }[] = [];
+  for (const id of byParent.keys()) {
+    if (!nested.has(id)) queue.push({ session: byId.get(id)! });
+  }
+  for (const { session, root } of queue) {
+    const visible = inScope.has(session);
+    if (visible && root) {
+      const delegates = groups.get(root) ?? [];
+      delegates.push(session);
+      groups.set(root, delegates);
     }
-    groups.set(rootId, delegates);
+    const nextRoot = root ?? (visible ? session.id : undefined);
+    for (const child of byParent.get(session.id) ?? []) queue.push({ session: child, root: nextRoot });
   }
   return groups;
 }
@@ -448,7 +457,7 @@ export function deriveSessionListModel(
 
   // Search changes the visible rows, never which sessions Archive and Restore act on.
   const delegatesByRoot = options.foldLineage
-    ? groupDelegates(scopedConversations, (session, parent) => (
+    ? groupDelegates(conversations, scopedConversations, (session, parent) => (
         // Active project membership still matters in the archive, where those projects are not listed.
         options.projects?.get(session.projectId)?.id === options.projects?.get(parent.projectId)?.id
         && inPinned(session) === inPinned(parent)

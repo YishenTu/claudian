@@ -105,6 +105,37 @@ describe('New and Quick Chat', () => {
     expect(h.context().projectId).toBe('launch');
   });
 
+  it('keeps newer navigation when a delayed Quick Chat recovers its project', async () => {
+    const { h } = await pendingWorker(WIDE);
+    const other = chat('other');
+    h.chats.push(other);
+    const retry = deferred<void>();
+    const loading = deferred<void>();
+    const hydration = deferred<void>();
+    h.plugin.ensureConversationMetadataLoaded = async ids => {
+      if (!ids.includes('worker')) return;
+      await retry.promise;
+      h.chats[0] = chat('worker', { projectId: 'launch', chatMembership: member('owner', 'worker') });
+      h.publisher.notifyConversationListChanged();
+    };
+    const read = h.plugin.getConversationById;
+    h.plugin.getConversationById = async id => {
+      if (id === other.id) {
+        loading.resolve();
+        await hydration.promise;
+      }
+      return read(id);
+    };
+    const draft = h.manager.createNewConversation({ kind: 'new-chat', chatKind: 'quick' });
+    const opening = h.open(other.id);
+    await loading.promise;
+    retry.resolve();
+    await nextAnimationFrame();
+    hydration.resolve();
+    await Promise.all([draft, opening]);
+    expect(h.manager.getActiveTab()?.conversationId).toBe(other.id);
+  });
+
   it('preserves a worker and its unsent input if New cannot resolve its project', async () => {
     const { h } = await pendingWorker();
     const tab = h.manager.getActiveTab()!;
