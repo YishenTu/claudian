@@ -1,7 +1,7 @@
 <h1 align="center">Claudian</h1>
 
 <p align="center">
-  <b>Your favorite coding agents, inside your Obsidian vault.</b>
+  <b>Your favorite AI agents, inside your Obsidian vault.</b>
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@
   <img src="assets/Preview.png" alt="Claudian open beside a note in Obsidian, with the chat and the session list" width="100%">
 </p>
 
-Claudian embeds AI coding agents in Obsidian and makes your vault their working directory. They can read, write and search your notes, run commands, and carry out multi-step work without leaving the app.
+Claudian embeds AI agents in Obsidian and makes your vault their working directory. They can read, write and search your notes, run commands, and carry out multi-step work without leaving the app.
 
 ## Supported agents
 

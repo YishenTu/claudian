@@ -73,7 +73,7 @@
   "overrides": {
     "@codemirror/state": "$@codemirror/state",
     "@codemirror/view": "$@codemirror/view",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.25",
     "moment": "2.31.0",
     "parse5": "8.1.1"
   }
