@@ -326,6 +326,8 @@ test('stores a registered folder only on the orchestrator and follows vault rena
   const worker = await delegate(root.id);
   const nested = await delegate(worker.id);
   await repository.updateChatContext(root.id, { taskFolderPath: 'Plans/Japan trip' });
+  const fork = await repository.create({ chatRole: 'orchestrator', origin: { kind: 'fork', conversationId: nested.id } });
+  expect((await readMetadata(fork.id)).taskFolderPath).toBe('Plans/Japan trip');
   expect((await readMetadata(root.id)).taskFolderPath).toBe('Plans/Japan trip');
   for (const session of [root, worker, nested]) {
     expect(session.linkedContentPath).toBeUndefined();
@@ -336,7 +338,7 @@ test('stores a registered folder only on the orchestrator and follows vault rena
   await repository.update(nested.id, { messages: [] });
   const reopened = createRepository();
   await adoptStored(reopened);
-  for (const { id } of [root, worker, nested]) {
+  for (const { id } of [root, worker, nested, fork]) {
     expect(reopened.getSummary(id)?.chatMembership?.taskFolderPath).toBe('Travel/Japan trip');
   }
   expect((await readMetadata(root.id)).taskFolderPath).toBe('Travel/Japan trip');

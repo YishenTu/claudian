@@ -312,10 +312,11 @@ describe('MainTurnExecution', () => {
         reasoning: 'high', permissionMode: 'normal',
       });
       Object.assign(fixture.plugin.settings, { systemPrompt: 'Custom voice.', enableWidgets: false });
+      const task: { taskFolderPath?: string } = {};
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({
           id, providerId: 'claude', projectId: record.id, profileId: profile.id,
-          chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: id },
+          chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: id, ...task },
         }),
       });
       await fixture.controller.sendMessage({ content: 'Plan the launch' });
@@ -341,7 +342,8 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain(record.memoryPath);
       expect(prompt).toMatch(/main record for project-wide .*progress/);
       expect(prompt).toContain('Use `Task.md` only for work specific to this task');
-      expect(prompt).toContain('A fork starts without a registered folder');
+      expect(prompt).not.toContain('A fork starts without');
+      expect(prompt).not.toContain('Before switching');
       expect(prompt).toContain('Mark superseded decisions within your own direction');
       expect(prompt).toMatch(/superseded.*only when the user explicitly/i);
       expect(prompt).not.toContain('work specific to this chat');
@@ -351,8 +353,14 @@ describe('MainTurnExecution', () => {
       expect(prompt).not.toContain('widgets');
 
       projects.put({ ...record, instructions: 'New shared goal.', memoryPath: 'Revised memory.md' });
+      task.taskFolderPath = 'Launch';
       await fixture.controller.sendMessage({ content: 'Continue' });
       const updated = systemInstructions(fixture, 1).instructions;
+      expect(updated).toContain('Launch/Task.md');
+      expect(updated).toMatch(/different task.*claudian_context.*set_folder/);
+      expect(updated).toContain('same task usually belongs in the existing folder');
+      expect(updated).toMatch(/Before switching.*Task\.md.*check the destination.*coordinate with affected workers/);
+      expect(updated).toContain('Leave existing files in place');
       expect(updated).toContain('New shared goal.');
       expect(updated).toContain('Revised memory.md');
       expect(updated).not.toContain(record.memoryPath);

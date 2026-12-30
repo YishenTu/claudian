@@ -107,12 +107,15 @@ it.each(['orchestrator', 'worker'] as const)('starts an independent chat with th
   const child = manager.getActiveTab()!;
   expect(child.conversationId).not.toBe(parent.id);
   const fork = repository.getMetadataSync(child.conversationId!);
-  expect(fork?.chatMembership).not.toHaveProperty('taskFolderPath');
   expect(fork).toMatchObject({
     projectId: 'launch', origin: { kind: 'fork', conversationId: parent.id },
-    chatMembership: { role: 'orchestrator', orchestratorId: child.conversationId },
+    chatMembership: { role: 'orchestrator', orchestratorId: child.conversationId, taskFolderPath: 'Release' },
     profileId: 'reviewer', selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Next release' });
+  expect(repository.getSummary(child.conversationId!)?.chatMembership?.taskFolderPath).toBe('Release');
+  await repository.updateChatContext(child.conversationId!, { taskFolderPath: 'Alternative' });
+  expect(repository.getSummary(parent.id)?.chatMembership?.taskFolderPath).toBe('Next release');
 });
 
 it.each(['rebind', 'shutdown'] as const)('aborts when the source is invalidated during provider-state creation (%s)', async invalidation => {

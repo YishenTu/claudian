@@ -1,7 +1,6 @@
 import type { ExecutionPlatformFamily } from '@/core/process/execution-target/types';
-import { renderExperimentalChatInstructions } from '@/core/prompt/experimentalChatPrompt';
+import { type ExperimentalChatPromptContext, renderExperimentalChatInstructions } from '@/core/prompt/experimentalChatPrompt';
 import { getWidgetInstructions } from '@/core/prompt/widgetGuide';
-import type { ChatMembership } from '@/core/types';
 
 export interface SystemPromptSettings {
   mediaFolder?: string;
@@ -12,7 +11,7 @@ export interface SystemPromptSettings {
   userName?: string;
   /** What an independent new_chat starts, even if the current session was created under another default. */
   newChatRole?: 'orchestrator';
-  experimentalChat?: Pick<ChatMembership, 'role' | 'taskFolderPath'>;
+  experimentalChat?: ExperimentalChatPromptContext;
   /** Per-session section appended verbatim after the profile (for example, a project paragraph). */
   sessionInstructions?: string;
   /** Tells the agent it can answer with `claudian-widget` fences and where their guide is. */
@@ -130,7 +129,7 @@ export function buildSystemPrompt(settings: SystemPromptSettings): string {
     settings.widgets ? getWidgetInstructions(settings.vaultPath) : '',
     getCustomInstructions(settings.customPrompt),
     settings.profilePrompt?.trim() ? `## Profile\n\n${settings.profilePrompt.trim()}` : '',
-    chat ? renderExperimentalChatInstructions(chat.role, !!settings.widgets, chat.taskFolderPath) : '',
+    chat ? renderExperimentalChatInstructions(chat, !!settings.widgets) : '',
     settings.sessionInstructions?.trim() ? settings.sessionInstructions : '',
   ].filter(Boolean).join('\n\n');
 }

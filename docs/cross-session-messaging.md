@@ -120,7 +120,7 @@ The **Experimental Chat** setting applies to new drafts. Existing sessions and p
 - An experimental chat lists its task folder's files, and the notes that link to them, under **Artifacts**. Its agents show the same list.
 - Experimental chats have no linked content. Mention files with `@` instead. In any empty chat composer, including Quick Chat and side chats, Tab inserts the open note as an editable reference. This leaves the chat’s linked content unchanged.
 - Use [`delegate`](#starting-a-new-session) to add a worker. Use `new_chat` or `quick_chat` to start a separate conversation, including in the same project.
-- Forking an orchestrator or a worker starts a separate Experimental Chat in the same project with no registered folder. The fork can reuse the original task folder or choose a different one. Existing forks saved as workers keep their previous task context.
+- Forking an orchestrator or a worker starts a separate Experimental Chat in the same project. The fork inherits the current task folder, if registered, even when you fork from an earlier message. Both chats share the files and `Task.md`. Either orchestrator can switch folders later without changing the other chat’s registration or moving files. Existing forks keep their previous task context.
 - Deleting a worker leaves its delegates connected to the orchestrator. Archiving the orchestrator keeps the group intact.
 - Deleting the orchestrator makes each worker an independent session. Workers lose their inherited project and can join projects individually. Pins, conversation history and vault files stay in place.
 

@@ -1,3 +1,4 @@
+import type { ExperimentalChatPromptContext } from '@/core/prompt/experimentalChatPrompt';
 import type { SystemPromptSettings } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
 import type { Conversation, ConversationContext, ConversationSummary } from '@/core/types';
@@ -33,12 +34,13 @@ export async function resolveSessionForExecution(host: ChatSessionHost, id: stri
 export function resolveSessionInstructions(
   host: Pick<ChatSessionHost, 'projects' | 'profiles'>,
   conversation: Pick<Conversation, 'projectId' | 'profileId' | 'chatMembership'> | null | undefined,
+  scope: ExperimentalChatPromptContext['scope'] = 'main',
 ): SessionInstructions {
   const profilePrompt = conversation?.profileId ? host.profiles.get(conversation.profileId)?.prompt : undefined;
   const project = host.projects.get(conversation?.projectId);
   const membership = conversation?.chatMembership;
   const experimentalChat = membership?.phase === 'ready'
-    ? { role: membership.role, taskFolderPath: membership.taskFolderPath } : undefined;
+    ? { role: membership.role, taskFolderPath: membership.taskFolderPath, scope } : undefined;
   return {
     profilePrompt,
     experimentalChat,

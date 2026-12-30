@@ -120,7 +120,7 @@ type ConversationMetadataPatch = ConversationMutablePatch & {
 };
 
 type MutableVaultPaths = { [K in 'linkedContentPath' | 'taskFolderPath']?: string };
-type CreationMembership = Pick<ConversationRecord, 'projectId' | 'chatRole' | 'orchestratorId'>;
+type CreationMembership = Pick<ConversationRecord, 'projectId' | 'chatRole' | 'orchestratorId' | 'taskFolderPath'>;
 
 /** A removing owner still supplies the read context until deletion commits, but cannot accept group writes. */
 type Membership =
@@ -455,11 +455,12 @@ export class ConversationRepository {
     }
   }
 
-  /** Resolve both the project and the requested worker role after earlier moves have committed. */
+  /** Workers follow their owner. An independent fork copies the current folder once, even at an earlier checkpoint. */
   #creationMembership({ origin, chatRole, projectId }: ConversationCreateInput = {}): CreationMembership {
     const toolStart = origin && origin.kind !== 'fork';
     const inheritProject = toolStart && projectId === undefined;
-    const parent = origin && (inheritProject || chatRole === 'worker')
+    const inheritFolder = origin?.kind === 'fork' && chatRole === 'orchestrator';
+    const parent = origin && (inheritProject || inheritFolder || chatRole === 'worker')
       ? this.#getRecord(origin.conversationId) : null;
     const owner = parent && this.#requireAvailableOwner(parent);
     const destination = inheritProject ? owner?.projectId : projectId;
@@ -476,6 +477,7 @@ export class ConversationRepository {
     }
     return {
       ...(chatRole === 'orchestrator' && { chatRole }),
+      ...(inheritFolder && owner?.taskFolderPath && { taskFolderPath: owner.taskFolderPath }),
       ...(liveProject && { projectId: liveProject.id }),
     };
   }
