@@ -57,8 +57,7 @@ async function createSurface(active = false) {
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }),
       openConversation,
-      startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
-      startProjectConversation: vi.fn().mockResolvedValue(undefined),
+      startDraft: vi.fn().mockResolvedValue(undefined),
     },
     getActiveTab: () => null,
     isWide: () => true,
@@ -345,8 +344,7 @@ describe('projects section', () => {
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }) as const,
       openConversation: vi.fn().mockResolvedValue(undefined),
-      startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
-      startProjectConversation: vi.fn().mockResolvedValue(undefined),
+      startDraft: vi.fn().mockResolvedValue(undefined),
     };
     const surface = new SessionManagerSurface({
       plugin,
@@ -488,7 +486,7 @@ describe('projects section', () => {
     fireEvent.click(projects().getByRole('button', { name: t('chat.projects.newSessionIn', { name: 'Launch' }) }));
     await Promise.resolve();
     await Promise.resolve();
-    expect(navigation.startProjectConversation).toHaveBeenCalledWith('launch');
+    expect(navigation.startDraft).toHaveBeenCalledWith({ projectId: 'launch' });
     expect(menuEl.hasClass('visible')).toBe(false);
 
     fireEvent.click(within(host).getByRole('button', { name: 'Chat history' }));

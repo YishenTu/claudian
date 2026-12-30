@@ -239,16 +239,24 @@ describe('ClaudianSettingsStorage', () => {
     });
 
     it.each([
-      [undefined, 'footer'], ['sidebar', 'footer'], ['header', 'header'], ['footer', 'footer'],
-    ])('loads a narrow chat context placement of %s as %s', async (stored, expected) => {
+      [{}, true],
+      [{ narrowChatContextPlacement: 'header' }, true],
+      [{ narrowChatContextPlacement: 'footer' }, false],
+      [{ narrowChatContextPlacement: 'sidebar' }, true],
+      [{ showChatTitle: false, narrowChatContextPlacement: 'header' }, false],
+      [{ showChatTitle: 'false' }, true],
+    ])('loads the title preference from %j as %s', async (stored, expected) => {
       mockAdapter.exists.mockResolvedValue(true);
-      mockAdapter.read.mockResolvedValue(JSON.stringify({ narrowChatContextPlacement: stored }));
+      mockAdapter.read.mockResolvedValue(JSON.stringify(stored));
 
       const result = await storage.load();
 
-      expect(result.narrowChatContextPlacement).toBe(expected);
+      expect(result.showChatTitle).toBe(expected);
+      expect(result).not.toHaveProperty('narrowChatContextPlacement');
       await storage.save(result);
-      expect(JSON.parse(mockAdapter.write.mock.calls.at(-1)![1]).narrowChatContextPlacement).toBe(expected);
+      const written = JSON.parse(mockAdapter.write.mock.calls.at(-1)![1]);
+      expect(written.showChatTitle).toBe(expected);
+      expect(written).not.toHaveProperty('narrowChatContextPlacement');
     });
 
     it('normalizes dual-pane preferences and removes retired display settings', async () => {

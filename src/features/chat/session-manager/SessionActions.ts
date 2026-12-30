@@ -39,8 +39,6 @@ export interface SessionActionOptions {
   onOpenConversationInNewTab?: (id: string, activate?: boolean) => Promise<void>;
   onAssignConversationToDevice?: (id: string) => Promise<void>;
   onSetLinkedContentPinned?: (contentPath: string, isPinned: boolean) => Promise<void>;
-  /** Starts a draft that joins the project when it becomes a session. */
-  onStartProjectConversation?: (projectId: string) => Promise<void>;
   onRerender: () => void;
 }
 

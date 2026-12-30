@@ -82,7 +82,7 @@ async function setup(options: {
   });
   onTestFinished(() => browser.dispose());
   const container = (options.doc ?? document).body.createDiv();
-  const onStartProjectConversation = vi.fn().mockResolvedValue(undefined);
+  const onStartDraft = vi.fn().mockResolvedValue(undefined);
   const onGroupCollapseChange = vi.fn();
   const collapsedGroupKeys = new Set<string>();
   const render = (): void => browser.renderHistoryDropdown(container, {
@@ -97,13 +97,13 @@ async function setup(options: {
       onGroupCollapseChange(groupKey, collapsed);
       if (collapsed) collapsedGroupKeys.add(groupKey); else collapsedGroupKeys.delete(groupKey);
     },
-    onStartProjectConversation,
+    onStartDraft,
     getConversationStatus: (id: string): HistoryConversationStatus => ({ openState: 'closed', isRunning: id === 'busy' }),
     ...options.render,
   });
   render();
   return {
-    browser, collapsedGroupKeys, container, lifecycle, onGroupCollapseChange, onStartProjectConversation, projects,
+    browser, collapsedGroupKeys, container, lifecycle, onGroupCollapseChange, onStartDraft, projects,
     render, view: within(container),
   };
 }
@@ -217,10 +217,10 @@ it('expands and collapses a project from its native toggle', async () => {
 });
 
 it('starts a session in a project and manages the project from its section menu', async () => {
-  const { lifecycle, onStartProjectConversation, projects, view } = await setup();
+  const { lifecycle, onStartDraft, projects, view } = await setup();
 
   fireEvent.click(view.getByRole('button', { name: t('chat.projects.newSessionIn', { name: 'Launch' }) }));
-  expect(onStartProjectConversation).toHaveBeenCalledWith('launch');
+  expect(onStartDraft).toHaveBeenCalledWith({ projectId: 'launch' });
 
   const actions = view.getByRole('button', { name: t('chat.projects.actionsFor', { name: 'Launch' }) });
   expect(actions.getAttribute('aria-haspopup')).toBe('menu');

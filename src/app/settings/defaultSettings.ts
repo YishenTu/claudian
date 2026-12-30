@@ -59,7 +59,7 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   zenModeHistoryHeight: null,
   enableDualPane: true,
   dualPaneSide: 'right',
-  narrowChatContextPlacement: 'footer',
+  showChatTitle: true,
   enableExperimentalChat: false,
   allowPluginAPIActions: false,
   skillsSynced: false,

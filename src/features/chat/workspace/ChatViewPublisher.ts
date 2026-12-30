@@ -25,11 +25,12 @@ export class ChatViewPublisher {
     // Kinds of chat are marked in both the shown chat and the session lists.
     const chatKindsChanged = settings.enableExperimentalChat !== previous.enableExperimentalChat;
     const contextChanged = chatKindsChanged
-      || settings.narrowChatContextPlacement !== previous.narrowChatContextPlacement
+      || settings.showChatTitle !== previous.showChatTitle
       || JSON.stringify(settings.excludedTags) !== JSON.stringify(previous.excludedTags);
     const commandsChanged = JSON.stringify(settings.hiddenCommands) !== JSON.stringify(previous.hiddenCommands);
     const sessionsChanged = chatKindsChanged
       || settings.enableAutoTitleGeneration !== previous.enableAutoTitleGeneration
+      || settings.experimentalChatOrganization !== previous.experimentalChatOrganization
       || settings.sessionManagerOrganization !== previous.sessionManagerOrganization
       || settings.sessionManagerSort !== previous.sessionManagerSort
       || JSON.stringify(settings.projectOrder) !== JSON.stringify(previous.projectOrder)

@@ -737,8 +737,68 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   transition: none;
 }
 
+.claudian-history-menu:not(.claudian-history-menu--compact) .claudian-history-search-bar .claudian-session-nav-icon {
+  display: none;
+}
+
+.claudian-history-menu--compact .claudian-history-search-bar {
+  padding-inline-end: var(--claudian-session-inline-inset);
+}
+
+.claudian-history-menu--compact input.claudian-session-search-input[type="search"] {
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.claudian-history-menu--compact .claudian-session-group-header--project {
+  color: var(--text-normal);
+}
+
+.claudian-history-menu--compact :is(.claudian-session-group-header, .claudian-history-list .claudian-history-item) {
+  border-radius: 0;
+}
+
+/* Compact history uses one scroller, keeping search and the current project in sight. */
+.claudian-history-menu--compact.visible {
+  min-height: min(var(--claudian-history-search-height, 0px), var(--claudian-history-menu-max-height, 400px));
+}
+
+.claudian-history-menu--compact .claudian-history-list {
+  padding-block-end: 6px;
+  scroll-padding-top: 36px;
+}
+
+.claudian-history-menu--compact .claudian-session-group-header--project.claudian-session-group-header--expanded {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--background-secondary);
+}
+
+.claudian-history-menu--compact .claudian-session-group-header .claudian-session-group-new-action {
+  order: 2;
+  opacity: 1;
+}
+
+.claudian-history-tab-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: -1px 3px;
+  border: 1.5px solid var(--background-modifier-border-hover);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: calc(11 * var(--claudian-font-px));
+}
+
 /* Status indicators take a trailing action slot, so they share the header button column. */
-.claudian-session-sidebar :is(
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) :is(
   .claudian-session-status-indicator,
   .claudian-session-running-indicator,
   .claudian-session-group-running-indicator
@@ -749,7 +809,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   margin: -4px 0;
 }
 
-.claudian-session-sidebar :is(
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) :is(
   .claudian-session-status-indicator,
   .claudian-session-running-indicator,
   .claudian-session-group-running-indicator
@@ -759,7 +819,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   stroke-width: 2;
 }
 
-.claudian-session-sidebar .claudian-history-item {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item {
   position: relative;
   gap: var(--claudian-session-action-gap);
   padding-inline: var(--claudian-session-inline-inset);
@@ -767,11 +827,11 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   border-radius: 6px;
 }
 
-.claudian-session-sidebar .claudian-history-item-icon {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-icon {
   display: none;
 }
 
-.claudian-session-sidebar .claudian-history-item-title {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-title {
   color: var(--text-muted);
 }
 
@@ -780,23 +840,23 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
  * Obsidian's 1.3 line height) make hover backgrounds and the gaps between them shift by a
  * pixel from row to row.
  */
-.claudian-session-sidebar .claudian-history-item-title,
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-title,
 :is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-label {
   line-height: calc(17 * var(--claudian-font-px));
 }
 
-.claudian-session-sidebar .claudian-history-item.active,
-.claudian-session-sidebar .claudian-history-item.open {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item.active,
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item.open {
   padding-inline-start: 12px;
   background: transparent;
   border-inline-start: none;
 }
 
-.claudian-session-sidebar .claudian-history-item.active {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item.active {
   background: var(--claudian-session-background-active, var(--nav-item-background-active));
 }
 
-.claudian-session-sidebar .claudian-session-recency-divider {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-recency-divider {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -851,30 +911,37 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   height: var(--claudian-session-icon-size);
 }
 
-/* Grouped sessions start at their group's label. */
-.claudian-session-sidebar .claudian-session-group-body .claudian-history-item {
-  padding-inline-start: calc(
-    var(--claudian-session-inline-inset) + var(--claudian-session-icon-size) + var(--claudian-session-icon-gap)
-  );
+/* Each level starts under its parent's label, including delegate guides. */
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-group-body {
+  --claudian-group-step: calc(var(--claudian-session-icon-size) + var(--claudian-session-icon-gap));
+  --claudian-group-indent: calc(var(--claudian-session-inline-inset) + var(--claudian-group-step));
 }
 
-.claudian-session-sidebar .claudian-history-item.active:hover,
-.claudian-session-sidebar .claudian-history-item.open:hover {
+.claudian-session-group-body--project .claudian-session-group-body[data-group-key] {
+  --claudian-group-indent: calc(var(--claudian-session-inline-inset) + 2 * var(--claudian-group-step));
+}
+
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-group-body .claudian-history-item {
+  padding-inline-start: var(--claudian-group-indent);
+}
+
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item.active:hover,
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item.open:hover {
   background: var(--background-modifier-hover);
 }
 
-.claudian-session-sidebar .claudian-history-item.active .claudian-history-item-title {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item.active .claudian-history-item-title {
   color: var(--text-normal);
 }
 
-.claudian-session-sidebar
+:is(.claudian-session-sidebar, .claudian-history-menu--compact)
   .claudian-history-item.claudian-history-item--attention
   .claudian-history-item-title {
   color: var(--text-normal);
   animation: attention-title-pulse 1.6s ease-in-out infinite;
 }
 
-.claudian-session-sidebar .claudian-history-item-actions {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions {
   display: none;
   flex-shrink: 0;
   gap: var(--claudian-session-action-gap);
@@ -899,7 +966,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
 }
 
 /* The row spans the full width and leaves the trailing action slot to its delegate count. */
-.claudian-session-sidebar .claudian-session-parent > .claudian-history-item {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-parent > .claudian-history-item {
   padding-inline-end: calc(
     var(--claudian-session-inline-inset) + var(--claudian-session-action-size) + var(--claudian-session-action-gap)
   );
@@ -923,7 +990,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   cursor: pointer;
 }
 
-.claudian-session-sidebar .claudian-session-children-toggle {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-children-toggle {
   position: absolute;
   inset-block: 0;
   inset-inline-end: var(--claudian-session-inline-inset);
@@ -941,16 +1008,16 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   font-variant-numeric: tabular-nums;
 }
 
-.claudian-session-sidebar .claudian-session-children-toggle:is(:hover, :focus-visible) {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-children-toggle:is(:hover, :focus-visible) {
   color: var(--text-normal);
 }
 
-.claudian-session-sidebar .claudian-session-children-toggle:focus-visible {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-children-toggle:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
 
-.claudian-session-sidebar .claudian-session-children-sign {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-children-sign {
   display: none;
 }
 
@@ -1004,28 +1071,16 @@ body:not(.is-mobile) .claudian-session-parent > .claudian-session-children-toggl
 }
 
 /* The guide line already marks these as agent sessions. */
-.claudian-session-sidebar .claudian-session-children .claudian-history-item-lineage {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-children .claudian-history-item-lineage {
   display: none;
 }
 
-.claudian-session-sidebar .claudian-session-children::before {
-  inset-inline-start: calc(var(--claudian-session-inline-inset) + 7px);
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-children::before {
+  inset-inline-start: calc(var(--claudian-group-indent, var(--claudian-session-inline-inset)) + 7px);
 }
 
-.claudian-session-sidebar .claudian-session-children .claudian-history-item {
-  padding-inline-start: calc(var(--claudian-session-inline-inset) + 18px);
-}
-
-.claudian-session-sidebar .claudian-session-group-body .claudian-session-children::before {
-  inset-inline-start: calc(
-    var(--claudian-session-inline-inset) + var(--claudian-session-icon-size) + var(--claudian-session-icon-gap) + 7px
-  );
-}
-
-.claudian-session-sidebar .claudian-session-group-body .claudian-session-children .claudian-history-item {
-  padding-inline-start: calc(
-    var(--claudian-session-inline-inset) + var(--claudian-session-icon-size) + var(--claudian-session-icon-gap) + 18px
-  );
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-children .claudian-history-item {
+  padding-inline-start: calc(var(--claudian-group-indent, var(--claudian-session-inline-inset)) + 18px);
 }
 
 .claudian-session-metadata-popover {
@@ -1112,13 +1167,13 @@ body.theme-dark .claudian-session-metadata-popover {
   display: none;
 }
 
-.claudian-session-sidebar :is(.claudian-history-item, .claudian-session-parent):hover .claudian-history-item-actions,
-.claudian-session-sidebar .claudian-history-item:focus-within .claudian-history-item-actions {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) :is(.claudian-history-item, .claudian-session-parent):hover .claudian-history-item-actions,
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item:focus-within .claudian-history-item-actions {
   display: flex;
   opacity: 1;
 }
 
-.claudian-session-sidebar .claudian-history-item-actions .claudian-action-btn {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions .claudian-action-btn {
   display: flex;
   flex: 0 0 var(--claudian-session-action-size);
   align-items: center;
@@ -1135,29 +1190,29 @@ body.theme-dark .claudian-session-metadata-popover {
   color: var(--text-muted);
 }
 
-.claudian-session-sidebar .claudian-history-item-actions .claudian-action-btn svg {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions .claudian-action-btn svg {
   width: var(--claudian-session-icon-size);
   height: var(--claudian-session-icon-size);
 }
 
-.claudian-session-sidebar .claudian-history-item-actions .claudian-action-btn:focus-visible {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions .claudian-action-btn:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
 
-.claudian-session-sidebar .claudian-history-item-actions .claudian-action-btn:hover,
-.claudian-session-sidebar .claudian-history-item-actions .claudian-action-btn:focus-visible {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions .claudian-action-btn:hover,
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions .claudian-action-btn:focus-visible {
   background: transparent;
   box-shadow: none;
   color: var(--text-normal);
 }
 
-.claudian-session-sidebar .claudian-history-item-actions .claudian-delete-btn:hover,
-.claudian-session-sidebar .claudian-history-item-actions .claudian-delete-btn:focus-visible {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions .claudian-delete-btn:hover,
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-history-item-actions .claudian-delete-btn:focus-visible {
   color: var(--color-red);
 }
 
-.claudian-session-sidebar .claudian-archive-btn:disabled {
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-archive-btn:disabled {
   color: var(--text-faint);
   cursor: not-allowed;
   opacity: 0.6;
@@ -1259,27 +1314,27 @@ body.theme-dark .claudian-nav-dropup-menu {
  * rounded hover fill), so its list reads as one design; the sidebar keeps its compact rows. Members
  * keep the session row inset, and the empty hint starts at the project label, where titles do.
  */
-.claudian-history-menu {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) {
   --claudian-history-menu-label-start: calc(8px + 16px + 10px);
   --claudian-session-inline-inset: 8px;
 }
 
-.claudian-history-menu .claudian-history-menu-list {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-history-menu-list {
   padding: 4px;
 }
 
-.claudian-history-menu .claudian-history-item,
-.claudian-history-menu .claudian-history-item:is(.active, .open) {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-history-item,
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-history-item:is(.active, .open) {
   padding: 7px 8px;
   border: 0;
   border-radius: var(--claudian-row-radius);
 }
 
-.claudian-history-menu .claudian-history-item + .claudian-history-item {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-history-item + .claudian-history-item {
   margin-top: 1px;
 }
 
-.claudian-history-menu .claudian-session-group-header.claudian-session-group-header--project {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-session-group-header.claudian-session-group-header--project {
   padding-block: 8px;
   border-radius: var(--claudian-row-radius);
   color: var(--text-normal);
@@ -1287,21 +1342,21 @@ body.theme-dark .claudian-nav-dropup-menu {
   font-weight: 500;
 }
 
-.claudian-history-menu .claudian-session-group-header--project .claudian-session-group-toggle {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-session-group-header--project .claudian-session-group-toggle {
   gap: 10px;
 }
 
-.claudian-history-menu .claudian-session-group-header--project .claudian-session-group-icon {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-session-group-header--project .claudian-session-group-icon {
   flex-basis: 16px;
   color: var(--text-muted);
 }
 
-.claudian-history-menu .claudian-session-group-header--project .claudian-session-group-icon svg {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-session-group-header--project .claudian-session-group-icon svg {
   width: 16px;
   height: 16px;
 }
 
-.claudian-history-menu .claudian-session-project-empty.claudian-session-project-empty {
+.claudian-history-menu:where(:not(.claudian-history-menu--compact)) .claudian-session-project-empty.claudian-session-project-empty {
   padding-inline-start: var(--claudian-history-menu-label-start);
 }
 

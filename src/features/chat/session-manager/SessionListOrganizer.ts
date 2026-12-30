@@ -10,13 +10,16 @@ import { isProvisionalNotePath } from '@/features/chat/session-manager/Provision
 import { t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
 
-export type SessionListSectionKind = 'list' | 'recency' | 'content' | 'ungrouped' | 'missing' | 'project';
+export type SessionListSectionKind = 'list' | 'recency' | 'content' | 'ungrouped' | 'missing' | 'task' | 'project';
 
 export interface SessionListSection {
   key: string;
   kind: SessionListSectionKind;
   label?: string;
   contentPath?: string;
+  taskFolderPath?: string;
+  /** The recency divider preceding the first peer in a date range. */
+  divider?: SessionListSection;
   conversations: ConversationMeta[];
   /** A recency group's: when its first member ages into an older group, so a list built before then is stale. */
   regroupsAt?: number;
@@ -26,6 +29,7 @@ export interface SessionListSection {
 export interface ProjectListSection extends SessionListSection {
   kind: 'project';
   project: ProjectRecord;
+  groups?: SessionListSection[];
 }
 
 /** Live project records; a conversation's `projectId` counts only when `get` resolves it. */
@@ -33,6 +37,7 @@ export type SessionListProjects = Pick<ProjectReader, 'list' | 'get'>;
 
 interface OrganizeSessionListOptions {
   organization: SessionManagerOrganization;
+  groupTasks?: boolean;
   sort: SessionManagerSort;
   language: string;
   includeContentPaths?: readonly string[];
@@ -144,6 +149,49 @@ export function getLinkedContentTitle(contentPath: string): string {
   return filename.replace(/\.md$/i, '');
 }
 
+/** Peers inherit the order of their first (most recent) chat. Keys keep the same file independent across projects. */
+function organizePeers(
+  sorted: readonly ConversationMeta[],
+  options: OrganizeSessionListOptions,
+  timestampOf: SortTimestamp,
+  projectId?: string,
+): SessionListSection[] {
+  const peers: SessionListSection[] = [];
+  const groups = new Map<string, SessionListSection>();
+  for (const chat of sorted) {
+    const folder = chat.chatMembership?.taskFolderPath;
+    const note = chat.chatMembership ? undefined : chat.linkedContentPath;
+    if (!folder && (!note || isLegacyProvisionalLinkedContent(note, options))) {
+      peers.push({ kind: 'list', key: chat.id, conversations: [chat] });
+      continue;
+    }
+    const path = folder ?? note!;
+    const missing = options.contentExists?.(path) === false;
+    const kind = folder ? 'task' : missing ? 'missing' : 'content';
+    const key = projectId ? `member:${JSON.stringify([projectId, kind, path])}` : `${kind}:${path}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key, kind, conversations: [],
+        ...(folder ? { taskFolderPath: folder, label: folder.split('/').pop() }
+          : { contentPath: path, label: getLinkedContentTitle(path) }),
+      };
+      groups.set(key, group);
+      peers.push(group);
+    }
+    group.conversations.push(chat);
+  }
+  if (!projectId && options.groupByRecency) {
+    const byFirst = new Map(peers.map(peer => [peer.conversations[0], peer]));
+    for (const divider of groupByRecency([...byFirst.keys()], timestampOf, options.groupByRecency.now)) {
+      const first = byFirst.get(divider.conversations[0])!;
+      divider.conversations = divider.conversations.flatMap(chat => byFirst.get(chat)!.conversations);
+      first.divider = divider;
+    }
+  }
+  return peers;
+}
+
 export function organizeSessionList(
   conversations: readonly ConversationMeta[],
   options: OrganizeSessionListOptions,
@@ -163,6 +211,7 @@ export function organizeSessionList(
     }];
   }
 
+  if (options.groupTasks) return organizePeers(sortedConversations, options, timestampOf);
   const contentGroups = new Map<string, SessionListSection>();
   for (const contentPath of options.includeContentPaths ?? []) {
     const kind: SessionListSectionKind = options.contentExists?.(contentPath) === false
@@ -215,6 +264,7 @@ export function organizeSessionList(
 
 export interface SessionListModelOptions {
   organization: SessionManagerOrganization;
+  groupTasks?: boolean;
   sort: SessionManagerSort;
   language: string;
   scope?: 'active' | 'archived';
@@ -405,7 +455,7 @@ export function deriveSessionListModel(
   // A member also matches by its live project's name, so one listed under Pinned is found like its project.
   const matchesConversation = (conversation: ConversationMeta): boolean => matchesSearch([
     conversation.title,
-    conversation.linkedContentPath ?? '',
+    conversation.chatMembership?.taskFolderPath ?? conversation.linkedContentPath ?? '',
     projects?.get(conversation.projectId)?.name ?? '',
   ].join('\n'));
   const filteredConversations = searchTerms.length === 0
@@ -434,7 +484,7 @@ export function deriveSessionListModel(
     : projectSections?.filter(section => !isPinnedProject(section.project)) ?? null;
   // Project membership wins over Linked content, so a pinned member listed under Pinned joins no Linked content group.
   const linkedContentPathOf = (conversation: ConversationMeta): string | undefined => (
-    projects?.get(conversation.projectId) ? undefined : conversation.linkedContentPath
+    projects?.get(conversation.projectId) || conversation.chatMembership ? undefined : conversation.linkedContentPath
   );
   const conversationsByLinkedContent = groupBy(listedConversations, linkedContentPathOf);
   const pinnedLinkedContentPaths = isGrouped
@@ -479,11 +529,16 @@ export function deriveSessionListModel(
     }
   }
   const isListed = (conversation: ConversationMeta): boolean => !foldedIds.has(conversation.id);
-  const listedProjectSection = (section: ProjectListSection): ProjectListSection => ({
-    ...section,
-    conversations: section.conversations.filter(isListed)
-      .sort((left, right) => compareConversations(left, right, timestampOf)),
-  });
+  const listedProjectSection = (section: ProjectListSection): ProjectListSection => {
+    const members = section.conversations.filter(isListed)
+      .sort((left, right) => compareConversations(left, right, timestampOf));
+    return {
+      ...section, conversations: members,
+      ...(options.groupTasks && isGrouped && {
+        groups: organizePeers(members, options, timestampOf, section.project.id),
+      }),
+    };
+  };
   const listedPinnedProjectSections = pinnedProjectSections.map(listedProjectSection);
   const listedProjectSections = unpinnedProjectSections?.map(listedProjectSection) ?? null;
   const pinnedContentConversations = pinnedContentRows.filter(isListed);
@@ -530,6 +585,7 @@ export function deriveSessionListModel(
     .sort((left, right) => compareConversations(left, right, timestampOf));
   const sections = organizeSessionList(sessionConversations, {
     organization,
+    groupTasks: options.groupTasks,
     sort,
     language,
     contentExists: options.contentExists,
@@ -539,7 +595,7 @@ export function deriveSessionListModel(
   });
   const countExpanded = (groupSections: readonly SessionListSection[]): number => (
     groupSections.reduce((total, section) => (
-      options.isGroupCollapsed?.(section.key) ? total : total + section.conversations.length
+      section.kind !== 'list' && options.isGroupCollapsed?.(section.key) ? total : total + section.conversations.length
     ), 0)
   );
   const visibleSessionConversationTotal = isGrouped
@@ -554,7 +610,7 @@ export function deriveSessionListModel(
     pinnedConversations: sortedPinnedConversations,
     sections,
     groupKeys: isGrouped
-      ? [...pinnedContentSections.map(({ key }) => key), ...sections.map(({ key }) => key)]
+      ? [...pinnedContentSections.map(({ key }) => key), ...sections.filter(s => s.kind !== 'list').map(({ key }) => key)]
       : null,
     conversationsByLinkedContent,
     conversationsByProject,

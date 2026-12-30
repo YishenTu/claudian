@@ -270,6 +270,8 @@
       "archive": "Arquivo",
       "empty": "Nenhuma conversa",
       "noMatch": "Nenhuma sessão correspondente",
+      "newInTask": "Novo chat em {name}",
+      "newForNote": "Novo chat para {name}",
       "resume": "Retomar conversa",
       "loading": "Carregando conversa…",
       "current": "Sessão atual",
@@ -299,6 +301,7 @@
         "label": "Opções de sessões",
         "organize": "Organizar sessões",
         "oneList": "Em uma única lista",
+        "byTask": "Por tarefa e conteúdo vinculado",
         "byLinkedContent": "Por conteúdo vinculado",
         "sortBy": "Ordenar sessões por",
         "lastActivity": "Última atividade",
@@ -401,6 +404,7 @@
         "moveMany": "Falha ao mover as sessões",
         "pinLinked": "Falha ao fixar o conteúdo vinculado",
         "unpinLinked": "Falha ao desafixar o conteúdo vinculado",
+        "start": "Não foi possível iniciar um novo chat.",
         "organize": "Falha ao atualizar a organização das sessões",
         "sort": "Falha ao atualizar a ordenação das sessões",
         "saveExpansion": "Falha ao salvar o estado da pasta do projeto"
@@ -409,6 +413,7 @@
     "context": {
       "newChat": "Novo chat",
       "quickChat": "Chat rápido",
+      "folderArtifacts": "Artefatos · {path}",
       "artifacts": "Artefatos",
       "title": "Contexto",
       "link": "Vincular conteúdo",
@@ -1387,11 +1392,9 @@
       "left": "Esquerda",
       "right": "Direita"
     },
-    "narrowChatContextPlacement": {
-      "name": "Posição do projeto e dos arquivos",
-      "desc": "Escolha onde o chat mostra o projeto e os arquivos.",
-      "header": "Cabeçalho",
-      "footer": "Rodapé"
+    "showChatTitle": {
+      "name": "Mostrar título do chat",
+      "desc": "Mostrar o título acima das mensagens após o início do chat."
     },
     "autoScrollMode": {
       "name": "Rolagem automática durante o streaming",

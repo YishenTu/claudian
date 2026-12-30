@@ -1,6 +1,5 @@
-import { type EventRef, Menu, Notice, setIcon } from 'obsidian';
+import { type EventRef, setIcon } from 'obsidian';
 
-import type { SessionManagerOrganization, SessionManagerSort } from '@/core/types';
 import { AccountUsagePanel } from '@/features/chat/account-usage/AccountUsagePanel';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ChatFilesSection } from '@/features/chat/session-manager/ChatFilesSection';
@@ -8,14 +7,12 @@ import { renderScheduledList } from '@/features/chat/session-manager/ScheduledLi
 import {
   createFooterButton,
   createSessionHeaderAction,
-  createSessionHeaderMenuAction,
   setControlAvailability,
   setFooterButton,
-  showMenuAt,
 } from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
 import { renderSessionGroupToggleIcon } from '@/features/chat/session-manager/SessionManagerIcons';
-import { sessionOrganization, sessionPanelOptions, sessionSort } from '@/features/chat/session-manager/sessionPanelOptions';
+import { createSessionOptionsMenu, sessionOrganization, sessionPanelOptions } from '@/features/chat/session-manager/sessionPanelOptions';
 import {
   archiveScopeOptions,
   beginInlineRenameNextFrame,
@@ -197,6 +194,11 @@ export class SessionSidebar {
     if (this.deps.isShown()) this.column?.files.render(this.deps.getActiveTab()?.chatContext ?? null);
   }
 
+  focusArtifacts(): void {
+    this.refreshFiles();
+    this.column?.files.focusFirst();
+  }
+
   /**
    * Brings the shown column up to date: a stale list renders whole; otherwise only rows whose session status
    * changed are re-presented and group headers patched, unless that status reaches a fold or the recency groups
@@ -316,13 +318,9 @@ export class SessionSidebar {
       onSetLinkedContentPinned: (contentPath: string, isPinned: boolean) => (
         plugin.setLinkedContentPinned(contentPath, isPinned)
       ),
-      onStartLinkedContentConversation: (contentPath: string) => {
+      onStartDraft: seed => {
         shared.setView('sessions');
-        return navigation.startLinkedContentConversation(contentPath);
-      },
-      onStartProjectConversation: (projectId: string) => {
-        shared.setView('sessions');
-        return navigation.startProjectConversation(projectId);
+        return navigation.startDraft(seed);
       },
       signal,
     });
@@ -417,12 +415,7 @@ export class SessionSidebar {
 
   private buildSessionsHeaderActions(header: HTMLElement): void {
     const actions = header.createDiv({ cls: 'claudian-session-header-actions' });
-    createSessionHeaderMenuAction(
-      actions,
-      'ellipsis',
-      t('chat.sessions.options.label'),
-      (anchor, event) => this.showOptionsMenu(anchor, event),
-    );
+    createSessionOptionsMenu(actions, this.deps.plugin);
     if (sessionOrganization(this.deps.plugin) === 'linked-content' && this.groupKeys.size > 0) {
       const allCollapsed = this.areAllGroupsCollapsed();
       this.groupToggleButtonEl = createSessionHeaderAction(
@@ -649,53 +642,6 @@ export class SessionSidebar {
       collapse.setCollapsed(groupKey, !shouldExpand);
     }
     this.refreshPresentation();
-  }
-
-  private showOptionsMenu(anchor: HTMLElement, event?: MouseEvent): Menu {
-    const menu = new Menu().setUseNativeMenu(false);
-    const organization = sessionOrganization(this.deps.plugin);
-    const sort = sessionSort(this.deps.plugin);
-
-    menu.addItem(item => item
-      .setTitle(t('chat.sessions.options.organize'))
-      .setIsLabel(true));
-    menu.addItem(item => item
-      .setTitle(t('chat.sessions.options.oneList'))
-      .setChecked(organization === 'list')
-      .onClick(() => this.setOrganization('list')));
-    menu.addItem(item => item
-      .setTitle(t('chat.sessions.options.byLinkedContent'))
-      .setChecked(organization === 'linked-content')
-      .onClick(() => this.setOrganization('linked-content')));
-    menu.addSeparator();
-    menu.addItem(item => item
-      .setTitle(t('chat.sessions.options.sortBy'))
-      .setIsLabel(true));
-    menu.addItem(item => item
-      .setTitle(t('chat.sessions.options.lastActivity'))
-      .setChecked(sort === 'last-updated')
-      .onClick(() => this.setSort('last-updated')));
-    menu.addItem(item => item
-      .setTitle(t('chat.sessions.options.created'))
-      .setChecked(sort === 'created')
-      .onClick(() => this.setSort('created')));
-
-    showMenuAt(menu, anchor, event);
-    return menu;
-  }
-
-  private setOrganization(organization: SessionManagerOrganization): void {
-    void this.deps.plugin.mutateSettings((settings) => {
-      settings.sessionManagerOrganization = organization;
-    })
-      .catch(() => new Notice(t('chat.sessions.errors.organize')));
-  }
-
-  private setSort(sort: SessionManagerSort): void {
-    void this.deps.plugin.mutateSettings((settings) => {
-      settings.sessionManagerSort = sort;
-    })
-      .catch(() => new Notice(t('chat.sessions.errors.sort')));
   }
 
   private refreshPresentation(): void {

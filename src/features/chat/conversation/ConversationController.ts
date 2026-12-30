@@ -12,10 +12,11 @@ import type {
 } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
+import { getTaskFolder } from '@/features/chat/conversation/ChatArtifacts';
 import { ConversationBranching } from '@/features/chat/conversation/ConversationBranching';
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
-import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
+import { type ChatExecutionCoordinator, ChatExecutionPreHandoffError } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { reloadWorkerContext, resolveSessionForExecution, resolveSessionInstructions } from '@/features/chat/execution/SessionInstructions';
 import type { LinkedContentController, LinkedContentSubmissionToken } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
@@ -25,6 +26,7 @@ import {
 } from '@/features/chat/rendering/WelcomeRenderer';
 import type { ChatState } from '@/features/chat/state/ChatState';
 import { t } from '@/i18n/i18n';
+import { rewriteVaultPathAfterRename } from '@/utils/path';
 
 /** Longest a progress-only change waits for its coalesced save. */
 const PROGRESS_SAVE_DELAY_MS = 1_000;
@@ -36,9 +38,10 @@ export interface ConversationCreationOptions extends ConversationSelections {
   projectId?: string;
   profileId?: string;
   chatRole?: 'orchestrator';
+  taskFolderPath?: string;
 }
 
-type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'chatRole'>;
+type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'chatRole' | 'taskFolderPath'>;
 
 interface DraftContext extends DraftSeedContext {
   phase: 'editable' | 'frozen';
@@ -49,9 +52,11 @@ type ComposerContext = DraftContext | {
   projectId?: string;
   profileId?: string;
   chatRole?: ChatRole;
+  taskFolderPath?: string;
 } | {
   phase: 'pending';
   chatRole: 'worker';
+  taskFolderPath?: never;
   profileId?: string;
   projectId?: never;
 };
@@ -243,7 +248,7 @@ export class ConversationController {
       }
       return {
         projectId: summary?.projectId, profileId: summary?.profileId, chatRole: summary?.chatMembership?.role,
-        phase: 'bound',
+        phase: 'bound', taskFolderPath: summary?.chatMembership?.taskFolderPath,
       };
     }
     return { ...this.#draftContext };
@@ -265,10 +270,25 @@ export class ConversationController {
     this.#setDraftContext({ ...this.#draftContext, profileId });
   }
 
+  #requireTaskFolder(path: string): void {
+    if (!getTaskFolder(this.deps.plugin.app, path)) {
+      throw new ChatExecutionPreHandoffError('Missing task folder', t('chat.linkedContent.missingNotice', { path }));
+    }
+  }
+
+  /** Keep the recoverable seed current without changing a first turn already admitted. */
+  renameDraftFolder(oldPath: string, newPath: string): void {
+    const draft = this.#draftContext;
+    if (!draft.taskFolderPath || this.deps.state.currentConversationId) return;
+    const path = rewriteVaultPathAfterRename(draft.taskFolderPath, oldPath, newPath, true);
+    if (path) this.#setDraftContext({ ...draft, taskFolderPath: path });
+  }
+
   /** Only an explicit new draft opts in. A later settings change leaves admitted work intact. */
-  seedExperimentalChat(): void {
+  seedExperimentalChat(taskFolderPath?: string): void {
     if (!this.deps.plugin.settings.enableExperimentalChat || this.context.phase !== 'editable') return;
-    this.#setDraftContext({ ...this.#draftContext, chatRole: 'orchestrator' });
+    if (taskFolderPath) this.#requireTaskFolder(taskFolderPath);
+    this.#setDraftContext({ ...this.#draftContext, chatRole: 'orchestrator', ...(taskFolderPath && { taskFolderPath }) });
   }
 
   /**
@@ -290,8 +310,13 @@ export class ConversationController {
   /** Captures the seed for the first turn's creation; it stays frozen until creation or `releaseDraftContext`. */
   freezeDraftContext(): DraftSeedContext {
     this.#setDraftContext({ ...this.#draftContext, phase: 'frozen' });
-    const { projectId, profileId, chatRole } = this.#draftContext;
-    return { ...(projectId && { projectId }), ...(profileId && { profileId }), ...(chatRole && { chatRole }) };
+    const { projectId, profileId, chatRole, taskFolderPath } = this.#draftContext;
+    return {
+      ...(projectId && { projectId }),
+      ...(profileId && { profileId }),
+      ...(chatRole && { chatRole }),
+      ...(taskFolderPath && { taskFolderPath }),
+    };
   }
 
   /** Returns the seed to the draft after its first turn failed before creating the Conversation. */
@@ -302,7 +327,7 @@ export class ConversationController {
   #setDraftContext(next: DraftContext): void {
     const current = this.#draftContext;
     if (current.projectId === next.projectId && current.profileId === next.profileId
-      && current.chatRole === next.chatRole && current.phase === next.phase) return;
+      && current.chatRole === next.chatRole && current.taskFolderPath === next.taskFolderPath && current.phase === next.phase) return;
     this.#draftContext = next;
     this.deps.onDraftContextChanged?.();
   }
@@ -323,6 +348,7 @@ export class ConversationController {
     options: ConversationCreationOptions,
   ): Promise<void> {
     const { plugin, state } = this.deps;
+    if (options.taskFolderPath) this.#requireTaskFolder(options.taskFolderPath);
     const conversation = await plugin.createConversation({
       ...options,
       ...(token?.path ? { linkedContentPath: token.path } : {}),

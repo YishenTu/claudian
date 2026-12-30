@@ -5,12 +5,14 @@ import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDec
 import type { ChatFeatureHostOverrides } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { conversationRecord, createManager, createPlugin, holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
+import { createFolder } from '@test/helpers/vaultEntries';
 import { App, TFile } from 'obsidian';
 
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { TabManager } from '@/features/chat/tabs/TabManager';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
+import { VaultContentEvents } from '@/features/chat/workspace/VaultContentEvents';
 
 let provider: ReturnType<typeof registerChatTestProvider>;
 beforeEach(() => {
@@ -213,6 +215,59 @@ it('keeps Experimental Chat drafts distinct from ordinary New in both layouts', 
   await manager.viewerSlot.release();
   await manager.createNewConversation({ kind: 'replace', seed: projectSeed });
   expect(manager.getActiveTab()!.controllers.conversationController.context).toMatchObject(projectSeed);
+});
+
+it.each(['editable', 'frozen'] as const)('follows folder renames in the %s task draft before the next send', async phase => {
+  const { manager, plugin } = await createManager();
+  await plugin.mutateSettings(settings => { settings.enableExperimentalChat = true; });
+  const folder = createFolder('Work/Trip');
+  plugin.app.vault.getAbstractFileByPath = path => path === folder.path ? folder : null;
+  const tab = await manager.viewerSlot.startDraft({ chatRole: 'orchestrator', taskFolderPath: folder.path });
+  const events = new VaultContentEvents({
+    sessions: { getAll: () => [tab!.session.runtime] }, vault: plugin.app.vault,
+    conversations: { applyVaultRename: vi.fn(), applyVaultDeletion: vi.fn() },
+    notifyConversationListChanged: vi.fn(),
+  });
+  onTestFinished(() => events.dispose());
+  const controller = tab!.controllers.conversationController;
+  const captured = phase === 'frozen' ? controller.freezeDraftContext() : null;
+  folder.path = 'Travel/Trip';
+  await events.handleRename(createFolder('Travel'), 'Work');
+  expect(captured?.taskFolderPath).toBe(phase === 'frozen' ? 'Work/Trip' : undefined);
+  if (captured) controller.releaseDraftContext();
+  expect(controller.freezeDraftContext().taskFolderPath).toBe('Travel/Trip');
+});
+
+it('rejects a task start if the folder disappeared after the sidebar was rendered', async () => {
+  const { manager, plugin } = await createManager();
+  await plugin.mutateSettings(settings => { settings.enableExperimentalChat = true; });
+  plugin.app.vault.getAbstractFileByPath = () => null;
+  await manager.viewerSlot.show('conversation-1');
+  await expect(manager.viewerSlot.startDraft({ chatRole: 'orchestrator', taskFolderPath: 'Gone' }))
+    .rejects.toThrow('Missing task folder');
+  expect(manager.getActiveTab()!.conversationId).toBe('conversation-1');
+});
+
+it.each(['task', 'link'] as const)('resumes a matching wide %s draft in place and after browsing', async kind => {
+  const { manager, plugin } = await createManager(await conversationPlugin());
+  await plugin.mutateSettings(settings => { settings.enableExperimentalChat = true; });
+  const folder = createFolder('Trip');
+  const note = Object.assign(new TFile(), { path: 'Plan.md', extension: 'md' });
+  plugin.app.vault.getAbstractFileByPath = path => [folder, note].find(file => file.path === path) ?? null;
+  const seed = kind === 'task'
+    ? { chatRole: 'orchestrator' as const, taskFolderPath: folder.path }
+    : { linkedContentPath: note.path };
+  const first = await manager.viewerSlot.startDraft(seed);
+  first!.controllers.drafts.restore('main', { content: 'unsent directions' });
+  const check = async () => {
+    const current = await manager.viewerSlot.startDraft(seed);
+    expect(shownDraft(manager)).toBe('unsent directions');
+    expect(current!.session.runtime).toBe(first!.session.runtime);
+    expect(current!.session.runtime.model.linkedContentController.getSnapshot().path).toBe(kind === 'link' ? note.path : null);
+  };
+  await check();
+  await manager.viewerSlot.show('conversation-1');
+  await check();
 });
 
 it('publishes a wide project draft already seeded, so a first input cannot outrun the seed', async () => {

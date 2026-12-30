@@ -49,7 +49,9 @@ export class VaultContentEvents {
   async handleRename(file: TAbstractFile, oldPath: string): Promise<void> {
     const includeDescendants = file instanceof TFolder;
     for (const session of this.deps.sessions.getAll()) {
-      session.peekModel?.linkedContentController.handleRenamed(oldPath, file.path, includeDescendants);
+      const model = session.peekModel;
+      if (includeDescendants) model?.conversationController.renameDraftFolder(oldPath, file.path);
+      model?.linkedContentController.handleRenamed(oldPath, file.path, includeDescendants);
     }
     try {
       await this.deps.conversations.applyVaultRename(oldPath, file.path, includeDescendants);

@@ -258,6 +258,10 @@ export class MainTurnExecution {
       admission.rollbackIfUncreated();
       restoreUnsentInput(turnRequest);
       rollbackFailedTurn();
+      if (turn.origin === 'user' && error instanceof ChatExecutionPreHandoffError && error.userMessage) {
+        if (!signal.aborted) new Notice(error.userMessage);
+        return;
+      }
       throw error;
     }
     turnConversationId = state.currentConversationId;

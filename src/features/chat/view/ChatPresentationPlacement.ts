@@ -1,4 +1,3 @@
-import type { NarrowChatContextPlacement } from '@/core/types/settings';
 import type { ChatTab, TabTranscriptPlacement } from '@/features/chat/tabs/ChatTab';
 import type { ZenModeSlots } from '@/features/chat/zen/types';
 
@@ -8,8 +7,7 @@ type ZenTabSlots = Pick<ZenModeSlots, 'historyEl' | 'composerEl' | 'sideChatChip
 export interface ChatPresentationContext {
   getActiveTab(): ChatTab | null;
   isWide(): boolean;
-  /** Where a single-pane chat shows its project and files. */
-  getContextPlacement(): NarrowChatContextPlacement;
+  readonly focusArtifacts: () => void;
   getTabCount(): number | null;
 }
 
@@ -115,12 +113,12 @@ export class ChatPresentationPlacement {
     if (!this.footer) return;
     const { contextHeaderEl } = this.footer;
     const activeTab = this.context.getActiveTab();
-    // The header belongs to the view, so the tab that leaves takes its row back.
+    // Only the active single-pane chat may put its title in the shared header.
     if (this.contextTab !== activeTab) this.contextTab?.chatContext.setPlacement({ kind: 'footer' });
     this.contextTab = activeTab;
     activeTab?.chatContext.setPlacement(this.zenSlots ? { kind: 'zen' }
-      : this.context.isWide() ? { kind: 'sidebar' }
-      : this.context.getContextPlacement() === 'header' ? { kind: 'header', hostEl: contextHeaderEl } : { kind: 'footer' });
+      : this.context.isWide() ? { kind: 'sidebar', focusArtifacts: this.context.focusArtifacts }
+      : { kind: 'footer', titleHost: contextHeaderEl });
   }
 
   /** Lends the side-chat chip and full height hosts to the active tab for the current layout. */

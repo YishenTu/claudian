@@ -24,8 +24,6 @@ import {
   type EnvironmentScope,
   type EnvSnippet,
   type HiddenAccountUsage,
-  NARROW_CHAT_CONTEXT_PLACEMENTS,
-  type NarrowChatContextPlacement,
   type ProviderConfigMap,
   type SessionManagerOrganization,
   type StoredChatModelSelection,
@@ -42,6 +40,7 @@ export type StoredClaudianSettings = ClaudianSettings;
 
 // Only these retired fields require a rewrite on load. The others disappear on the next save.
 const RETIRED_FIELDS_REQUIRING_REWRITE = [
+  'narrowChatContextPlacement',
   'pinnedLinkedNotePaths',
   'enableFilePane',
   'enableAutoScroll',
@@ -126,13 +125,6 @@ function normalizeDualPaneSide(value: unknown): DualPaneSide {
     && (DUAL_PANE_SIDES as readonly string[]).includes(value)
     ? value as DualPaneSide
     : DEFAULT_CLAUDIAN_SETTINGS.dualPaneSide;
-}
-
-function normalizeNarrowChatContextPlacement(value: unknown): NarrowChatContextPlacement {
-  return typeof value === 'string'
-    && (NARROW_CHAT_CONTEXT_PLACEMENTS as readonly string[]).includes(value)
-    ? value as NarrowChatContextPlacement
-    : DEFAULT_CLAUDIAN_SETTINGS.narrowChatContextPlacement;
 }
 
 function normalizeSessionManagerOrganization(
@@ -390,7 +382,10 @@ export class ClaudianSettingsStorage {
     const zenModeHistoryHeight = normalizeZenModeHistoryHeight(stored.zenModeHistoryHeight);
     const enableDualPane = normalizeEnableDualPane(stored.enableDualPane);
     const dualPaneSide = normalizeDualPaneSide(stored.dualPaneSide);
-    const narrowChatContextPlacement = normalizeNarrowChatContextPlacement(stored.narrowChatContextPlacement);
+    // The former header included the title. Preserve whether the user had it visible.
+    const showChatTitle = typeof stored.showChatTitle === 'boolean'
+      ? stored.showChatTitle
+      : stored.narrowChatContextPlacement === 'footer' ? false : DEFAULT_CLAUDIAN_SETTINGS.showChatTitle;
     const skillsSynced = stored.skillsSynced === true;
     const pinnedLinkedContentPaths = normalizePinnedLinkedContentPaths(
       stored.pinnedLinkedContentPaths,
@@ -422,7 +417,7 @@ export class ClaudianSettingsStorage {
       zenModeHistoryHeight,
       enableDualPane,
       dualPaneSide,
-      narrowChatContextPlacement,
+      showChatTitle,
       skillsSynced,
       sessionManagerOrganization,
       pinnedLinkedContentPaths,
@@ -461,7 +456,7 @@ export class ClaudianSettingsStorage {
         enableDualPane,
         dualPaneSide,
       )
-      || ('narrowChatContextPlacement' in stored && stored.narrowChatContextPlacement !== narrowChatContextPlacement)
+      || ('showChatTitle' in stored && stored.showChatTitle !== showChatTitle)
       || (
         'sessionManagerOrganization' in stored
         && stored.sessionManagerOrganization !== sessionManagerOrganization

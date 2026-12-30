@@ -51,7 +51,7 @@ export class DraftLifecycle {
     const { conversationController, drafts } = tab.controllers;
     if (projectId !== undefined) conversationController.seedDraftProject(projectId);
     if (request.kind === 'new' && (request.seed ?? defaultChatSeed(this.host.settings)).chatRole) {
-      conversationController.seedExperimentalChat();
+      conversationController.seedExperimentalChat(request.seed?.taskFolderPath);
     }
     if (linkedContentPath !== undefined) {
       const { vault } = this.host.app;

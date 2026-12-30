@@ -9,7 +9,7 @@ import { chat, member, NARROW, openContextView, WIDE } from '@test/helpers/featu
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
-import { Notice, Scope, TFile } from 'obsidian';
+import { Menu, Notice, Scope, TFile } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
 import { ZenModePanel } from '@/features/chat/zen/ZenModePanel';
@@ -59,6 +59,13 @@ function placement(h: View): 'header' | 'footer' | 'draft' | null {
 const section = (h: View, name: 'Artifacts' | 'Context') => within(h.sidebar()).queryByRole('group', { name });
 const editableNote = (path: string) => ({ kind: 'context', editable: true, files: [{ path }] });
 const rowNames = (el: HTMLElement) => within(el).getAllByRole('button').map(row => row.textContent);
+
+function chooseProjectChat(kind: string): void {
+  type Choice = { title: string; clickHandler: () => void };
+  const menu = (Menu as unknown as { instances: { items: Choice[] }[] }).instances.at(-1)!;
+  expect(menu.items.map(item => item.title)).toEqual(['New chat', 'Quick Chat']);
+  menu.items.find(item => item.title === kind)!.clickHandler();
+}
 
 describe('New and Quick Chat', () => {
   const starts: [string, number, (h: View) => void][] = [
@@ -192,6 +199,7 @@ describe('New and Quick Chat', () => {
     const role = enabled ? 'orchestrator' : undefined;
     await h.open('outside');
     fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'New session in Launch' }));
+    if (enabled) chooseProjectChat('New chat');
     await waitFor(() => expect(h.context().projectId).toBe('launch'));
     expect(h.context().chatRole).toBe(role);
 
@@ -221,9 +229,9 @@ describe('New and Quick Chat', () => {
     }
   });
 
-  it.each(['header', 'footer'] as const)('chooses Quick Chat from narrow New in the same tab and project (%s)', async position => {
+  it.each([true, false])('chooses Quick Chat from narrow New in the same tab and project (%s)', async position => {
     const h = await openContextView({
-      width: NARROW, settings: { ...experiment(true), narrowChatContextPlacement: position },
+      width: NARROW, settings: { ...experiment(true), showChatTitle: position },
       chats: [chat('inside', { projectId: 'launch' })],
     });
     await h.open('inside');
@@ -324,18 +332,18 @@ describe('New and Quick Chat', () => {
 
 describe('where the chat context shows', () => {
   it.each([
-    ['footer', true], ['footer', false], ['header', true], ['header', false],
-  ] as const)('narrow keeps one %s row from draft to existing chat (experiment %s)', async (chosen, enabled) => {
-    const h = await openContextView({ settings: { ...experiment(enabled), narrowChatContextPlacement: chosen }, chats: [
+    [false, true], [false, false], [true, true], [true, false],
+  ] as const)('narrow keeps the footer from draft to existing chat (title %s, experiment %s)', async (chosen, enabled) => {
+    const h = await openContextView({ settings: { ...experiment(enabled), showChatTitle: chosen }, chats: [
       chat('quick', { title: 'Train to Kyoto' }),
       chat('task', { title: 'Seed swap', projectId: 'launch', chatMembership: member('task', 'orchestrator') }),
     ] });
     const title = (name: string) => within(h.panel()).queryByRole('heading', { name });
     const check = (project: string, name: string, quick: boolean) => {
-      expect(placement(h)).toBe(chosen);
+      expect(placement(h)).toBe('footer');
       expect(projectButton(h).textContent).toBe(project);
       expect(within(h.welcome()).queryByRole('button')).toBeNull();
-      expect(title(name) !== null).toBe(chosen === 'header');
+      expect(title(name) !== null).toBe(chosen && name !== 'New chat');
       expect(within(h.panel()).queryAllByRole('img', MARK)).toHaveLength(quick && enabled ? 1 : 0);
     };
     check('No project', 'New chat', false);
@@ -346,12 +354,33 @@ describe('where the chat context shows', () => {
     expect(await axe(within(h.panel()).getByRole('group', { name: 'Chat context' }))).toHaveNoViolations();
   });
 
-  it('defaults to the footer', async () => {
-    expect(placement(await openContextView())).toBe('footer');
+  it('keeps the current title above the transcript through renames, toggles and width changes', async () => {
+    const h = await openContextView({ chats: [chat('one', { title: 'First title' })] });
+    await h.open('one');
+    const panel = within(h.panel());
+    const heading = panel.getByRole('heading', { name: 'First title' });
+    const messages = h.manager.getActiveTab()!.dom.messagesEl;
+    expect(heading.compareDocumentPosition(messages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(placement(h)).toBe('footer');
+    h.chats[0].title = 'Updated title';
+    h.publisher.notifyConversationListChanged();
+    await waitFor(() => expect(heading.textContent).toBe('Updated title'));
+    const project = projectButton(h);
+    project.focus();
+    await h.fixture.host.mutateSettings(settings => { settings.showChatTitle = false; });
+    expect(panel.queryByRole('heading', { name: 'Updated title' })).toBeNull();
+    expect(document.activeElement).toBe(project);
+    await h.fixture.host.mutateSettings(settings => { settings.showChatTitle = true; });
+    expect(panel.getByRole('heading', { name: 'Updated title' })).toBeDefined();
+    await h.resize(WIDE);
+    expect(panel.queryByRole('heading', { name: 'Updated title' })).toBeNull();
+    expect(placement(h)).toBeNull();
+    await h.resize(NARROW);
+    expect(panel.getByRole('heading', { name: 'Updated title' })).toBeDefined();
   });
 
   it('wide shows one row above the editor for drafts only', async () => {
-    const h = await openContextView({ width: WIDE, settings: { ...experiment(true), narrowChatContextPlacement: 'header' }, chats: [
+    const h = await openContextView({ width: WIDE, settings: { ...experiment(true), showChatTitle: true }, chats: [
       chat('quick', { projectId: 'launch' }),
     ] });
     const context = () => within(h.manager.getActiveTab()!.dom.inputComposerEl).getByRole('group', { name: 'Chat context' });
@@ -376,19 +405,19 @@ describe('where the chat context shows', () => {
     expect(within(h.panel()).queryByRole('img', MARK)).toBeNull();
   });
 
-  it('keeps the feather after the link in the narrow footer and wide draft, beside the title in the header', async () => {
+  it('keeps the feather after the link in the narrow footer and wide draft independently of title visibility', async () => {
     const path = 'Notes/Plan.md';
     const h = await openContextView({
       width: WIDE, settings: experiment(true), files: [path], activeFile: path,
       chats: [chat('quick', { projectId: 'launch', linkedContentPath: path })],
     });
     const row = () => within(within(h.panel()).getAllByRole('group', { name: 'Chat context' }).find(inActiveChat(h))!);
-    const check = (position: 'draft' | 'footer' | 'header') => {
+    const check = (position: 'draft' | 'footer') => {
       expect(placement(h)).toBe(position);
       const project = row().getByRole('button', { name: PROJECT });
       const link = row().getByRole('button', { name: 'Linked content: Notes/Plan.md' });
       const mark = row().getByRole('img', MARK);
-      const items = position === 'header' ? [project, mark, row().getByRole('heading'), link] : [project, link, mark];
+      const items = [project, link, mark];
       for (const [i, item] of items.slice(1).entries()) {
         expect(items[i].compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       }
@@ -398,10 +427,10 @@ describe('where the chat context shows', () => {
     await h.resize(NARROW);
     check('footer');
     projectButton(h).focus();
-    await h.fixture.host.mutateSettings(s => { s.narrowChatContextPlacement = 'header'; });
-    check('header');
+    await h.fixture.host.mutateSettings(s => { s.showChatTitle = true; });
+    check('footer');
     expect(document.activeElement).toBe(projectButton(h));
-    await h.fixture.host.mutateSettings(s => { s.narrowChatContextPlacement = 'footer'; });
+    await h.fixture.host.mutateSettings(s => { s.showChatTitle = false; });
     await h.open('quick');
     check('footer');
   });
@@ -443,9 +472,9 @@ describe('where the chat context shows', () => {
     };
     const original = draft();
     const model = within(h.panel()).getByRole('button', { name: /^Model/ });
-    for (const next of ['header', 'footer', 'header'] as const) {
-      await h.fixture.host.mutateSettings(settings => { settings.narrowChatContextPlacement = next; });
-      expect(placement(h)).toBe(next);
+    for (const next of [false, true, false]) {
+      await h.fixture.host.mutateSettings(settings => { settings.showChatTitle = next; });
+      expect(placement(h)).toBe('footer');
       intact();
       expect(draft()).toBe(original);
       expect(h.panel().contains(model)).toBe(true);
@@ -457,7 +486,7 @@ describe('where the chat context shows', () => {
     expect(within(section(h, 'Context')!).getByRole('button', link)).toBeDefined();
     expect(within(h.panel()).getByRole('button', link).textContent).toBe('Plan');
     await h.resize(NARROW);
-    expect(placement(h)).toBe('header');
+    expect(placement(h)).toBe('footer');
     expect(within(h.welcome()).queryByRole('button', link)).toBeNull();
     expect(within(h.panel()).getByRole('button', link)).toBeDefined();
     intact();
@@ -499,6 +528,132 @@ describe('files', () => {
   const owner = (linkedContentPath?: string) => chat('owner', { linkedContentPath, chatMembership: member('owner', 'orchestrator', 'Swap') });
   const worker = () => chat('worker', { origin: { kind: 'session-tool', conversationId: 'owner' }, chatMembership: member('owner', 'worker', 'Swap') });
   const quick = () => chat('quick', { linkedContentPath: 'Notes/Brief.md' });
+
+  it('does not offer a task start for a file occupying the registered path', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), files: ['Swap'], chats: [owner()] });
+    await h.open('owner');
+    const sidebar = within(h.sidebar());
+    expect(sidebar.getByText('Swap')).toBeTruthy();
+    expect(sidebar.queryByRole('button', { name: 'New chat in Swap' })).toBeNull();
+  });
+
+  it('returns unsent input if the folder disappears before the first send', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), files, chats: [owner()] });
+    await h.open('owner');
+    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'New chat in Swap' }));
+    await waitFor(() => expect(h.context().phase).toBe('editable'));
+    const tab = h.manager.getActiveTab()!;
+    tab.controllers.drafts.restore('main', { content: 'Continue the task' });
+    const create = vi.spyOn(h.plugin, 'createConversation').mockRejectedValue(new Error('Unexpected creation'));
+    const vault = h.plugin.app.vault;
+    const lookup = vault.getAbstractFileByPath.bind(vault);
+    vi.spyOn(vault, 'getAbstractFileByPath').mockImplementation(path => path === 'Swap' ? null : lookup(path));
+    vi.mocked(Notice).mockClear();
+    await tab.controllers.inputController.sendMessage();
+    expect(create).not.toHaveBeenCalled();
+    expect(vi.mocked(Notice).mock.calls.at(-1)?.[0]).toEqual(expect.stringContaining('Could not find Swap'));
+    expect(h.context()).toMatchObject({ phase: 'editable', taskFolderPath: 'Swap' });
+    expect(tab.dom.inputEl.value).toBe('Continue the task');
+  });
+
+  async function checkWideArtifacts(h: View) {
+    await waitFor(() => expect(section(h, 'Artifacts')?.textContent).toContain('Run of show'));
+    const shortcut = within(h.manager.getActiveTab()!.dom.inputComposerEl).getByRole('button', { name: 'Artifacts · Swap' });
+    fireEvent.click(shortcut);
+    expect(section(h, 'Artifacts')!.contains(document.activeElement)).toBe(true);
+  }
+
+  async function checkNarrowArtifacts(h: View) {
+    await waitFor(() => expect(h.contentEl.querySelector('.claudian-history-menu.visible')).toBeNull());
+    fireEvent.click(within(h.panel()).getByRole('button', { name: 'Artifacts' }));
+    expect(within(document.body).getByRole('menuitem', { name: 'Swap/Room.html' })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  }
+
+  it.each([WIDE, NARROW])('starts from a project, task folder or linked note with the right scope at %i', async width => {
+    const h = await openContextView({
+      width, settings: experiment(true), files,
+      chats: [
+        chat('task', { projectId: 'launch', chatMembership: member('task', 'orchestrator', 'Swap') }),
+        chat('about', { projectId: 'launch', linkedContentPath: 'Notes/Other.md' }),
+        chat('outside'),
+      ],
+    });
+    const list = () => {
+      if (width === WIDE) return within(h.sidebar());
+      fireEvent.click(within(h.contentEl).getByRole('button', { name: 'Chat history' }));
+      return within(h.contentEl.querySelector<HTMLElement>('.claudian-history-menu.visible')!);
+    };
+    await h.open('outside');
+    const projects = list();
+    expect(h.contentEl.querySelector('.claudian-history-menu.visible .claudian-history-item-date')).toBeNull();
+    expect(projects.getByRole('button', { name: 'Session options' })).toBeTruthy();
+    fireEvent.click(projects.getByRole('button', { name: 'New session in Launch' }));
+    expect(h.manager.getActiveTab()!.conversationId).toBe('outside');
+    chooseProjectChat('Quick Chat');
+    await waitFor(() => expect(h.context().projectId).toBe('launch'));
+    expect(h.context().chatRole).toBeUndefined();
+    await waitFor(() => expect(h.contentEl.querySelector('.claudian-history-menu.visible')).toBeNull());
+    const folders = list();
+    const entry = folders.getByRole('button', { name: 'New chat in Swap' });
+    expect(await axe(entry.parentElement!)).toHaveNoViolations();
+    fireEvent.click(entry);
+    await waitFor(() => expect(h.context()).toMatchObject({
+      phase: 'editable', projectId: 'launch', chatRole: 'orchestrator', taskFolderPath: 'Swap',
+    }));
+    expect(h.manager.getActiveTab()!.conversationId).toBeNull();
+    const row = within(h.manager.getActiveTab()!.dom.inputComposerEl).getByRole('group', { name: 'Chat context' });
+    const folder = within(row).getByText('Swap');
+    expect(projectButton(h).compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const checkArtifacts = width === WIDE ? checkWideArtifacts : checkNarrowArtifacts;
+    await checkArtifacts(h);
+    const notes = list();
+    await waitFor(() => expect(notes.getByRole('button', { name: 'New chat in Swap' })
+      .parentElement?.getAttribute('aria-current')).toBe('true'));
+    fireEvent.click(notes.getByRole('button', { name: 'New chat for Other' }));
+    await waitFor(() => expect(h.manager.getActiveTab()!.ui.linkedContentController.getSnapshot().path).toBe('Notes/Other.md'));
+    expect(h.context().projectId).toBe('launch');
+    expect(h.context().chatRole).toBeUndefined();
+  });
+
+  it('keeps compact History in place while filtering and leaves dragging to the sidebar', async () => {
+    const h = await openContextView({ width: NARROW, settings: experiment(true), chats: [chat('first'), chat('second')] });
+    await h.open('first');
+    fireEvent.click(within(h.contentEl).getByRole('button', { name: 'Chat history' }));
+    const menu = h.contentEl.querySelector<HTMLElement>('.claudian-history-menu.visible')!;
+    Object.defineProperty(menu, 'offsetHeight', { value: 420 });
+    const field = menu.querySelector<HTMLInputElement>('input')!;
+    fireEvent.input(field, { target: { value: 'first' } });
+    expect(menu.style.getPropertyValue('--claudian-history-search-height')).toBe('420px');
+    fireEvent.input(field, { target: { value: '' } });
+    expect(menu.style.getPropertyValue('--claudian-history-search-height')).toBe('');
+    expect(menu.querySelector('[draggable="true"]')).toBeNull();
+  });
+
+  it('keeps folder starts separate across projects and sends only the chosen context on the first turn', async () => {
+    const h = await openContextView({
+      width: WIDE, settings: experiment(true), files,
+      chats: [
+        chat('inside', { projectId: 'launch', chatMembership: member('inside', 'orchestrator', 'Swap') }),
+        chat('outside', { chatMembership: member('outside', 'orchestrator', 'Swap') }),
+      ],
+    });
+    await h.open('outside');
+    const folders = () => within(h.sidebar()).getAllByRole('button', { name: 'New chat in Swap' });
+    expect(folders()).toHaveLength(2);
+    fireEvent.click(folders()[1]);
+    await waitFor(() => expect(h.context().taskFolderPath).toBe('Swap'));
+    expect(h.context().projectId).toBeUndefined();
+    fireEvent.click(folders()[0]);
+    await waitFor(() => expect(h.context().projectId).toBe('launch'));
+    const create = vi.spyOn(h.plugin, 'createConversation').mockRejectedValue(new Error('Stop before writing'));
+    const tab = h.manager.getActiveTab()!;
+    tab.dom.inputEl.value = 'Continue planning';
+    fireEvent.input(tab.dom.inputEl);
+    await tab.controllers.inputController.sendMessage().catch(() => undefined);
+    expect(create.mock.calls[0][0]).toMatchObject({ projectId: 'launch', taskFolderPath: 'Swap', chatRole: 'orchestrator' });
+    expect(create.mock.calls[0][0]?.linkedContentPath).toBeUndefined();
+  });
 
   function indexTask(h: View, names: (string | { link: string; displayText: string; original: string })[]) {
     const cache = h.plugin.app.metadataCache;
@@ -565,12 +720,15 @@ describe('files', () => {
     expect(within(group).getByRole('button', { name: 'Swap/A/Budget.md' })).toBeDefined();
   });
 
-  it.each(['header', 'footer'] as const)('navigates directly from ordered to unlisted artifacts in the narrow %s', async chosen => {
+  it.each([true, false])('navigates directly from ordered to unlisted artifacts in narrow mode (title %s)', async chosen => {
     const h = await openContextView({
-      settings: { ...experiment(true), narrowChatContextPlacement: chosen }, files: files.slice(0, 3), chats: [owner()],
+      settings: { ...experiment(true), showChatTitle: chosen }, files: files.slice(0, 3), chats: [owner()],
     });
     await h.open('owner');
     const trigger = within(h.panel()).getByRole('button', { name: 'Artifacts' });
+    const row = within(h.panel()).getByRole('group', { name: 'Chat context' });
+    expect(within(row).getByText('Swap')).toBeDefined();
+    expect(placement(h)).toBe('footer');
     indexTask(h, ['Swap/Room.html|Map']);
     fireEvent.click(trigger);
     const menu = within(document.body).getByRole('menu', { name: 'Artifacts' });
@@ -813,8 +971,8 @@ describe('files', () => {
     await waitFor(() => expect(rowNames(section(h, 'Artifacts')!)).toEqual(['', 'Later']));
   });
 
-  it.each(['header', 'footer'] as const)('opens the same artifact list from the narrow %s', async chosen => {
-    const h = await openContextView({ settings: { ...experiment(true), narrowChatContextPlacement: chosen }, files, links, chats: [owner('Notes/Other.md')] });
+  it.each([true, false])('opens the same artifact list from narrow mode (title %s)', async chosen => {
+    const h = await openContextView({ settings: { ...experiment(true), showChatTitle: chosen }, files, links, chats: [owner('Notes/Other.md')] });
     const openFile = vi.fn(async () => undefined);
     vi.mocked(h.plugin.app.workspace.getLeaf).mockReturnValue({ openFile } as never);
     await h.open('owner');
@@ -975,7 +1133,7 @@ describe('the current note in the composer', () => {
     await h.manager.switchToTab(tab.id);
     expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     h.plugin.app.metadataCache.getFileCache = () => ({ tags: [] });
-    await h.fixture.host.mutateSettings(settings => { settings.narrowChatContextPlacement = 'header'; });
+    await h.fixture.host.mutateSettings(settings => { settings.showChatTitle = true; });
     expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     await h.fixture.host.mutateSettings(settings => { settings.enableExperimentalChat = true; });
     await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });
@@ -1092,17 +1250,15 @@ describe('the current note in the composer', () => {
     expect(input(h).value).toBe('Summarize it');
   });
 
-  it.each([true, false])('starts from a note\'s group with an editable reference, or a link while the experiment is off (%s)', async enabled => {
+  it.each([true, false])('starts a linked Quick Chat directly from a note group (%s)', async enabled => {
     const h = await start({
       width: WIDE, activeFile: undefined,
       settings: { ...experiment(enabled), sessionManagerOrganization: 'linked-content' },
       chats: [chat('about', { linkedContentPath: 'Notes/Other.md' })],
     });
     fireEvent.click(await waitFor(() => within(h.sidebar()).getByRole('button', { name: 'New chat for Other' })));
-    await waitFor(() => expect(h.manager.getActiveTab()!.ui.linkedContentController.getSnapshot().path === 'Notes/Other.md'
-      || input(h).value !== '').toBe(true));
-    expect(h.context().chatRole).toBe(enabled ? 'orchestrator' : undefined);
-    expect(input(h).value).toBe(enabled ? '[[Notes/Other.md|Other]] ' : '');
-    expect(h.manager.getActiveTab()!.ui.linkedContentController.getSnapshot().path).toBe(enabled ? null : 'Notes/Other.md');
+    await waitFor(() => expect(h.manager.getActiveTab()!.ui.linkedContentController.getSnapshot().path).toBe('Notes/Other.md'));
+    expect(h.context().chatRole).toBeUndefined();
+    expect(input(h).value).toBe('');
   });
 });

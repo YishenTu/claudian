@@ -68,8 +68,7 @@ async function createHarness(options: HarnessOptions = {}) {
     contentExists: vi.fn((_contentPath: string) => true),
     getConversationStatus: vi.fn((_id: string): HistoryConversationStatus => ({ openState: 'closed', isRunning: false })),
     openConversation: vi.fn().mockResolvedValue(undefined),
-    startLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
-    startProjectConversation: vi.fn().mockResolvedValue(undefined),
+    startDraft: vi.fn().mockResolvedValue(undefined),
   } satisfies SessionSurfaceNavigation;
   const state = {
     wide: options.wide ?? true,
@@ -669,12 +668,12 @@ describe('SessionManagerSurface session column rendering', () => {
     const headers = {
       launch: () => ui.getByRole('button', { name: 'Launch' }).parentElement!,
       shelf: () => ui.getByRole('button', { name: 'Shelf' }).parentElement!,
-      plan: () => ui.getByRole('button', { name: /^Plan/ }),
-      draft: () => ui.getByRole('button', { name: /^Draft/ }),
+      plan: () => ui.getByRole('button', { name: /^Plan/ }).parentElement!,
+      draft: () => ui.getByRole('button', { name: /^Draft/ }).parentElement!,
     };
     // Linked content starts expanded and projects collapsed unless saved open; Draft is closed by the user.
     fireEvent.click(headers.draft());
-    expect(headers.draft().getAttribute('aria-expanded')).toBe('false');
+    expect(within(headers.draft()).getByRole('button', { name: /^Draft/ }).getAttribute('aria-expanded')).toBe('false');
     expect(ui.getByRole('button', { name: 'Shelf' }).getAttribute('aria-expanded')).toBe('false');
     /** What a header shows: its indicator while visible (only collapsed), and its attention. */
     const shown = (header: HTMLElement) => {
@@ -768,7 +767,7 @@ describe('SessionManagerSurface session column rendering', () => {
 
     expect(header.isConnected).toBe(true);
     expect(header.getAttribute('aria-expanded')).toBe('false');
-    const indicator = within(header).getByRole('img', { name: 'Running' });
+    const indicator = within(header.parentElement!).getByRole('img', { name: 'Running' });
     expect(indicator.hasClass('claudian-session-group-running-indicator--visible')).toBe(true);
   });
 
@@ -860,7 +859,7 @@ describe('SessionManagerSurface session column rendering', () => {
         onGroupCollapseChange: expect.any(Function),
 
         onSetLinkedContentPinned: expect.any(Function),
-        onStartLinkedContentConversation: expect.any(Function),
+        onStartDraft: expect.any(Function),
         getProviderIcon: expect.any(Function),
         getModelLabel: expect.any(Function),
         onRerender: expect.any(Function),

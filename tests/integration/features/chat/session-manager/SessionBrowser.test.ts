@@ -447,7 +447,7 @@ describe('SessionBrowser', () => {
         const container = document.body.createDiv();
         const onGroupCollapseChange = vi.fn();
         const onGroupKeysChange = vi.fn();
-        const onStartLinkedContentConversation = vi.fn().mockResolvedValue(undefined);
+        const onStartDraft = vi.fn().mockResolvedValue(undefined);
         (deps.plugin.getConversationList as Mock).mockReturnValue([
           {
             id: 'plan-a',
@@ -477,7 +477,7 @@ describe('SessionBrowser', () => {
           contentExists: () => true,
           onGroupCollapseChange,
           onGroupKeysChange,
-          onStartLinkedContentConversation,
+          onStartDraft,
         });
 
         const labels = [...container
@@ -497,33 +497,29 @@ describe('SessionBrowser', () => {
           '.claudian-session-group-new-action',
         )];
         expect(linkedContentActions).toHaveLength(2);
-        expect(linkedContentActions[0].tagName).toBe('SPAN');
-        expect(linkedContentActions[0].getAttribute('role')).toBe('button');
-        expect(linkedContentActions[0].getAttribute('tabindex')).toBe('0');
-        expect(setIcon).toHaveBeenCalledWith(linkedContentActions[0], 'square-pen');
+        expect(linkedContentActions[0].tagName).toBe('BUTTON');
+        expect(linkedContentActions[0].getAttribute('type')).toBe('button');
+        expect(setIcon).toHaveBeenCalledWith(linkedContentActions[0], 'plus');
         expect(linkedContentActions[0].getAttribute('aria-label'))
           .toBe('New chat for Plan');
         const click = createEvent.click(linkedContentActions[0]);
         const stopPropagation = vi.spyOn(click, 'stopPropagation');
         fireEvent(linkedContentActions[0], click);
         expect(stopPropagation).toHaveBeenCalledTimes(1);
-        expect(onStartLinkedContentConversation).toHaveBeenCalledWith(
-          'Projects/A/Plan.md',
-        );
-        expect(groupHeaders[0].getAttribute('aria-expanded')).toBe('true');
+        expect(onStartDraft).toHaveBeenCalledWith({ linkedContentPath: 'Projects/A/Plan.md' });
+        const toggle = groupHeaders[0].querySelector<HTMLElement>('button[aria-expanded]')!;
         expect(onGroupKeysChange).toHaveBeenCalledWith([
           'content:Projects/A/Plan.md',
           'content:Projects/B/Plan.md',
           'ungrouped',
         ]);
-        expect(groupHeaders[0].getAttribute('role')).toBe('button');
-        expect(groupHeaders[0].getAttribute('aria-expanded')).toBe('true');
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
         const groupBodies = [...container.querySelectorAll<HTMLElement>('.claudian-session-group-body')];
         expect(groupBodies).toHaveLength(3);
 
-        groupHeaders[0].click();
+        toggle.click();
 
-        expect(groupHeaders[0].getAttribute('aria-expanded')).toBe('false');
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
         expect(groupBodies[0].hasClass('claudian-session-group-body--collapsed')).toBe(true);
         expect(onGroupCollapseChange).toHaveBeenCalledWith(
           'content:Projects/A/Plan.md',
@@ -547,7 +543,7 @@ describe('SessionBrowser', () => {
           sort: 'created',
           language: 'en',
           contentExists: () => false,
-          onStartLinkedContentConversation: vi.fn(),
+          onStartDraft: vi.fn(),
         });
 
         expect(container.querySelector<HTMLElement>('.claudian-session-group-status')?.textContent)

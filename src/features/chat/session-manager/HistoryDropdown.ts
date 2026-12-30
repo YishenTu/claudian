@@ -5,6 +5,7 @@ import { renderScheduledList } from '@/features/chat/session-manager/ScheduledLi
 import { createSessionHeaderAction } from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
 import { SessionListSearch } from '@/features/chat/session-manager/SessionListSearch';
+import { createSessionOptionsMenu, sessionPanelOptions } from '@/features/chat/session-manager/sessionPanelOptions';
 import {
   archiveScopeOptions,
   beginInlineRenameNextFrame,
@@ -24,7 +25,7 @@ let nextMenuId = 0;
 
 export interface HistoryDropdownDeps {
   plugin: ChatFeatureHost;
-  navigation: Pick<SessionSurfaceNavigation, 'getConversationStatus' | 'openConversation' | 'startProjectConversation'>;
+  navigation: SessionSurfaceNavigation;
   shared: SessionSurfaceShared;
   /** Zen can lend the menu while a collapsed sidebar keeps the wide layout, which has no narrow tabs. */
   isWide(): boolean;
@@ -89,9 +90,18 @@ export class HistoryDropdown {
       attr: { id: menuId },
     });
     const search = new SessionListSearch(menuEl, () => {
+      // Hold the top edge of the drop-up while the search narrows the list.
+      if (this.compact && search.isFiltering) {
+        menuEl.setCssProps({ '--claudian-history-search-height': menuEl.offsetHeight + 'px' });
+      } else {
+        menuEl.style.removeProperty('--claudian-history-search-height');
+      }
       this.list.invalidate();
       this.render();
     });
+    const searchIcon = search.barEl.createSpan({ cls: 'claudian-session-nav-icon', attr: { 'aria-hidden': 'true' } });
+    setIcon(searchIcon, 'search');
+    search.inputEl.before(searchIcon);
     const archiveButton = createSessionHeaderAction(search.barEl, 'archive', t('chat.sessions.showArchive'), () => {
       const { shared } = this.deps;
       shared.setView(shared.getView() === 'archived' ? 'sessions' : 'archived');
@@ -219,10 +229,15 @@ export class HistoryDropdown {
   discardSearch(): void {
     if (this.view?.search.query) this.list.invalidate();
     this.view?.search.reset();
+    this.view?.menuEl.style.removeProperty('--claudian-history-search-height');
+  }
+
+  private get compact(): boolean {
+    return this.deps.plugin.settings.enableExperimentalChat && this.deps.shared.getView() === 'sessions';
   }
 
   /**
-   * Caps the drop-up at 60% of the chat view's height and at the room above its anchor, measured as it
+   * Uses the room above the anchor for compact history and caps other lists at 60% of the view as it
    * opens, so a tall composer cannot push its top out of the view. Lent, the menu takes its cap from the
    * borrowing host's stylesheet.
    */
@@ -234,7 +249,7 @@ export class HistoryDropdown {
       menuEl.setCssProps({ '--claudian-history-menu-max-height': '' });
       return;
     }
-    let maxHeight = Math.round(height * VIEW_HEIGHT_SHARE);
+    let maxHeight = this.compact ? height : Math.round(height * VIEW_HEIGHT_SHARE);
     // The hidden menu has no offsetParent, so its always-rendered container finds the anchor.
     const anchorEl = this.view?.containerEl.offsetParent;
     const style = menuEl.ownerDocument.defaultView?.getComputedStyle(menuEl);
@@ -300,7 +315,11 @@ export class HistoryDropdown {
   /** Shows the search bar for the current list; scheduled prompts have none. */
   private syncSearchBar(): void {
     if (!this.view) return;
-    const { search, archiveButton } = this.view;
+    const { search, archiveButton, menuEl } = this.view;
+    if (menuEl.hasClass('claudian-history-menu--compact') !== this.compact) {
+      menuEl.toggleClass('claudian-history-menu--compact', this.compact);
+      this.fitToView(menuEl);
+    }
     search.barEl.hidden = this.isScheduled;
     const isArchiveView = this.deps.shared.getView() === 'archived';
     search.setPlaceholder(t(isArchiveView ? 'chat.sessions.searchArchived' : 'chat.sessions.search'));
@@ -333,6 +352,15 @@ export class HistoryDropdown {
     const isWide = this.deps.isWide();
     const collapse = search.collapseOver(this.collapse);
     shared.browser.renderHistoryDropdown(container, {
+      ...(this.compact && {
+        ...sessionPanelOptions(plugin),
+        contentExists: (path: string) => navigation.contentExists(path),
+        renderSessionsHeaderActions: (header: HTMLElement) => {
+          createSessionOptionsMenu(header.createDiv({ cls: 'claudian-session-header-actions' }), plugin);
+        },
+        showPinnedSection: true,
+        showAttentionState: true,
+      }),
       onSelectConversation: (id) => this.openConversation(id),
       // Archived sessions cannot be opened, so only active rows offer a new tab.
       ...(isArchiveView || isWide
@@ -357,11 +385,11 @@ export class HistoryDropdown {
       onAssignConversationToDevice: async (id: string) => {
         await plugin.assignConversationToCurrentDevice(id);
       },
-      isGroupCollapsed: groupKey => collapse.isCollapsed(groupKey),
+      isGroupCollapsed: (groupKey, defaultCollapsed) => collapse.isCollapsed(groupKey, defaultCollapsed),
       onGroupCollapseChange: (groupKey, collapsed) => collapse.setCollapsed(groupKey, collapsed),
-      onStartProjectConversation: async (projectId: string) => {
+      onStartDraft: async seed => {
         shared.setView('sessions');
-        await navigation.startProjectConversation(projectId);
+        await navigation.startDraft(seed);
         this.close();
       },
       signal,

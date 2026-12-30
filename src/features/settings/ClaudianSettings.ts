@@ -382,10 +382,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
 
     const panePanels = this.renderPaneTabs(container, preview);
     sectionEl = panePanels.single;
-    displayChoices('narrowChatContextPlacement', [
-      ['header', t('settings.narrowChatContextPlacement.header')],
-      ['footer', t('settings.narrowChatContextPlacement.footer')],
-    ]);
+    displayChoices('showChatTitle', offOn);
     // Dual-pane chats have the session manager instead of a tab bar.
     displayChoices('showTabTitlesByDefault', offOn);
 

@@ -223,7 +223,7 @@ it('shows a running worker on the collapsed group containing its orchestrator', 
 
   fireEvent.click(groupHeader);
 
-  expect(groupHeader.getAttribute('aria-expanded')).toBe('false');
+  expect(within(groupHeader).getByRole('button', { name: 'Unlinked' }).getAttribute('aria-expanded')).toBe('false');
   expect(within(groupHeader).getByLabelText('Running')).toBeTruthy();
 });
 

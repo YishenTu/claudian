@@ -49,6 +49,42 @@
   text-align: start;
 }
 
+:is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header:not(.claudian-session-group-header--project) {
+  padding: 0;
+  padding-inline-end: var(--claudian-session-inline-inset);
+}
+
+.claudian-session-group-header:not(.claudian-session-group-header--project) .claudian-session-group-toggle {
+  padding: 8px 0;
+  padding-inline-start: var(--claudian-group-indent, var(--claudian-session-inline-inset));
+}
+
+:is(.claudian-session-group-header--task, .claudian-session-group-header--content) .claudian-session-group-label {
+  color: var(--text-muted);
+}
+
+:is(.claudian-session-group-header--task, .claudian-session-group-header--content):is(:hover, :focus-within, [aria-current]) .claudian-session-group-label {
+  color: var(--text-normal);
+}
+
+.claudian-session-group-toggle .claudian-session-group-chevron,
+.claudian-session-group-header:is(:hover, :focus-within) .claudian-session-group-toggle:has(.claudian-session-group-chevron) .claudian-session-group-icon:first-child {
+  display: none;
+}
+
+.claudian-session-group-header:is(:hover, :focus-within) .claudian-session-group-chevron {
+  display: flex;
+}
+
+.claudian-session-group-toggle[aria-expanded="true"] .claudian-session-group-chevron {
+  transform: rotate(90deg);
+}
+
+:is(.claudian-session-sidebar, .claudian-history-menu--compact) .claudian-session-group-header[aria-current] {
+  background: var(--nav-item-background-active);
+  color: var(--text-normal);
+}
+
 /* An inset ring, so the scrolling projects list cannot clip it. */
 :is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header .claudian-session-group-toggle:focus-visible {
   outline-offset: -2px;

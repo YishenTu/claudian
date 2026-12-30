@@ -69,11 +69,6 @@ export const DUAL_PANE_SIDES = ['left', 'right'] as const;
 /** Side of the chat occupied by the session manager in dual-pane mode. */
 export type DualPaneSide = typeof DUAL_PANE_SIDES[number];
 
-export const NARROW_CHAT_CONTEXT_PLACEMENTS = ['header', 'footer'] as const;
-
-/** Where a single-pane chat shows its project and files. Dual-pane mode shows neither row. */
-export type NarrowChatContextPlacement = typeof NARROW_CHAT_CONTEXT_PLACEMENTS[number];
-
 /**
  * Where the user left the floating zen panel: its bottom-center offset from the docked
  * spot, as fractions of the central workspace width and height (y grows upward).
@@ -185,7 +180,8 @@ export interface ClaudianSettings {
   zenModeHistoryHeight: number | null;
   enableDualPane: boolean;
   dualPaneSide: DualPaneSide;
-  narrowChatContextPlacement: NarrowChatContextPlacement;
+  /** Show the current conversation title above a single-pane transcript. */
+  showChatTitle: boolean;
   /** Allows starting new Experimental Chat drafts. Existing conversations keep their role. */
   enableExperimentalChat: boolean;
   /** Lets other plugins send prompts, answer interactions, prefill drafts, and create or open sessions through the plugin API. */
@@ -196,6 +192,8 @@ export interface ClaudianSettings {
    */
   skillsSynced: boolean;
   sessionManagerOrganization?: SessionManagerOrganization;
+  /** Keep the original list preference intact while trying task grouping. */
+  experimentalChatOrganization?: SessionManagerOrganization;
   sessionManagerSort?: SessionManagerSort;
   /**
    * Project ids in the user's dragged order; pinned projects still come first. Projects missing from it lead,

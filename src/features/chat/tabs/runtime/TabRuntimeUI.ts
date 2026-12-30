@@ -439,9 +439,6 @@ export function buildTabRuntimeUI(
     },
   });
   options.registerCleanup('tab chat context', () => chatContext.destroy());
-  const contextObserver = new ResizeObserver(() => chatContext.fit());
-  options.registerCleanup('tab chat context resize observer', () => contextObserver.disconnect());
-  contextObserver.observe(dom.chatContextEl);
 
   const toolbar = buildInputToolbar(core, options, runtimeRef, onUserModified);
   const catalogInfo = core.providerCatalogResolver();

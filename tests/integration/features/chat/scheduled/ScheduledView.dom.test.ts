@@ -59,7 +59,7 @@ async function createView({ isWide = true, projects = [projectRecord({ id: 'rese
       contentExists: () => true,
       getConversationStatus: () => ({ openState: 'closed', isRunning: false }),
       openConversation: vi.fn(),
-      startLinkedContentConversation: vi.fn(), startProjectConversation: vi.fn(),
+      startDraft: vi.fn(),
     },
     getActiveTab: () => null,
     isWide: () => isWide,

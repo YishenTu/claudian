@@ -284,6 +284,25 @@ test('persists the creation origin through save and reload, and keeps it out of 
   expect(reloaded.list().find(({ id }) => id === plain.id)).not.toHaveProperty('origin');
 });
 
+test('rejects a folder claimed by project memory before the first message', async () => {
+  await projects.create({ name: 'Launch', instructions: '', memoryPath: 'Research/Task.md' });
+  await expect(repository.create({ chatRole: 'orchestrator', taskFolderPath: 'research' })).rejects.toThrow(/project memory/i);
+});
+
+test('starts independent chats from a shared task folder with no inherited transcript', async () => {
+  const first = await repository.create({ chatRole: 'orchestrator' });
+  await repository.updateChatContext(first.id, { taskFolderPath: 'Swap' });
+  const fresh = await repository.create({ chatRole: 'orchestrator', taskFolderPath: 'Swap' });
+  const reopened = createRepository();
+  await adoptStored(reopened);
+  expect(reopened.getSummary(fresh.id)?.chatMembership).toMatchObject({
+    role: 'orchestrator', orchestratorId: fresh.id, taskFolderPath: 'Swap',
+  });
+  expect(fresh.origin).toBeUndefined();
+  expect(fresh.messages).toEqual([]);
+  expect(reopened.listChatParticipants(fresh.id, undefined, () => false).relatedChats.map(chat => chat.sessionId)).toEqual([first.id]);
+});
+
 test('keeps explicit chat roles across saves and startup without promoting ordinary child sessions', async () => {
   const root = await repository.create({ chatRole: 'orchestrator' });
   const origin = { kind: 'session-tool', conversationId: root.id } as const;

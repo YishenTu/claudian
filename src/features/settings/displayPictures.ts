@@ -5,7 +5,7 @@ import { formatDurationMmSs } from '@/utils/date';
 
 export type DisplayOption = keyof Pick<ClaudianSettings,
   | 'chatViewPlacement' | 'chatFontScale' | 'colorBlindFriendlyColors' | 'enableZenMode' | 'enableDualPane' | 'dualPaneSide'
-  | 'narrowChatContextPlacement' | 'showTabTitlesByDefault' | 'autoScrollMode' | 'enableFlavorTexts'
+  | 'showChatTitle' | 'showTabTitlesByDefault' | 'autoScrollMode' | 'enableFlavorTexts'
   | 'pluginRenderedFenceLanguages'
 >;
 
@@ -163,14 +163,12 @@ const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => voi
     chat(scene, windowEl, 'chat--fills');
     if (value === 'right') lines(part(windowEl, 'sessions'), 4);
   },
-  // One row naming the project and the files, over the messages or under the input box.
-  narrowChatContextPlacement: (scene, value) => {
+  showChatTitle: (scene, value) => {
     const chatEl = part(appWindow(scene), 'chat', 'chat--fills');
-    const context = (): void => { lines(part(chatEl, 'context'), 2); };
-    if (value === 'header') context();
+    if (value) lines(part(chatEl, 'context'), 1);
     robot(scene, chatEl);
     part(chatEl, 'composer');
-    if (value === 'footer') context();
+    lines(part(chatEl, 'context'), 2);
   },
   // A new tab opens beside one that keeps its number.
   showTabTitlesByDefault: (scene, value) => {

@@ -270,6 +270,8 @@
       "archive": "Archives",
       "empty": "Aucune conversation",
       "noMatch": "Aucune session correspondante",
+      "newInTask": "Nouvelle discussion dans {name}",
+      "newForNote": "Nouvelle discussion pour {name}",
       "resume": "Reprendre la conversation",
       "loading": "Chargement de la conversation…",
       "current": "Session actuelle",
@@ -299,6 +301,7 @@
         "label": "Options des sessions",
         "organize": "Organiser les sessions",
         "oneList": "En une seule liste",
+        "byTask": "Par tâche et contenu lié",
         "byLinkedContent": "Par contenu lié",
         "sortBy": "Trier les sessions par",
         "lastActivity": "Dernière activité",
@@ -401,6 +404,7 @@
         "moveMany": "Impossible de déplacer les sessions",
         "pinLinked": "Impossible d’épingler le contenu lié",
         "unpinLinked": "Impossible de désépingler le contenu lié",
+        "start": "Impossible de démarrer une nouvelle discussion.",
         "organize": "Impossible de modifier l’organisation des sessions",
         "sort": "Impossible de modifier le tri des sessions",
         "saveExpansion": "Impossible d’enregistrer l’état d’affichage du projet"
@@ -409,6 +413,7 @@
     "context": {
       "newChat": "Nouvelle discussion",
       "quickChat": "Discussion rapide",
+      "folderArtifacts": "Artefacts · {path}",
       "artifacts": "Artefacts",
       "title": "Contexte",
       "link": "Lier du contenu",
@@ -1387,11 +1392,9 @@
       "left": "Gauche",
       "right": "Droite"
     },
-    "narrowChatContextPlacement": {
-      "name": "Position du projet et des fichiers",
-      "desc": "Choisissez où le chat affiche son projet et ses fichiers.",
-      "header": "En-tête",
-      "footer": "Pied de page"
+    "showChatTitle": {
+      "name": "Afficher le titre de la discussion",
+      "desc": "Afficher le titre au-dessus des messages une fois la discussion commencée."
     },
     "autoScrollMode": {
       "name": "Défilement automatique pendant le streaming",

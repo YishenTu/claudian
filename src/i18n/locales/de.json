@@ -270,6 +270,8 @@
       "archive": "Archiv",
       "empty": "Keine Unterhaltungen",
       "noMatch": "Keine passenden Sitzungen",
+      "newInTask": "Neue Unterhaltung in {name}",
+      "newForNote": "Neue Unterhaltung zu {name}",
       "resume": "Unterhaltung fortsetzen",
       "loading": "Unterhaltung wird geladen…",
       "current": "Aktuelle Sitzung",
@@ -299,6 +301,7 @@
         "label": "Sitzungsoptionen",
         "organize": "Sitzungen anordnen",
         "oneList": "In einer Liste",
+        "byTask": "Nach Aufgabe und verknüpftem Inhalt",
         "byLinkedContent": "Nach verknüpftem Inhalt",
         "sortBy": "Sitzungen sortieren nach",
         "lastActivity": "Letzte Aktivität",
@@ -401,6 +404,7 @@
         "moveMany": "Sitzungen konnten nicht verschoben werden",
         "pinLinked": "Verknüpfter Inhalt konnte nicht angeheftet werden",
         "unpinLinked": "Verknüpfter Inhalt konnte nicht gelöst werden",
+        "start": "Neue Unterhaltung konnte nicht gestartet werden.",
         "organize": "Anordnung der Sitzungen konnte nicht geändert werden",
         "sort": "Sortierung der Sitzungen konnte nicht geändert werden",
         "saveExpansion": "Aufklappzustand des Projektordners konnte nicht gespeichert werden"
@@ -409,6 +413,7 @@
     "context": {
       "newChat": "Neue Unterhaltung",
       "quickChat": "Schnellchat",
+      "folderArtifacts": "Artefakte · {path}",
       "artifacts": "Artefakte",
       "title": "Kontext",
       "link": "Inhalt verknüpfen",
@@ -1387,11 +1392,9 @@
       "left": "Links",
       "right": "Rechts"
     },
-    "narrowChatContextPlacement": {
-      "name": "Position von Projekt und Dateien",
-      "desc": "Legt fest, wo der Chat sein Projekt und seine Dateien anzeigt.",
-      "header": "Kopfzeile",
-      "footer": "Fußzeile"
+    "showChatTitle": {
+      "name": "Unterhaltungstitel anzeigen",
+      "desc": "Zeigt den Titel nach Beginn der Unterhaltung über den Nachrichten an."
     },
     "autoScrollMode": {
       "name": "Automatisches Scrollen beim Streaming",

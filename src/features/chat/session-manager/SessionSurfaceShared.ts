@@ -1,5 +1,6 @@
 import type { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
+import type { DraftSeed } from '@/features/chat/tabs/types';
 import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
 
@@ -10,9 +11,7 @@ export interface SessionSurfaceNavigation {
     conversationId: string,
     options?: { preferNewTab: true; activate: boolean },
   ): Promise<void>;
-  startLinkedContentConversation(contentPath: string): Promise<void>;
-  /** Starts a draft that joins the project when it becomes a session. */
-  startProjectConversation(projectId: string): Promise<void>;
+  startDraft(seed: DraftSeed): Promise<void>;
   contentExists(contentPath: string): boolean;
 }
 
