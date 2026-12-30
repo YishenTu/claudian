@@ -8,7 +8,6 @@ import { TabWorkspaceLifecycle } from '@/features/chat/tabs/persistence/TabWorks
 async function createHarness(options: {
   manager?: Record<string, unknown> | null;
   tabBar?: Record<string, unknown> | null;
-  plugin?: Record<string, unknown>;
 } = {}) {
   const app = new App();
   const workspace = Object.assign(app.workspace, {
@@ -19,8 +18,6 @@ async function createHarness(options: {
   const plugin = await createChatFeatureHost({
     app,
     ensureConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),
-    settings: { restoreTabsOnStartup: true },
-    ...options.plugin,
   });
   const host = {
     manager: options.manager ?? null,
@@ -139,22 +136,6 @@ describe('TabWorkspaceLifecycle', () => {
       expect(host.onInitialized).toHaveBeenCalledTimes(1);
       expect(vi.mocked(plugin.ensureConversationMetadataLoaded).mock.invocationCallOrder[0])
         .toBeLessThan(restoreState.mock.invocationCallOrder[0]);
-    });
-
-    it('starts fresh without preparing saved conversations when restore is off', async () => {
-      const restoreState = vi.fn().mockResolvedValue(undefined);
-      const { lifecycle, plugin } = await createHarness({
-        plugin: { settings: { restoreTabsOnStartup: false } },
-        manager: { restoreState, getPersistedState: () => ({ activeTabId: null, openTabs: [] }) },
-      });
-
-      await lifecycle.setState(viewState({
-        activeTabId: 'tab-1',
-        openTabs: [{ conversationId: 'conversation-1', tabId: 'tab-1' }],
-      }));
-
-      expect(plugin.ensureConversationMetadataLoaded).not.toHaveBeenCalled();
-      expect(restoreState).toHaveBeenCalledWith({ activeTabId: null, openTabs: [] });
     });
 
     it('defers restoring delivered state until the startup layout is ready', async () => {

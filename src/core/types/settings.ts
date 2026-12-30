@@ -176,12 +176,10 @@ export interface ClaudianSettings {
   autoScrollMode: AutoScrollMode;
   /** False shows a plain thinking status instead of rotating flavor texts while waiting. */
   enableFlavorTexts: boolean;
-  deferMathRenderingDuringStreaming: boolean;
   /** Renders `claudian-widget` fences in assistant replies and notes as sandboxed interactive widgets. */
   enableWidgets: boolean;
   /** Fence languages dispatched to registered plugin code block processors in chat. */
   pluginRenderedFenceLanguages: string[];
-  expandFileEditsByDefault: boolean;
   chatViewPlacement: ChatViewPlacement;
   enableZenMode: boolean;
   /** Null keeps the zen panel docked. */
@@ -191,7 +189,6 @@ export interface ClaudianSettings {
   enableDualPane: boolean;
   dualPaneSide: DualPaneSide;
   narrowChatContextPlacement: NarrowChatContextPlacement;
-  restoreTabsOnStartup: boolean;
   /** Allows starting new Experimental Chat drafts. Existing conversations keep their role. */
   enableExperimentalChat: boolean;
   /** Lets other plugins send prompts, answer interactions, prefill drafts, and create or open sessions through the plugin API. */

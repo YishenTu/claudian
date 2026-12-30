@@ -94,7 +94,7 @@ export function applyToolCompletion(toolCall: ToolCallInfo, chunk: ToolCompletio
 }
 
 export interface ToolCallStreamDeps {
-  plugin: Pick<ChatSessionHost, 'app' | 'settings'>;
+  plugin: Pick<ChatSessionHost, 'app'>;
   state: ChatState;
   indicator: Pick<ThinkingIndicator, 'show'>;
   getMessagesEl: () => HTMLElement | null;
@@ -287,9 +287,7 @@ export class ToolCallStream {
 
     const { toolCall, parentEl } = pending;
     if (!parentEl) return;
-    const { element, writeEditState } = renderToolCard(parentEl, toolCall, {
-      mode: 'live', expandFileEditsByDefault: this.deps.plugin.settings.expandFileEditsByDefault === true,
-    });
+    const { element, writeEditState } = renderToolCard(parentEl, toolCall, { mode: 'live' });
     state.toolCallElements.set(toolId, element);
     if (writeEditState) state.writeEditStates.set(toolId, writeEditState);
     state.pendingTools.delete(toolId);
@@ -305,10 +303,7 @@ export class ToolCallStream {
     if (!parentEl) return false;
 
     this.#cancelOutputRender(toolCall.id);
-    const { element: replacementEl, writeEditState } = renderToolCard(parentEl, toolCall, {
-      mode: 'live', expandFileEditsByDefault: this.deps.plugin.settings.expandFileEditsByDefault === true,
-      initiallyExpanded: toolCall.isExpanded === true,
-    });
+    const { element: replacementEl, writeEditState } = renderToolCard(parentEl, toolCall, { mode: 'live', initiallyExpanded: toolCall.isExpanded === true });
     state.toolCallElements.set(toolCall.id, replacementEl);
     if (writeEditState) state.writeEditStates.set(toolCall.id, writeEditState);
     else state.writeEditStates.delete(toolCall.id);

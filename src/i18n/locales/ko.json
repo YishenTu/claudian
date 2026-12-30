@@ -1080,8 +1080,18 @@
     "display": "표시",
     "displaySections": {
       "layout": "레이아웃",
-      "tabs": "탭",
       "appearance": "모양"
+    },
+    "paneLayouts": {
+      "label": "채팅 너비별 레이아웃",
+      "single": {
+        "name": "단일 창",
+        "desc": "채팅 너비가 두 창을 표시하기에 좁거나 이중 창 모드가 꺼져 있을 때 사용됩니다."
+      },
+      "dual": {
+        "name": "이중 창",
+        "desc": "이중 창 모드가 켜져 있고 채팅 너비가 충분할 때(600px부터) 사용됩니다."
+      }
     },
     "conversations": "대화",
     "content": "콘텐츠",
@@ -1207,11 +1217,7 @@
     },
     "enableDualPane": {
       "name": "이중 창 모드 활성화",
-      "desc": "보기 너비가 600px 이상이면 채팅 옆에 세션 관리자를 자동으로 표시합니다."
-    },
-    "restoreTabsOnStartup": {
-      "name": "시작할 때 탭 복원",
-      "desc": "Obsidian을 시작하거나 Claudian을 다시 열 때 단일 창 모드에서는 모든 탭을, 이중 창 모드에서는 마지막 활성 탭만 복원합니다."
+      "desc": "채팅 옆에 세션 관리자를 표시합니다."
     },
     "enableExperimentalChat": {
       "name": "실험적 채팅",
@@ -1242,7 +1248,7 @@
     },
     "narrowChatContextPlacement": {
       "name": "프로젝트 및 파일 위치",
-      "desc": "단일 창 모드에서 채팅의 프로젝트와 파일을 표시할 위치를 선택합니다.",
+      "desc": "채팅의 프로젝트와 파일을 표시할 위치를 선택합니다.",
       "header": "머리글",
       "footer": "바닥글"
     },
@@ -1257,10 +1263,6 @@
       "name": "재치 있는 대기 메시지",
       "desc": "응답을 기다리는 동안 재치 있는 대기 메시지(예: “에테르와 교감하는 중…”)를 표시합니다. 끄면 항상 단순한 “생각하는 중…” 상태가 표시됩니다."
     },
-    "deferMathRenderingDuringStreaming": {
-      "name": "스트리밍 중 수식 렌더링 지연",
-      "desc": "응답이 스트리밍되는 동안 원본 LaTeX를 표시하고 각 텍스트 블록이 완료되면 수식을 한 번 렌더링합니다."
-    },
     "enableWidgets": {
       "name": "인터랙티브 위젯",
       "desc": "답변과 노트에 차트, 다이어그램, 인터랙티브 설명을 표시합니다. 위젯은 보관함과 웹에 접근할 수 없는 샌드박스에서 실행되지만 WebRTC나 DNS 조회를 완전히 차단하지는 못합니다. 끄면 위젯 코드를 코드로 표시합니다."
@@ -1268,10 +1270,6 @@
     "pluginRenderedFenceLanguages": {
       "name": "플러그인으로 렌더링할 코드 블록 언어",
       "desc": "한 줄에 하나씩 지정한 코드 블록 언어를 노트에서 렌더링하는 플러그인에 전달합니다(예: vega-lite). 응답이 완료된 후 렌더링됩니다. 다른 코드 블록은 항상 코드로 표시됩니다."
-    },
-    "expandFileEditsByDefault": {
-      "name": "파일 편집 기본으로 펼치기",
-      "desc": "Write 및 Edit 변경 내역(diff)이 처음 표시될 때 펼친 상태로 보여줍니다."
     },
     "chatViewPlacement": {
       "name": "Claudian 열 위치",

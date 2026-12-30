@@ -53,10 +53,8 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
 
   autoScrollMode: 'prompt',
   enableFlavorTexts: true,
-  deferMathRenderingDuringStreaming: true,
   enableWidgets: true,
   pluginRenderedFenceLanguages: [],
-  expandFileEditsByDefault: false,
   chatViewPlacement: 'right-sidebar',
   enableZenMode: true,
   zenModePosition: null,
@@ -64,7 +62,6 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   enableDualPane: true,
   dualPaneSide: 'right',
   narrowChatContextPlacement: 'footer',
-  restoreTabsOnStartup: true,
   enableExperimentalChat: false,
   allowPluginAPIActions: false,
   skillsSynced: false,

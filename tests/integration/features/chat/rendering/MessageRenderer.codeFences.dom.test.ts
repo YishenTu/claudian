@@ -269,14 +269,12 @@ describe('plugin-rendered fence languages', () => {
     expect(host.querySelector('.block-language-Vega-Lite')?.textContent).toBe('chart');
   });
 
-  it('keeps listed languages inert while diagrams are deferred', async () => {
-    let dispatched: string[] = [];
-    vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, markdown) => {
-      dispatched = dispatchedLanguages(markdown);
-    });
+  it('keeps listed languages inert while the text streams', async () => {
+    vi.mocked(MarkdownRenderer.render).mockClear();
 
-    await renderer.renderContent(host, source, { deferDiagrams: true });
+    await renderer.renderStreamingContent(host, source);
 
+    const dispatched = vi.mocked(MarkdownRenderer.render).mock.calls.flatMap(call => dispatchedLanguages(call[1]));
     expect(dispatched).toHaveLength(2);
     expect(dispatched.every(language => language.startsWith('claudian-display-only-fence-'))).toBe(true);
   });
@@ -312,14 +310,13 @@ describe('streaming code fences', () => {
     hostRender.mockImplementation(defaultRender!);
   });
 
-  const options = { deferMath: true, deferDiagrams: true };
   const open = 'Intro\n\n```ts\nconst a = 1;';
   const closed = `${open}\n\`\`\`\n`;
 
   it('highlights a streaming fence only once it closes', async () => {
     const el = host.createDiv();
-    expect(await highlightedLanguages(() => renderer.renderStreamingContent(el, open, options))).toEqual([]);
-    expect(await highlightedLanguages(() => renderer.renderStreamingContent(el, closed, options))).toEqual(['language-ts']);
+    expect(await highlightedLanguages(() => renderer.renderStreamingContent(el, open))).toEqual([]);
+    expect(await highlightedLanguages(() => renderer.renderStreamingContent(el, closed))).toEqual(['language-ts']);
     // The closed fence already renders as the final render would.
     expect(await highlightedLanguages(() => renderer.finishStreamingContent(el, closed))).toEqual([]);
     expect(el.querySelectorAll('code.language-ts')).toHaveLength(1);
@@ -327,7 +324,7 @@ describe('streaming code fences', () => {
 
   it('highlights a fence still open when the text finishes', async () => {
     const el = host.createDiv();
-    await renderer.renderStreamingContent(el, open, options);
+    await renderer.renderStreamingContent(el, open);
     expect(await highlightedLanguages(() => renderer.finishStreamingContent(el, open))).toEqual(['language-ts']);
     expect(el.querySelectorAll('code.language-ts')).toHaveLength(1);
   });

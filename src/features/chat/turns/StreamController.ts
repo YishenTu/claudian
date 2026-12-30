@@ -169,16 +169,10 @@ export class StreamController {
       maxIntervalMs: 500,
       render: async ({ el, content, final }) => {
         content = prepareContent(content);
-        // Defer by policy; the render pipeline already recognizes protected math and fences
-        // and reports whether the final render must differ.
         if (final) {
           await this.deps.renderer?.finishStreamingContent(el, content, { widgets });
         } else {
-          await this.deps.renderer?.renderStreamingContent(el, content, {
-            deferMath: this.#shouldDeferMathRendering(),
-            deferDiagrams: true,
-            widgets,
-          });
+          await this.deps.renderer?.renderStreamingContent(el, content, { widgets });
         }
       },
     });
@@ -338,10 +332,6 @@ export class StreamController {
       await this.finalizeCurrentThinkingBlock(msg);
     }
     await this.finalizeCurrentTextBlock(msg);
-  }
-
-  #shouldDeferMathRendering(): boolean {
-    return this.deps.plugin.settings.deferMathRenderingDuringStreaming !== false;
   }
 
   // ============================================

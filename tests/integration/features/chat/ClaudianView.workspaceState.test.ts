@@ -25,7 +25,7 @@ test('a later delivered view snapshot supersedes a restore still loading metadat
   let finishLoad!: () => void;
   let markLoading!: () => void;
   const loading = new Promise<void>(resolve => { markLoading = resolve; });
-  const view = await createClaudianView({ plugin: { settings: { restoreTabsOnStartup: true } } });
+  const view = await createClaudianView();
   let restored: AppTabManagerState = { openTabs: [], activeTabId: null };
   const manager = new TabManager(view['plugin'], view.contentEl, view, {}, new VaultMentionDataProvider(view.app));
   view['tabManager'] = manager;

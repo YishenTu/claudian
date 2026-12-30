@@ -1080,8 +1080,18 @@
     "display": "Affichage",
     "displaySections": {
       "layout": "Disposition",
-      "tabs": "Onglets",
       "appearance": "Apparence"
+    },
+    "paneLayouts": {
+      "label": "Disposition selon la largeur du chat",
+      "single": {
+        "name": "Volet unique",
+        "desc": "Utilisé lorsque le chat est trop étroit pour deux volets ou que le mode double volet est désactivé."
+      },
+      "dual": {
+        "name": "Double volet",
+        "desc": "Utilisé lorsque le mode double volet est activé et que le chat est assez large, à partir de 600 px."
+      }
     },
     "conversations": "Conversations",
     "content": "Contenu",
@@ -1207,11 +1217,7 @@
     },
     "enableDualPane": {
       "name": "Activer le mode double volet",
-      "desc": "Afficher automatiquement le gestionnaire de sessions à côté du chat lorsque la vue mesure au moins 600 px de large."
-    },
-    "restoreTabsOnStartup": {
-      "name": "Restaurer les onglets au démarrage",
-      "desc": "Au démarrage d’Obsidian ou à la réouverture de Claudian, restaurer tous les onglets en mode volet unique ou uniquement le dernier onglet actif en mode double volet."
+      "desc": "Afficher le gestionnaire de sessions à côté du chat."
     },
     "enableExperimentalChat": {
       "name": "Chat expérimental",
@@ -1242,7 +1248,7 @@
     },
     "narrowChatContextPlacement": {
       "name": "Position du projet et des fichiers",
-      "desc": "Choisissez où afficher le projet et les fichiers de la discussion en mode volet unique.",
+      "desc": "Choisissez où le chat affiche son projet et ses fichiers.",
       "header": "En-tête",
       "footer": "Pied de page"
     },
@@ -1257,10 +1263,6 @@
       "name": "Messages d’attente ludiques",
       "desc": "Affiche des messages d’attente ludiques (p. ex. « Je communie avec l’éther… ») pendant la réponse. Désactivez pour toujours afficher le statut simple « Réflexion en cours… »."
     },
-    "deferMathRenderingDuringStreaming": {
-      "name": "Différer le rendu mathématique pendant le streaming",
-      "desc": "Afficher le LaTeX brut pendant la diffusion, puis rendre les formules une fois chaque bloc de texte terminé."
-    },
     "enableWidgets": {
       "name": "Widgets interactifs",
       "desc": "Permet aux réponses et aux notes d’afficher des graphiques, des schémas et des explications interactives. Les widgets s’exécutent dans un bac à sable sans accès à votre coffre ni au web, mais ne peuvent pas bloquer entièrement WebRTC ni les requêtes DNS. Désactivez pour afficher le code des widgets comme du code."
@@ -1268,10 +1270,6 @@
     "pluginRenderedFenceLanguages": {
       "name": "Langages de blocs de code rendus par des plugins",
       "desc": "Langages de blocs de code, un par ligne, transmis au plugin qui les affiche dans les notes (par exemple vega-lite). Ils sont rendus une fois la réponse terminée. Les autres blocs de code restent affichés comme du code."
-    },
-    "expandFileEditsByDefault": {
-      "name": "Développer les modifications de fichiers par défaut",
-      "desc": "Afficher les diffs Write et Edit développés lors de leur première apparition."
     },
     "chatViewPlacement": {
       "name": "Ouvrir Claudian dans",

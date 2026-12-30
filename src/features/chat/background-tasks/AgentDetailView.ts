@@ -225,7 +225,7 @@ export class AgentDetailView {
   #createCard(parentEl: HTMLElement, toolCall: ToolCallInfo, agent: SubagentInfo | null, shown: Presented): ToolCard {
     const el = agent
       ? renderAgentToolCard(parentEl, agent, 'stored', toolCall)
-      : renderToolCard(parentEl, toolCall, { mode: 'stored', expandFileEditsByDefault: false }).element;
+      : renderToolCard(parentEl, toolCall, { mode: 'stored' }).element;
     return { el, shown, agent };
   }
 

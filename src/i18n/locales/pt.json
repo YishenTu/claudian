@@ -1080,8 +1080,18 @@
     "display": "Exibição",
     "displaySections": {
       "layout": "Layout",
-      "tabs": "Abas",
       "appearance": "Aparência"
+    },
+    "paneLayouts": {
+      "label": "Layout por largura do chat",
+      "single": {
+        "name": "Painel único",
+        "desc": "Usado quando o chat é estreito demais para dois painéis ou o modo de painel duplo está desativado."
+      },
+      "dual": {
+        "name": "Painel duplo",
+        "desc": "Usado quando o modo de painel duplo está ativado e o chat é largo o suficiente, a partir de 600 px."
+      }
     },
     "conversations": "Conversas",
     "content": "Conteúdo",
@@ -1207,11 +1217,7 @@
     },
     "enableDualPane": {
       "name": "Ativar modo de painel duplo",
-      "desc": "Mostrar automaticamente o gerenciador de sessões ao lado do chat quando a visualização tiver pelo menos 600 px de largura."
-    },
-    "restoreTabsOnStartup": {
-      "name": "Restaurar abas ao iniciar",
-      "desc": "Ao iniciar o Obsidian ou reabrir o Claudian, restaurar todas as abas no modo de painel único ou apenas a última aba ativa no modo de painel duplo."
+      "desc": "Mostrar o gerenciador de sessões ao lado do chat."
     },
     "enableExperimentalChat": {
       "name": "Chat experimental",
@@ -1242,7 +1248,7 @@
     },
     "narrowChatContextPlacement": {
       "name": "Posição do projeto e dos arquivos",
-      "desc": "Escolha onde mostrar o projeto e os arquivos do chat no modo de painel único.",
+      "desc": "Escolha onde o chat mostra o projeto e os arquivos.",
       "header": "Cabeçalho",
       "footer": "Rodapé"
     },
@@ -1257,10 +1263,6 @@
       "name": "Mensagens de espera divertidas",
       "desc": "Mostra mensagens de espera divertidas (como «Comungando com o éter…») enquanto aguarda a resposta. Desative para mostrar sempre o status simples «Pensando…»."
     },
-    "deferMathRenderingDuringStreaming": {
-      "name": "Adiar renderização matemática durante o streaming",
-      "desc": "Mostrar LaTeX bruto enquanto a resposta é transmitida e renderizar a matemática uma vez quando cada bloco de texto terminar."
-    },
     "enableWidgets": {
       "name": "Widgets interativos",
       "desc": "Permite que as respostas e as notas mostrem gráficos, diagramas e explicações interativas. Os widgets rodam em uma sandbox sem acesso ao seu cofre nem à web, embora não consigam bloquear totalmente WebRTC ou consultas DNS. Desative para mostrar o código dos widgets como código."
@@ -1268,10 +1270,6 @@
     "pluginRenderedFenceLanguages": {
       "name": "Linguagens de blocos de código renderizadas por plugins",
       "desc": "Linguagens de blocos de código, uma por linha, enviadas ao plugin que as renderiza nas notas (por exemplo, vega-lite). São renderizadas quando a resposta termina. Os outros blocos de código são sempre exibidos como código."
-    },
-    "expandFileEditsByDefault": {
-      "name": "Expandir edições de arquivo por padrão",
-      "desc": "Mostrar os diffs de Write e Edit expandidos quando aparecerem pela primeira vez."
     },
     "chatViewPlacement": {
       "name": "Abrir o Claudian em",

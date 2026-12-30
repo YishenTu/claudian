@@ -1080,8 +1080,18 @@
     "display": "顯示",
     "displaySections": {
       "layout": "版面配置",
-      "tabs": "分頁",
       "appearance": "外觀"
+    },
+    "paneLayouts": {
+      "label": "依聊天寬度設定版面",
+      "single": {
+        "name": "單欄",
+        "desc": "聊天寬度不足以顯示雙欄，或雙欄模式關閉時使用。"
+      },
+      "dual": {
+        "name": "雙欄",
+        "desc": "雙欄模式開啟且聊天寬度足夠（600 像素起）時使用。"
+      }
     },
     "conversations": "對話",
     "content": "內容",
@@ -1207,11 +1217,7 @@
     },
     "enableDualPane": {
       "name": "啟用雙欄模式",
-      "desc": "當檢視寬度至少為 600 像素時，自動在聊天旁顯示工作階段管理員。"
-    },
-    "restoreTabsOnStartup": {
-      "name": "啟動時還原分頁",
-      "desc": "啟動 Obsidian 或重新開啟 Claudian 時，單欄模式下還原所有分頁，雙欄模式下僅還原上次使用的分頁。"
+      "desc": "在聊天旁顯示工作階段管理員。"
     },
     "enableExperimentalChat": {
       "name": "實驗性對話",
@@ -1242,7 +1248,7 @@
     },
     "narrowChatContextPlacement": {
       "name": "專案和檔案位置",
-      "desc": "選擇單欄模式下對話的專案和檔案顯示在哪裡。",
+      "desc": "選擇對話的專案和檔案顯示在哪裡。",
       "header": "頂部",
       "footer": "底部"
     },
@@ -1257,10 +1263,6 @@
       "name": "趣味等待文案",
       "desc": "等待回應時顯示趣味文案（如「感應以太中…」）。關閉後一律顯示樸素的「思考中…」狀態。"
     },
-    "deferMathRenderingDuringStreaming": {
-      "name": "串流回應時延遲渲染數學公式",
-      "desc": "回應串流時顯示原始 LaTeX，待每個文字區塊完成後再一次性渲染數學公式。"
-    },
     "enableWidgets": {
       "name": "互動式元件",
       "desc": "允許在回覆和筆記中顯示圖表、示意圖和互動式講解。元件在沙盒中執行，無法存取你的儲存庫或網路，但無法完全阻擋 WebRTC 或 DNS 查詢。關閉後，元件程式碼會以程式碼形式顯示。"
@@ -1268,10 +1270,6 @@
     "pluginRenderedFenceLanguages": {
       "name": "由外掛渲染的程式碼區塊語言",
       "desc": "每行一個程式碼區塊語言，交給在筆記中渲染它的外掛（例如 vega-lite）。在回覆完成後渲染。其他程式碼區塊一律以程式碼顯示。"
-    },
-    "expandFileEditsByDefault": {
-      "name": "預設展開檔案編輯",
-      "desc": "首次顯示 Write 與 Edit 的差異（diff）時預設展開。"
     },
     "chatViewPlacement": {
       "name": "Claudian 開啟位置",

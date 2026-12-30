@@ -20,13 +20,11 @@ let renderer: MessageRenderer;
 let stream: StreamController;
 let subagents: SubagentManager;
 let message: ChatMessage;
-let settings: { mediaFolder: string; expandFileEditsByDefault: boolean };
 
 beforeEach(async () => {
   vi.useFakeTimers();
   host = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { expandFileEditsByDefault: false } });
-  settings = plugin.settings;
+  const plugin = await createChatFeatureHost();
   renderer = new MessageRenderer(plugin, new Component(), host);
   state = new ChatState();
   message = { id: 'reply', role: 'assistant', content: '', timestamp: testDate().getTime() };
@@ -117,8 +115,7 @@ it('renders an early result as one completed card with its persisted output', as
   expect(within(host).getAllByRole('button', { name: /^Read: note.md/ })).toEqual([header]);
 });
 
-it.each([false, true])('flushes real Write, Edit and patch cards with configured expansion (%s)', async expanded => {
-  settings.expandFileEditsByDefault = expanded;
+it('flushes real Write, Edit and patch cards collapsed', async () => {
   await stream.handleStreamChunk({ type: 'tool_use', id: 'write', name: 'Write', input: { file_path: 'write.md', content: 'Created text' } }, message);
   await stream.handleStreamChunk({ type: 'tool_use', id: 'edit', name: 'Edit', input: { file_path: 'edit.md', old_string: 'Before', new_string: 'After' } }, message);
   await stream.handleStreamChunk({ type: 'tool_use', id: 'patch', name: 'apply_patch', input: {
@@ -129,8 +126,8 @@ it.each([false, true])('flushes real Write, Edit and patch cards with configured
   await vi.advanceTimersByTimeAsync(20);
   for (const name of [/^Write: write.md/, /^Edit: edit.md/, /^apply_patch:/]) {
     const header = within(host).getByRole('button', { name });
-    expect(header.getAttribute('aria-expanded')).toBe(String(expanded));
-    if (!expanded) fireEvent.keyDown(header, { key: 'Enter' });
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.keyDown(header, { key: 'Enter' });
     expect(header.getAttribute('aria-expanded')).toBe('true');
     expect(header.compareDocumentPosition(within(host).getByText('Changes prepared')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }

@@ -155,18 +155,8 @@
   min-width: 0;
 }
 
-.claudian-display-picture-moments--defers > .claudian-display-picture-after,
-.claudian-display-picture-moments--finishes > .claudian-display-picture-before,
-.claudian-display-picture-moments--restarts > .claudian-display-picture-before {
+.claudian-display-picture-moments--finishes > .claudian-display-picture-before {
   opacity: 0;
-}
-
-.claudian-display-picture-moments--restarts {
-  align-items: stretch;
-}
-
-.claudian-display-picture-moments--restarts > * {
-  display: flex;
 }
 
 .claudian-display-picture-prompt {
@@ -253,13 +243,6 @@
   margin: auto 0 0;
 }
 
-.claudian-display-picture-greeting {
-  margin: 0 auto auto;
-  color: var(--text-muted);
-  font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, 'Times New Roman', serif;
-  font-size: 16px;
-}
-
 .claudian-display-picture-transcript {
   flex: 1;
   min-width: 0;
@@ -343,26 +326,6 @@
   content: "";
 }
 
-.claudian-display-picture-math {
-  margin-bottom: 6px;
-  font-size: 16px;
-  line-height: 1.4;
-}
-
-.claudian-display-picture-math sup {
-  line-height: 0;
-}
-
-.claudian-display-picture-bubble > .claudian-display-picture-line:last-child {
-  width: 70%;
-  margin-bottom: 0;
-}
-
-.claudian-display-picture-math > i {
-  font-family: 'Times New Roman', serif;
-  font-size: 1.15em;
-}
-
 .claudian-display-picture .claudian-thinking {
   overflow: hidden;
   line-height: 14px;
@@ -383,19 +346,6 @@
 .claudian-display-picture-moments--waits > .claudian-display-picture-after,
 .claudian-display-picture-waits-again {
   opacity: 0;
-}
-
-.claudian-display-picture .claudian-write-edit-block {
-  margin: 0 0 6px;
-}
-
-.claudian-write-edit-block > .claudian-display-picture-moments {
-  align-items: start;
-}
-
-.claudian-display-picture .claudian-write-edit-header {
-  padding: 2px 0;
-  cursor: inherit;
 }
 
 .claudian-display-picture .claudian-diff-line {
@@ -424,8 +374,6 @@
 
   .claudian-display-picture-before { animation-name: claudian-display-before; }
   .claudian-display-picture-after { animation-name: claudian-display-after; }
-  .claudian-display-picture-moments--restarts > .claudian-display-picture-before { animation-name: claudian-display-closes-app; }
-  .claudian-display-picture-moments--restarts > .claudian-display-picture-after { animation-name: claudian-display-opens-app; }
 
   .claudian-display-picture-moments--waits > .claudian-display-picture-before { animation-name: claudian-display-waits; }
   .claudian-display-picture-moments--waits > .claudian-display-picture-after { animation-name: claudian-display-replies; }
@@ -490,18 +438,6 @@
   0%, 54% { opacity: 0; }
   57%, 96% { opacity: 1; }
   99%, 100% { opacity: 0; }
-}
-
-@keyframes claudian-display-closes-app {
-  0%, 30% { opacity: 1; transform: none; }
-  35%, 95% { opacity: 0; transform: scale(0.92); }
-  100% { opacity: 1; transform: none; }
-}
-
-@keyframes claudian-display-opens-app {
-  0%, 46% { opacity: 0; transform: scale(0.92); }
-  52%, 92% { opacity: 1; transform: none; }
-  95%, 100% { opacity: 0; transform: none; }
 }
 
 @keyframes claudian-display-waits {

@@ -1080,8 +1080,18 @@
     "display": "Display",
     "displaySections": {
       "layout": "Layout",
-      "tabs": "Tabs",
       "appearance": "Appearance"
+    },
+    "paneLayouts": {
+      "label": "Layout by chat width",
+      "single": {
+        "name": "Single",
+        "desc": "Used when the chat is too narrow for two panes, or while dual-pane mode is off."
+      },
+      "dual": {
+        "name": "Dual",
+        "desc": "Used when dual-pane mode is on and the chat is wide enough, starting at 600 px."
+      }
     },
     "conversations": "Conversations",
     "content": "Content",
@@ -1207,11 +1217,7 @@
     },
     "enableDualPane": {
       "name": "Enable dual-pane mode",
-      "desc": "Automatically show the session manager beside the chat when the view is at least 600 px wide."
-    },
-    "restoreTabsOnStartup": {
-      "name": "Restore tabs on startup",
-      "desc": "When Obsidian starts or you reopen Claudian, restore all tabs in single-pane mode or the last active tab in dual-pane mode."
+      "desc": "Show the session manager beside the chat."
     },
     "enableExperimentalChat": {
       "name": "Experimental Chat",
@@ -1242,7 +1248,7 @@
     },
     "narrowChatContextPlacement": {
       "name": "Project and files position",
-      "desc": "Choose where single-pane chats show their project and files.",
+      "desc": "Choose where the chat shows its project and files.",
       "header": "Header",
       "footer": "Footer"
     },
@@ -1257,10 +1263,6 @@
       "name": "Playful waiting messages",
       "desc": "Show playful waiting messages (such as \"Communing with the ether...\") while a response is pending. Turn off to always show a plain \"Thinking...\" status."
     },
-    "deferMathRenderingDuringStreaming": {
-      "name": "Defer math rendering during streaming",
-      "desc": "Show raw LaTeX while responses stream, then render math once when each text block completes."
-    },
     "enableWidgets": {
       "name": "Interactive widgets",
       "desc": "Let replies and notes show charts, diagrams, and interactive explainers. Widgets run in a sandbox without access to your vault or the web, though they cannot fully block WebRTC or DNS lookups. Turn off to show widget code as code."
@@ -1268,10 +1270,6 @@
     "pluginRenderedFenceLanguages": {
       "name": "Fence languages rendered by plugins",
       "desc": "Code block languages, one per line, passed to the plugin that renders them in notes (for example vega-lite). They render once the response finishes. Other code blocks always display as code."
-    },
-    "expandFileEditsByDefault": {
-      "name": "Expand file edits by default",
-      "desc": "Show Write and Edit diffs expanded when they first appear."
     },
     "chatViewPlacement": {
       "name": "Open Claudian in",
