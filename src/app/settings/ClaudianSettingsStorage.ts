@@ -45,6 +45,7 @@ const RETIRED_SHARED_SETTING_FIELDS = [
   'enableFilePane',
   'enableAutoScroll',
   'enableWidgets',
+  'mediaFolder',
   'persistentExternalContextPaths',
   'hiddenProviderCommands',
   'maxWarmAgentProcesses',
@@ -449,6 +450,7 @@ export class ClaudianSettingsStorage {
       'persistentExternalContextPaths' in stored
       || 'enableAutoScroll' in stored
       || 'enableWidgets' in stored
+      || 'mediaFolder' in stored
       || ('autoScrollMode' in stored && stored.autoScrollMode !== autoScrollMode)
       || ('chatViewPlacement' in stored && stored.chatViewPlacement !== chatViewPlacement)
       || shouldPersistChatViewNormalization(

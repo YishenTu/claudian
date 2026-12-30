@@ -161,7 +161,8 @@ describe('MainTurnExecution', () => {
 
   it('submits the Main Agent prompt resolved from current settings and the Vault root without changing input', async () => {
     const fixture = (await createFixture());
-    Object.assign(fixture.plugin.settings, { mediaFolder: 'media', systemPrompt: 'Prefer short answers.', userName: 'Ada' });
+    Object.assign(fixture.plugin.app.vault, { getConfig: (key: string) => key === 'attachmentFolderPath' ? '- Attachments' : undefined });
+    Object.assign(fixture.plugin.settings, { systemPrompt: 'Prefer short answers.', userName: 'Ada' });
 
     await fixture.controller.sendMessage({ content: 'list my projects' });
 
@@ -172,10 +173,12 @@ describe('MainTurnExecution', () => {
         kind: 'main-agent',
         instructions: buildSystemPrompt({
           platformFamily: resolveHostPlatformFamily(), vaultPath: fixture.plugin.providerHost.workingDirectory ?? undefined,
-          customPrompt: 'Prefer short answers.', mediaFolder: 'media', userName: 'Ada',
+          customPrompt: 'Prefer short answers.', attachmentFolder: { relativeTo: 'vault', path: '- Attachments' }, userName: 'Ada',
         }),
       } },
     });
+    expect(submission.configuration.systemInstructions.instructions)
+      .toContain('For unresolved embeds, check "- Attachments" relative to the Vault root.');
     expect(fixture.state.messages[0]?.content).toBe('list my projects');
   });
 

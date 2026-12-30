@@ -58,7 +58,7 @@ describe('systemPrompt', () => {
       const prompt = buildSystemPrompt({ ...unix, sessionInstructions: '## Project\n\nBody' });
 
       expect(prompt).not.toContain('## Custom Instructions');
-      expect(prompt).toContain('use its absolute path for file operations.\n\n## Interactive Widgets');
+      expect(prompt).toMatch(/## Vault Media[\s\S]*\n\n## Interactive Widgets/);
       expect(prompt.endsWith('\n\n## Project\n\nBody')).toBe(true);
     });
 
@@ -180,31 +180,26 @@ describe('systemPrompt', () => {
     });
   });
 
-  describe('media folder instructions', () => {
-    it('should use vault root path when mediaFolder is empty', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: '' });
-      expect(prompt).toContain('Configured Vault media folder: `.`');
-      expect(prompt).toContain('relative to the Vault root');
-      expect(prompt).toContain('use its absolute path for file operations');
+  describe('attachment folder instructions', () => {
+    it.each([
+      ['vault', '', 'the Vault root'],
+      ['vault', '- Attachments', '"- Attachments" relative to the Vault root'],
+      ['note', '', "the source note's folder"],
+      ['note', 'Images', `"Images" relative to the source note's folder`],
+    ] as const)('describes %s attachments in "%s"', (relativeTo, path, expected) => {
+      const prompt = buildSystemPrompt({ ...unix, attachmentFolder: { relativeTo, path } });
+      expect(prompt).toContain(`For unresolved embeds, check ${expected}.`);
     });
 
-    it('should use vault root path when mediaFolder is whitespace only', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: '   ' });
-      expect(prompt).toContain('Configured Vault media folder: `.`');
-    });
-
-    it('should use custom mediaFolder path when provided', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: 'attachments' });
-      expect(prompt).toContain('Configured Vault media folder: `attachments`');
-    });
-
-    it('should handle mediaFolder with special characters', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: '- attachments' });
-      expect(prompt).toContain('Configured Vault media folder: `- attachments`');
+    it('keeps lookup instructions without guessing a location when the preference is unavailable', () => {
+      const prompt = buildSystemPrompt(unix);
+      expect(prompt).not.toContain('For unresolved embeds, check');
+      expect(prompt).toContain('vault-relative links for duplicate names');
+      expect(prompt).toContain('absolute paths for file operations');
     });
 
     it('should omit generic image recipes and relative operation paths', () => {
-      const prompt = buildSystemPrompt({ ...unix, mediaFolder: 'media' });
+      const prompt = buildSystemPrompt(unix);
       expect(prompt).not.toContain('WebFetch');
       expect(prompt).not.toContain('curl');
       expect(prompt).not.toContain('Read file_path=');

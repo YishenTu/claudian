@@ -858,7 +858,6 @@ export class InlineEditSession {
       container,
       markdown,
       sourcePath: this.notePath,
-      mediaFolder: this.host.settings?.mediaFolder ?? '',
     });
   }
 

@@ -16,7 +16,7 @@ export function getChatWorkingDirectory(host: Pick<FeatureHost, 'providerHost'>)
  * the execution platform and Vault path, and the session's own instructions (for example, a project paragraph).
  */
 export function resolveChatSystemInstructions(
-  settings: Pick<ClaudianSettings, 'mediaFolder' | 'systemPrompt' | 'userName' | 'enableExperimentalChat'>,
+  settings: Pick<ClaudianSettings, 'systemPrompt' | 'userName' | 'enableExperimentalChat'>,
   workspace: ExecutionWorkspace,
   sections?: SessionInstructions,
 ): ProviderSystemInstructions {
@@ -24,7 +24,6 @@ export function resolveChatSystemInstructions(
     kind: 'main-agent',
     instructions: buildSystemPrompt({
       customPrompt: settings.systemPrompt,
-      mediaFolder: settings.mediaFolder,
       userName: settings.userName,
       vaultPath: workspace.workingDirectory,
       platformFamily: workspace.platformFamily,

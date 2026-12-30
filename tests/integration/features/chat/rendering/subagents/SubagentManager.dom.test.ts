@@ -59,7 +59,7 @@ async function createCodexLifecycleView() {
   const parent = document.body.createDiv();
   const manager = new SubagentManager(() => {}, NOOP_TASK_RESULT_INTERPRETER);
   const tools: ToolCallInfo[] = [];
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin,
     new Component(), parent,
     undefined, undefined, () => ProviderRegistry.getCapabilities('codex'));
@@ -620,7 +620,7 @@ it.each(['before spawn', 'after spawn', 'native only'])('keeps native Codex sess
 async function createOpencodeView() {
   const parent = document.body.createDiv();
   const manager = new SubagentManager(() => {}, ProviderRegistry.getTaskResultInterpreter('opencode'));
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const renderer = new MessageRenderer(plugin,
     new Component(), parent,
     undefined, undefined, () => ProviderRegistry.getCapabilities('opencode'));
@@ -723,7 +723,7 @@ it('keeps each run of reused OpenCode subagents on its own card live and after r
 
 it.each(['sync', 'async', 'partial-sync'] as const)('records a %s task and its result without transcript elements', async mode => {
   const parent = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const state = new ChatState();
   const manager = new SubagentManager(info => stream.subagents.onAsyncSubagentStateChange(info), new ClaudeTaskResultInterpreter());
   const renderer = new MessageRenderer(plugin, new Component(), parent);

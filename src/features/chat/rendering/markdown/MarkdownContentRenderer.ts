@@ -120,7 +120,7 @@ export class MarkdownContentRenderer {
     private readonly app: App,
     private readonly component: Component,
     private readonly rootEl: HTMLElement,
-    private readonly getSettings: () => Pick<ClaudianSettings, 'mediaFolder' | 'pluginRenderedFenceLanguages'>,
+    private readonly getSettings: () => Pick<ClaudianSettings, 'pluginRenderedFenceLanguages'>,
   ) {}
 
   get isDisposed(): boolean {
@@ -386,7 +386,7 @@ export class MarkdownContentRenderer {
       ? escapeMathDelimitersForStreaming(safeMarkdown) : safeMarkdown;
     const deferredMath = renderMarkdown !== normalizedMarkdown || visibleMarkdown !== safeMarkdown;
     // Plugin-rendered fences stay inert until the message is final, like Mermaid.
-    const { mediaFolder, pluginRenderedFenceLanguages } = this.getSettings();
+    const { pluginRenderedFenceLanguages } = this.getSettings();
     const pluginLanguages = getPluginFenceLanguageSet(pluginRenderedFenceLanguages);
     // Widget fences are Claudian's own; a plugin listing the language must not take them over.
     pluginLanguages.delete(WIDGET_FENCE_LANGUAGE);
@@ -405,8 +405,7 @@ export class MarkdownContentRenderer {
     const deferredWidgets = options?.widgets === true && stage === 'trailing' && !liveWidget && fences.some(isWidgetFence);
     const processedMarkdown = escapeWikilinkPipesForTables(replaceImageEmbedsWithHTML(
       displayOnlyCodeFences.markdown,
-      this.app,
-      { mediaFolder }
+      this.app
     ));
     const render = () => MarkdownRenderer.render(this.app, processedMarkdown, el, '', scope);
     await (processedMarkdown.includes('$') ? renderCapturingMath(render) : render());

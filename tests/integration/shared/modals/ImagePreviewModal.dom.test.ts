@@ -42,7 +42,7 @@ async function createView() {
   Object.assign(app.vault.adapter, { basePath: '/vault' });
   const settings = {
     model: 'claude-sonnet-4-5', effortLevel: 'high', permissionMode: 'manual',
-    enableAutoTitleGeneration: false, excludedTags: [], mediaFolder: '', systemPrompt: '', userName: '',
+    enableAutoTitleGeneration: false, excludedTags: [], systemPrompt: '', userName: '',
     keyboardNavigation: { scrollUpKey: 'w', scrollDownKey: 's', focusInputKey: 'i' },
     providerConfigs: { claude: {
       ...claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']), promptSuggestions: true,

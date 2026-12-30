@@ -38,7 +38,7 @@ async function session(port?: ProviderSessionToolPort, lifecycle: ProviderSessio
     beforePersist: () => { throw new Error('Unexpected write in a read-only host fixture'); },
     settings: {
       providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5']) },
-      model: 'claude-sonnet-4-5', permissionMode: 'manual', mediaFolder: '', systemPrompt: '', userName: '',
+      model: 'claude-sonnet-4-5', permissionMode: 'manual', systemPrompt: '', userName: '',
     },
     overrides: { getResolvedProviderCliPath: async () => '/bin/claude' },
   });

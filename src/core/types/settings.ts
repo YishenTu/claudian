@@ -145,7 +145,6 @@ export interface ClaudianSettings {
 
   // Content settings
   excludedTags: string[];
-  mediaFolder: string;
   systemPrompt: string;
 
   // Environment

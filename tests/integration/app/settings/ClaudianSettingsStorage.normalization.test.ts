@@ -74,16 +74,19 @@ describe('ClaudianSettingsStorage', () => {
       expect(written).not.toHaveProperty('showMessageTimestamps');
     });
 
-    it('removes a saved widget opt-out even when no other settings need migration', async () => {
+    it.each([
+      ['enableWidgets', false],
+      ['mediaFolder', 'Old attachments'],
+    ] as const)('removes retired %s even when no other settings need migration', async (key, value) => {
       mockAdapter.exists.mockResolvedValue(true);
       await storage.save(DEFAULT_SETTINGS);
       const stored = JSON.parse(mockAdapter.write.mock.calls.at(-1)![1]);
       mockAdapter.write.mockClear();
-      mockAdapter.read.mockResolvedValue(JSON.stringify({ ...stored, enableWidgets: false }));
+      mockAdapter.read.mockResolvedValue(JSON.stringify({ ...stored, [key]: value }));
 
       const loaded = await storage.load();
-      expect(loaded).not.toHaveProperty('enableWidgets');
-      expect(JSON.parse(mockAdapter.write.mock.calls.at(-1)![1])).not.toHaveProperty('enableWidgets');
+      expect(loaded).not.toHaveProperty(key);
+      expect(JSON.parse(mockAdapter.write.mock.calls.at(-1)![1])).not.toHaveProperty(key);
     });
 
     it('should parse valid JSON and merge with defaults', async () => {

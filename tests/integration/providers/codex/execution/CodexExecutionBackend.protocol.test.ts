@@ -176,7 +176,6 @@ async function createPlugin(): Promise<MutableTestHost> {
       serviceTier: 'default',
       permissionMode: 'normal',
       systemPrompt: '',
-      mediaFolder: '',
       userName: '',
       providerConfigs: {
         codex: {

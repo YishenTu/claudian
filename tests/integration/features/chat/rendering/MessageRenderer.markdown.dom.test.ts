@@ -19,7 +19,7 @@ import * as fileLinks from '@/utils/fileLink';
 let renderer: MessageRenderer;
 let host: HTMLElement;
 let app: App;
-let settings: { mediaFolder: string };
+let plugin: Awaited<ReturnType<typeof createChatFeatureHost>>;
 
 beforeEach(async () => {
   host = document.body.createDiv();
@@ -27,6 +27,7 @@ beforeEach(async () => {
   const note = { path: 'note.md', basename: 'note' } as TFile;
   app = {
     vault: {
+      getConfig: (key: string) => key === 'attachmentFolderPath' ? 'Media' : undefined,
       getAbstractFileByPath: (path: string) => path === image.path ? image : null,
       getResourcePath: (file: TFile) => `app://local/${file.path}`,
     },
@@ -35,8 +36,7 @@ beforeEach(async () => {
     },
     keymap: new App().keymap,
   } as unknown as App;
-  const plugin = await createChatFeatureHost({ app, settings: { mediaFolder: '' } });
-  settings = plugin.settings;
+  plugin = await createChatFeatureHost({ app });
   renderer = new MessageRenderer(plugin, new Component(), host);
 });
 
@@ -52,7 +52,7 @@ it('defers streamed math in one parse', async () => {
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings }),
+    plugin,
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   const parse = vi.spyOn(parser, 'parse');
@@ -81,7 +81,7 @@ it('keeps finalized collapsed thinking lazy and renders its final math on expans
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings }),
+    plugin,
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   const readHeight = vi.fn(() => 1000);
@@ -122,7 +122,7 @@ it('settles an in-flight thinking render before finalizing a newly collapsed blo
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings }),
+    plugin,
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   let finish!: () => void;
@@ -203,7 +203,6 @@ it.each([false, true])('preserves reference-link definitions through the Markdow
 
 it('escapes authored HTML before injecting trusted images and then activates remaining wikilinks', async () => {
   vi.spyOn(MarkdownRenderer, 'render').mockImplementationOnce(renderObsidianHTML);
-  settings.mediaFolder = 'Media';
   await renderer.renderContent(host, 'Use <meta-name> ![[photo.png]] [[note.md|Note]]');
 
   expect(MarkdownRenderer.render).toHaveBeenLastCalledWith(
@@ -220,7 +219,6 @@ it('escapes authored HTML before injecting trusted images and then activates rem
 });
 
 it('escapes wikilink pipes in table cells after injecting trusted images', async () => {
-  settings.mediaFolder = 'Media';
   vi.mocked(MarkdownRenderer.render).mockImplementationOnce(renderObsidianHTML);
   await renderer.renderContent(host, '| Image | Note |\n| --- | --- |\n| ![[photo.png|300]] | [[note.md|Note]] |');
 
@@ -231,7 +229,6 @@ it('escapes wikilink pipes in table cells after injecting trusted images', async
 
 it('opens an image embedded in a reply in the zoomable preview from a native button', async () => {
   vi.spyOn(MarkdownRenderer, 'render').mockImplementationOnce(renderObsidianHTML);
-  settings.mediaFolder = 'Media';
   await renderer.renderContent(host, 'Diagram: ![[photo.png]]');
 
   const trigger = within(host).getByRole('button', { name: 'Preview photo' });
@@ -298,7 +295,6 @@ it('leaves an embedded image inside an authored link to the link', async () => {
   vi.spyOn(MarkdownRenderer, 'render').mockImplementationOnce(async (_app, markdown, el) => {
     el.innerHTML = `<a href="https://example.org/">${markdown}</a>`;
   });
-  settings.mediaFolder = 'Media';
   await renderer.renderContent(host, '![[photo.png]]');
 
   const link = within(host).getByRole('link');
@@ -385,7 +381,7 @@ it.each([false, true])('coalesces expanded thinking and finalizes math before th
   state.currentContentEl = host;
   const subagents = new SubagentManager(() => undefined);
   const stream = new StreamController({
-    plugin: await createChatFeatureHost({ app, settings }),
+    plugin,
     state, renderer, subagentManager: subagents, getMessagesEl: () => host, updateQueueIndicator: () => undefined,
   });
   vi.mocked(MarkdownRenderer.render).mockClear();

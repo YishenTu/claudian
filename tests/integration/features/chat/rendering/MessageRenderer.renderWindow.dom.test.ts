@@ -56,7 +56,7 @@ async function setup(providerId?: string, navigate: (id: string, target?: string
     return { top, bottom: top + 100 } as DOMRect;
   });
   const renderer = new MessageRenderer(
-    await createChatFeatureHost({ settings: { mediaFolder: '' } }), new Component(), messagesEl, undefined, undefined,
+    await createChatFeatureHost(), new Component(), messagesEl, undefined, undefined,
     providerId ? () => ProviderRegistry.getCapabilities(providerId) : undefined,
     { navigate, isBusy: () => false },
   );
@@ -181,7 +181,7 @@ it('returns to the reading position after cancelling a branch preview of a revea
   const inputEl = document.body.createEl('textarea');
   const history = Array.from({ length: 30 }, (_, index) => turn(index)).flat()
     .map(message => message.role === 'user' ? { ...message, userMessageId: `native-${message.id}`, treeBranches: [`native-${message.id}`] } : message);
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' }, updateConversation: vi.fn(),
+  const plugin = await createChatFeatureHost({ updateConversation: vi.fn(),
     getConversationById: vi.fn().mockResolvedValue({ id: 'pi-chat', messages: history }),
     getConversationSummary: vi.fn().mockReturnValue(null), projects: createProjectsFake() });
   const { renderer, messagesEl } = (await setup('pi', (id, target) => controller.navigateBranch(id, target)));

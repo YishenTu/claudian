@@ -7,7 +7,6 @@ export async function createHost(resolveCliPath: () => string = () => '/bin/pi')
     overrides: { workingDirectory: '/vault', getResolvedProviderCliPath: vi.fn(async () => resolveCliPath()) },
     settings: {
       effortLevel: 'off',
-      mediaFolder: 'media',
       model: 'pi:anthropic/claude-sonnet-4',
       providerConfigs: {
         pi: {

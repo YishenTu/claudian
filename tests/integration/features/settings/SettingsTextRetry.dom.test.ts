@@ -104,13 +104,12 @@ it.each([false, true])('shows the newest text draft when settings reopen before 
 it.each([
   { key: 'userName' as const, label: 'settings.userName.name' as const, next: 'After' },
   { key: 'systemPrompt' as const, label: 'settings.systemPrompt.name' as const, next: 'Updated instructions' },
-  { key: 'mediaFolder' as const, label: 'settings.mediaFolder.name' as const, next: 'New Attachments' },
 ])('keeps a running reply when unchanged $key loses focus and restarts only after a real edit', async ({ key, label, next }) => {
   let saved = JSON.stringify({ userName: 'Before' });
   const execution = createHarness();
   const transition = vi.spyOn(execution.registry, 'runTransition');
   const { settings, host } = await createFeatureHostFixture({
-    settings: { userName: 'Before', systemPrompt: 'Initial instructions', mediaFolder: 'Attachments', enableAutoTitleGeneration: false },
+    settings: { userName: 'Before', systemPrompt: 'Initial instructions', enableAutoTitleGeneration: false },
     beforePersist: draft => { saved = JSON.stringify(draft); },
     providerOverrides: { runProviderExecutionTransition: execution.registry.runTransition.bind(execution.registry) },
   });

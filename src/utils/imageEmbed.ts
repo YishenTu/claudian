@@ -8,8 +8,8 @@
  */
 
 import type { App, TFile } from 'obsidian';
-import * as path from 'path';
 
+import { attachmentPath, readAttachmentFolder } from './AttachmentFolder';
 import { escapeHTML } from './html';
 import { transformMarkdownSegments } from './markdownSegments';
 import { getVaultFileByPath } from './obsidianCompat';
@@ -28,7 +28,6 @@ const IMAGE_EXTENSIONS = new Set([
 const IMAGE_EMBED_PATTERN = /!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
 
 interface ReplaceImageEmbedsOptions {
-  mediaFolder?: string;
   sourcePath?: string;
 }
 
@@ -40,33 +39,29 @@ function isImagePath(path: string): boolean {
 function resolveImageFile(
   app: App,
   imagePath: string,
-  options: Required<ReplaceImageEmbedsOptions>
+  sourcePath: string,
+  folder: string | undefined
 ): TFile | null {
   // With a note context, resolve the embed through Obsidian's note-relative
-  // link resolution before the configured media-folder fallback.
-  if (options.sourcePath) {
-    const resolved = app.metadataCache.getFirstLinkpathDest(imagePath, options.sourcePath);
+  // link resolution before the attachment folder fallback.
+  if (sourcePath) {
+    const resolved = app.metadataCache.getFirstLinkpathDest(imagePath, sourcePath);
     if (resolved) return resolved;
   }
 
   let file = getVaultFileByPath(app, imagePath);
   if (file) return file;
 
-  if (options.mediaFolder) {
-    const { mediaFolder } = options;
-    const isVaultRelative = !path.posix.isAbsolute(mediaFolder) && !path.win32.isAbsolute(mediaFolder)
-      && !mediaFolder.split('/').includes('..');
-    const folder = isVaultRelative ? path.posix.normalize(mediaFolder).replace(/\/$/, '') : mediaFolder;
-    const withFolder = `${folder}/${imagePath}`;
-    file = getVaultFileByPath(app, withFolder);
+  if (folder) {
+    file = getVaultFileByPath(app, `${folder}/${imagePath}`);
     if (file) return file;
   }
 
-  if (options.sourcePath) {
+  if (sourcePath) {
     return null;
   }
 
-  return app.metadataCache.getFirstLinkpathDest(imagePath, options.sourcePath);
+  return app.metadataCache.getFirstLinkpathDest(imagePath, sourcePath);
 }
 
 
@@ -107,17 +102,6 @@ function createFallbackHTML(wikilink: string): string {
   return `<span class="claudian-embedded-image-fallback">${escapeHTML(wikilink)}</span>`;
 }
 
-function normalizeOptions(options?: string | ReplaceImageEmbedsOptions): Required<ReplaceImageEmbedsOptions> {
-  if (typeof options === 'string') {
-    return { mediaFolder: options, sourcePath: '' };
-  }
-
-  return {
-    mediaFolder: options?.mediaFolder ?? '',
-    sourcePath: options?.sourcePath ?? '',
-  };
-}
-
 /**
  * Call before MarkdownRenderer.render().
  * Non-image embeds (e.g., ![[note.md]]) pass through unchanged.
@@ -125,13 +109,13 @@ function normalizeOptions(options?: string | ReplaceImageEmbedsOptions): Require
 export function replaceImageEmbedsWithHTML(
   markdown: string,
   app: App,
-  options?: string | ReplaceImageEmbedsOptions
+  { sourcePath = '' }: ReplaceImageEmbedsOptions = {}
 ): string {
   if (!markdown.includes('![[') || !app?.vault || !app?.metadataCache) {
     return markdown;
   }
 
-  const normalizedOptions = normalizeOptions(options);
+  const folder = attachmentPath(readAttachmentFolder(app.vault), sourcePath);
 
   // Reset lastIndex to avoid issues with global regex
   IMAGE_EMBED_PATTERN.lastIndex = 0;
@@ -150,7 +134,7 @@ export function replaceImageEmbedsWithHTML(
               return match;
             }
 
-            const file = resolveImageFile(app, imagePath, normalizedOptions);
+            const file = resolveImageFile(app, imagePath, sourcePath, folder);
             if (!file) {
               return createFallbackHTML(match);
             }

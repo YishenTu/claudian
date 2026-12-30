@@ -45,7 +45,6 @@ async function createContext() {
       titleGenerationModel: 'claude-haiku-4-5',
       permissionMode: 'normal',
       effortLevel: 'medium',
-      mediaFolder: '',
       systemPrompt: '',
       userName: '',
     },

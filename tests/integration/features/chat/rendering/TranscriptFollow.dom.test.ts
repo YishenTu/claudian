@@ -26,7 +26,7 @@ function transcript(): ChatMessage[] {
 /** A transcript whose messages grow by 300px when their late content (an image, a diagram, streamed text) lays out. */
 async function createTranscript(autoScrollMode: AutoScrollMode, { viewportHeight = 400 } = {}) {
   const messagesEl = document.body.createDiv();
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '', autoScrollMode } });
+  const plugin = await createChatFeatureHost({ settings: { autoScrollMode } });
   const renderer = new MessageRenderer(plugin, new Component(), messagesEl);
   cleanups.push(() => renderer.dispose());
   const grown = new Set<string>();

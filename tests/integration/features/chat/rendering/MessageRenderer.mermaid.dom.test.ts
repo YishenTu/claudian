@@ -15,7 +15,7 @@ let host: HTMLElement;
 beforeEach(async () => {
   document.body.replaceChildren();
   host = document.body.createDiv();
-  renderer = new MessageRenderer(await createChatFeatureHost({ settings: { mediaFolder: '' } }),
+  renderer = new MessageRenderer(await createChatFeatureHost(),
     new Component(), host);
   render.mockReset().mockResolvedValue({ svg });
   vi.mocked(loadMermaid).mockResolvedValue({ render });

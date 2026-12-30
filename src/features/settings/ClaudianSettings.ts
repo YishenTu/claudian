@@ -66,11 +66,10 @@ export class ClaudianSettingTab extends PluginSettingTab {
       let promptChanged = false;
       // Compare inside the serialized transaction, then restart only after a changed prompt commits.
       await host.mutateSettings((settings) => {
-        const { userName, systemPrompt, mediaFolder } = settings;
+        const { userName, systemPrompt } = settings;
         mutation(settings);
         promptChanged = settings.userName !== userName
-          || settings.systemPrompt !== systemPrompt
-          || settings.mediaFolder !== mediaFolder;
+          || settings.systemPrompt !== systemPrompt;
       });
       if (promptChanged) await this.restartServiceForPromptChange();
     }, error => {
@@ -598,23 +597,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
       },
       onBlur: () => { void this.textEdits.flush(); },
     });
-
-    new AccessibleSetting(container)
-      .setName(t('settings.mediaFolder.name'))
-      .setDesc(t('settings.mediaFolder.desc'))
-      .addText((text) => {
-        text
-          .setPlaceholder('Attachments')
-          .setValue(textDraft.mediaFolder)
-          .onChange((value) => {
-            this.textEdits.schedule('mediaFolder', (settings) => {
-              settings.mediaFolder = value.trim();
-            });
-          });
-        text.inputEl.addEventListener('blur', () => {
-          void this.textEdits.flush();
-        });
-      });
 
     // --- Input ---
 

@@ -70,7 +70,7 @@ it.each([
     const customText = 'Keep this literal example: C:\\Custom\\Example.md';
     const workspace = await ProviderRegistry.resolveExecutionWorkspace(host, 'claude', hostPath);
     const systemInstructions = resolveChatSystemInstructions({
-      systemPrompt: customText, mediaFolder: '', userName: '', enableExperimentalChat: false,
+      systemPrompt: customText, userName: '', enableExperimentalChat: false,
     }, workspace);
     expect(systemInstructions.instructions).toContain(customText);
     expect(systemInstructions.instructions).toContain(method === 'native-windows' ? '`Get-Date -Format o` in PowerShell' : '`date`');

@@ -37,7 +37,7 @@ let renderContent: MockInstance<MessageRenderer['renderContent']>;
 beforeEach(async () => {
   document.body.replaceChildren();
   host = document.body.createDiv();
-  const featureHost = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const featureHost = await createChatFeatureHost();
   settings = featureHost.settings;
   workspace = featureHost.app.workspace as unknown as typeof workspace;
   owner = new Component();

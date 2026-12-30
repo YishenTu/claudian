@@ -65,7 +65,7 @@ function expectInterruptHeader(header: HTMLElement, history: HTMLElement): void 
 
 beforeEach(async () => {
   document.body.replaceChildren();
-  defaultHost = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  defaultHost = await createChatFeatureHost();
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) },
   });
@@ -697,7 +697,7 @@ it.each([true, false])('enables branches after switching and native history corr
   const first: ChatMessage = { ...messages[0], treeBranches: ['native-u1'] };
   const second: ChatMessage = { id: 'u2', role: 'user', content: 'Second prompt', timestamp: 2,
     treeBranches: ['native-u2'], ...(hasNativeId ? { userMessageId: 'native-u2' } : {}) };
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' }, updateConversation: vi.fn(),
+  const plugin = await createChatFeatureHost({ updateConversation: vi.fn(),
     getConversationById: vi.fn().mockResolvedValue(conversationRecord('pi-chat', { providerId: 'pi', messages: [first, second] })),
     getConversationSummary: () => conversationRecord('pi-chat', { providerId: 'pi' }), projects: createProjectsFake() });
   const native = new FakeBranchSession('pi', 'pi-session-1');

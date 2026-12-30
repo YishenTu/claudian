@@ -26,7 +26,6 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   colorBlindFriendlyColors: false,
 
   excludedTags: [],
-  mediaFolder: '',
   systemPrompt: '',
 
   sharedEnvironmentVariables: '',

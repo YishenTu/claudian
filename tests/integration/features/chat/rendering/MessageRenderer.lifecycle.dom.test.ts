@@ -36,7 +36,7 @@ beforeEach(async () => {
   activeEmbeds = new Set();
   cleanups = vi.fn();
   renderer = new MessageRenderer(
-    await createChatFeatureHost({ settings: { mediaFolder: '' } }), owner, host,
+    await createChatFeatureHost(), owner, host,
   );
   vi.mocked(MarkdownRenderer.render).mockImplementation(async (_app, markdown, el, _path, scope) => {
     el.textContent = markdown;

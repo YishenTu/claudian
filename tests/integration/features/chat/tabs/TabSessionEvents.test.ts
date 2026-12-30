@@ -51,7 +51,6 @@ async function createCodexChildTab(options?: {
   const saves: ChatMessage[][] = [];
   const discardSuggestion = vi.fn();
   const plugin = await createChatFeatureHost({
-    settings: { mediaFolder: '' },
     updateConversation: vi.fn(async (_id: string, patch: ConversationMutablePatch) => {
       saves.push(structuredClone(patch.messages ?? []));
     }),

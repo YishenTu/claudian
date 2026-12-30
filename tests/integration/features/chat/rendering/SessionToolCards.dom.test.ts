@@ -35,7 +35,7 @@ function setup(known: readonly string[] = [CALLER, RECIPIENT]) {
   const records = new Map(known.map(id => [id, { id, providerId: 'deepseek', title: id } as Conversation]));
   const loaded: string[][] = [];
   const host = {
-    app: {}, settings: { mediaFolder: '' },
+    app: {}, settings: {},
     ensureConversationMetadataLoaded: async (ids: readonly string[]) => { loaded.push([...ids]); },
     getConversationMetadata: (id: string) => records.get(id) ?? null,
     getConversationSummary: (id: string) => records.get(id) ?? null,

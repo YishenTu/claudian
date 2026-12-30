@@ -81,7 +81,7 @@ async function createHost({ writesSettings = false, enableChrome = false } = {})
         enableChrome,
       } },
       model: 'claude-sonnet-4-5', permissionMode: 'ask', effortLevel: 'medium',
-      mediaFolder: 'media', systemPrompt: '', userName: '',
+      systemPrompt: '', userName: '',
     },
     overrides: { workingDirectory: '/vault', getResolvedProviderCliPath: vi.fn(async () => '/bin/claude') },
   });
@@ -4717,7 +4717,7 @@ it('keeps an unrelated background subagent approval alive when a new requested t
     settings: {
       providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'medium', 'high']) },
       model: 'claude-sonnet-4-5', permissionMode: 'ask', effortLevel: 'medium',
-      mediaFolder: 'media', systemPrompt: '', userName: '',
+      systemPrompt: '', userName: '',
     },
     overrides: {
       workingDirectory: '/vault',

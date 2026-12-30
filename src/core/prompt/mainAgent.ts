@@ -2,9 +2,10 @@ import type { ExecutionPlatformFamily } from '@/core/process/execution-target/ty
 import { renderExperimentalChatInstructions } from '@/core/prompt/experimentalChatPrompt';
 import { getWidgetInstructions } from '@/core/prompt/widgetGuide';
 import type { ChatMembership } from '@/core/types';
+import type { AttachmentFolder } from '@/utils/AttachmentFolder';
 
 export interface SystemPromptSettings {
-  mediaFolder?: string;
+  attachmentFolder?: AttachmentFolder;
   customPrompt?: string;
   profilePrompt?: string;
   vaultPath?: string;
@@ -93,14 +94,13 @@ function getReferenceConventions(): string {
 - Use \`![[image.png]]\` to render Vault images directly in chat.`;
 }
 
-function getVaultMediaContext(mediaFolder: string): string {
-  const folder = mediaFolder.trim();
-  const mediaPath = folder || '.';
-
+function getVaultMediaContext(folder?: AttachmentFolder): string {
+  const base = folder?.relativeTo === 'note' ? "the source note's folder" : 'the Vault root';
+  const location = folder?.path ? `${JSON.stringify(folder.path)} relative to ${base}` : base;
+  const hint = folder ? ` For unresolved embeds, check ${location}.` : '';
   return `## Vault Media
 
-- Configured Vault media folder: \`${mediaPath}\`, relative to the Vault root.
-- Resolve embedded media through this folder and use its absolute path for file operations.`;
+- Resolve embeds from the source note when available.${hint} Use vault-relative links for duplicate names and absolute paths for file operations.`;
 }
 
 function getCustomInstructions(customPrompt: string | undefined): string {
@@ -124,7 +124,7 @@ export function buildSystemPrompt(settings: SystemPromptSettings): string {
     getPathConventions(),
     getFileOperations(),
     getReferenceConventions(),
-    getVaultMediaContext(settings.mediaFolder || ''),
+    getVaultMediaContext(settings.attachmentFolder),
     getWidgetInstructions(settings.vaultPath),
     getCustomInstructions(settings.customPrompt),
     settings.profilePrompt?.trim() ? `## Profile\n\n${settings.profilePrompt.trim()}` : '',

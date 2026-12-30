@@ -15,7 +15,7 @@ const timestamp = testDate().getTime();
 
 async function createRenderer(providerId: ProviderId) {
   const messagesEl = document.createElement('div');
-  const plugin = await createChatFeatureHost({ settings: { mediaFolder: '' } });
+  const plugin = await createChatFeatureHost();
   const component = new Component();
   const renderer = new MessageRenderer(
     plugin,

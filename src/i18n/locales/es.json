@@ -1108,10 +1108,6 @@
       "name": "Etiquetas excluidas",
       "desc": "Las notas con estas etiquetas no se cargarán automáticamente como contexto. Pulsa Enter después de cada etiqueta."
     },
-    "mediaFolder": {
-      "name": "Carpeta de medios",
-      "desc": "Carpeta que contiene archivos adjuntos e imágenes. Cuando las notas usan ![[image.jpg]], Claude buscará aquí. Déjala vacía para usar la raíz de la bóveda."
-    },
     "systemPrompt": {
       "name": "Prompt del sistema personalizado",
       "desc": "Instrucciones adicionales añadidas al prompt del sistema predeterminado"
