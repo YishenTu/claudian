@@ -8,6 +8,8 @@
     "add": "新增",
     "clearAll": "清除全部",
     "error": "錯誤",
+    "warning": "警告",
+    "notice": "提示",
     "confirm": "確認",
     "refresh": "重新整理",
     "retry": "重試",

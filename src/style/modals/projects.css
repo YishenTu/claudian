@@ -151,6 +151,7 @@
   padding-block: var(--size-4-4);
   padding-inline-start: var(--size-4-6);
   overflow-y: auto;
+  border-radius: var(--claudian-row-radius);
   user-select: text;
 }
 
@@ -161,7 +162,7 @@
 
 .claudian-project-memory-preview:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+  box-shadow: 0 0 0 1px var(--background-modifier-border-focus);
 }
 
 /* A heading opens the editor at its line. */

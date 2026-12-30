@@ -97,6 +97,7 @@
   padding: 1px 0;
   color: var(--text-muted);
   white-space: pre;
+  tab-size: 4;
 }
 
 .claudian-tool-line-wrap {
@@ -225,6 +226,11 @@
   display: block;
 }
 
+.claudian-tool-patch-section > .claudian-tool-line {
+  font-family: var(--font-monospace);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
 .claudian-tool-patch-section + .claudian-tool-patch-section {
   margin-top: 10px;
 }
@@ -295,7 +301,8 @@
   line-height: 1.5;
 }
 
-.claudian-session-tool-list {
+/* Outranks the list indent of a message's own text. */
+.claudian-session-tool .claudian-session-tool-list {
   list-style: none;
   margin: 0;
   padding: 0;

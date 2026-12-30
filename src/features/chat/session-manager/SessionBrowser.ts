@@ -169,7 +169,7 @@ function isNewTabModifierClick(event: MouseEvent): boolean {
 export class SessionBrowser {
   private readonly metadataPopover = new SessionMetadataPopover(
     id => this.deps.plugin.profiles.get(id)?.name,
-    () => this.isDragging,
+    () => this.isDragging || this.inlineRename.isActive,
   );
   private readonly selection = new SessionMultiSelection();
   private readonly inlineRename = new SessionInlineRename();
@@ -1421,6 +1421,8 @@ export class SessionBrowser {
         rename: title => this.deps.plugin.renameConversation(conversation.id, title),
         onFinished: () => options.onRerender(),
       });
+      // Focusing the editor opened it before the rename was active.
+      this.metadataPopover.closeFor(targetItem);
     };
     if (options.onRequestInlineRename) {
       options.onRequestInlineRename({

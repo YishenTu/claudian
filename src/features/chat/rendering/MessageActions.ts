@@ -316,7 +316,7 @@ export class MessageActions {
     messageId: string,
     anchor: HTMLButtonElement,
   ): void {
-    const menu = new Menu();
+    const menu = new Menu().setUseNativeMenu(false);
     for (const mode of this.getCapabilities().rewindModes ?? []) this.#addRewindMenuItem(menu, messageId, mode);
     if (event.detail > 0) {
       menu.showAtMouseEvent(event);

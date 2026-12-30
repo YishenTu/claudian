@@ -243,7 +243,7 @@ it.each([false, true])('shows completed side work duration and the completion ti
     harness.backend.latest.complete();
     await started;
 
-    expect(screen.getByRole('button', { name: 'Worked for 01:06' })).toBeTruthy();
+    expect(screen.getByText('Worked for 01:06')).toBeTruthy();
     expect(screen.getByLabelText(completedAt.toLocaleString(undefined, { hourCycle: 'h23' }))).toBeTruthy();
   } finally {
     elapsed.mockRestore();
@@ -253,13 +253,19 @@ it.each([false, true])('shows completed side work duration and the completion ti
 
 it('keeps the side answer completed when cancellation follows native completion', async () => {
   const harness = await createHarness();
-  const { started } = await startSideChat(harness);
-  harness.backend.latest.emitText('Completed answer');
-  harness.backend.latest.complete();
-  harness.controller.cancelSide();
-  await started;
-  expect(screen.getByRole('button', { name: /Worked for/ })).toBeTruthy();
-  expect(screen.queryByText('Interrupted')).toBeNull();
+  const elapsed = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  try {
+    const { started } = await startSideChat(harness);
+    harness.backend.latest.emitText('Completed answer');
+    elapsed.mockReturnValue(3000);
+    harness.backend.latest.complete();
+    harness.controller.cancelSide();
+    await started;
+    expect(screen.getByText('Worked for 00:02')).toBeTruthy();
+    expect(screen.queryByText('Interrupted')).toBeNull();
+  } finally {
+    elapsed.mockRestore();
+  }
 });
 
 it('gives the child the parent conversation\'s session tools and releases them with the child', async () => {

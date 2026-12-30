@@ -491,7 +491,7 @@ it('presents a native Pi retry as a warning rather than a blocked action', async
       await stream.handleStreamChunk(chunk, response);
     }
     await stream.finalizeCurrentTextBlock(response);
-    expect(response.contentBlocks).toContainEqual({ type: 'text', content: '\n\n⚠️ **Warning:** Pi is retrying the turn.' });
+    expect(response.contentBlocks).toContainEqual({ type: 'notice', level: 'warning', content: 'Pi is retrying the turn.' });
     expect(messages.textContent).toContain('Pi is retrying the turn.');
     expect(messages.textContent).not.toContain('Blocked:');
     expect((await axe(messages)).violations).toEqual([]);

@@ -8,6 +8,8 @@
     "add": "追加",
     "clearAll": "すべてクリア",
     "error": "エラー",
+    "warning": "警告",
+    "notice": "お知らせ",
     "confirm": "確認",
     "refresh": "更新",
     "retry": "再試行",

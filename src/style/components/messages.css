@@ -218,6 +218,14 @@ body.theme-dark .claudian-message-user ::selection {
   overflow-x: auto;
 }
 
+/* Obsidian styles quotes only inside its own rendered notes. */
+.claudian-message-content blockquote {
+  margin: 8px 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--background-modifier-border-hover);
+  color: var(--text-muted);
+}
+
 /* Full-width tables */
 .claudian-message-content table {
   width: 100%;
@@ -230,9 +238,13 @@ body.theme-dark .claudian-message-user ::selection {
   border: 0;
   border-bottom: 1px solid var(--background-modifier-border);
   padding: 7px 10px;
-  text-align: start;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+/* Markdown's own column alignment arrives as an attribute, which any author rule would outrank. */
+.claudian-message-content :is(th, td):not([align]) {
+  text-align: start;
 }
 
 .claudian-message-content th {
@@ -295,17 +307,23 @@ button.claudian-work-header {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--input-height);
   padding: 2px 0;
   border: 0;
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
   font: inherit;
+  text-align: start;
+  white-space: normal;
   cursor: pointer;
 }
 
 /* Always shown: unlike a tool row, nothing else marks this line as a control. */
 button.claudian-work-header::after {
+  flex-shrink: 0;
   width: 14px;
   height: 14px;
   background: currentcolor;
@@ -339,6 +357,11 @@ button.claudian-work-header:disabled {
   box-shadow: none;
   color: var(--text-faint);
   cursor: default;
+}
+
+.claudian-work-time {
+  padding: 2px 0;
+  color: var(--text-muted);
 }
 
 .claudian-work-history {
@@ -521,40 +544,56 @@ button.claudian-work-header:disabled {
   overflow-wrap: anywhere;
 }
 
-/* A failed turn's error, beside the reply it cut short. */
-.claudian-response-error {
+/* What was reported beside the reply: an error stands out, a notice stays quieter than the text around it. */
+.claudian-response-report {
   display: flex;
   gap: 8px;
   margin: 10px 0;
+}
+
+.claudian-response-report--error {
   padding: 8px 12px;
   border-radius: var(--claudian-surface-radius);
   background: color-mix(in srgb, var(--text-error) 9%, transparent);
 }
 
-.claudian-response-error-icon {
+.claudian-response-report--warning,
+.claudian-response-report--info {
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+}
+
+.claudian-response-report-icon {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   height: calc(1em * var(--line-height-normal));
+}
+
+.claudian-response-report--error > .claudian-response-report-icon {
   color: var(--text-error);
 }
 
-.claudian-response-error-icon svg {
+.claudian-response-report--warning > .claudian-response-report-icon {
+  color: var(--claudian-warning-text, var(--color-orange));
+}
+
+.claudian-response-report-icon svg {
   width: 16px;
   height: 16px;
 }
 
-.claudian-response-error-content {
+.claudian-response-report-content {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.claudian-response-error-content > :first-child {
+.claudian-response-report-content > :first-child {
   margin-block-start: 0;
 }
 
-.claudian-response-error-content > :last-child {
+.claudian-response-report-content > :last-child {
   margin-block-end: 0;
 }
 
@@ -592,6 +631,7 @@ button.claudian-work-header:disabled {
 }
 
 .claudian-tab-hydration {
+  flex: 1 0 auto;
   min-height: 160px;
   display: flex;
   flex-direction: column;
@@ -602,6 +642,11 @@ button.claudian-work-header:disabled {
   text-align: center;
 }
 
+/* Waits before it shows, so a chat that opens at once does not flash. */
+.claudian-tab-hydration-loading {
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out) 200ms backwards;
+}
+
 .claudian-tab-hydration-loading::before {
   content: '';
   display: inline-block;
@@ -609,7 +654,7 @@ button.claudian-work-header:disabled {
   height: 12px;
   margin-right: 8px;
   border: 2px solid var(--background-modifier-border);
-  border-top-color: var(--interactive-accent);
+  border-top-color: var(--text-muted);
   border-radius: 50%;
   animation: claudian-spin 0.8s linear infinite;
   vertical-align: -2px;

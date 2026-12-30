@@ -6,7 +6,8 @@
   left: 0;
   z-index: 1000;
   max-height: 300px;
-  margin-bottom: 4px;
+  /* Against the composer, to cover the current tab's underline. */
+  margin-bottom: 0;
   padding: 4px;
   overflow-y: auto;
   background: var(--background-secondary);

@@ -5,7 +5,7 @@ import { getResponseSegments } from '@/features/chat/rendering/NotificationBound
 import { t } from '@/i18n/i18n';
 
 /** Semantic roles survive streaming updates and DOM reparenting without depending on CSS. */
-type ResponseElementKind = 'text' | 'citations' | 'notification' | 'interrupt' | 'hook' | 'error' | 'work';
+type ResponseElementKind = 'text' | 'citations' | 'notification' | 'interrupt' | 'hook' | 'report' | 'work';
 const elementKinds = new WeakMap<HTMLElement, ResponseElementKind>();
 const stopHookElapsed = new WeakMap<HTMLElement, number>();
 
@@ -34,18 +34,37 @@ export function renderStopHook(parent: HTMLElement, content: string, elapsedSeco
   return element;
 }
 
-/** A failed turn's error, set apart from the reply it cut short. Returns the element for its Markdown. */
-export function createResponseErrorBlock(parent: HTMLElement): HTMLElement {
-  const element = markResponseElement(parent.createDiv({
-    cls: 'claudian-response-error', attr: { role: 'group', 'aria-label': t('common.error') },
-  }), 'error');
-  setIcon(element.createSpan({ cls: 'claudian-response-error-icon', attr: { 'aria-hidden': 'true' } }), 'circle-alert');
-  return element.createDiv({ cls: 'claudian-response-error-content' });
+/** What was reported beside a reply, rather than written by the model. */
+export type ResponseReport = Extract<ContentBlock, { type: 'notice' | 'error' }>;
+
+const REPORTS = {
+  error: { icon: 'circle-alert', label: 'common.error', prefix: '**Error:**' },
+  warning: { icon: 'triangle-alert', label: 'common.warning', prefix: '⚠️ **Warning:**' },
+  info: { icon: 'info', label: 'common.notice', prefix: '⚠️ **Notice:**' },
+} as const;
+
+function reportKind(report: ResponseReport): keyof typeof REPORTS {
+  return report.type === 'error' ? 'error' : report.level;
 }
 
-/** An error as Markdown, wherever a response leaves the transcript as text. */
-export function formatResponseError(content: string): string {
-  return `**Error:** ${content}`;
+/** Sets a report apart from the reply around it. Returns the element for its Markdown. */
+export function createResponseReportBlock(parent: HTMLElement, report: ResponseReport): HTMLElement {
+  const kind = reportKind(report);
+  const element = markResponseElement(parent.createDiv({
+    cls: `claudian-response-report claudian-response-report--${kind}`,
+    attr: { role: 'group', 'aria-label': t(REPORTS[kind].label) },
+  }), 'report');
+  setIcon(element.createSpan({ cls: 'claudian-response-report-icon', attr: { 'aria-hidden': 'true' } }), REPORTS[kind].icon);
+  return element.createDiv({ cls: 'claudian-response-report-content' });
+}
+
+/** A report as Markdown, wherever a response leaves the transcript as text. */
+export function formatResponseReport(report: ResponseReport): string {
+  return `${REPORTS[reportKind(report)].prefix} ${report.content}`;
+}
+
+function isReport(block: ContentBlock): block is ResponseReport {
+  return block.type === 'notice' || block.type === 'error';
 }
 
 /** The turn time at a rendered Stop hook, when known. */
@@ -77,13 +96,13 @@ export function getAutomaticNotificationPredecessor(message: ChatMessage, messag
 }
 
 function isAnswerBlock(block: ContentBlock): boolean {
-  return block.type === 'text' || block.type === 'citations' || block.type === 'error';
+  return block.type === 'text' || block.type === 'citations' || isReport(block);
 }
 
-/** The text of a response's blocks, with an error labelled as one. */
+/** The text of a response's blocks, with its reports labelled. */
 export function joinText(blocks: readonly ContentBlock[]): string {
   return blocks.flatMap(block => block.type === 'text' ? [block.content]
-    : block.type === 'error' ? [formatResponseError(block.content)] : []).join('\n\n');
+    : isReport(block) ? [formatResponseReport(block)] : []).join('\n\n');
 }
 
 function getResponseBlocks(message: ChatMessage) {
@@ -247,7 +266,7 @@ export function getResponseLayout(message: ChatMessage, messages: ChatMessage[],
   return {
     blocks, finalText, answer: joinAnswers(turnBlocks, finalText), canCollapse, interrupted, automaticTurn, notificationPredecessor, automaticNotification,
     earlierMessages, hasContinuation: interrupted ? earlierMessages.length > 0 : hasContinuation,
-    finalBlockCount: finalBlocks.filter(block => block.type === 'citations' || block.type === 'error'
+    finalBlockCount: finalBlocks.filter(block => block.type === 'citations' || isReport(block)
       || (block.type === 'text' && block.content.trim())).length,
   };
 }

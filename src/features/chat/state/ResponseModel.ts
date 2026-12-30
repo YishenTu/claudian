@@ -1,10 +1,8 @@
 import type { StreamingThinkingBlock } from '@/features/chat/state/types';
 
-export type ResponseTextSource = 'text' | 'notice';
-
 type OpenBlock =
   | { kind: 'empty' }
-  | { kind: 'text'; content: string; endsWithNotice: boolean }
+  | { kind: 'text'; content: string }
   | { kind: 'thinking'; block: StreamingThinkingBlock };
 
 /** One response cursor. Foreground and background responses keep separate open blocks. */
@@ -22,16 +20,9 @@ export class ResponseModel {
     return this.#block.kind === 'thinking' ? this.#block.block : null;
   }
 
-  appendText(text: string, source: ResponseTextSource = 'text'): void {
+  appendText(text: string): void {
     if (!text) return;
-    const previous = this.#block.kind === 'text' ? this.#block : null;
-    // Only a continuation of this notice needs a paragraph break.
-    const separator = previous?.endsWithNotice && source === 'text' ? '\n\n' : '';
-    this.#block = {
-      kind: 'text',
-      content: (previous?.content ?? '') + separator + text,
-      endsWithNotice: source === 'notice',
-    };
+    this.#block = { kind: 'text', content: this.text + text };
   }
 
   appendThinking(content: string): StreamingThinkingBlock {

@@ -50,7 +50,7 @@ afterEach(() => {
 const chunks: Array<[string, StreamChunk, RegExp | null]> = [
   ['text', { type: 'text', content: 'Next output' }, /Next output/],
   ['thinking', { type: 'thinking', content: 'Considering the next step' }, /Thinking/],
-  ['warning', { type: 'notice', level: 'warning', content: 'Command blocked' }, /Warning.*Command blocked/],
+  ['warning', { type: 'notice', level: 'warning', content: 'Command blocked' }, /Command blocked/],
   ['error', { type: 'error', content: 'Something went wrong' }, /Something went wrong/],
   ['done', { type: 'done' }, null],
 ];
@@ -171,22 +171,28 @@ it('sets a terminal error apart from the partial answer, live and after reload',
   expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('Partial answer.\n\n**Error:** The service is overloaded.');
 });
 
-it('starts the text after a notice as a new paragraph', async () => {
-  await stream.handleStreamChunk({ type: 'notice', content: 'Use /approve to authorize one retry.' }, message);
-  await stream.handleStreamChunk({ type: 'text', content: 'The command did not run.' }, message);
+it('sets a notice apart from the text around it, live and after reload', async () => {
+  await stream.handleStreamChunk({ type: 'text', content: 'Before.' }, message);
+  await stream.handleStreamChunk({ type: 'notice', level: 'warning', content: 'Rate limited.' }, message);
+  await stream.handleStreamChunk({ type: 'text', content: 'After.' }, message);
+  await stream.handleStreamChunk({ type: 'notice', content: 'Retried once.' }, message);
   await stream.finalizeCurrentTextBlock(message);
-  expect(message.contentBlocks).toEqual([
-    { type: 'text', content: expect.stringMatching(/Use \/approve to authorize one retry\.\n\nThe command did not run\.$/) },
-  ]);
-});
+  await vi.advanceTimersByTimeAsync(20);
 
-it('drops a pending notice separator when a response resets before its next text', async () => {
-  await stream.handleStreamChunk({ type: 'notice', content: 'Try again.' }, message);
-  stream.resetStreamingState();
-  const next: ChatMessage = { id: 'retry', role: 'assistant', content: '', timestamp: testDate().getTime() };
-  await stream.handleStreamChunk({ type: 'text', content: 'New reply' }, next);
-  await stream.finalizeCurrentTextBlock(next);
-  expect(next.contentBlocks).toEqual([{ type: 'text', content: 'New reply' }]);
+  const expectNotices = () => {
+    expect(within(host).getByRole('group', { name: 'Warning' }).textContent).toBe('Rate limited.');
+    expect(within(host).getByRole('group', { name: 'Notice' }).textContent).toBe('Retried once.');
+  };
+  expectNotices();
+  expect(message.contentBlocks).toEqual([
+    { type: 'text', content: 'Before.' }, { type: 'notice', level: 'warning', content: 'Rate limited.' },
+    { type: 'text', content: 'After.' }, { type: 'notice', level: 'info', content: 'Retried once.' },
+  ]);
+
+  host.empty();
+  renderer.renderStoredMessage(message, [message], 0);
+  await vi.advanceTimersByTimeAsync(20);
+  expectNotices();
 });
 
 it('finalizes alternating text, thinking and tool blocks into copyable transcript order', async () => {

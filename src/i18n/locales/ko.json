@@ -8,6 +8,8 @@
     "add": "추가",
     "clearAll": "모두 지우기",
     "error": "오류",
+    "warning": "경고",
+    "notice": "알림",
     "confirm": "확인",
     "refresh": "새로고침",
     "retry": "다시 시도",

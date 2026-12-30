@@ -220,9 +220,9 @@ it.each(['between', 'during-second', 'after-second'])('groups an older task noti
   const notify = () => renderSessionTaskNotification({ state, renderer,
     createMessageId: () => 'notification' }, 'Old research finished.');
   const assertPlacement = () => {
-    const headers = within(messagesEl).getAllByRole('button', { name: /^Worked for/ });
-    expect(headers).toHaveLength(2);
-    const histories = headers.map(header => document.getElementById(header.getAttribute('aria-controls')!)!);
+    // A turn without work shows its time alone, so placement is read from each turn's whole work section.
+    const histories = within(messagesEl).getAllByText(/^Worked for/).map(label => label.parentElement!);
+    expect(histories).toHaveLength(2);
     const notice = within(messagesEl).getByRole('button', { name: 'Task notification', hidden: true });
     expect(histories[0].contains(notice)).toBe(false);
     expect(histories[1].contains(notice)).toBe(position === 'during-second');
@@ -394,8 +394,7 @@ it.each(['background', 'user'] as const)('groups only the requested response acr
     await stream.finalizeCurrentTextBlock(response);
     response.durationSeconds = 18;
     renderer.finalizeResponse(response, state.messages);
-    const header = within(messagesEl).getByRole('button', { name: 'Worked for 00:18' });
-    const history = document.getElementById(header.getAttribute('aria-controls')!)!;
+    const history = within(messagesEl).getByText('Worked for 00:18').parentElement!;
     const cards = within(messagesEl).getAllByRole('button', { name: /Read.*(?:note|second)\.md/, hidden: true });
     expect(cards).toHaveLength(2);
     for (const card of cards) expect(history.contains(card)).toBe(intervening === 'background');
@@ -430,8 +429,7 @@ it('keeps a notification consumed by an automatic response outside an admitted r
   let response: ChatMessage = { id: 'requested', role: 'assistant', timestamp: testDate().getTime(), content: '', contentBlocks: [] };
   const scope = { kind: 'background' as const, sessionInstanceId: 'session', turnId: 'automatic', sequence: 1 };
   const assertOwnership = () => {
-    const worked = within(messagesEl).getByRole('button', { name: 'Worked for 00:18' });
-    const history = document.getElementById(worked.getAttribute('aria-controls')!)!;
+    const history = within(messagesEl).getByText('Worked for 00:18').parentElement!;
     const notification = within(messagesEl).getByRole('button', { name: 'Task notification' });
     const notificationHistory = document.getElementById(notification.getAttribute('aria-controls')!)!;
     const tool = within(messagesEl).getByRole('button', { name: /Read.*background\.md/, hidden: true });

@@ -92,7 +92,7 @@ function describeMessage(message: ChatMessage | null): PreviewLine {
     if (block.type === 'text') {
       const line = firstNonEmptyLine(block.content);
       if (line) return { text: line };
-    } else if (block.type === 'error') {
+    } else if (block.type === 'notice' || block.type === 'error') {
       return { text: toPreviewText(block.content) };
     } else if (block.type === 'tool_use') {
       const tool = message.toolCalls?.find(candidate => candidate.id === block.toolId);

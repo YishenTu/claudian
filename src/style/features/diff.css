@@ -99,7 +99,7 @@
 .claudian-diff-line {
   display: flex;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .claudian-diff-prefix {

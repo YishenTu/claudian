@@ -13,13 +13,23 @@
   cursor: pointer;
 }
 
-.claudian-citations-chevron {
-  color: var(--text-faint);
-  transition: transform var(--claudian-motion-quick) ease;
+/* The same trailing chevron as the response's other folds. */
+.claudian-citations-header::after {
+  width: 14px;
+  height: 14px;
+  background: currentcolor;
+  opacity: 0.6;
+  content: '';
+  mask: var(--claudian-chevron) center / contain no-repeat;
+  transition: transform var(--claudian-motion-enter) var(--claudian-ease-out);
 }
 
-.claudian-citations.expanded .claudian-citations-chevron {
+.claudian-citations.expanded .claudian-citations-header::after {
   transform: rotate(90deg);
+}
+
+.claudian-citations-header:hover {
+  color: var(--text-normal);
 }
 
 .claudian-citations-label {
@@ -34,9 +44,10 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 4px 0 0 7px;
-  padding: 4px 0 4px 17px;
-  border-inline-start: 2px solid var(--background-modifier-border);
+  margin-top: 4px;
+  padding: 4px 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--background-modifier-border);
 }
 
 .claudian-citation-location {
@@ -48,10 +59,4 @@
   margin-top: 2px;
   color: var(--text-faint);
   line-height: 1.4;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .claudian-citations-chevron {
-    transition: none;
-  }
 }

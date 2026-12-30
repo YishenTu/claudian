@@ -62,7 +62,7 @@
 /*
  * Project colors are Obsidian's theme colors, plus a neutral gray from the theme's muted text, so a tint follows
  * the active theme. The class sets the color; `.claudian-project-tinted` marks the elements that draw it (the
- * session manager and the editor).
+ * session manager, the chat's project picker and the editor).
  */
 .claudian-project-color--red { --claudian-project-color: var(--color-red); }
 .claudian-project-color--orange { --claudian-project-color: var(--color-orange); }

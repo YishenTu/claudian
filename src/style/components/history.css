@@ -1493,20 +1493,24 @@ body.theme-dark .claudian-nav-dropup-menu {
   color: var(--text-normal);
 }
 
-.claudian-rename-input {
-  width: 100%;
-  padding: 2px 4px;
+/* The editor stands exactly where the title was, so no row moves; its box grows into the row's own padding. */
+.claudian-history-item input[type='text'].claudian-rename-input,
+.claudian-history-item input[type='text'].claudian-rename-input:is(:hover, :focus, :active) {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 10px);
+  height: calc(17 * var(--claudian-font-px) + 8px);
+  min-height: 0;
+  margin: -4px -5px;
+  padding: 0 4px;
   font-size: calc(13 * var(--claudian-font-px));
   font-weight: 500;
   border: 1px solid var(--interactive-accent);
   border-radius: 4px;
-  background: var(--background-primary);
-  color: var(--text-normal);
-}
-
-.claudian-rename-input:focus {
   outline: none;
-  box-shadow: 0 0 0 2px var(--interactive-accent-hover);
+  background: var(--background-primary);
+  box-shadow: none;
+  color: var(--text-normal);
 }
 
 /* Loading indicator for title generation */

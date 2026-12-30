@@ -9,7 +9,7 @@ import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
 import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import type { LiveTranscriptOptions, MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
-import { createResponseTextBlock, formatResponseError, renderStopHook } from '@/features/chat/rendering/ResponseLayout';
+import { createResponseTextBlock, formatResponseReport, renderStopHook, type ResponseReport } from '@/features/chat/rendering/ResponseLayout';
 import type { AsyncSubagentHistoryRecovery } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
 import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import {
@@ -18,7 +18,6 @@ import {
   type ThinkingBlockState,
 } from '@/features/chat/rendering/ThinkingBlockRenderer';
 import type { ChatState } from '@/features/chat/state/ChatState';
-import type { ResponseTextSource } from '@/features/chat/state/ResponseModel';
 import type { ResponseProgress } from '@/features/chat/state/types';
 import { StreamingRenderCoordinator } from '@/features/chat/turns/StreamingRenderCoordinator';
 import { SubagentStreamRouter } from '@/features/chat/turns/SubagentStreamRouter';
@@ -258,10 +257,7 @@ export class StreamController {
         break;
 
       case 'notice':
-        this.#tools.flush();
-        if (state.currentThinkingBlock) await this.finalizeCurrentThinkingBlock(msg);
-        await this.appendText(`\n\n⚠️ **${chunk.level === 'warning' ? 'Warning' : 'Notice'}:** ${chunk.content}`, 'notice');
-        this.#reportBlock('text', msg, state.currentTextContent);
+        await this.#appendReport({ type: 'notice', level: chunk.level ?? 'info', content: chunk.content }, msg);
         break;
 
       case 'error':
@@ -340,19 +336,26 @@ export class StreamController {
 
   /** Renders a terminal error and publishes it as the latest activity and progress. */
   async appendError(message: string, msg: ChatMessage): Promise<void> {
+    await this.#appendReport({ type: 'error', content: message }, msg);
+    this.deps.state.recordActivity({ kind: 'error', message });
+  }
+
+  /** A report is a block of its own, so the text around it stays the model's. */
+  async #appendReport(report: ResponseReport, msg: ChatMessage): Promise<void> {
     const { state, renderer } = this.deps;
     await this.#closeOpenBlocks(msg);
     this.thinkingIndicator.hide();
     // Reported before it joins the message, whose block count is then this block's index.
-    this.#reportBlock('text', msg, formatResponseError(message));
-    (msg.contentBlocks ??= []).push({ type: 'error', content: message });
-    state.recordActivity({ kind: 'error', message });
-    if (state.currentContentEl) await renderer?.renderError(state.currentContentEl, message);
+    this.#reportBlock('text', msg, formatResponseReport(report));
+    (msg.contentBlocks ??= []).push(report);
+    if (!state.currentContentEl) return;
+    await renderer?.renderReport(state.currentContentEl, report);
+    if (report.type === 'notice') this.thinkingIndicator.afterTextPause();
   }
 
-  async appendText(text: string, source: ResponseTextSource = 'text'): Promise<void> {
+  async appendText(text: string): Promise<void> {
     const { state } = this.deps;
-    state.response.appendText(text, source);
+    state.response.appendText(text);
     this.thinkingIndicator.hide();
     if (!state.currentContentEl) return;
 

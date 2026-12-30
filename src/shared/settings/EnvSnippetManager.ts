@@ -137,7 +137,7 @@ export class EnvSnippetModal extends AccessibleModal {
 
     const saveBtn = buttonContainer.createEl('button', {
       text: this.snippet ? t('settings.envSnippets.modal.update') : t('settings.envSnippets.modal.save'),
-      cls: 'claudian-save-btn',
+      cls: 'claudian-save-btn mod-cta',
       attr: { type: 'button' },
     });
     saveBtn.addEventListener('click', () => { void saveSnippet(); });

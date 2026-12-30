@@ -91,7 +91,7 @@ export class ResponseFinalizer {
         if (folded.some(el => getResponseElementKind(el) !== 'interrupt')) {
           this.#collapsedResponses.add(msgEl);
           const before = automaticTurn ? folded.find(el => el.parentElement === workContentEl) ?? null : workContentEl.firstChild;
-          this.#fold(msg, workContentEl, before, folded, appendInterruptLabel);
+          this.#fold(msg, workContentEl, before, folded, header => appendInterruptLabel(header.createSpan()));
         }
       } else {
         const segments = splitAtStopHooks([...earlierEls, ...children], msg.durationSeconds);
@@ -99,7 +99,7 @@ export class ResponseFinalizer {
           // A reply that ended the turn before a Stop hook stays visible, as the final answer does.
           const answers = segment.next ? trailingAnswers(segment.els) : answerEls;
           const folded = segment.els.filter(el => !answers.has(el));
-          if (folded.length === 0 && segment.durationSeconds === undefined) return;
+          if (folded.length === 0 && !(segment.durationSeconds && segment.durationSeconds >= 1)) return;
           this.#collapsedResponses.add(msgEl);
           const label = segment.durationSeconds === undefined ? t('chat.worked')
             : t('chat.zen.workedFor', { duration: formatWorkDuration(segment.durationSeconds) });
@@ -129,6 +129,11 @@ export class ResponseFinalizer {
   ): void {
     const wrapper = parent.createDiv({ cls: 'claudian-work', attr: { 'data-work-message-id': msg.id } });
     parent.insertBefore(wrapper, before);
+    // A reply without work still tells its time once it took a second, but has nothing to open.
+    if (folded.length === 0 && typeof label === 'string') {
+      wrapper.createDiv({ cls: 'claudian-work-time', text: label });
+      return;
+    }
     const history = this.#createDisclosure(wrapper, 'claudian-work-history', label, this.claimFoldedContent(folded));
     for (const el of folded) {
       // An interrupted turn's header is its interrupt indicator, which the body no longer repeats.
@@ -165,7 +170,7 @@ export class ResponseFinalizer {
 
 function isAnswerElement(element: HTMLElement): boolean {
   const kind = getResponseElementKind(element);
-  return kind === 'text' || kind === 'citations' || kind === 'error';
+  return kind === 'text' || kind === 'citations' || kind === 'report';
 }
 
 /**

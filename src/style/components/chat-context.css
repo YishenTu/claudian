@@ -414,6 +414,10 @@
   text-overflow: ellipsis;
 }
 
+.claudian-context-popover-item.claudian-project-tinted .claudian-context-popover-icon {
+  color: var(--claudian-project-color);
+}
+
 .claudian-chat-file--linked .claudian-context-popover-icon {
   color: var(--text-accent);
 }

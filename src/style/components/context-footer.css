@@ -61,6 +61,11 @@
   stroke: var(--claudian-warning-text, #E57373);
 }
 
-.claudian-context-meter.warning .claudian-context-meter-percent {
+.claudian-context-meter.warning .claudian-context-meter-percent,
+.claudian-context-meter.warning .claudian-usage-section--context .claudian-usage-percent {
   color: var(--claudian-warning-text, #E57373);
+}
+
+.claudian-context-meter.warning .claudian-usage-section--context .claudian-usage-fill {
+  background: var(--claudian-warning-text, #E57373);
 }

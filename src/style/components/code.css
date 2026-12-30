@@ -1,3 +1,12 @@
+body {
+  --claudian-code-tint: rgb(0 0 0 / 20%);
+}
+
+/* Lighter, so highlighted comments stay readable. */
+body.theme-light {
+  --claudian-code-tint: rgb(0 0 0 / 5%);
+}
+
 /* Code block wrapper - contains pre + button outside scroll area */
 .claudian-code-wrapper {
   position: relative;
@@ -7,17 +16,11 @@
 /* Code blocks in chat messages */
 .claudian-code-wrapper pre,
 .claudian-message-content pre {
-  background: rgb(0 0 0 / 20%);
+  background-color: var(--claudian-code-tint);
   padding: 8px 12px;
   border-radius: 6px;
   overflow-x: auto;
   margin: 0;
-}
-
-/* Light mode: use a lighter background so hljs comment colors stay readable */
-body.theme-light .claudian-code-wrapper pre,
-body.theme-light .claudian-message-content pre {
-  background: rgb(0 0 0 / 8%);
 }
 
 /* Code blocks without language - wrap content */
@@ -65,8 +68,9 @@ body.theme-light .claudian-message-content pre {
   font-size: calc(12 * var(--claudian-font-px));
   font-family: var(--font-monospace);
   color: var(--text-faint);
-  background: var(--background-primary);
-  border-radius: 3px;
+  /* The block's own colour, so the label hides code under it without reading as a box. */
+  background: linear-gradient(var(--claudian-code-tint), var(--claudian-code-tint)) var(--background-primary);
+  border-radius: 4px;
   cursor: pointer;
   z-index: 2;
   transition: color var(--claudian-motion-quick) ease, background var(--claudian-motion-quick) ease;

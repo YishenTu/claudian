@@ -15,6 +15,10 @@ export interface InlineRenameRequest {
 export class SessionInlineRename {
   #active: { cancel: () => boolean; input: HTMLInputElement } | null = null;
 
+  get isActive(): boolean {
+    return this.#active !== null && this.#active.input.isConnected;
+  }
+
   begin(item: HTMLElement, request: InlineRenameRequest): void {
     const titleEl = item.querySelector<HTMLElement>('.claudian-history-item-title');
     if (!titleEl) return;
@@ -117,6 +121,8 @@ export class SessionInlineRename {
     const content = title.closest('.claudian-history-item-content');
     content?.removeAttribute('role');
     content?.removeAttribute('tabindex');
+    // The row is rebuilt once editing ends; until then the title needs the actions' room.
+    title.closest('.claudian-history-item')?.querySelector(':scope > .claudian-history-item-actions')?.remove();
     title.replaceWith(input);
   }
 

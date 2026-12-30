@@ -8,6 +8,8 @@
     "add": "Añadir",
     "clearAll": "Limpiar todo",
     "error": "Error",
+    "warning": "Advertencia",
+    "notice": "Aviso",
     "confirm": "Confirmar",
     "refresh": "Actualizar",
     "retry": "Reintentar",
