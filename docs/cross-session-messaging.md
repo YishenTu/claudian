@@ -157,7 +157,7 @@ Open the shared `Task.md` from the checklist icon in the Artifacts heading. You 
 - [[Japan trip/Budget.md|Travel budget]]
 ```
 
-Claudian shows the linked files in order, using the first link's alias when present. The remaining task files, direct references and backlinks are available under **Other files**. Without any matching links in this section, the full list stays visible. All chats using the folder see the same ordering.
+Claudian shows the linked files in order, using the first link's alias when present. The remaining task files, direct references and backlinks follow in the same scrollable list. Without any matching links, the list keeps its usual order. All chats using the folder see the same ordering.
 
 ## How messages are delivered
 

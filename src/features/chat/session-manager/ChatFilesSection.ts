@@ -46,10 +46,9 @@ export class ChatFilesSection {
     this.#shown = { context, key };
     this.#sectionEl.hidden = false;
     this.#sectionEl.setAttribute('aria-label', title);
-    const expanded = isSameChat && !!this.#rowsEl.querySelector('.claudian-chat-file--other[aria-expanded="true"]');
     this.#rowsEl.empty();
     const rows = renderChatFileRows(this.#rowsEl, files, {
-      editableLink, headerEl: this.#headerEl, expanded,
+      editableLink, headerEl: this.#headerEl,
       onOpen: path => context.openFile(path),
       onLink: () => context.toggleLinkPicker(() => this.#rowsEl.querySelector<HTMLElement>('[aria-haspopup="dialog"]')),
     });
@@ -57,9 +56,7 @@ export class ChatFilesSection {
     this.#rowsEl.scrollTop = scrollTop;
     if (wasFocused) {
       const row = editableLink !== undefined ? rows[0] : rows.find(item => item.dataset.path === focusedPath);
-      // A task edit can move the focused file behind the collapsed disclosure.
-      const target = row?.hidden ? rows.find(item => item.hasAttribute('aria-expanded')) : row;
-      (target ?? rows[0])?.focus({ preventScroll: true });
+      (row ?? rows[0])?.focus({ preventScroll: true });
     }
   }
 

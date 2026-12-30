@@ -16,7 +16,6 @@ export interface ChatFileRowsOptions {
   readonly editableLink?: string | null;
   readonly role?: 'menuitem';
   readonly headerEl?: HTMLElement;
-  readonly expanded?: boolean;
   readonly onOpen: (path: string) => void;
   readonly onLink?: () => void;
 }
@@ -28,7 +27,7 @@ export interface ChatFileRowsOptions {
 export function renderChatFileRows(
   parentEl: HTMLElement,
   list: ChatFiles,
-  { editableLink, role, headerEl, expanded = false, onOpen, onLink }: ChatFileRowsOptions,
+  { editableLink, role, headerEl, onOpen, onLink }: ChatFileRowsOptions,
 ): HTMLButtonElement[] {
   const rows: HTMLButtonElement[] = [];
   const { kind, files } = list;
@@ -60,7 +59,7 @@ export function renderChatFileRows(
     rows.push(rowEl);
     return rowEl;
   };
-  const addFile = (file: ChatFile) => {
+  for (const file of files) {
     const { path, missing, alias } = file;
     const isLink = path === editableLink;
     const rowEl = addRow({
@@ -72,20 +71,6 @@ export function renderChatFileRows(
     rowEl.toggleClass('claudian-chat-file--linked', kind === 'context');
     rowEl.toggleClass('claudian-chat-file--missing', missing);
     rowEl.addEventListener('click', () => { if (isLink) onLink?.(); else onOpen(path); });
-    return rowEl;
-  };
-  files.forEach(addFile);
-  if (list.kind === 'artifacts' && list.otherFiles.length) {
-    const text = t('chat.context.otherFiles');
-    const toggle = addRow({ icon: 'chevron-right', text, name: text, isLink: false });
-    toggle.addClass('claudian-chat-file--other');
-    const others = list.otherFiles.map(addFile);
-    const setExpanded = (open: boolean) => {
-      toggle.setAttribute('aria-expanded', String(open));
-      for (const row of others) row.hidden = !open;
-    };
-    setExpanded(expanded);
-    toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true'));
   }
   if (editableLink === null) {
     const text = t('chat.context.link');

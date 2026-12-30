@@ -280,6 +280,9 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('[[vault-relative-path|display-name]]');
       expect(prompt).toContain('directly from `Task.md`');
       expect(prompt).toContain('`## Artifacts`');
+      expect(prompt).toContain('[[Japan trip planning/Itinerary.html|Interactive itinerary]]');
+      expect(prompt).toContain('All other files follow');
+      expect(prompt).not.toContain('Other files');
       expect(prompt).toContain('Event/Task.md');
       expect(prompt).toContain(record.memoryPath);
     });
@@ -330,6 +333,9 @@ describe('MainTurnExecution', () => {
       expect(prompt).toContain('[[vault-relative-path|display-name]]');
       expect(prompt).toContain('directly from `Task.md`');
       expect(prompt).toContain('`## Artifacts`');
+      expect(prompt).toContain('[[Japan trip planning/Itinerary.html|Interactive itinerary]]');
+      expect(prompt).toContain('All other files follow');
+      expect(prompt).not.toContain('Other files');
       expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
       expect(prompt).toContain('## Orchestrator');
       expect(prompt).toContain('claudian_context');

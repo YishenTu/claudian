@@ -15,12 +15,7 @@ export interface ChatFile {
 /** Experimental chats share task artifacts. Other chats show linked content. */
 export type ChatFiles =
   | { readonly kind: 'context'; readonly files: readonly ChatFile[] }
-  | {
-    readonly kind: 'artifacts';
-    readonly taskPath: string | null;
-    readonly files: readonly ChatFile[];
-    readonly otherFiles: readonly ChatFile[];
-  };
+  | { readonly kind: 'artifacts'; readonly taskPath: string | null; readonly files: readonly ChatFile[] };
 
 export function hasChatFiles(files: ChatFiles): boolean {
   return files.files.length > 0 || (files.kind === 'artifacts' && files.taskPath !== null);
@@ -38,13 +33,14 @@ export function readLinkedFiles(app: App, linkedPath: string | null): ChatFiles 
 }
 
 // Only links in the task note's Artifacts section can promote files already in the task's inventory.
-function takeFeaturedFiles({ metadataCache }: App, task: TFile, remaining: Map<string, ChatFile>): ChatFile[] {
+function orderArtifactFiles({ metadataCache }: App, task: TFile, files: ChatFile[]): ChatFile[] {
   const { headings = [], links = [] } = metadataCache.getFileCache(task) ?? {};
   const heading = headings.find(h => h.level === 2 && h.heading.trim().toLowerCase() === 'artifacts');
-  if (!heading) return [];
+  if (!heading) return files;
   const start = heading.position.end.offset;
   const end = headings.find(h => h.level <= 2 && h.position.start.offset > start)?.position.start.offset ?? Infinity;
-  const featured: ChatFile[] = [];
+  const remaining = new Map(files.map(file => [file.path, file]));
+  const ordered: ChatFile[] = [];
   for (const link of links) {
     const offset = link.position.start.offset;
     if (offset < start || offset >= end) continue;
@@ -56,14 +52,14 @@ function takeFeaturedFiles({ metadataCache }: App, task: TFile, remaining: Map<s
     if (!file) continue;
     remaining.delete(target.path);
     const alias = link.displayText?.trim();
-    featured.push(alias && alias !== link.link ? { ...file, alias } : file);
+    ordered.push(alias && alias !== link.link ? { ...file, alias } : file);
   }
-  return featured;
+  return ordered.concat([...remaining.values()]);
 }
 
 export function readArtifactFiles(app: App, folderPath: string | undefined): ChatFiles {
   const artifacts = folderPath ? readChatArtifacts(app, folderPath) : null;
-  if (!artifacts) return { kind: 'artifacts', taskPath: null, files: [], otherFiles: [] };
+  if (!artifacts) return { kind: 'artifacts', taskPath: null, files: [] };
   const taskPath = `${artifacts.folderPath}/Task.md`;
   const task = artifacts.files.includes(taskPath) ? getVaultFileByPath(app, taskPath) : null;
   const files = [
@@ -72,10 +68,9 @@ export function readArtifactFiles(app: App, folderPath: string | undefined): Cha
       .map(path => describe(app, path)),
     ...artifacts.backlinks.map(path => describe(app, path, 'corner-down-right')),
   ];
-  if (task) {
-    const remaining = new Map(files.map(file => [file.path, file]));
-    const featured = takeFeaturedFiles(app, task, remaining);
-    if (featured.length) return { kind: 'artifacts', taskPath: task.path, files: featured, otherFiles: [...remaining.values()] };
-  }
-  return { kind: 'artifacts', taskPath: task?.path ?? null, files, otherFiles: [] };
+  return {
+    kind: 'artifacts',
+    taskPath: task?.path ?? null,
+    files: task ? orderArtifactFiles(app, task, files) : files,
+  };
 }

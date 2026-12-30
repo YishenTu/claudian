@@ -46,7 +46,7 @@ Use the note to guide the work and check the result. Follow the user’s latest 
 - Capture the goal, scope, constraints, acceptance criteria and open questions. Separate requirements from assumptions.
 - Record decisions and reasons. Mark superseded decisions within your own direction. Mark another direction as superseded only when the user explicitly replaces it. A choice in a fork applies to that fork alone by default.
 - Keep each alternative’s decisions and state in a named section or a linked note.
-- Update **State** at milestones, handoffs and before stopping. Include what’s done and verified, what remains, blockers and links to artifacts.
+- Update **State** at milestones, handoffs and before stopping. Include what’s done and verified, what remains and any blockers.
 - Record failed approaches and why in **Dead ends**.
 
 When work may overlap, use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`participants\` to list your own team. \`relatedChats\` lists other orchestrators using that exact folder. Pass the vault-relative \`path\` of the folder containing \`Task.md\` to check it before registration. A null \`folderPath\` means no folder was checked.
@@ -61,9 +61,9 @@ Use the operating system’s temporary directory for scratch files and intermedi
 
 ### Artifacts
 
-Treat file mentions as context for the current request. When a file will help with ongoing work, link it directly from \`Task.md\` so it appears in Artifacts.
+Treat file mentions as context for the current request. Files in the task folder appear in the user’s Artifacts list automatically. To include a useful file from elsewhere, link it directly from \`Task.md\`.
 
-To highlight deliverables, list their links in display order under \`## Artifacts\` in \`Task.md\`. Use aliases for clear labels, such as \`[[Itinerary.html|Interactive itinerary]]\`. Keep useful links from other directions. Remaining files stay available under Other files.
+To put important files first, list their vault-relative links in order under one \`## Artifacts\` heading in \`Task.md\`. Use clear aliases, such as \`[[Japan trip planning/Itinerary.html|Interactive itinerary]]\`. All other files follow in their usual order. Chats using this folder share the list, so preserve useful links from other directions.
 
 Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context or \`artifacts\` for task files, direct references from \`Task.md\` and backlink notes.
 

@@ -530,39 +530,39 @@ describe('files', () => {
     await h.open('owner');
     const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
     indexTask(h, ['Swap/Room.html|Map', 'Missing', 'Notes/Other.md#Plan|Agenda', 'Swap/Room.html', 'Swap/Task.md']);
-    expect(rowNames(group)).toEqual(['', 'Map', 'Agenda', 'Other files']);
+    expect(rowNames(group)).toEqual(['', 'Map', 'Agenda', 'Run of show', 'Rota', 'Brief', 'Programme']);
     fireEvent.click(within(group).getByRole('button', { name: 'Swap/Task.md' }));
     expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'Swap/Task.md' }));
     within(group).getByRole('button', { name: /Swap\/Room\.html/ }).focus();
     indexTask(h, ['Notes/Other.md|Agenda']);
-    const toggle = within(group).getByRole('button', { name: 'Other files', expanded: false });
-    expect(document.activeElement).toBe(toggle);
-    fireEvent.click(toggle);
-    expect(rowNames(group)).toEqual(['', 'Agenda', 'Other files', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    expect(rowNames(group)).toEqual(['', 'Agenda', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
+    expect(document.activeElement).toBe(within(group).getByRole('button', { name: 'Swap/Room.html' }));
     indexTask(h, ['Notes/Other.md', 'Swap/Room.html|Room map']);
-    expect(rowNames(group).slice(1, 4)).toEqual(['Other', 'Room map', 'Other files']);
-    expect(within(group).getByRole('button', { name: 'Other files', expanded: true })).toBeTruthy();
+    expect(rowNames(group)).toEqual(['', 'Other', 'Room map', 'Run of show', 'Rota', 'Brief', 'Programme']);
+    expect(document.activeElement).toBe(within(group).getByRole('button', { name: /Room map/ }));
     indexTask(h, ['Missing']);
     expect(rowNames(group)).toEqual(['', 'Other', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
     expect(await axe(group)).toHaveNoViolations();
   });
 
-  it('navigates only visible menu items and omits the fold when all files are featured', async () => {
-    const h = await openContextView({ settings: experiment(true), files: files.slice(0, 3), chats: [owner()] });
+  it.each(['header', 'footer'] as const)('navigates directly from ordered to unlisted artifacts in the narrow %s', async chosen => {
+    const h = await openContextView({
+      settings: { ...experiment(true), narrowChatContextPlacement: chosen }, files: files.slice(0, 3), chats: [owner()],
+    });
     await h.open('owner');
     const trigger = within(h.panel()).getByRole('button', { name: 'Artifacts' });
     indexTask(h, ['Swap/Room.html|Map']);
     fireEvent.click(trigger);
     const menu = within(document.body).getByRole('menu', { name: 'Artifacts' });
-    expect(within(menu).getByRole('menuitem', { name: /Map.*Swap\/Room\.html/ })).toBeTruthy();
-    const toggle = within(menu).getByRole('menuitem', { name: 'Other files' });
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(document.activeElement).toBe(toggle);
-    fireEvent.click(toggle);
-    fireEvent.keyDown(toggle, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Swap/Run of show.md' }));
+    const map = within(menu).getByRole('menuitem', { name: /Map.*Swap\/Room\.html/ });
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['', 'Map', 'Run of show']);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(map);
+    fireEvent.keyDown(map, { key: 'ArrowDown' });
+    const last = within(menu).getByRole('menuitem', { name: 'Swap/Run of show.md' });
+    expect(document.activeElement).toBe(last);
     expect(await axe(menu)).toHaveNoViolations();
-    fireEvent.keyDown(toggle, { key: 'Escape' });
+    fireEvent.keyDown(last, { key: 'Escape' });
     indexTask(h, ['Swap/Room.html|Map', 'Swap/Run of show.md']);
     fireEvent.click(trigger);
     expect(within(document.body).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['', 'Map', 'Run of show']);

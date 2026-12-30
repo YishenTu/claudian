@@ -369,14 +369,6 @@
   background: var(--background-modifier-hover);
 }
 
-:is(.claudian-chat-files-rows, .claudian-chat-files-menu) button.claudian-chat-file--other:not(:hover, :focus) {
-  color: var(--text-muted);
-}
-
-.claudian-chat-file--other[aria-expanded='true'] svg {
-  transform: rotate(90deg);
-}
-
 /* The check marks the current link. Keep the icons aligned without a padded highlight. */
 .claudian-linked-content-picker-list button.claudian-linked-content-picker-option[aria-current='true'] {
   width: calc(100% - 16px);
@@ -531,7 +523,6 @@ body.theme-dark .claudian-context-popover {
 
 /* Obsidian's and this module's display rules would otherwise show hidden parts. */
 .claudian-chat-context [hidden][hidden],
-:is(.claudian-chat-files-rows, .claudian-chat-files-menu) button.claudian-context-popover-item.claudian-chat-file[hidden],
 .claudian-chat-files-section[hidden],
 .claudian-session-new-row [hidden][hidden],
 .claudian-chat-context-header-slot:empty {
