@@ -49,7 +49,7 @@
 @import url("./features/ask-user-question.css");
 
 /* Modals */
-@import url("./modals/fork-target.css");
+@import url("./modals/choice-list.css");
 @import url("./modals/projects.css");
 @import url("./modals/scheduled-letter.css");
 @import url("./modals/letter-drawer.css");

@@ -125,6 +125,11 @@
 
 .claudian-provider-model-status {
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.claudian-provider-model-status.claudian-provider-model-status--error {
+  color: var(--text-error);
 }
 
 /* ── A row that opens ── */

@@ -1,15 +1,15 @@
-/* Fork Target Modal */
+/* A dialog whose choices are full-width rows: fork targets and Pi extension prompts. */
 .claudian-fork-target-modal {
   max-width: 340px;
 }
 
-.claudian-fork-target-list {
+.claudian-choice-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.claudian-fork-target-option {
+.claudian-choice-option {
   padding: 10px 12px;
   border-radius: var(--claudian-row-radius);
   cursor: pointer;
@@ -17,7 +17,7 @@
   font-size: 14px;
 }
 
-button.claudian-fork-target-option {
+button.claudian-choice-option {
   appearance: none;
   display: flex;
   align-items: center;
@@ -38,33 +38,57 @@ button.claudian-fork-target-option {
   white-space: normal;
 }
 
-.claudian-fork-target-option-icon {
+.claudian-choice-option-icon {
   display: flex;
   color: var(--text-muted);
 }
 
-button.claudian-fork-target-option:hover,
-button.claudian-fork-target-option:focus-visible,
-button.claudian-fork-target-option:active {
+button.claudian-choice-option:hover,
+button.claudian-choice-option:focus-visible,
+button.claudian-choice-option:active {
   border: 0;
   box-shadow: none;
   color: var(--text-normal);
 }
 
-.claudian-fork-target-option:hover {
+.claudian-choice-option:hover {
   background: var(--background-modifier-hover);
 }
 
-button.claudian-fork-target-option:focus-visible {
+button.claudian-choice-option:focus-visible {
   background: var(--background-modifier-hover);
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
 
-button.claudian-fork-target-option:disabled {
+button.claudian-choice-option:disabled {
   border: 0;
   background: transparent;
   box-shadow: none;
   color: var(--text-faint);
   cursor: default;
+}
+
+/* Pi extension dialogs */
+.claudian-pi-extension-message {
+  margin-block: 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.claudian-pi-extension-modal :is(input[type="text"], textarea) {
+  width: 100%;
+}
+
+.claudian-pi-extension-modal textarea {
+  min-height: 120px;
+  max-height: 50vh;
+  resize: vertical;
+}
+
+/* A rule right under a text field reads as part of the field. */
+.modal-content.claudian-pi-extension-modal .setting-item:not(:first-child) {
+  margin-top: 12px;
+  padding-block: 0;
+  border-top: 0;
 }
