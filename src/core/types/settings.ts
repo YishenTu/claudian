@@ -196,6 +196,8 @@ export interface ClaudianSettings {
    */
   skillsSynced: boolean;
   sessionManagerOrganization?: SessionManagerOrganization;
+  /** Keep the original list preference intact while trying task grouping. */
+  experimentalChatOrganization?: SessionManagerOrganization;
   sessionManagerSort?: SessionManagerSort;
   /**
    * Project ids in the user's dragged order; pinned projects still come first. Projects missing from it lead,

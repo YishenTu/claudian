@@ -161,9 +161,10 @@ export class ViewerSlot {
     const { linkedContentPath, projectId } = seed;
     this.#assertLinkedContentExists(linkedContentPath);
     const matchesSeed = (runtime: ChatSessionRuntime): boolean => {
-      if (linkedContentPath !== undefined) return false;
+      if (linkedContentPath !== undefined || seed.taskFolderPath !== undefined) return false;
       const context = runtime.model.conversationController.context;
-      return context.projectId === projectId && context.chatRole === seed.chatRole;
+      return context.projectId === projectId && context.chatRole === seed.chatRole
+        && context.taskFolderPath === undefined;
     };
     const active = this.#activePreview();
     // The shown blank draft already is the new session.

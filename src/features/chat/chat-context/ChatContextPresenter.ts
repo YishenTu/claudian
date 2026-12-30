@@ -105,6 +105,16 @@ export class ChatContextPresenter {
     if (this.#placement.kind === 'header') this.#row.fit();
   }
 
+  get draft() {
+    const context = this.deps.conversation.context;
+    if (context.phase !== 'editable') return undefined;
+    return {
+      projectId: context.projectId,
+      taskFolderPath: context.taskFolderPath,
+      linkedContentPath: context.chatRole ? undefined : this.deps.linkedContent.getSnapshot().path ?? undefined,
+    };
+  }
+
   /** The files of the chat shown. Agents working for a chat share its task folder. */
   readFiles(): ChatFiles {
     const { plugin, conversation, linkedContent } = this.deps;
@@ -113,8 +123,7 @@ export class ChatContextPresenter {
   }
 
   get #taskFolderPath(): string | undefined {
-    const id = this.deps.getConversationId();
-    return id ? this.deps.plugin.getConversationSummary(id)?.chatMembership?.taskFolderPath : undefined;
+    return this.deps.conversation.context.taskFolderPath;
   }
 
   openFile(path: string): void {

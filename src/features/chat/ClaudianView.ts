@@ -27,7 +27,6 @@ import {
   scheduleAnimationFrame,
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
-import { defaultChatSeed } from '@/features/chat/utils/chatCreation';
 import { ChatPresentationPlacement } from '@/features/chat/view/ChatPresentationPlacement';
 import { DualPaneLayout } from '@/features/chat/view/DualPaneLayout';
 import type { ZenModeSlots, ZenModeSource, ZenPresentationPort } from '@/features/chat/zen/types';
@@ -88,8 +87,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       navigation: {
         getConversationStatus: id => this.sessionNavigation.getConversationStatus(id),
         openConversation: (id, options) => this.openSession(id, options),
-        startLinkedContentConversation: linkedContentPath => this.replaceConversation({ linkedContentPath, ...defaultChatSeed(this.plugin.settings) }),
-        startProjectConversation: projectId => this.replaceConversation({ projectId, ...defaultChatSeed(this.plugin.settings) }),
+        startDraft: seed => this.replaceConversation(seed),
         contentExists: contentPath => this.sessionNavigation.contentExists(contentPath),
       },
       getActiveTab: () => this.getActiveTab(),

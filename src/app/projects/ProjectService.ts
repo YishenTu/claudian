@@ -74,7 +74,7 @@ export class ProjectService implements ProjectReader, ProjectMutations, ProjectM
   }
 
   /** A folder's Task.md and project memory share one path namespace. Hold the queue through the folder commit. */
-  writeTaskFolder(change: () => Promise<void>): Promise<void> {
+  writeTaskFolder<T>(change: () => Promise<T>): Promise<T> {
     return this.#enqueue(change);
   }
 

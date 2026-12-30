@@ -59,6 +59,7 @@ export class SessionManagerSurface {
   constructor(private readonly deps: SessionManagerSurfaceDeps) {
     this.browser = new SessionBrowser({
       plugin: deps.plugin,
+      getDraft: () => deps.plugin.settings.enableExperimentalChat ? deps.getActiveTab()?.chatContext?.draft : undefined,
       getCurrentConversationId: () => deps.getActiveTab()?.conversationId ?? null,
       getTitleGenerationService: () => deps.getActiveTab()?.services.titleGenerationService ?? null,
       onListChanged: () => this.invalidate(),
@@ -141,6 +142,7 @@ export class SessionManagerSurface {
   /** The files of the chat shown may have changed; the lists did not. */
   refreshFiles(): void {
     this.sidebar.refreshFiles();
+    if (this.deps.plugin.settings.enableExperimentalChat) this.refreshStatus();
   }
 
   /** The history button and its menu, wherever they are shown. */

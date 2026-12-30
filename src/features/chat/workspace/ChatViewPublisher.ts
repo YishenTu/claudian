@@ -30,6 +30,7 @@ export class ChatViewPublisher {
     const commandsChanged = JSON.stringify(settings.hiddenCommands) !== JSON.stringify(previous.hiddenCommands);
     const sessionsChanged = chatKindsChanged
       || settings.enableAutoTitleGeneration !== previous.enableAutoTitleGeneration
+      || settings.experimentalChatOrganization !== previous.experimentalChatOrganization
       || settings.sessionManagerOrganization !== previous.sessionManagerOrganization
       || settings.sessionManagerSort !== previous.sessionManagerSort
       || JSON.stringify(settings.projectOrder) !== JSON.stringify(previous.projectOrder)

@@ -244,4 +244,5 @@ export interface DraftSeed {
   linkedContentPath?: string;
   projectId?: string;
   chatRole?: 'orchestrator';
+  taskFolderPath?: string;
 }

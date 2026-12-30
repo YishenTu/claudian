@@ -216,6 +216,8 @@ export interface ConversationCreateInput extends Readonly<ConversationSelections
   readonly projectId?: string;
   readonly profileId?: string;
   readonly chatRole?: ChatRole;
+  /** Explicit selection when starting a new conversation from a task folder. */
+  readonly taskFolderPath?: string;
   /** An independent start needs the caller for project inheritance only. It creates no stored parent. */
   readonly origin?: ConversationOrigin | { readonly kind: 'independent'; readonly conversationId: string };
 }

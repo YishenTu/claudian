@@ -36,9 +36,10 @@ export interface ConversationCreationOptions extends ConversationSelections {
   projectId?: string;
   profileId?: string;
   chatRole?: 'orchestrator';
+  taskFolderPath?: string;
 }
 
-type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'chatRole'>;
+type DraftSeedContext = Pick<ConversationCreationOptions, 'projectId' | 'profileId' | 'chatRole' | 'taskFolderPath'>;
 
 interface DraftContext extends DraftSeedContext {
   phase: 'editable' | 'frozen';
@@ -49,9 +50,11 @@ type ComposerContext = DraftContext | {
   projectId?: string;
   profileId?: string;
   chatRole?: ChatRole;
+  taskFolderPath?: string;
 } | {
   phase: 'pending';
   chatRole: 'worker';
+  taskFolderPath?: never;
   profileId?: string;
   projectId?: never;
 };
@@ -243,7 +246,7 @@ export class ConversationController {
       }
       return {
         projectId: summary?.projectId, profileId: summary?.profileId, chatRole: summary?.chatMembership?.role,
-        phase: 'bound',
+        phase: 'bound', taskFolderPath: summary?.chatMembership?.taskFolderPath,
       };
     }
     return { ...this.#draftContext };
@@ -266,9 +269,9 @@ export class ConversationController {
   }
 
   /** Only an explicit new draft opts in. A later settings change leaves admitted work intact. */
-  seedExperimentalChat(): void {
+  seedExperimentalChat(taskFolderPath?: string): void {
     if (!this.deps.plugin.settings.enableExperimentalChat || this.context.phase !== 'editable') return;
-    this.#setDraftContext({ ...this.#draftContext, chatRole: 'orchestrator' });
+    this.#setDraftContext({ ...this.#draftContext, chatRole: 'orchestrator', ...(taskFolderPath && { taskFolderPath }) });
   }
 
   /**
@@ -290,8 +293,13 @@ export class ConversationController {
   /** Captures the seed for the first turn's creation; it stays frozen until creation or `releaseDraftContext`. */
   freezeDraftContext(): DraftSeedContext {
     this.#setDraftContext({ ...this.#draftContext, phase: 'frozen' });
-    const { projectId, profileId, chatRole } = this.#draftContext;
-    return { ...(projectId && { projectId }), ...(profileId && { profileId }), ...(chatRole && { chatRole }) };
+    const { projectId, profileId, chatRole, taskFolderPath } = this.#draftContext;
+    return {
+      ...(projectId && { projectId }),
+      ...(profileId && { profileId }),
+      ...(chatRole && { chatRole }),
+      ...(taskFolderPath && { taskFolderPath }),
+    };
   }
 
   /** Returns the seed to the draft after its first turn failed before creating the Conversation. */
@@ -302,7 +310,7 @@ export class ConversationController {
   #setDraftContext(next: DraftContext): void {
     const current = this.#draftContext;
     if (current.projectId === next.projectId && current.profileId === next.profileId
-      && current.chatRole === next.chatRole && current.phase === next.phase) return;
+      && current.chatRole === next.chatRole && current.taskFolderPath === next.taskFolderPath && current.phase === next.phase) return;
     this.#draftContext = next;
     this.deps.onDraftContextChanged?.();
   }

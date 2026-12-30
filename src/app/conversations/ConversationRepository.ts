@@ -456,7 +456,7 @@ export class ConversationRepository {
   }
 
   /** Workers follow their owner. An independent fork copies the current folder once, even at an earlier checkpoint. */
-  #creationMembership({ origin, chatRole, projectId }: ConversationCreateInput = {}): CreationMembership {
+  #creationMembership({ origin, chatRole, projectId, taskFolderPath }: ConversationCreateInput = {}): CreationMembership {
     const toolStart = origin && origin.kind !== 'fork';
     const inheritProject = toolStart && projectId === undefined;
     const inheritFolder = origin?.kind === 'fork' && chatRole === 'orchestrator';
@@ -475,14 +475,23 @@ export class ConversationRepository {
       }
       return { chatRole: 'worker', orchestratorId: owner.id };
     }
+    const folder = inheritFolder ? owner?.taskFolderPath
+      : !origin && chatRole === 'orchestrator' && taskFolderPath !== undefined
+        ? this.#validateTaskFolder(taskFolderPath) : undefined;
     return {
       ...(chatRole === 'orchestrator' && { chatRole }),
-      ...(inheritFolder && owner?.taskFolderPath && { taskFolderPath: owner.taskFolderPath }),
+      ...(folder && { taskFolderPath: folder }),
       ...(liveProject && { projectId: liveProject.id }),
     };
   }
 
-  async create(options?: ConversationCreateInput): Promise<Conversation> {
+  create(options?: ConversationCreateInput): Promise<Conversation> {
+    return options?.taskFolderPath !== undefined
+      ? this.#writeTaskFolder(() => this.#create(options))
+      : this.#create(options);
+  }
+
+  async #create(options?: ConversationCreateInput): Promise<Conversation> {
     const settings = this.deps.getSettings();
     const providerId = options?.providerId ?? DEFAULT_CHAT_PROVIDER_ID;
     const id = this.generateId();
@@ -648,8 +657,15 @@ export class ConversationRepository {
     return this.deps.projects?.list().find(project => isTaskNotePath(project.memoryPath, folder))?.memoryPath;
   }
 
+  #validateTaskFolder(path: string): string {
+    const folder = assertLinkedContentPath(path);
+    const conflict = this.#conflictingMemoryPath(folder);
+    if (conflict) throw new TaskNoteConflictError(conflict);
+    return folder;
+  }
+
   // Enter before any conversation persistence queue. Project writes may await metadata adoption.
-  #writeTaskFolder(change: () => Promise<void>): Promise<void> {
+  #writeTaskFolder<T>(change: () => Promise<T>): Promise<T> {
     return this.deps.projects?.writeTaskFolder(change) ?? change();
   }
 
@@ -660,9 +676,7 @@ export class ConversationRepository {
         throw new Error('Only the active orchestrator can change the task folder or title.');
       }
       if ('taskFolderPath' in change) {
-        const taskFolderPath = assertLinkedContentPath(change.taskFolderPath);
-        const conflict = this.#conflictingMemoryPath(taskFolderPath);
-        if (conflict) throw new TaskNoteConflictError(conflict);
+        const taskFolderPath = this.#validateTaskFolder(change.taskFolderPath);
         return conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
       }
       const title = change.title.trim();

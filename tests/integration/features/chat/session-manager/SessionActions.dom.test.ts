@@ -275,7 +275,7 @@ describe('SessionActions archived bulk actions', () => {
     controller.renderHistoryDropdown(container, {
       onSelectConversation: vi.fn().mockResolvedValue(undefined),
       onSetLinkedContentPinned: vi.fn().mockResolvedValue(undefined),
-      onStartLinkedContentConversation: vi.fn().mockResolvedValue(undefined),
+      onStartDraft: vi.fn().mockResolvedValue(undefined),
 
       onRerender: vi.fn(),
       organization: 'linked-content',
