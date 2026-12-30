@@ -340,6 +340,21 @@ it.each(['', 'parent'])('archives only idle delegates with the parent for search
   expect(archived).toEqual({ parent: true, fork: false, agent: false, orphan: false, loose: false, idle: true });
 });
 
+it('refreshes the inline archive action when a delegate finishes during search', async () => {
+  let running = true;
+  const { browser, container, records, view } = await setup(task(), {
+    searchQuery: 'parent',
+    getConversationStatus: (id: string): HistoryConversationStatus => ({
+      openState: 'closed', isRunning: id === 'agent' && running,
+    }),
+  });
+  expect(view.queryByRole('button', { name: 'Archive with 1 folded session' })).toBeNull();
+  running = false;
+  expect(browser.refreshStatus(container)).toBe(true);
+  fireEvent.click(view.getByRole('button', { name: 'Archive with 1 folded session' }));
+  await vi.waitFor(() => expect(records.filter(item => item.isArchived).map(item => item.id)).toEqual(['parent', 'agent']));
+});
+
 it.each(['', 'parent'])('restores archived delegates with the parent for search %j', async searchQuery => {
   const conversations = task().map(conversation => ({ ...conversation, isArchived: conversation.id !== 'orphan' }));
   const { records, view } = await setup(conversations, {
