@@ -7,15 +7,16 @@
   z-index: 1000;
   max-height: 300px;
   margin-bottom: 4px;
+  padding: 4px;
   overflow-y: auto;
   background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  box-shadow: 0 -4px 16px rgb(0 0 0 / 20%);
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--claudian-surface-radius);
 }
 
 .claudian-composer-dropdown.is-visible {
   display: block;
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
 }
 
 .claudian-composer-dropdown--fixed {
@@ -36,7 +37,8 @@
   gap: 8px;
   align-items: center;
   min-height: 34px;
-  padding: 7px 10px;
+  padding: 7px 8px;
+  border-radius: var(--claudian-row-radius);
   color: var(--text-normal);
   cursor: pointer;
 }

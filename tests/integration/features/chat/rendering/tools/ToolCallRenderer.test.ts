@@ -107,13 +107,11 @@ describe('ToolCallRenderer', () => {
   });
 
   describe('renderStoredToolCall', () => {
-    it('should show completed status icon', () => {
-      const parentEl = document.createElement('div');
-      const toolCall = createToolCall({ status: 'completed' });
+    it('labels a completed call without a status icon', () => {
+      const toolEl = renderStoredToolCall(document.createElement('div'), createToolCall({ status: 'completed' }));
+      const statusEl = within(toolEl).getByLabelText('Status: completed');
 
-      renderStoredToolCall(parentEl, toolCall);
-
-      expect(setIcon).toHaveBeenCalledWith(expect.anything(), 'check');
+      expect(vi.mocked(setIcon).mock.calls.some(([el]) => el === statusEl)).toBe(false);
     });
 
     it('should show error status icon', () => {

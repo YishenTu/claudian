@@ -6,6 +6,7 @@ import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubag
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
+import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
 import { registerMathCopyHandler } from '@/features/chat/rendering/markdown/renderedMath';
@@ -599,6 +600,8 @@ export class MessageRenderer {
     }
     if (text) void this.renderContent(createResponseTextBlock(contentEl), text);
     this.#actions.decorateUserMessage(msgEl, msg, text, context.live ? undefined : context);
+    // The bubble moves inside its message, whose position the follow logic is about to measure.
+    if (context.live) playEntrance(contentEl, 8);
     return { start: imagesEl ?? msgEl, end: msgEl };
   }
 

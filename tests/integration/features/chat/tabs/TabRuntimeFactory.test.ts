@@ -657,7 +657,7 @@ describe('Tab provider execution ownership', () => {
     expect(followsGrowth(messagesEl)).toBe(mode === 'always');
   });
 
-  it('releases the renderer file-link, session-link, embedded-image and agent-card listeners during tab teardown', async () => {
+  it('releases the renderer file-link, session-link, embedded-image, agent-card and navigation listeners during tab teardown', async () => {
     const added = vi.spyOn(HTMLElement.prototype, 'addEventListener');
     const removed = vi.spyOn(HTMLElement.prototype, 'removeEventListener');
     const tab = await createTestTab({
@@ -667,7 +667,7 @@ describe('Tab provider execution ownership', () => {
     const messagesEl = tab.dom.messagesEl;
 
     const handlers = added.mock.calls.filter((call, index) => call[0] === 'click' && added.mock.contexts[index] === messagesEl).map(call => call[1]);
-    expect(handlers).toHaveLength(4);
+    expect(handlers).toHaveLength(5);
     await destroyTab(tab);
     const released = removed.mock.calls.filter((call, index) => call[0] === 'click' && removed.mock.contexts[index] === messagesEl).map(call => call[1]);
     expect(released).toEqual(expect.arrayContaining(handlers));

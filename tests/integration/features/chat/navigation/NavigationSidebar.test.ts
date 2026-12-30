@@ -550,8 +550,7 @@ describe('NavigationSidebar', () => {
       );
 
       getDirectoryButton(parentEl).click();
-      const originalPopover = parentEl.querySelector<HTMLElement>('.claudian-nav-toc-popover');
-      expect(originalPopover).not.toBeNull();
+      expect(parentEl.querySelector('.claudian-nav-toc-item')?.textContent).toBe('1. First prompt');
 
       userMsg.setAttribute('data-toc-title', 'Updated prompt');
       mutationCallback?.([
@@ -563,9 +562,7 @@ describe('NavigationSidebar', () => {
       ], {} as MutationObserver);
       vi.advanceTimersByTime(16);
 
-      const updatedPopover = parentEl.querySelector<HTMLElement>('.claudian-nav-toc-popover');
       const items = parentEl.querySelectorAll<HTMLElement>('.claudian-nav-toc-item');
-      expect(updatedPopover).not.toBe(originalPopover);
       expect(items).toHaveLength(1);
       expect(items[0].textContent).toBe('1. Updated prompt');
     });

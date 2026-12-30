@@ -1,7 +1,7 @@
 @keyframes thinking-pulse {
   0%,
   100% {
-    opacity: 0.5;
+    opacity: 0.6;
   }
 
   50% {
@@ -23,5 +23,13 @@
 @keyframes claudian-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* `translate` leaves `transform` to surfaces that position themselves with it. */
+@keyframes claudian-surface-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--claudian-surface-from, 6px);
   }
 }

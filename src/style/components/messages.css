@@ -30,17 +30,32 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 10px;
+  gap: 8px;
   padding: 20px;
   min-height: 200px;
 }
 
 .claudian-welcome-text {
   font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, 'Times New Roman', serif;
-  font-size: calc(28 * var(--claudian-font-px));
+  text-wrap: balance;
+  animation: claudian-surface-in calc(var(--claudian-motion-enter) * 2.5) var(--claudian-ease-out) backwards;
+}
+
+/* The one place the name appears, so it leads; the greeting answers in the same typeface's italic. */
+.claudian-welcome-brand {
+  color: var(--text-normal);
+  font-size: calc(42 * var(--claudian-font-px));
   font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.claudian-welcome-greeting {
   color: var(--text-muted);
-  letter-spacing: -0.01em;
+  font-size: calc(18 * var(--claudian-font-px));
+  font-style: italic;
+  line-height: 1.4;
+  animation-delay: calc(var(--claudian-motion-enter) / 3);
 }
 
 .claudian-message {
@@ -62,8 +77,12 @@
   box-sizing: border-box;
   padding: 10px 14px;
   background: rgb(0 0 0 / 30%);
-  border-radius: 8px;
+  border-radius: 12px;
   border-end-end-radius: 4px;
+}
+
+body.theme-light .claudian-message-user > .claudian-message-content {
+  background: rgb(0 0 0 / 6%);
 }
 
 .claudian-message-user ol {
@@ -74,8 +93,8 @@
   color: inherit;
 }
 
-/* Text selection in user messages - visible highlight */
-.claudian-message-user ::selection {
+/* Text selection in user messages - visible highlight over the dark bubble */
+body.theme-dark .claudian-message-user ::selection {
   background: rgb(255 255 255 / 35%);
   color: inherit;
 }
@@ -86,6 +105,11 @@
   width: 100%;
   padding: 10px 14px;
   text-align: start;
+}
+
+/* The prompt's action row already separates it from its reply. */
+.claudian-message-user + .claudian-message-assistant {
+  padding-top: 0;
 }
 
 .claudian-message-content {
@@ -203,20 +227,30 @@
 
 .claudian-message-content th,
 .claudian-message-content td {
-  border: 1px solid var(--background-modifier-border);
-  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding: 7px 10px;
   text-align: start;
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
 .claudian-message-content th {
-  background: var(--background-secondary);
+  background: transparent;
+  color: var(--text-muted);
   font-weight: 600;
 }
 
-.claudian-message-content tr:hover {
-  background: var(--background-secondary-alt);
+.claudian-message-content tr:last-child > td {
+  border-bottom: 0;
+}
+
+.claudian-message-content tbody tr {
+  transition: background var(--claudian-motion-quick) ease;
+}
+
+.claudian-message-content tbody tr:hover {
+  background: var(--background-modifier-hover);
 }
 
 .claudian-messages::-webkit-scrollbar {
@@ -260,6 +294,7 @@
 button.claudian-work-header {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 2px 0;
   border: 0;
   background: transparent;
@@ -267,6 +302,21 @@ button.claudian-work-header {
   color: var(--text-muted);
   font: inherit;
   cursor: pointer;
+}
+
+/* Always shown: unlike a tool row, nothing else marks this line as a control. */
+button.claudian-work-header::after {
+  width: 14px;
+  height: 14px;
+  background: currentcolor;
+  opacity: 0.6;
+  content: '';
+  mask: var(--claudian-chevron) center / contain no-repeat;
+  transition: transform var(--claudian-motion-enter) var(--claudian-ease-out);
+}
+
+button.claudian-work-header[aria-expanded='true']::after {
+  transform: rotate(90deg);
 }
 
 button.claudian-work-header:hover,
@@ -309,10 +359,11 @@ button.claudian-work-header:disabled {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 8px;
+  margin-top: 6px;
   /* Keep the row in the message's hover area without shifting the conversation. */
   opacity: 0;
   pointer-events: none;
+  transition: opacity var(--claudian-motion-quick) ease;
 }
 
 .claudian-message-user > .claudian-user-msg-actions {
@@ -558,9 +609,10 @@ button.claudian-work-header:disabled {
   width: max-content;
   max-width: calc(100% - 16px);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--background-secondary);
-  box-shadow: var(--shadow-s);
+  box-shadow: var(--claudian-surface-shadow);
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
   overflow: hidden;
 }
 

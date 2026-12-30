@@ -2,6 +2,8 @@ const CONVERSATION_DIRECTORY_TITLE_MAX_LENGTH = 80;
 
 export interface ConversationDirectoryEntry {
   readonly title: string;
+  /** The rendered prompt; absent while its earlier transcript window is not rendered. */
+  readonly element?: HTMLElement;
   /** Resolves the prompt on selection, rendering its earlier transcript window if necessary. */
   readonly reveal: () => HTMLElement | null;
 }
@@ -10,6 +12,7 @@ export interface ConversationDirectoryEntry {
 export function getRenderedConversationDirectory(messagesEl: HTMLElement): ConversationDirectoryEntry[] {
   return Array.from(messagesEl.querySelectorAll<HTMLElement>('.claudian-message-user, [data-role="user"]'))
     .map(el => ({
+      element: el,
       reveal: () => el,
       title: (el.getAttribute('data-toc-title') ?? '').trim()
         || formatConversationDirectoryTitle(el.querySelector<HTMLElement>('.claudian-message-content')?.textContent ?? el.textContent ?? ''),

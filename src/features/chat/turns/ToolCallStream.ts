@@ -11,6 +11,7 @@ import { extractToolResultContent } from '@/core/tools/toolResultContent';
 import { applyToolResultPresentation } from '@/core/tools/toolResultDetails';
 import type { ChatMessage, StreamChunk, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
+import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import { refreshToolCallHeader, updateToolCallResult } from '@/features/chat/rendering/tools/ToolCallRenderer';
 import { isSilentWriteStdinTool, renderToolCard } from '@/features/chat/rendering/tools/toolCardDispatch';
 import { finalizeWriteEditBlock, updateWriteEditWithDiff } from '@/features/chat/rendering/tools/WriteEditRenderer';
@@ -288,6 +289,7 @@ export class ToolCallStream {
     const { toolCall, parentEl } = pending;
     if (!parentEl) return;
     const { element, writeEditState } = renderToolCard(parentEl, toolCall, { mode: 'live' });
+    playEntrance(element, 4);
     state.toolCallElements.set(toolId, element);
     if (writeEditState) state.writeEditStates.set(toolId, writeEditState);
     state.pendingTools.delete(toolId);

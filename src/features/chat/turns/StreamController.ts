@@ -7,6 +7,7 @@ import type {
 } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
+import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import type { LiveTranscriptOptions, MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { createResponseTextBlock, renderStopHook } from '@/features/chat/rendering/ResponseLayout';
 import type { AsyncSubagentHistoryRecovery } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
@@ -401,6 +402,7 @@ export class StreamController {
           this.#handleThinkingToggle(thinkingState, isExpanded);
         },
       });
+      playEntrance(thinkingState.wrapperEl, 4);
       state.currentThinkingState = thinkingState;
       this.#syncThinkingRenderAvailability();
     }

@@ -1,3 +1,5 @@
+import { setIcon } from 'obsidian';
+
 import { collapseElement, setupCollapsible } from '@/features/chat/rendering/collapsible';
 import { t } from '@/i18n/i18n';
 
@@ -30,6 +32,8 @@ interface ThinkingBlockElements {
 function createThinkingBlockElements(parentEl: HTMLElement, label: string, content = ''): ThinkingBlockElements {
   const wrapperEl = parentEl.createDiv({ cls: 'claudian-thinking-block' });
   const headerEl = wrapperEl.createDiv({ cls: 'claudian-thinking-header' });
+  const iconEl = headerEl.createSpan({ cls: 'claudian-thinking-icon', attr: { 'aria-hidden': 'true' } });
+  setIcon(iconEl, 'brain');
   const labelEl = headerEl.createSpan({ cls: 'claudian-thinking-label' });
   labelEl.setText(label);
   const contentEl = wrapperEl.createDiv({ cls: 'claudian-thinking-content', text: content });
@@ -41,6 +45,7 @@ export function createThinkingBlock(
   options: ThinkingBlockOptions,
 ): ThinkingBlockState {
   const { wrapperEl, headerEl, labelEl, contentEl } = createThinkingBlockElements(parentEl, t('chat.thinking.active', { seconds: 0 }));
+  wrapperEl.addClass('is-thinking');
   const { startTime } = options;
 
   // Start timer interval to update label every second
@@ -80,6 +85,7 @@ export function finalizeThinkingBlock(
   window.clearInterval(state.content.timer);
   state.content = renderFinalContent ? { phase: 'deferred', render: renderFinalContent } : { phase: 'final' };
 
+  state.wrapperEl.removeClass('is-thinking');
   // Update label to show final duration (without "...")
   state.labelEl.setText(t('chat.thinking.completed', { seconds: durationSeconds }));
 

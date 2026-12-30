@@ -1,13 +1,21 @@
-/* Collapsible response blocks share one layout: a clickable header row over
-   tree-branch content whose border aligns with the 16px header icon. */
+/* Activity timeline: thinking, tools and the waiting status share a 16px icon column with
+   their text after it, and expanded content hangs from the icon's centre. */
 .claudian-thinking-block,
-.claudian-tool-call {
-  margin: 8px 0;
+.claudian-tool-call,
+.claudian-write-edit-block {
+  margin: 2px 0;
+}
+
+/* Prose keeps its distance from the activity around it. */
+.claudian-text-block + :is(.claudian-thinking-block, .claudian-tool-call, .claudian-write-edit-block, .claudian-thinking),
+:is(.claudian-thinking-block, .claudian-tool-call, .claudian-write-edit-block) + .claudian-text-block {
+  margin-top: 10px;
 }
 
 .claudian-thinking-header,
 .claudian-tool-header,
 .claudian-write-edit-header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -16,10 +24,80 @@
   overflow: hidden;
 }
 
+/* Icons stay neutral so colour is left for activity and failure. */
+.claudian-thinking-icon,
+.claudian-tool-icon,
+.claudian-write-edit-icon {
+  display: flex;
+  flex: 0 0 16px;
+  align-items: center;
+  color: var(--text-muted);
+  transition: opacity var(--claudian-motion-quick) ease;
+}
+
+:is(.claudian-thinking-icon, .claudian-tool-icon, .claudian-write-edit-icon) svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* On hover the row's icon turns into its disclosure chevron. */
+:is(.claudian-thinking-header, .claudian-tool-header, .claudian-write-edit-header)::before {
+  position: absolute;
+  inset-inline-start: 0;
+  width: 16px;
+  height: 16px;
+  background: var(--text-normal);
+  opacity: 0;
+  content: '';
+  mask: var(--claudian-chevron) center / contain no-repeat;
+  transition: opacity var(--claudian-motion-quick) ease, transform var(--claudian-motion-enter) var(--claudian-ease-out);
+}
+
+:is(.claudian-thinking-header, .claudian-tool-header, .claudian-write-edit-header)[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+
+:is(.claudian-thinking-header, .claudian-tool-header, .claudian-write-edit-header):is(:hover, :focus-visible)::before {
+  opacity: 1;
+}
+
+:is(.claudian-thinking-header, .claudian-tool-header, .claudian-write-edit-header):is(:hover, :focus-visible) > :is(.claudian-thinking-icon, .claudian-tool-icon, .claudian-write-edit-icon) {
+  opacity: 0;
+}
+
 .claudian-thinking-content,
-.claudian-tool-content {
+.claudian-tool-content,
+.claudian-write-edit-content {
   padding: 4px 0;
   padding-inline-start: 16px;
+  margin-block-end: 6px;
   margin-inline-start: 7px;
   border-inline-start: 1px solid var(--background-modifier-border);
+}
+
+/* One running mark for every live row and the waiting status. */
+.claudian-tool-status.status-running::before,
+.claudian-write-edit-status.status-running::before,
+.claudian-thinking::before {
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid rgb(var(--claudian-brand-rgb), 0.25);
+  border-top-color: var(--claudian-brand);
+  border-radius: 50%;
+  content: '';
+}
+
+/* A finished turn's fold can hold a task list left unfinished; nothing in it is still running. */
+.claudian-work-history .claudian-tool-status.status-running::before {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-tool-status.status-running::before,
+  .claudian-write-edit-status.status-running::before,
+  .claudian-thinking::before {
+    animation: claudian-spin 0.9s linear infinite;
+  }
 }

@@ -9,8 +9,8 @@
   /* Backdrop blur can corrupt translucent Obsidian windows on macOS. */
   background-color: #fff;
   background-image: linear-gradient(var(--background-secondary), var(--background-secondary));
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--claudian-surface-radius);
   z-index: 1000;
   max-height: 400px;
   overflow: hidden;
@@ -22,6 +22,7 @@ body.theme-dark .claudian-resume-dropdown {
 
 .claudian-resume-dropdown.visible {
   display: block;
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
 }
 
 .claudian-resume-header {

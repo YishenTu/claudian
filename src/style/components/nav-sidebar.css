@@ -1,157 +1,271 @@
-/* Navigation Sidebar */
+/* Transcript navigation: a rail of prompts at the end edge and a way back to the latest message. */
 .claudian-nav-sidebar {
-    position: absolute;
-    right: 2px;
-    top: 50%;
-    transform: translateY(-50%);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    z-index: 100;
-    opacity: 0;
-    pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  opacity: 0;
+  pointer-events: none;
 
-    /* Hidden controls leave the tab order and accessibility tree, not just the screen. */
-    visibility: hidden;
-    transition: opacity 0.2s ease, visibility 0.2s;
+  /* Hidden controls leave the tab order and accessibility tree, not just the screen. */
+  visibility: hidden;
+  transition: opacity var(--claudian-motion-enter) ease, visibility var(--claudian-motion-enter);
 }
 
 .claudian-nav-sidebar.visible {
-    opacity: 1;
-    pointer-events: auto;
-    visibility: visible;
+  opacity: 1;
+  visibility: visible;
 }
 
-/* Buttons dim individually, so keyboard focus can reveal one without lingering after a mouse click. */
+/* The rail keeps to the transcript's 14px inline padding, so it never covers text. */
+.claudian-nav-rail {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-height: calc(100% - 24px);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.claudian-nav-sidebar.visible .claudian-nav-rail {
+  pointer-events: auto;
+}
+
 .claudian-nav-sidebar button.claudian-nav-btn,
-.claudian-nav-sidebar button.claudian-nav-btn:focus,
-.claudian-nav-sidebar button.claudian-nav-btn:active {
-    opacity: 0.15;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border-radius: 16px;
-    background: var(--background-primary);
-    border: 1px solid var(--background-modifier-border);
-    color: var(--text-muted);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    box-shadow: 0 2px 4px rgb(0 0 0 / 10%);
-    transition: all 0.2s ease;
+.claudian-nav-sidebar button.claudian-nav-btn:is(:hover, :focus, :active) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+/* Steps appear with the rail under the pointer, or alone with keyboard focus. */
+.claudian-nav-rail button.claudian-nav-btn:not(.claudian-nav-btn-toc) {
+  opacity: 0;
+  transition: opacity var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
+}
+
+.claudian-nav-rail:hover button.claudian-nav-btn:not(.claudian-nav-btn-toc),
+.claudian-nav-rail button.claudian-nav-btn:not(.claudian-nav-btn-toc):focus-visible {
+  opacity: 1;
 }
 
 .claudian-nav-sidebar button.claudian-nav-btn:hover {
-    background: var(--background-secondary);
-    color: var(--text-normal);
-    box-shadow: 0 2px 4px rgb(0 0 0 / 10%);
-    transform: scale(1.05);
-}
-
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-new-content,
-.claudian-nav-sidebar:hover button.claudian-nav-btn {
-    opacity: 1;
+  color: var(--text-normal);
 }
 
 .claudian-nav-sidebar button.claudian-nav-btn:focus-visible {
-    opacity: 1;
-    outline: 2px solid var(--interactive-accent);
-    outline-offset: 1px;
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
 }
 
 .claudian-nav-btn svg {
-    width: 18px;
-    height: 18px;
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-toc,
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-toc:is(:hover, :focus, :active) {
+  flex: 0 1 auto;
+  align-items: stretch;
+  height: auto;
+  min-height: 24px;
+}
+
+.claudian-nav-ticks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+}
+
+/* The tick's box is its pointer target; the line inside is what shows. */
+.claudian-nav-tick {
+  display: flex;
+  flex: 0 1 9px;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 3px;
+  padding-inline-end: 3px;
+  box-sizing: border-box;
+}
+
+.claudian-nav-tick::before {
+  width: 5px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--text-faint);
+  opacity: 0.6;
+  content: '';
+  transition: width var(--claudian-motion-enter) var(--claudian-ease-out), opacity var(--claudian-motion-enter) ease,
+    background var(--claudian-motion-enter) ease;
+}
+
+.claudian-nav-rail:hover .claudian-nav-tick::before {
+  opacity: 1;
+}
+
+.claudian-nav-tick.is-current::before {
+  width: 9px;
+  background: var(--text-normal);
+  opacity: 1;
+}
+
+.claudian-nav-tick:hover::before {
+  width: 9px;
+  background: var(--text-normal);
+}
+
+/* Back to the latest message. It dims by colour: any opacity would let the text under it show through. */
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom,
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom:is(:hover, :focus, :active) {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 50%;
+  background-color: var(--background-secondary);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom {
+  color: var(--text-faint);
+  transition: opacity var(--claudian-motion-enter) ease, translate var(--claudian-motion-enter) var(--claudian-ease-out),
+    visibility var(--claudian-motion-enter), color var(--claudian-motion-quick) ease;
+}
+
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom:is(:hover, :focus-visible),
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom.claudian-nav-new-content {
+  color: var(--text-normal);
+}
+
+.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom.claudian-nav-at-end,
+.claudian-nav-sidebar:not(.visible) button.claudian-nav-btn.claudian-nav-btn-bottom {
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 6px;
+  pointer-events: none;
+}
+
+/* New output arrived below the reader. */
+.claudian-nav-btn-bottom.claudian-nav-new-content::after {
+  position: absolute;
+  top: -1px;
+  inset-inline-end: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--claudian-brand);
+  content: '';
 }
 
 .claudian-nav-toc-popover {
-    position: absolute;
-    right: 42px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: min(260px, calc(100% - 56px));
-    max-height: min(420px, calc(100% - 32px));
-    z-index: 101;
-    display: flex;
-    flex-direction: column;
-    padding: 8px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: 8px;
-    overflow: hidden;
-    background-color: #fff;
-    background-image: linear-gradient(var(--background-primary), var(--background-primary));
-    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  --claudian-surface-from: 0;
+
+  position: absolute;
+  inset-inline-end: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(280px, calc(100% - 40px));
+  max-height: min(420px, calc(100% - 32px));
+  z-index: 101;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--claudian-surface-radius);
+  overflow: hidden;
+  background-color: #fff;
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+  box-shadow: var(--claudian-surface-shadow);
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
 }
 
 body.theme-dark .claudian-nav-toc-popover {
-    background-color: #1e1e1e;
+  background-color: #1e1e1e;
 }
 
 .claudian-nav-toc-title {
-    padding: 4px 6px 8px;
-    color: var(--text-muted);
-    font-size: calc(12 * var(--claudian-font-px));
-    font-weight: 600;
+  padding: 6px 8px;
+  color: var(--text-faint);
+  font-size: calc(11 * var(--claudian-font-px));
+  font-weight: 600;
 }
 
 .claudian-nav-toc-list {
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  scrollbar-width: thin;
 }
 
 .claudian-nav-toc-popover button.claudian-nav-toc-item,
 .claudian-nav-toc-popover button.claudian-nav-toc-item:active {
-    display: block;
-    flex-shrink: 0;
-    box-sizing: border-box;
-    width: 100%;
-    height: auto;
-    min-height: calc(1.35em + 12px);
-    max-width: 100%;
-    padding: 6px 8px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-normal);
-    font-size: calc(13 * var(--claudian-font-px));
-    font-weight: inherit;
-    line-height: 1.35;
-    text-align: start;
-    cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  display: block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: calc(1.35em + 12px);
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--claudian-row-radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: inherit;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
 }
 
-.claudian-nav-toc-popover button.claudian-nav-toc-item:hover,
-.claudian-nav-toc-popover button.claudian-nav-toc-item:focus {
-    background: var(--background-secondary);
-    box-shadow: none;
-    outline: none;
+.claudian-nav-toc-popover button.claudian-nav-toc-item[aria-current='true'] {
+  color: var(--text-normal);
+  font-weight: 500;
+}
+
+.claudian-nav-toc-popover button.claudian-nav-toc-item:is(:hover, :focus) {
+  background: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--text-normal);
+  outline: none;
 }
 
 .claudian-nav-toc-popover button.claudian-nav-toc-item:focus-visible {
-    outline: 2px solid var(--interactive-accent);
-    outline-offset: -2px;
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
 }
 
 .claudian-nav-toc-empty {
-    padding: 8px;
-    color: var(--text-muted);
-    font-size: calc(13 * var(--claudian-font-px));
-    line-height: 1.35;
-}
-
-/* Specific button spacing/grouping if needed */
-.claudian-nav-btn-top {
-    margin-bottom: 4px;
-}
-
-.claudian-nav-btn-bottom {
-    margin-top: 4px;
+  padding: 8px;
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+  line-height: 1.35;
 }

@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { axe } from '@test/helpers/accessibility';
 import { triggerResize } from '@test/helpers/dom/ResizeObserver';
-import { fireEvent, waitFor, within } from '@testing-library/dom';
+import { fireEvent, isInaccessible, waitFor, within } from '@testing-library/dom';
 
 import type { ProviderCapabilities } from '@/core/providers/types';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
@@ -171,35 +171,110 @@ it.each(['select', 'escape'] as const)('returns focus to the directory toggle af
   expect(await axe(parentEl)).toHaveNoViolations();
 });
 
-it('brightens the bottom button only for new content below the reader, until they catch up', async () => {
+const nextFrame = () => new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+
+function grow(messagesEl: HTMLElement, scrollHeight: number): void {
+  Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: scrollHeight });
+  triggerResize(messagesEl.lastElementChild!, { contentRect: new DOMRectReadOnly(), contentBoxSize: [], borderBoxSize: [], devicePixelContentBoxSize: [] });
+}
+
+async function scrollTo(messagesEl: HTMLElement, top: number): Promise<void> {
+  messagesEl.scrollTop = top;
+  fireEvent.scroll(messagesEl);
+  await nextFrame();
+}
+
+it('offers the way back to the end only away from it, and brightens it only for new content below the reader', async () => {
   const { messagesEl, view, parentEl } = mount(true);
   const bottom = view.getByRole('button', { name: 'Scroll to bottom' });
-  const frame = () => new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
-  const opacity = () => Number(getComputedStyle(bottom).opacity);
-  const dim = opacity();
-  messagesEl.scrollTop = 1100;
-  fireEvent.scroll(messagesEl);
-  await frame();
-  expect(opacity()).toBe(dim);
-  Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: 2_100 });
-  triggerResize(messagesEl.lastElementChild!, { contentRect: new DOMRectReadOnly(), contentBoxSize: [], borderBoxSize: [], devicePixelContentBoxSize: [] });
-  await frame();
-  expect(opacity()).toBeGreaterThan(dim);
+  const tone = () => getComputedStyle(bottom).color;
+  const dim = tone();
+  await scrollTo(messagesEl, 1100);
+  expect(isInaccessible(bottom)).toBe(false);
+  expect(tone()).toBe(dim);
+  grow(messagesEl, 2_100);
+  await nextFrame();
+  expect(tone()).not.toBe(dim);
   expect(await axe(parentEl)).toHaveNoViolations();
-  messagesEl.scrollTop = 1700;
-  fireEvent.scroll(messagesEl);
-  await frame();
-  expect(opacity()).toBe(dim);
-  messagesEl.scrollTop = 1200;
-  fireEvent.scroll(messagesEl);
-  await frame();
-  expect(opacity()).toBe(dim);
+  await scrollTo(messagesEl, 1700);
+  expect(isInaccessible(bottom)).toBe(true);
+  await scrollTo(messagesEl, 1200);
+  expect(isInaccessible(bottom)).toBe(false);
+  expect(tone()).toBe(dim);
   // An earlier diagram pushes the reader and the end down by the same amount.
   Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: 2_300 });
-  messagesEl.scrollTop += 200;
-  fireEvent.scroll(messagesEl);
-  await frame();
-  expect(opacity()).toBe(dim);
+  await scrollTo(messagesEl, messagesEl.scrollTop + 200);
+  expect(tone()).toBe(dim);
+});
+
+it('does not report content the reader expanded as new, but still reports output after it', async () => {
+  const { messagesEl, view } = mount(true);
+  const bottom = view.getByRole('button', { name: 'Scroll to bottom' });
+  const tone = () => getComputedStyle(bottom).color;
+  const disclosure = messagesEl.createEl('button', { text: 'Worked', attr: { 'aria-expanded': 'false' } });
+  await scrollTo(messagesEl, 1000);
+  const dim = tone();
+  fireEvent.click(disclosure);
+  grow(messagesEl, 2_200);
+  await nextFrame();
+  expect(tone()).toBe(dim);
+  grow(messagesEl, 2_300);
+  await nextFrame();
+  expect(tone()).not.toBe(dim);
+});
+
+it('marks the prompt being read in the directory, counting prompts not rendered yet', async () => {
+  const { parentEl, messagesEl, sidebar } = mount(true);
+  sidebar.destroy();
+  const [first, second] = Array.from(messagesEl.querySelectorAll<HTMLElement>('.claudian-message-user'));
+  Object.defineProperty(first, 'offsetTop', { configurable: true, value: 0 });
+  Object.defineProperty(second, 'offsetTop', { configurable: true, value: 900 });
+  const rendered = [first, second].map((element, index) => ({ title: `Rendered ${index + 1}`, element, reveal: () => element }));
+  sidebars.push(new NavigationSidebar(parentEl, messagesEl, () => [{ title: 'Earlier', reveal: () => null }, ...rendered]));
+  const view = within(parentEl);
+  const current = () => view.getAllByRole('button', { current: true }).map(item => item.textContent);
+
+  fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
+  expect(current()).toEqual(['2. Rendered 1']);
+  await scrollTo(messagesEl, 700);
+  expect(current()).toEqual(['2. Rendered 1']);
+  await scrollTo(messagesEl, 800);
+  expect(current()).toEqual(['3. Rendered 2']);
+  await scrollTo(messagesEl, 0);
+  expect(current()).toEqual(['2. Rendered 1']);
+});
+
+it('opens the directory for a resting pointer and closes it once the pointer leaves both parts', () => {
+  vi.useFakeTimers();
+  try {
+    const { parentEl, view } = mount(true);
+    const toggle = view.getByRole('button', { name: 'Conversation directory' });
+    const rail = toggle.parentElement!;
+    const isOpen = () => view.queryByRole('button', { name: '1. First question' }) !== null;
+
+    // Crossing the rail on the way elsewhere opens nothing.
+    fireEvent.mouseEnter(rail);
+    fireEvent.mouseLeave(rail);
+    vi.advanceTimersByTime(1_000);
+    expect(isOpen()).toBe(false);
+
+    fireEvent.mouseEnter(rail);
+    vi.advanceTimersByTime(1_000);
+    expect(isOpen()).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.mouseLeave(rail);
+    fireEvent.mouseEnter(parentEl.querySelector('.claudian-nav-toc-popover')!);
+    vi.advanceTimersByTime(1_000);
+    expect(isOpen()).toBe(true);
+
+    fireEvent.mouseLeave(parentEl.querySelector('.claudian-nav-toc-popover')!);
+    vi.advanceTimersByTime(1_000);
+    expect(isOpen()).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('stops measuring the transcript on destroy, including queued and later visibility updates', () => {

@@ -442,11 +442,12 @@
   padding: 5px;
   overflow-y: auto;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 9px;
+  border-radius: var(--claudian-surface-radius);
   outline: none;
   background-color: #fff;
   background-image: linear-gradient(var(--background-primary), var(--background-primary));
-  box-shadow: var(--shadow-s);
+  box-shadow: var(--claudian-surface-shadow);
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
   color: var(--text-normal);
   scrollbar-width: thin;
 }

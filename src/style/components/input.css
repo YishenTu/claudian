@@ -21,7 +21,7 @@
 .claudian-input-wrapper {
   --claudian-input-wrapper-border-color: var(--background-modifier-border);
   --claudian-input-wrapper-box-shadow: none;
-  --claudian-input-wrapper-radius: 10px;
+  --claudian-input-wrapper-radius: 12px;
 
   position: relative;
   display: flex;
@@ -29,6 +29,7 @@
   border: 1px solid var(--claudian-input-wrapper-border-color);
   border-radius: var(--claudian-input-wrapper-radius);
   box-shadow: var(--claudian-input-wrapper-box-shadow);
+  transition: border-color var(--claudian-motion-enter) ease;
 
   /*
    * Size container for the toolbar's narrow-width labels. The box, not the toolbar, is the
@@ -38,7 +39,7 @@
 }
 
 .claudian-input-wrapper:focus-within {
-  --claudian-input-wrapper-border-color: var(--background-modifier-border-hover);
+  --claudian-input-wrapper-border-color: rgb(var(--claudian-brand-rgb), 0.4);
 }
 
 /* Nav row (tab badges start, action icons end) - above input wrapper */
@@ -88,7 +89,11 @@ button.claudian-input-nav-btn {
   box-shadow: none;
   cursor: pointer;
   color: var(--text-muted);
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease, scale var(--claudian-motion-quick) var(--claudian-ease-out);
+}
+
+button.claudian-input-nav-btn:not(:disabled, [aria-disabled='true']):active {
+  scale: 0.9;
 }
 
 button.claudian-input-nav-btn:hover,

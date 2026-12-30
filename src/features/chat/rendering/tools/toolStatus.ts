@@ -7,13 +7,12 @@ import { t } from '@/i18n/i18n';
 export type ToolStatusShown = ToolCallInfo['status'] | 'cancelled';
 
 const STATUS_ICONS: Partial<Record<ToolStatusShown, string>> = {
-  completed: 'check',
   error: 'x',
   blocked: 'shield-off',
   cancelled: 'ban',
 };
 
-/** Replaces a tool status indicator's class, label and icon; running shows no icon. */
+/** Replaces a tool status indicator's class, label and icon; running and completed show no icon. */
 export function setToolStatus(
   statusEl: HTMLElement,
   status: ToolStatusShown,

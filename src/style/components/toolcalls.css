@@ -4,22 +4,6 @@
   --no-tooltip: true;
 }
 
-.claudian-tool-header:hover {
-  opacity: 0.85;
-}
-
-.claudian-tool-icon {
-  display: flex;
-  align-items: center;
-  color: var(--text-accent);
-  flex-shrink: 0;
-}
-
-.claudian-tool-icon svg {
-  width: 16px;
-  height: 16px;
-}
-
 .claudian-tool-name {
   font-family: var(--font-monospace);
   font-size: calc(13 * var(--claudian-font-px));
@@ -79,14 +63,6 @@
 .claudian-tool-status svg {
   width: 14px;
   height: 14px;
-}
-
-.claudian-tool-status.status-running {
-  color: var(--text-accent);
-}
-
-.claudian-tool-status.status-completed {
-  color: var(--claudian-success, var(--color-green));
 }
 
 .claudian-tool-status.status-error {
