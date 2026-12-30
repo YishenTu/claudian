@@ -7,7 +7,7 @@
 import { setIcon } from 'obsidian';
 
 import type { ConversationMeta } from '@/core/types';
-import { getDateLocale, t } from '@/i18n/i18n';
+import { getLocale, t } from '@/i18n/i18n';
 import type { ComposerInputElement } from '@/shared/composer-dropdown/types';
 
 export interface ResumeSessionDropdownCallbacks {
@@ -36,8 +36,8 @@ export class ResumeSessionDropdown {
   readonly #dropdownEl: HTMLElement;
   readonly #conversations: ConversationMeta[];
   #state: ResumeState;
-  readonly #timeFormat = new Intl.DateTimeFormat(getDateLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
-  readonly #dateFormat = new Intl.DateTimeFormat(getDateLocale(), { month: 'short', day: 'numeric' });
+  readonly #timeFormat = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
+  readonly #dateFormat = new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric' });
   readonly #listboxId = `claudian-resume-listbox-${++nextListboxId}`;
   readonly #onInput = (): void => this.#dismiss();
 

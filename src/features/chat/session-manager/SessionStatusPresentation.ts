@@ -1,6 +1,6 @@
 import { mostUrgentStatus, SESSION_STATUS_ICONS, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { TabAttention } from '@/features/chat/state/types';
-import { getDateLocale, t } from '@/i18n/i18n';
+import { getLocale, t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
 
 export type HistoryConversationOpenState = 'closed' | 'open' | 'current';
@@ -119,7 +119,7 @@ export function sessionStatusText(
 export function formatSessionDate(timestamp: number, now: Date = new Date()): string {
   const date = new Date(timestamp);
   if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString(getDateLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
+    return date.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
   }
-  return date.toLocaleDateString(getDateLocale(), { month: 'short', day: 'numeric' });
+  return date.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
 }

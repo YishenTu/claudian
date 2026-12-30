@@ -7,7 +7,7 @@ import { bindCopyFeedback } from '@/features/chat/rendering/markdown/CopyableCod
 import { getResponseElementKind } from '@/features/chat/rendering/ResponseLayout';
 import { formatConversationDirectoryTitle } from '@/features/chat/utils/conversationDirectoryTitle';
 import { findRewindContext } from '@/features/chat/utils/rewind';
-import { getDateLocale, t } from '@/i18n/i18n';
+import { getLocale, t } from '@/i18n/i18n';
 
 export interface MessageActionCallbacks {
   rewind?: (messageId: string, mode?: ChatRewindMode) => Promise<void>;
@@ -32,7 +32,7 @@ function formatTurnDuration(durationMs: number): string {
 }
 
 /** Built once: creating a formatter per message dominates rendering a long transcript. */
-let timestampFormats: { locale: string | undefined; label: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null;
+let timestampFormats: { locale: string; label: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null;
 
 /**
  * Owns each message's action toolbar: copy, rewind, fork and branch controls,
@@ -109,9 +109,9 @@ export class MessageActions {
     const stats = msg.turnStats;
     if (msg.role === 'assistant' && !msg.isInterrupt && stats && this.getCapabilities().supportsResponseThroughput) {
       const rate = (stats.outputTokens / (stats.durationMs / 1000)).toFixed(1);
-      const details = [t('chat.subagentUI.tokens', { value: stats.outputTokens.toLocaleString(getDateLocale()) }), formatTurnDuration(stats.durationMs)];
+      const details = [t('chat.subagentUI.tokens', { value: stats.outputTokens.toLocaleString(getLocale()) }), formatTurnDuration(stats.durationMs)];
       if (stats.reasoningTokens !== undefined) {
-        details.push(t('chat.throughput.reasoning', { count: stats.reasoningTokens.toLocaleString(getDateLocale()) }));
+        details.push(t('chat.throughput.reasoning', { count: stats.reasoningTokens.toLocaleString(getLocale()) }));
       }
       if (stats.firstOutputMs !== undefined) {
         details.push(t('chat.throughput.firstOutput', { time: formatTurnDuration(stats.firstOutputMs) }));
@@ -130,7 +130,7 @@ export class MessageActions {
     const toolbar = this.#getOrCreateToolbar(msgEl);
     const timestampEl = toolbar.createDiv({ cls: 'claudian-message-timestamp' });
     const timestamp = new Date(timestampMs);
-    const locale = getDateLocale();
+    const locale = getLocale();
     if (!timestampFormats || timestampFormats.locale !== locale) timestampFormats = {
       locale,
       label: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),

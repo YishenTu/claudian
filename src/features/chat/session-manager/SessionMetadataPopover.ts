@@ -4,7 +4,7 @@ import type { ProviderIconSvg } from '@/core/providers/types';
 import type { ConversationMeta } from '@/core/types';
 import { lineageCount, lineageIcon, type SessionLineage } from '@/features/chat/session-manager/SessionLineage';
 import { getLinkedContentTitle, isLegacyProvisionalLinkedContent } from '@/features/chat/session-manager/SessionListOrganizer';
-import { getDateLocale, t } from '@/i18n/i18n';
+import { getLocale, t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
 
 /** Presentation inputs the popover reads from the current list render. */
@@ -43,7 +43,7 @@ interface SessionMetadataView {
 }
 
 export function formatSessionCreatedDate(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString(getDateLocale(), {
+  return new Date(timestamp).toLocaleDateString(getLocale(), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -51,7 +51,7 @@ export function formatSessionCreatedDate(timestamp: number): string {
 }
 
 export function formatSessionLastActive(timestamp: number): string {
-  return new Date(timestamp).toLocaleString(getDateLocale(), {
+  return new Date(timestamp).toLocaleString(getLocale(), {
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',

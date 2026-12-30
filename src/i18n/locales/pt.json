@@ -286,7 +286,7 @@
       "missing": "Ausente",
       "unlinked": "Sem vínculo",
       "selected": "Selecionada",
-      "loadMore": "Carregar mais ({count} restantes)",
+      "loadMore": "Carregar mais ({count} por carregar)",
       "titleField": "Título da conversa",
       "idCopied": "ID da sessão copiado",
       "recency": {
