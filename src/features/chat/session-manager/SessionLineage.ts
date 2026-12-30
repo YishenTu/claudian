@@ -25,7 +25,7 @@ export function lineageCount(kind: 'agents' | 'forks' | 'agentSessions' | 'sessi
   return t(`chat.lineage.${kind}.${countForm(count)}`, { count });
 }
 
-/** Count workers by how they started. Missing origin data still represents a worker. */
+/** Count immediate delegates and worker forks. A worker may have no recorded origin. */
 export function lineageChildrenLabel(children: readonly ConversationMeta[]): string {
   const forked = children.filter(child => child.origin?.kind === 'fork').length;
   const started = children.length - forked;

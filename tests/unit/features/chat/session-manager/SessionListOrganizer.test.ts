@@ -422,7 +422,7 @@ describe('deriveSessionListModel with a projects section', () => {
   });
 });
 
-describe('deriveSessionListModel worker groups', () => {
+describe('deriveSessionListModel delegated sessions', () => {
   const spawned = (parentId: string) => ({ origin: { kind: 'session-tool', conversationId: parentId } as const });
   const forked = (parentId: string) => ({ origin: { kind: 'fork', conversationId: parentId } as const });
   const owner = (id: string) => ({
@@ -447,7 +447,7 @@ describe('deriveSessionListModel worker groups', () => {
     return { id, name: id, instructions: '', memoryPath: `${id}.md`, isPinned: false, isArchived: false, createdAt: 1 };
   }
 
-  it('keeps ordinary delegates and forks in their own Linked content groups', () => {
+  it('groups Quick Chat delegates under the linked parent, leaving forks and differently linked sessions separate', () => {
     const model = deriveSessionListModel([
       createConversation('parent', { linkedContentPath: 'Notes/Plan.md', lastActivityAt: 10 }),
       createConversation('agent', { ...spawned('parent'), lastActivityAt: 30 }),
@@ -456,11 +456,11 @@ describe('deriveSessionListModel worker groups', () => {
     ], base);
 
     expect(rows(model)).toEqual([
-      ['ungrouped', ['agent']], ['content:Notes/Plan.md', ['fork', 'parent']], ['content:Notes/Other.md', ['own-note']],
+      ['content:Notes/Plan.md', ['parent', 'fork']], ['content:Notes/Other.md', ['own-note']],
     ]);
-    expect(folded(model)).toEqual({});
-    expect(model.groupKeys).toEqual(['ungrouped', 'content:Notes/Plan.md', 'content:Notes/Other.md']);
-    expect(model.visibleConversationTotal).toBe(4);
+    expect(folded(model)).toEqual({ parent: ['agent'] });
+    expect(model.groupKeys).toEqual(['content:Notes/Plan.md', 'content:Notes/Other.md']);
+    expect(model.visibleConversationTotal).toBe(3);
   });
 
   it('keeps independent tasks separate and groups workers by owner even after their immediate parent disappears', () => {
@@ -477,14 +477,43 @@ describe('deriveSessionListModel worker groups', () => {
     expect(folded(model)).toEqual({ root: ['child'], next: ['nested'] });
   });
 
-  it('ignores historical origin cycles when grouping ordinary sessions', () => {
+  it.each(['Quick Chat', 'Experimental Chat'])('groups each %s delegate under its immediate parent and sorts by subtree activity', kind => {
+    const isTask = kind === 'Experimental Chat';
+    const member = isTask ? worker('root') : {};
+    const sessions = [
+      createConversation('nested', { ...member, ...spawned('first'), lastActivityAt: 50 }),
+      createConversation('other', { lastActivityAt: 40 }),
+      createConversation('sibling', { ...member, ...spawned('root'), lastActivityAt: 30 }),
+      createConversation('root', { ...isTask && owner('root'), lastActivityAt: 20 }),
+      createConversation('first', { ...member, ...spawned('root'), lastActivityAt: 10 }),
+    ];
+    const model = deriveSessionListModel(sessions, { ...base, organization: 'list' });
+    expect(rows(model)).toEqual([['list', ['root', 'other']]]);
+    expect(folded(model)).toEqual({ root: ['first', 'sibling'], first: ['nested'] });
+  });
+
+  it('leaves sessions with cyclic delegation records visible', () => {
     const model = deriveSessionListModel([
       createConversation('a', { ...spawned('b'), lastActivityAt: 10 }),
-      createConversation('b', { ...forked('a'), lastActivityAt: 9 }),
-      createConversation('c', { ...spawned('a'), lastActivityAt: 8 }),
+      createConversation('b', { ...spawned('a'), lastActivityAt: 9 }),
+      createConversation('c', { ...spawned('c'), lastActivityAt: 8 }),
     ], { ...base, organization: 'list' });
     expect(rows(model)).toEqual([['list', ['a', 'b', 'c']]]);
     expect(folded(model)).toEqual({});
+  });
+
+  it('keeps Quick Chat delegates visible when pinned, assigned elsewhere or missing a parent', () => {
+    const model = deriveSessionListModel([
+      createConversation('root', { projectId: 'alpha' }),
+      createConversation('child', { ...spawned('root'), projectId: 'alpha' }),
+      createConversation('pinned', { ...spawned('root'), projectId: 'alpha', isPinned: true }),
+      createConversation('moved', { ...spawned('root'), projectId: 'beta' }),
+      createConversation('orphan', { ...spawned('missing') }),
+    ], { ...base, organization: 'list', showPinnedSection: true, projects: reader([project('alpha'), project('beta')]) });
+    expect(model.projectSections?.map(section => section.conversations.map(({ id }) => id))).toEqual([['root'], ['moved']]);
+    expect(model.pinnedConversations.map(({ id }) => id)).toEqual(['pinned']);
+    expect(rows(model)).toEqual([['list', ['orphan']]]);
+    expect(folded(model)).toEqual({ root: ['child'] });
   });
 
   it('groups workers and their forks under the orchestrator across recency groups', () => {

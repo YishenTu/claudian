@@ -233,7 +233,7 @@ export interface SessionListModelOptions {
   contentIsNote?: (contentPath: string) => boolean;
   /** Divides an unpinned flat list into recency groups relative to `now`. */
   groupByRecency?: { now: number };
-  /** Group workers under their orchestrator except while searching. */
+  /** Nest delegated sessions except while searching. */
   foldLineage?: boolean;
 }
 
@@ -279,36 +279,62 @@ export interface SessionListModel {
   /** Session list rows shown when every expanded group is fully paged in. */
   readonly visibleConversationTotal: number;
   /**
-   * Workers in list order, keyed by the visible orchestrator's ID. Folded
-   * sessions appear in no other list. A fold stays within one top-level section (Pinned, projects, sessions).
+   * Direct children in display order, keyed by their parent. Each session is listed once.
+   * A fold stays within one top-level section (Pinned, projects, sessions).
    */
   readonly foldedChildren: ReadonlyMap<string, readonly ConversationMeta[]>;
 }
 
-/**
- * Workers share one task even when their immediate parent is missing. Only a visible orchestrator
- * can own a fold. Creation history is still available for navigation on every row.
- */
-function foldWorkers(
+function delegationParent(
+  session: ConversationMeta,
+  byId: ReadonlyMap<string, ConversationMeta>,
+): ConversationMeta | undefined {
+  if (session.isPinned) return undefined;
+  const { origin, chatMembership } = session;
+  const caller = origin?.kind === 'session-tool' ? byId.get(origin.conversationId) : undefined;
+  if (!chatMembership) {
+    if (caller?.chatMembership || (session.linkedContentPath && session.linkedContentPath !== caller?.linkedContentPath)) {
+      return undefined;
+    }
+    return caller;
+  }
+  if (chatMembership.role !== 'worker' || chatMembership.phase !== 'ready') return undefined;
+  const { orchestratorId } = chatMembership;
+  if (caller?.chatMembership?.orchestratorId === orchestratorId) return caller;
+  // Worker forks and workers whose delegator disappeared still belong to their task.
+  const owner = byId.get(orchestratorId);
+  return owner?.chatMembership?.role === 'orchestrator' ? owner : undefined;
+}
+
+/** Build from visible roots. Cyclic origins have no root, so those sessions retain their own rows. */
+function foldDelegates(
   listed: readonly ConversationMeta[],
   projectIdOf: (conversation: ConversationMeta) => string | undefined,
-  sort: SessionManagerSort,
-): Map<string, ConversationMeta[]> {
-  const owners = new Map<string, ConversationMeta>();
-  for (const session of listed) {
-    if (session.chatMembership?.role === 'orchestrator') owners.set(session.id, session);
-  }
-  const foldedChildren = groupBy(listed, session => {
-    const member = session.chatMembership;
-    if (session.isPinned || member?.role !== 'worker' || member.phase !== 'ready') return undefined;
-    const owner = owners.get(member.orchestratorId);
-    return owner && projectIdOf(session) === projectIdOf(owner) ? owner.id : undefined;
+  foldedChildren: Map<string, ConversationMeta[]>,
+  activity: Map<string, number>,
+): void {
+  const byId = new Map(listed.map(session => [session.id, session]));
+  const nested = new Set<string>();
+  const children = groupBy(listed, session => {
+    const parent = delegationParent(session, byId);
+    if (!parent || projectIdOf(session) !== projectIdOf(parent)) return undefined;
+    nested.add(session.id);
+    return parent.id;
   });
-  const timestampOf = sortTimestampOf(sort);
-  for (const children of foldedChildren.values()) {
-    children.sort((left, right) => compareConversations(left, right, timestampOf));
+
+  // A descendant's latest activity determines the position of every branch above it.
+  const visit = (session: ConversationMeta): number => {
+    const direct = children.get(session.id);
+    if (!direct) return session.lastActivityAt;
+    foldedChildren.set(session.id, direct);
+    let latest = session.lastActivityAt;
+    for (const child of direct) latest = Math.max(latest, visit(child));
+    activity.set(session.id, latest);
+    return latest;
+  };
+  for (const session of listed) {
+    if (!nested.has(session.id)) visit(session);
   }
-  return foldedChildren;
 }
 
 function getSearchTerms(searchQuery: string | undefined): string[] {
@@ -429,6 +455,7 @@ export function deriveSessionListModel(
   // Each top-level section folds on its own, so a fold never pulls a session out of Pinned, its project or the
   // session list. Search lists every match as its own row.
   const foldedChildren = new Map<string, ConversationMeta[]>();
+  const foldActivity = new Map<string, number>();
   if (options.foldLineage && searchTerms.length === 0) {
     const membersOf = (sections: readonly ProjectListSection[]) => sections.flatMap(section => section.conversations);
     // Membership, not the scope's listing: the archive lists no active project, yet its members differ.
@@ -438,23 +465,16 @@ export function deriveSessionListModel(
       membersOf(unpinnedProjectSections ?? []),
       sessionRows,
     ]) {
-      for (const [parentId, children] of foldWorkers(rows, projectIdOf, sort)) {
-        foldedChildren.set(parentId, children);
-      }
+      foldDelegates(rows, projectIdOf, foldedChildren, foldActivity);
     }
   }
   const foldedIds = new Set([...foldedChildren.values()].flat().map(({ id }) => id));
   const isListed = (conversation: ConversationMeta): boolean => !foldedIds.has(conversation.id);
-  // A fold sits where its newest session would, so work in a child keeps its parent near the top.
-  const foldActivityById = new Map([...foldedChildren].map(([parentId, children]) => [
-    parentId,
-    children.reduce((latest, child) => Math.max(latest, child.lastActivityAt), 0),
-  ]));
-  const activityOf = (conversation: ConversationMeta): number => Math.max(
-    conversation.lastActivityAt,
-    foldActivityById.get(conversation.id) ?? 0,
-  );
+  const activityOf = (session: ConversationMeta): number => foldActivity.get(session.id) ?? session.lastActivityAt;
   const timestampOf = sortTimestampOf(sort, activityOf);
+  for (const children of foldedChildren.values()) {
+    children.sort((left, right) => compareConversations(left, right, timestampOf));
+  }
   const listedProjectSection = (section: ProjectListSection): ProjectListSection => ({
     ...section,
     conversations: section.conversations.filter(isListed)

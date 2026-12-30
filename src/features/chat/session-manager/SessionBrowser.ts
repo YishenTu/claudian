@@ -91,7 +91,7 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
    * Without it everything is expanded.
    */
   isGroupCollapsed?: (groupKey: string, defaultCollapsed?: boolean) => boolean;
-  /** Group workers under their orchestrator. The compact quick switcher lists every row. */
+  /** Nest delegates under the session that started them. The compact quick switcher lists every row. */
   showLineageFolds?: boolean;
   onGroupCollapseChange?: (groupKey: string, collapsed: boolean) => void;
   onGroupKeysChange?: (groupKeys: readonly string[]) => void;
@@ -138,6 +138,8 @@ interface RenderedRow {
  * indicator or default expansion, a recency regroup); otherwise it patches itself in place (a group header).
  */
 interface RenderedAggregate {
+  /** A nested toggle can be removed and recreated between two status refreshes. */
+  readonly toggle?: HTMLButtonElement;
   isStale?(): boolean;
   refresh?(): void;
 }
@@ -145,7 +147,7 @@ interface RenderedAggregate {
 /** What a status refresh needs from one list render: its rows and the status-derived state outside them. */
 interface RenderedList {
   readonly rows: RenderedRow[];
-  readonly aggregates: RenderedAggregate[];
+  aggregates: RenderedAggregate[];
   /** Statuses read while presenting, so a group and its rows share one lookup; cleared when status changes. */
   readonly statuses: Map<string, HistoryConversationStatus>;
 }
@@ -248,6 +250,7 @@ export class SessionBrowser {
     if (!options || options.signal?.aborted) return false;
     const list = options.rendered;
     list.statuses.clear();
+    list.aggregates = list.aggregates.filter(({ toggle }) => !toggle || toggle.isConnected);
     if (list.aggregates.some(aggregate => aggregate.isStale?.())) return false;
     const connected = list.rows.filter(row => row.item.isConnected);
     const changed = connected.filter(row => (
@@ -654,7 +657,7 @@ export class SessionBrowser {
     const buildGroupMenu = contentPath
       ? this.actions.groupMenu(
           {
-            conversations: linkedContentConversations,
+            conversations: this.#withFoldedChildren(linkedContentConversations, options),
             linkedContent: {
               path: contentPath,
               kind: section.kind,
@@ -952,7 +955,7 @@ export class SessionBrowser {
 
     this.#createConversationItem(list, conversation, options);
     const children = options.foldedChildren.get(conversation.id);
-    if (children?.length) this.#renderWorkerFold(list, conversation.id, children, options);
+    if (children?.length) this.#renderDelegateFold(list, conversation.id, children, options);
   }
 
   /** Appends a session row presenting its current status, recorded so a status refresh can replace it alone. */
@@ -1055,12 +1058,14 @@ export class SessionBrowser {
     conversationStatus: HistoryConversationStatus,
     options: ListRenderOptions,
   ): void {
+    const children = options.foldedChildren.get(conversation.id);
+    const descendants = children && this.#withFoldedChildren(children, options);
     const row = (status: HistoryConversationStatus): SessionRow => ({
       conversation,
       status,
       attention: canShowAttention(options) ? status.attention ?? null : null,
       beginRename: () => this.#beginRename(item, conversation, options),
-      folded: options.foldedChildren.get(conversation.id)?.map(child => ({
+      folded: descendants?.map(child => ({
         id: child.id,
         isRunning: this.#statusOf(child, options).isRunning,
       })),
@@ -1094,18 +1099,19 @@ export class SessionBrowser {
   }
 
   /**
-   * Show the workers' combined status when collapsed. Open and close the disclosure in place
-   * to preserve keyboard focus.
+   * The disclosure lists direct children. A collapsed branch represents all its descendants.
+   * Open and close in place to preserve keyboard focus.
    */
-  #renderWorkerFold(
+  #renderDelegateFold(
     list: HTMLElement,
     parentId: string,
     children: readonly ConversationMeta[],
     options: ListRenderOptions,
   ): void {
     const key = lineageFoldKey(parentId);
+    const descendants = this.#withFoldedChildren(children, options);
     const presentStatus = (): { kind: SessionStatusKind | null; isCollapsed: boolean } => {
-      const statuses = children.map(child => this.#renderStatus(child, options));
+      const statuses = descendants.map(child => this.#renderStatus(child, options));
       // The current session is never hidden in a fold unless the user closed it.
       const holdsCurrent = statuses.some(status => status.openState === 'current');
       return {
@@ -1116,15 +1122,16 @@ export class SessionBrowser {
     const initial = presentStatus();
     const statusKind = initial.kind;
     let isCollapsed = initial.isCollapsed;
+    const toggle = list.createEl('button', {
+      cls: 'claudian-session-children-toggle',
+      attr: { type: 'button' },
+    });
     options.rendered.aggregates.push({
+      toggle,
       isStale: () => {
         const current = presentStatus();
         return current.kind !== statusKind || current.isCollapsed !== isCollapsed;
       },
-    });
-    const toggle = list.createEl('button', {
-      cls: 'claudian-session-children-toggle',
-      attr: { type: 'button' },
     });
     // The corner arrow reads as "started from the row above"; the revealed rows show the open state.
     const sign = toggle.createSpan({ cls: 'claudian-session-children-sign', attr: { 'aria-hidden': 'true' } });
@@ -1149,7 +1156,7 @@ export class SessionBrowser {
         return;
       }
       if (childList) return;
-      childList = createDiv({ cls: 'claudian-session-children' });
+      childList = (toggle.ownerDocument.win as typeof window).createDiv({ cls: 'claudian-session-children' });
       toggle.after(childList);
       for (const child of children) {
         this.#renderHistoryConversationItem(childList, child, options);
@@ -1164,15 +1171,17 @@ export class SessionBrowser {
     });
   }
 
-  /** The conversations followed by everything folded under them, as a group shows them. */
+  /** A linked note can already include some of the same delegates as their parent. Visit each once. */
   #withFoldedChildren(
     conversations: readonly ConversationMeta[],
     options: ListRenderOptions,
   ): readonly ConversationMeta[] {
-    return conversations.flatMap(conversation => [
-      conversation,
-      ...options.foldedChildren.get(conversation.id) ?? [],
-    ]);
+    const members = new Set(conversations);
+    // Set iteration also visits the children added by earlier iterations.
+    for (const session of members) {
+      for (const child of options.foldedChildren.get(session.id) ?? []) members.add(child);
+    }
+    return [...members];
   }
 
   /** Drag and drop places sessions in the persistent sidebar's active view only. */
