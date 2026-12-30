@@ -21,7 +21,7 @@ Make deliverables useful to someone who never saw your assignment. Send coordina
 
 Report back explicitly to the assigning agent with results, artifact paths and unresolved issues. Flag blockers and consequential findings as soon as they arise.`;
 
-export function renderExperimentalChatInstructions(role: ChatRole, widgets: boolean, taskFolderPath?: string): string {
+export function renderExperimentalChatInstructions(role: ChatRole, taskFolderPath?: string): string {
   const taskNote = taskFolderPath
     ? `${JSON.stringify(`${taskFolderPath}/Task.md`)} (vault-relative)`
     : '`Task.md` in the task folder';
@@ -78,7 +78,8 @@ Answer in chat when a short explanation is enough. Create or update an artifact 
 Make the artifact understandable without the chat. Lead with the key idea, result or open choice. Keep important uncertainty visible and supporting detail easy to find. Use layout, images and interaction when they save the user effort. Show labeled options side by side, diagram relationships or let the user vary assumptions.
 
 - Markdown for editable text, with tables, diagrams and images where useful.
-- Self-contained HTML for visual comparisons, interactive explanations and prototypes.${widgets ? '\n- Claudian widgets for focused exploration. A widget shown only in chat stays in that session. Embed it in a note to make it a lasting artifact.' : ''}
+- Self-contained HTML for visual comparisons, interactive explanations and prototypes.
+- Claudian widgets for focused exploration. A widget shown only in chat stays in that session. Embed it in a note to make it a lasting artifact.
 
 ${role === 'orchestrator' ? ORCHESTRATOR : WORKER}`;
 }

@@ -120,7 +120,7 @@ export class MarkdownContentRenderer {
     private readonly app: App,
     private readonly component: Component,
     private readonly rootEl: HTMLElement,
-    private readonly getSettings: () => Pick<ClaudianSettings, 'mediaFolder' | 'pluginRenderedFenceLanguages' | 'enableWidgets'>,
+    private readonly getSettings: () => Pick<ClaudianSettings, 'mediaFolder' | 'pluginRenderedFenceLanguages'>,
   ) {}
 
   get isDisposed(): boolean {
@@ -224,7 +224,7 @@ export class MarkdownContentRenderer {
 
   #widgetHost(owner: RendererLifetime): WidgetFrameHost {
     if (!owner.widgets) {
-      const host = new WidgetFrameHost(this.app, this.rootEl, () => this.getSettings().enableWidgets !== false);
+      const host = new WidgetFrameHost(this.app, this.rootEl);
       owner.widgets = host;
       this.component.addChild(host);
       host.load();

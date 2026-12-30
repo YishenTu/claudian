@@ -44,6 +44,7 @@ const RETIRED_SHARED_SETTING_FIELDS = [
   'pinnedLinkedNotePaths',
   'enableFilePane',
   'enableAutoScroll',
+  'enableWidgets',
   'persistentExternalContextPaths',
   'hiddenProviderCommands',
   'maxWarmAgentProcesses',
@@ -447,6 +448,7 @@ export class ClaudianSettingsStorage {
     if (
       'persistentExternalContextPaths' in stored
       || 'enableAutoScroll' in stored
+      || 'enableWidgets' in stored
       || ('autoScrollMode' in stored && stored.autoScrollMode !== autoScrollMode)
       || ('chatViewPlacement' in stored && stored.chatViewPlacement !== chatViewPlacement)
       || shouldPersistChatViewNormalization(

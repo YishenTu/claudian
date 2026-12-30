@@ -96,7 +96,7 @@ function runtimeScript(noVisibleData: string): string {
   return `(() => {
   ${loadWidgetLibrary('components')}
   // Remove direct WebRTC access before any preview markup. This cannot rule out WebRTC in
-  // other realms or DNS lookups, as the widget setting explains.
+  // other realms or DNS lookups.
   delete window.RTCPeerConnection;
   delete window.webkitRTCPeerConnection;
   const TAG = ${JSON.stringify(WIDGET_MESSAGE_TAG)};

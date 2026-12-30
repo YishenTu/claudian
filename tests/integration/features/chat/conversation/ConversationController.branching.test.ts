@@ -156,7 +156,7 @@ it('carries the live project paragraph on branch navigation and recovery, and dr
   projects.remove(record.id);
   await controller.commitBranchDraft();
 
-  const settings = { platformFamily: resolveHostPlatformFamily(), userName: '', vaultPath: '/vault', widgets: true };
+  const settings = { platformFamily: resolveHostPlatformFamily(), userName: '', vaultPath: '/vault' };
   const member = { model: 'model-a', systemInstructions: {
     kind: 'main-agent', instructions: buildSystemPrompt({ ...settings, sessionInstructions: renderProjectMemberInstructions(record) }),
   } };

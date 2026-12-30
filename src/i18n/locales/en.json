@@ -1263,10 +1263,6 @@
       "name": "Playful waiting messages",
       "desc": "Show playful waiting messages (such as \"Communing with the ether...\") while a response is pending. Turn off to always show a plain \"Thinking...\" status."
     },
-    "enableWidgets": {
-      "name": "Interactive widgets",
-      "desc": "Let replies and notes show charts, diagrams, and interactive explainers. Widgets run in a sandbox without access to your vault or the web, though they cannot fully block WebRTC or DNS lookups. Turn off to show widget code as code."
-    },
     "pluginRenderedFenceLanguages": {
       "name": "Fence languages rendered by plugins",
       "desc": "Code block languages, one per line, passed to the plugin that renders them in notes (for example vega-lite). They render once the response finishes. Other code blocks always display as code."

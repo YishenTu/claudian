@@ -34,7 +34,6 @@ import { VIEW_TYPE_CLAUDIAN } from './core/types';
 import { ClaudianView } from './features/chat/ClaudianView';
 import { ConversationLifecycle } from './features/chat/conversation/ConversationLifecycle';
 import { InactiveSessionArchiver } from './features/chat/conversation/InactiveSessionArchiver';
-import { WIDGET_SETTING_CHANGE } from './features/chat/rendering/widgets/WidgetFrameHost';
 import { createNoteWidgetProcessor, WIDGET_FENCE_LANGUAGE } from './features/chat/rendering/widgets/WidgetRenderer';
 import {
   CLAUDIAN_TURN_ENDED_EVENT,
@@ -169,7 +168,7 @@ export default class ClaudianPlugin extends Plugin {
       );
       this.registerMarkdownCodeBlockProcessor(
         WIDGET_FENCE_LANGUAGE,
-        createNoteWidgetProcessor(this.app, () => this.settings.enableWidgets, this.lifetime.signal),
+        createNoteWidgetProcessor(this.app, this.lifetime.signal),
       );
       registerFileMenu({
         app: this.app,
@@ -231,7 +230,7 @@ export default class ClaudianPlugin extends Plugin {
         this.sessionInputCleanup = { phase: 'scheduled', timer };
       });
       this.app.workspace.onLayoutReady(() => {
-        if (!this.isUnloading && this.settings.enableWidgets) this.ensureWidgetGuide();
+        if (!this.isUnloading) this.ensureWidgetGuide();
       });
       this.app.workspace.onLayoutReady(() => {
         if (!this.isUnloading) void this.sessionMessaging.resumeDelivery().catch(() => undefined);
@@ -288,13 +287,7 @@ export default class ClaudianPlugin extends Plugin {
       providers: ProviderRegistry,
       providerSettings: ProviderSettingsCoordinator,
       isUnloading: () => this.isUnloading,
-      publishCommittedSettings: async (settings, previous) => {
-        if (settings.enableWidgets !== previous.enableWidgets) {
-          if (settings.enableWidgets) this.ensureWidgetGuide();
-          this.app.workspace.trigger(WIDGET_SETTING_CHANGE);
-        }
-        return this.chatViews.publishSettings(settings, previous);
-      },
+      publishCommittedSettings: async (settings, previous) => this.chatViews.publishSettings(settings, previous),
       // No chat view can hold tabs before loading completes and assigns the lifecycle.
       onConversationDeleted: conversationId => this.conversationLifecycle.resetDeletedConversationTabs(conversationId),
       onConversationListChanged: () => this.chatViews.notifyConversationListChanged(),

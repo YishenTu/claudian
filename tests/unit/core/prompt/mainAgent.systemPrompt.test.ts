@@ -54,11 +54,12 @@ describe('systemPrompt', () => {
       expect(prompt.match(/## Project/g)).toHaveLength(1);
     });
 
-    it('should append session instructions after the media section when no custom prompt is set', () => {
+    it('appends session instructions after the widget guide when no custom prompt is set', () => {
       const prompt = buildSystemPrompt({ ...unix, sessionInstructions: '## Project\n\nBody' });
 
       expect(prompt).not.toContain('## Custom Instructions');
-      expect(prompt.endsWith('use its absolute path for file operations.\n\n## Project\n\nBody')).toBe(true);
+      expect(prompt).toContain('use its absolute path for file operations.\n\n## Interactive Widgets');
+      expect(prompt.endsWith('\n\n## Project\n\nBody')).toBe(true);
     });
 
     it.each([
@@ -215,18 +216,12 @@ describe('systemPrompt', () => {
 
 describe('widget instructions', () => {
   it('points the agent at the Vault copy of the widget guide, before custom instructions', () => {
-    const prompt = buildSystemPrompt({ ...unix, vaultPath: '/vault/', customPrompt: 'Be brief.', widgets: true });
+    const prompt = buildSystemPrompt({ ...unix, vaultPath: '/vault/', customPrompt: 'Be brief.' });
     expect(prompt).toContain('## Interactive Widgets');
     expect(prompt).toContain('`/vault/.claudian/widget-guide/README.md`');
     expect(prompt).toMatch(/embed a widget in a note.*complete `claudian-widget` fence.*`title`.*`libs`/);
     expect(prompt).toContain('on its own, unindented, with a blank line before and after');
     expect(prompt).toContain('outside lists, blockquotes and callouts');
     expect(prompt.indexOf('## Interactive Widgets')).toBeLessThan(prompt.indexOf('## Custom Instructions'));
-  });
-
-  it('leaves the prompt unchanged when widgets are off', () => {
-    const settings = { ...unix, vaultPath: '/vault', customPrompt: 'Be brief.' };
-    expect(buildSystemPrompt({ ...settings, widgets: false })).toBe(buildSystemPrompt(settings));
-    expect(buildSystemPrompt(settings)).not.toContain('claudian-widget');
   });
 });

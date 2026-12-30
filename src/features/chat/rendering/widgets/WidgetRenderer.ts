@@ -123,7 +123,7 @@ export function renderWidgets(
 }
 
 /** Obsidian passes only the body to code block processors, even when there is no closing fence. */
-export function createNoteWidgetProcessor(app: App, enabled: () => boolean, lifetime: AbortSignal) {
+export function createNoteWidgetProcessor(app: App, lifetime: AbortSignal) {
   return (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
     const pre = el.createEl('pre');
     const code = pre.createEl('code', { cls: `language-${WIDGET_FENCE_LANGUAGE}`, text: source });
@@ -156,7 +156,7 @@ export function createNoteWidgetProcessor(app: App, enabled: () => boolean, life
         mounted = undefined;
       }
       if (attributes === undefined) return;
-      const host = scope.addChild(new WidgetFrameHost(app, el, enabled));
+      const host = scope.addChild(new WidgetFrameHost(app, el));
       mountWidget(wrapper, code, host, { surface: 'note', body: source, closed: true, attributes });
       mounted = { attributes, host };
     };
@@ -228,7 +228,7 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#closed = options.closed;
     this.#title = widgetAttribute(options.attributes, 'title') ?? t('chat.widget.frameTitle');
     this.#libraries = widgetLibraries(options.attributes);
-    this.container = (wrapper.ownerDocument.win as typeof window).createDiv();
+    this.container = (wrapper.ownerDocument.win as typeof window).createDiv({ cls: 'claudian-widget' });
 
     const reset = () => {
       this.#values = undefined;
@@ -252,32 +252,14 @@ class WidgetFrame implements LiveWidget, HostedWidget {
     this.#actions.setReady(false);
     this.#runtime = { phase: 'dormant', element: this.container.createDiv({ cls: 'claudian-widget-frame' }) };
     this.#notice = this.container.createDiv({ cls: 'claudian-widget-error', attr: { role: 'alert' } });
+    this.#notice.hidden = true;
     this.#notice.createSpan();
     const retry = this.#notice.createEl('button', { text: t('common.retry'), attr: { type: 'button' } });
     retry.addEventListener('click', reset);
     this.#source = this.container.createDiv({ cls: 'claudian-widget-source' });
+    this.#source.hidden = true;
     wrapper.before(this.container);
     this.#source.appendChild(wrapper);
-  }
-
-  /** Keep the code block and its copy control in place even when widgets are disabled. */
-  setEnabled(enabled: boolean): void {
-    this.container.toggleClass('claudian-widget', enabled);
-    this.#source.hidden = enabled;
-    if (!enabled) {
-      this.suspend();
-      if (this.container.hasAttribute('popover')) this.container.hidePopover();
-      this.container.removeAttribute('aria-busy');
-      this.#actions.toolbar.hidden = true;
-      this.#notice.hidden = true;
-      this.#runtime.element.hidden = true;
-      this.container.querySelector('.claudian-widget-generating')?.remove();
-      return;
-    }
-    this.#runtime.element.hidden = false;
-    this.#notice.hidden = true;
-    this.#actions.toolbar.hidden = false;
-    this.#actions.chat?.source.setAttribute('aria-pressed', 'false');
     if (!this.#closed) {
       this.container.setAttribute('aria-busy', 'true');
       this.container.createSpan({ cls: 'claudian-widget-generating', text: t('chat.widget.generating') });

@@ -6,7 +6,7 @@ import { formatDurationMmSs } from '@/utils/date';
 export type DisplayOption = keyof Pick<ClaudianSettings,
   | 'chatViewPlacement' | 'chatFontScale' | 'colorBlindFriendlyColors' | 'enableZenMode' | 'enableDualPane' | 'dualPaneSide'
   | 'narrowChatContextPlacement' | 'showTabTitlesByDefault' | 'autoScrollMode' | 'enableFlavorTexts'
-  | 'enableWidgets' | 'pluginRenderedFenceLanguages'
+  | 'pluginRenderedFenceLanguages'
 >;
 
 /** A state an option can be pictured in. The fence languages are only pictured as listed or not. */
@@ -18,7 +18,6 @@ const LOOP_SECONDS = 6;
 /** How often the waiting time changes in a loop. The stylesheet shows each for a sixth of it. */
 const CLOCK_TICKS = 6;
 const FONT_SAMPLE = 'Aa';
-const WIDGET_CODE = ['<svg>', '  <rect y="8"/>', '</svg>'];
 const FENCE_CODE = ['```vega-lite', '{"mark":"bar"}', '```'];
 
 /**
@@ -105,10 +104,9 @@ function waiting(parent: HTMLElement, flavor: 'thinking' | 'sippingCoffee' | 'br
   }
 }
 
-function chart(parent: HTMLElement): HTMLElement {
+function chart(parent: HTMLElement): void {
   const chartEl = part(parent, 'chart');
-  for (let bar = 0; bar < CHART_BARS; bar++) part(chartEl, 'bar').setCssProps({ '--claudian-picture-bar': String(bar) });
-  return chartEl;
+  for (let bar = 0; bar < CHART_BARS; bar++) part(chartEl, 'bar');
 }
 
 const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => void> = {
@@ -198,17 +196,6 @@ const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => voi
     waiting(before, value ? 'sippingCoffee' : 'thinking');
     lines(after, 2);
     waiting(part(trackEl, 'waits-again'), value ? 'brewingIdeas' : 'thinking');
-  },
-  // A widget can be used, so a pointer runs over the chart.
-  enableWidgets: (scene, value) => {
-    const bubbleEl = speech(scene);
-    if (!value) {
-      stream(...WIDGET_CODE.map(line => code(bubbleEl, line)));
-      return;
-    }
-    const chartEl = chart(bubbleEl);
-    chartEl.addClass('claudian-display-picture-chart--interactive');
-    part(chartEl, 'pointer');
   },
   // The plugin takes over once the reply finishes.
   pluginRenderedFenceLanguages: (scene, value) => {

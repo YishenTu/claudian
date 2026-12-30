@@ -478,7 +478,7 @@ it('delivers to a cold headless recipient with its current project and caller pr
     kind: 'main-agent',
     instructions: buildSystemPrompt({
       platformFamily: resolveHostPlatformFamily(), vaultPath: '/vault',
-      sessionInstructions: renderProjectMemberInstructions(record), widgets: true,
+      sessionInstructions: renderProjectMemberInstructions(record),
     }),
   });
   expect(h.backend.latest.config.sessionTools).toBeDefined();

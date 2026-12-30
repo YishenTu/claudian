@@ -1263,10 +1263,6 @@
       "name": "Mensagens de espera divertidas",
       "desc": "Mostra mensagens de espera divertidas (como «Comungando com o éter…») enquanto aguarda a resposta. Desative para mostrar sempre o status simples «Pensando…»."
     },
-    "enableWidgets": {
-      "name": "Widgets interativos",
-      "desc": "Permite que as respostas e as notas mostrem gráficos, diagramas e explicações interativas. Os widgets rodam em uma sandbox sem acesso ao seu cofre nem à web, embora não consigam bloquear totalmente WebRTC ou consultas DNS. Desative para mostrar o código dos widgets como código."
-    },
     "pluginRenderedFenceLanguages": {
       "name": "Linguagens de blocos de código renderizadas por plugins",
       "desc": "Linguagens de blocos de código, uma por linha, enviadas ao plugin que as renderiza nas notas (por exemplo, vega-lite). São renderizadas quando a resposta termina. Os outros blocos de código são sempre exibidos como código."

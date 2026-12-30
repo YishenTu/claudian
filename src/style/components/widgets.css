@@ -123,10 +123,6 @@
   }
 }
 
-:is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar[hidden] {
-  display: none;
-}
-
 :is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar button,
 :is(.claudian-container, .claudian-note-widget) .claudian-widget-toolbar button:is(:hover, :active, :disabled, :focus-visible) {
   display: inline-flex;

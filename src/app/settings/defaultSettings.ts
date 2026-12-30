@@ -53,7 +53,6 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
 
   autoScrollMode: 'prompt',
   enableFlavorTexts: true,
-  enableWidgets: true,
   pluginRenderedFenceLanguages: [],
   chatViewPlacement: 'right-sidebar',
   enableZenMode: true,

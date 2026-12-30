@@ -15,8 +15,6 @@ export interface SystemPromptSettings {
   experimentalChat?: Pick<ChatMembership, 'role' | 'taskFolderPath'>;
   /** Per-session section appended verbatim after the profile (for example, a project paragraph). */
   sessionInstructions?: string;
-  /** Tells the agent it can answer with `claudian-widget` fences and where their guide is. */
-  widgets?: boolean;
 }
 
 function getRuntimeContext({ vaultPath, userName, platformFamily }: SystemPromptSettings): string {
@@ -127,10 +125,10 @@ export function buildSystemPrompt(settings: SystemPromptSettings): string {
     getFileOperations(),
     getReferenceConventions(),
     getVaultMediaContext(settings.mediaFolder || ''),
-    settings.widgets ? getWidgetInstructions(settings.vaultPath) : '',
+    getWidgetInstructions(settings.vaultPath),
     getCustomInstructions(settings.customPrompt),
     settings.profilePrompt?.trim() ? `## Profile\n\n${settings.profilePrompt.trim()}` : '',
-    chat ? renderExperimentalChatInstructions(chat.role, !!settings.widgets, chat.taskFolderPath) : '',
+    chat ? renderExperimentalChatInstructions(chat.role, chat.taskFolderPath) : '',
     settings.sessionInstructions?.trim() ? settings.sessionInstructions : '',
   ].filter(Boolean).join('\n\n');
 }

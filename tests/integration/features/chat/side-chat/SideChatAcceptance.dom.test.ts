@@ -71,7 +71,7 @@ it.each([true, false])('freezes the side-chat Main Agent prompt and project text
     instructions: buildSystemPrompt({
       platformFamily: resolveHostPlatformFamily(),
       vaultPath: harness.plugin.providerHost.workingDirectory!, sessionInstructions: live ? renderProjectMemberInstructions(record) : undefined,
-      profilePrompt: 'Write clearly.', widgets: true,
+      profilePrompt: 'Write clearly.',
     }),
   };
   const prompts = harness.backend.latest.requests.map(request => request.configuration.systemInstructions);

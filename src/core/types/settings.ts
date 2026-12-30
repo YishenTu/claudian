@@ -176,8 +176,6 @@ export interface ClaudianSettings {
   autoScrollMode: AutoScrollMode;
   /** False shows a plain thinking status instead of rotating flavor texts while waiting. */
   enableFlavorTexts: boolean;
-  /** Renders `claudian-widget` fences in assistant replies and notes as sandboxed interactive widgets. */
-  enableWidgets: boolean;
   /** Fence languages dispatched to registered plugin code block processors in chat. */
   pluginRenderedFenceLanguages: string[];
   chatViewPlacement: ChatViewPlacement;

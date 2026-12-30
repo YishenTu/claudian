@@ -425,7 +425,6 @@ export class ClaudianSettingTab extends PluginSettingTab {
       ['prompt', t('settings.autoScrollMode.prompt')],
       ['always', t('settings.autoScrollMode.always')],
     ]);
-    displayChoices('enableWidgets', offOn);
 
     // Follows the draft, which commits a moment after typing stops.
     let fenceLanguages = textDraft.pluginRenderedFenceLanguages;
