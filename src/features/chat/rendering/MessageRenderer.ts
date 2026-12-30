@@ -6,6 +6,7 @@ import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubag
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
+import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
 import { registerMathCopyHandler } from '@/features/chat/rendering/markdown/renderedMath';
@@ -14,13 +15,16 @@ import { getResponseSegments } from '@/features/chat/rendering/NotificationBound
 import { ResponseFinalizer } from '@/features/chat/rendering/ResponseFinalizer';
 import {
   appendInterruptLabel,
+  createResponseReportBlock,
   createResponseTextBlock,
+  endsResponse,
   isConsumedInterruptMarker,
   isFoldedByLaterInterrupt,
   isInterruptedResponse,
   isInterruptMarker,
   markResponseElement,
   renderStopHook,
+  type ResponseReport,
 } from '@/features/chat/rendering/ResponseLayout';
 import { createSessionLink, registerSessionLinkHandler } from '@/features/chat/rendering/sessionLinks';
 import { renderAgentToolCard } from '@/features/chat/rendering/subagents/AgentToolCard';
@@ -154,6 +158,7 @@ export class MessageRenderer {
     branchActions?: MessageActionCallbacks['branches'],
     /** Opens a session from a transcript link; omitted where the presentation cannot navigate. */
     openConversation?: (conversationId: string) => Promise<void>,
+    toggleDirectory?: MessageActionCallbacks['toggleDirectory'],
   ) {
     this.app = plugin.app;
     this.#component = component;
@@ -176,6 +181,7 @@ export class MessageRenderer {
       rewind: rewindCallback,
       fork: forkCallback,
       branches: branchActions,
+      toggleDirectory,
     }, () => this.#earlier !== null);
     this.#finalizer = new ResponseFinalizer(
       id => this.findMessageEl(id),
@@ -565,8 +571,7 @@ export class MessageRenderer {
     this.#actions.appendTimestamp(msgEl, msg.completedAt);
     const next = index === undefined ? undefined : allMessages?.[index + 1];
     if (msg.role === 'assistant' && !open && !isFoldedByLaterInterrupt(msg, allMessages ?? [msg], index)
-      && (msg.durationSeconds !== undefined || next?.role !== 'assistant'
-      || interrupted || msg.contentBlocks?.some(block => block.type === 'task_notification'))) {
+      && (next?.role !== 'assistant' || interrupted || endsResponse(msg, next))) {
       this.finalizeResponse(msg, allMessages ?? [msg], true, index);
     }
   }
@@ -599,6 +604,8 @@ export class MessageRenderer {
     }
     if (text) void this.renderContent(createResponseTextBlock(contentEl), text);
     this.#actions.decorateUserMessage(msgEl, msg, text, context.live ? undefined : context);
+    // The bubble moves inside its message, whose position the follow logic is about to measure.
+    if (context.live) playEntrance(contentEl, 8);
     return { start: imagesEl ?? msgEl, end: msgEl };
   }
 
@@ -635,6 +642,7 @@ export class MessageRenderer {
         if (block.type === 'context_compacted') return true;
         if (block.type === 'task_notification') return true;
         if (block.type === 'stop_hook') return true;
+        if (block.type === 'notice' || block.type === 'error') return true;
         if (block.type === 'subagent') return true;
         if (block.type === 'tool_use') {
           const toolCall = msg.toolCalls?.find(tc => tc.id === block.toolId);
@@ -658,6 +666,10 @@ export class MessageRenderer {
 
   renderTaskNotification(contentEl: HTMLElement, content: string): void {
     this.#finalizer.renderTaskNotification(contentEl, content);
+  }
+
+  renderReport(contentEl: HTMLElement, report: ResponseReport): Promise<void> {
+    return this.renderContent(createResponseReportBlock(contentEl, report), report.content);
   }
 
   /**
@@ -693,11 +705,13 @@ export class MessageRenderer {
           }
         } else if (block.type === 'task_notification') {
           this.#finalizer.renderTaskNotification(contentEl, block.content);
+        } else if (block.type === 'notice' || block.type === 'error') {
+          void this.renderReport(contentEl, block);
         } else if (block.type === 'stop_hook') {
           renderStopHook(contentEl, block.content, block.elapsedSeconds);
         } else if (block.type === 'context_compacted') {
           const boundaryEl = contentEl.createDiv({ cls: 'claudian-compact-boundary' });
-          boundaryEl.createSpan({ cls: 'claudian-compact-boundary-label', text: 'Conversation compacted' });
+          boundaryEl.createSpan({ cls: 'claudian-compact-boundary-label', text: t('chat.compaction.done') });
         } else if (block.type === 'subagent') {
           const taskToolCall = msg.toolCalls?.find((toolCall) => {
             if (toolCall.id !== block.subagentId) return false;

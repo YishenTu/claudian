@@ -230,7 +230,8 @@ it.each([
     await sendPrompt(view, 'Check policy', async kernel => {
       kernel.emit({ type: 'agent_start' });
       kernel.notify(notifyType);
-      await waitFor(() => expect(view.tab.dom.messagesEl.textContent).toContain(`**${label}:** Extension policy message`));
+      await waitFor(() => expect(within(view.tab.dom.messagesEl).getByRole('group', { name: label }).textContent)
+        .toContain('Extension policy message'));
       expect(view.tab.state.isStreaming).toBe(true);
       kernel.answer('The turn continued.');
       kernel.emit({ messages: [], type: 'agent_end' });

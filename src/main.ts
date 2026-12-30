@@ -4,6 +4,8 @@ import './providers';
 
 import { type EventRef, Notice, Plugin } from 'obsidian';
 
+import { t } from '@/i18n/i18n';
+
 import type { NativeSessionArchiveSync } from './app/conversations/NativeSessionArchiveSync';
 import type { SessionMetadataLoader } from './app/conversations/SessionMetadataLoader';
 import type { ProfileService } from './app/profiles/ProfileService';
@@ -56,7 +58,6 @@ import { ZenModeController } from './features/chat/zen/ZenModeController';
 import { createInlineEditCommand } from './features/inline-edit/inlineEditCommand';
 import { InlineEditSessionOwner } from './features/inline-edit/InlineEditSessionOwner';
 import { ClaudianSettingTab } from './features/settings/ClaudianSettings';
-import { t } from './i18n/i18n';
 import { getBuiltInProviderDefaultConfigs } from './providers/defaultProviderConfigs';
 import { settleFailures } from './utils/error';
 
@@ -184,7 +185,7 @@ export default class ClaudianPlugin extends Plugin {
 
       this.addCommand({
         id: 'open-view',
-        name: 'Toggle chat view',
+        name: t('chat.commands.toggleView'),
         callback: () => {
           void this.views.toggleView(this.zenMode);
         },
@@ -208,10 +209,10 @@ export default class ClaudianPlugin extends Plugin {
 
       this.addCommand({
         id: 'copy-startup-diagnostics',
-        name: 'Copy startup diagnostics',
+        name: t('chat.commands.copyDiagnostics'),
         callback: async () => {
           const copied = await StartupProfiler.copyToClipboard();
-          new Notice(copied ? 'Startup diagnostics copied to clipboard.' : 'Failed to copy startup diagnostics.');
+          new Notice(t(copied ? 'chat.commands.diagnosticsCopied' : 'chat.commands.diagnosticsFailed'));
         },
       });
 

@@ -11,8 +11,8 @@ import { piPeepsSubagentAdapter } from '@/providers/pi/normalization/PiPeepsSuba
 
 describe('PiHistoryStore', () => {
   it.each([
-    ['OpenRouter quota exceeded', '\n\n**Error:** OpenRouter quota exceeded'],
-    [undefined, '\n\n**Error:** Pi turn failed.'],
+    ['OpenRouter quota exceeded', 'OpenRouter quota exceeded'],
+    [undefined, 'Pi turn failed.'],
   ])('restores terminal failure text from an empty native response (%s)', (errorMessage, expected) => {
     const messages = parsePiSessionContent([
       { type: 'message', id: 'u1', message: { role: 'user', content: 'Hello' } },
@@ -22,8 +22,8 @@ describe('PiHistoryStore', () => {
     ].map(entry => JSON.stringify(entry)).join('\n'));
 
     expect(messages[1]).toMatchObject({
-      content: expected,
-      contentBlocks: [{ type: 'text', content: expected }],
+      content: `\n\n**Error:** ${expected}`,
+      contentBlocks: [{ type: 'error', content: expected }],
     });
   });
 
@@ -60,7 +60,7 @@ describe('PiHistoryStore', () => {
 
     expect(messages[1]).toMatchObject({
       content: '\n\n**Error:** Quota exceeded',
-      contentBlocks: [{ type: 'text', content: '\n\n**Error:** Quota exceeded' }],
+      contentBlocks: [{ type: 'error', content: 'Quota exceeded' }],
     });
     expect(messages.at(-1)?.content).toBe('Success');
     expect(messages.filter(message => message.content.includes('Quota exceeded'))).toHaveLength(1);
@@ -80,7 +80,7 @@ describe('PiHistoryStore', () => {
 
     expect(messages[1]).toMatchObject({
       content: '\n\n**Error:** Quota exceeded',
-      contentBlocks: [{ type: 'text', content: '\n\n**Error:** Quota exceeded' }],
+      contentBlocks: [{ type: 'error', content: 'Quota exceeded' }],
     });
     expect(messages.at(-1)).toMatchObject({ content: 'Automatic success', isAutomaticResponse: true });
     expect(messages.at(-1)?.turnId).not.toBe(messages[1].turnId);

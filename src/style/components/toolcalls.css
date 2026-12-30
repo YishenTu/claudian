@@ -4,22 +4,6 @@
   --no-tooltip: true;
 }
 
-.claudian-tool-header:hover {
-  opacity: 0.85;
-}
-
-.claudian-tool-icon {
-  display: flex;
-  align-items: center;
-  color: var(--text-accent);
-  flex-shrink: 0;
-}
-
-.claudian-tool-icon svg {
-  width: 16px;
-  height: 16px;
-}
-
 .claudian-tool-name {
   font-family: var(--font-monospace);
   font-size: calc(13 * var(--claudian-font-px));
@@ -81,14 +65,6 @@
   height: 14px;
 }
 
-.claudian-tool-status.status-running {
-  color: var(--text-accent);
-}
-
-.claudian-tool-status.status-completed {
-  color: var(--claudian-success, var(--color-green));
-}
-
 .claudian-tool-status.status-error {
   color: var(--color-red);
 }
@@ -121,6 +97,7 @@
   padding: 1px 0;
   color: var(--text-muted);
   white-space: pre;
+  tab-size: 4;
 }
 
 .claudian-tool-line-wrap {
@@ -249,6 +226,11 @@
   display: block;
 }
 
+.claudian-tool-patch-section > .claudian-tool-line {
+  font-family: var(--font-monospace);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
 .claudian-tool-patch-section + .claudian-tool-patch-section {
   margin-top: 10px;
 }
@@ -319,7 +301,8 @@
   line-height: 1.5;
 }
 
-.claudian-session-tool-list {
+/* Outranks the list indent of a message's own text. */
+.claudian-session-tool .claudian-session-tool-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -389,18 +372,22 @@
 
 /* An agent call's card: its action sits at the end of the header row, beside the status. */
 .claudian-agent-tool-call {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .claudian-agent-tool-call > .claudian-tool-header {
+  grid-area: 1 / 1;
   padding-inline-end: 28px;
 }
 
 .claudian-agent-tool-call > button.claudian-agent-tool-open,
 .claudian-agent-tool-call > button.claudian-agent-tool-open:is(:hover, :focus, :focus-visible, :active) {
-  position: absolute;
-  top: 4px;
-  right: 0;
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: end;
+  /* The header is positioned and shares the cell, so it would take the button's clicks. */
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;

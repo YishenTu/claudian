@@ -24,6 +24,8 @@
   margin-inline-end: 12px;
   padding-block: 4px;
   padding-inline-end: 4px;
+  /* The current tab scrolls clear of the edge, so its mark and part of its neighbour show. */
+  scroll-padding-inline: 12px;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -60,7 +62,7 @@ button.claudian-tab-badge {
   background: var(--claudian-tab-fill);
   box-shadow: var(--claudian-tab-tray, none);
   white-space: nowrap;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease, background var(--claudian-motion-quick) ease;
 }
 
 button.claudian-tab-badge-expanded {
@@ -85,8 +87,11 @@ button.claudian-tab-badge:focus-visible {
   outline-offset: 1px;
 }
 
-/* The underline alone says which tab is current; the border and corner mark keep showing its state. */
+/* The current tab has a bright border, unless its state colours it. */
 button.claudian-tab-badge-active {
+  --claudian-tab-current-border: color-mix(in srgb, var(--text-normal) 65%, var(--background-secondary));
+
+  border-color: var(--claudian-tab-current-border);
   color: var(--text-normal);
 }
 
@@ -95,22 +100,13 @@ button.claudian-tab-badge-active:not(.claudian-tab-badge-expanded) {
   font-weight: 600;
 }
 
-button.claudian-tab-badge-active::after {
-  position: absolute;
-  inset-inline: 3px;
-  bottom: -6px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--interactive-accent);
-  pointer-events: none;
-  content: "";
-  /* High-contrast modes would paint it in the page background. */
-  forced-color-adjust: none;
-}
-
 /* Working: a steady gray border, upgraded to a gray arc circling the idle border where motion is welcome. */
 button.claudian-tab-badge-streaming {
   border-color: var(--text-faint);
+}
+
+button.claudian-tab-badge-active.claudian-tab-badge-streaming {
+  border-color: var(--claudian-tab-current-border);
 }
 
 @property --claudian-tab-arc-angle {
@@ -146,6 +142,15 @@ button.claudian-tab-badge-streaming {
       animation: claudian-tab-arc 2s linear infinite;
     }
 
+    /* The current tab's border steps back while it works, so the arc stands out on it. */
+    button.claudian-tab-badge-active.claudian-tab-badge-streaming {
+      border-color: color-mix(in srgb, var(--text-normal) 30%, var(--background-secondary));
+    }
+
+    button.claudian-tab-badge-active.claudian-tab-badge-streaming::before {
+      background: conic-gradient(from var(--claudian-tab-arc-angle), transparent 62%, var(--text-normal) 96%, transparent);
+    }
+
     /* Obsidian can hide a collapsed sidebar with visibility alone, which keeps animations running. */
     .is-sidedock-collapsed button.claudian-tab-badge-streaming::before {
       animation-play-state: paused;
@@ -163,6 +168,13 @@ button.claudian-tab-badge-review-error {
 
 button.claudian-tab-badge-action-required {
   border-color: var(--claudian-warning, var(--color-orange));
+}
+
+/* High-contrast modes give every state the same border, so there it can only mark the current tab. */
+@media (forced-colors: active) {
+  button.claudian-tab-badge-active {
+    border-color: Highlight;
+  }
 }
 
 /*
@@ -405,7 +417,7 @@ button.claudian-tab-undo-close {
   background: var(--background-modifier-hover);
   box-shadow: none;
   overflow: hidden;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 button.claudian-tab-undo-close:hover,
@@ -433,7 +445,7 @@ button.claudian-tab-undo-close:focus-visible {
   z-index: -1;
   background: var(--claudian-tab-undo-fill);
   transform-origin: left center;
-  transition: background 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease;
   animation: claudian-tab-undo-countdown var(--claudian-tab-undo-duration, 8s) linear forwards;
 }
 

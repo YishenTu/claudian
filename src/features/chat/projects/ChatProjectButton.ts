@@ -3,7 +3,7 @@ import { setIcon } from 'obsidian';
 import type { ProjectReader } from '@/core/types';
 import type { ConversationController } from '@/features/chat/conversation/ConversationController';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
-import { applyProjectColor } from '@/features/chat/projects/projectColor';
+import { applyProjectColor, projectColorClasses } from '@/features/chat/projects/projectColor';
 import { DEFAULT_PROJECT_ICON, projectIconId } from '@/features/chat/projects/projectIcon';
 import { projectsForPicker } from '@/features/chat/projects/projectOrder';
 import type { ContextPopover, ContextPopoverOptions } from '@/features/chat/utils/ContextPopover';
@@ -66,7 +66,7 @@ export class ChatProjectButton {
       const id = project?.id ?? null;
       const checked = id === currentId;
       const item = popover.el.createEl('button', {
-        cls: 'claudian-context-popover-item',
+        cls: ['claudian-context-popover-item', ...projectColorClasses(project?.color)],
         attr: { type: 'button', role: 'menuitemradio', tabindex: '-1', 'aria-checked': String(checked) },
       });
       const icon = item.createSpan({ cls: 'claudian-context-popover-icon', attr: { 'aria-hidden': 'true' } });

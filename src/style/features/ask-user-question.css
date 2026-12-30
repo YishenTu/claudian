@@ -12,16 +12,15 @@
   line-height: 1.45;
   color: var(--text-normal);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  /* It stands in for the composer, so it keeps that box's shape and focus. */
+  border-radius: 12px;
   outline: none;
+  transition: border-color var(--claudian-motion-enter) ease;
 }
 
-/* The prompt takes focus with no option active (approvals); keyboard users still need to see it. */
+/* The prompt takes focus with no option active (approvals). The chat clips an outline, so the border shows it. */
 .claudian-ask-question-inline:focus-visible {
-  outline-width: 2px;
-  outline-style: solid;
-  outline-color: var(--claudian-ask-accent);
-  outline-offset: 2px;
+  border-color: rgb(var(--claudian-brand-rgb), 0.6);
 }
 
 /* The flex display above would otherwise defeat the widget's hidden attribute. */
@@ -79,8 +78,8 @@ button.claudian-ask-tab {
   user-select: none;
   color: var(--text-muted);
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background var(--claudian-motion-quick) ease,
+    color var(--claudian-motion-quick) ease;
 }
 
 button.claudian-ask-tab:hover {
@@ -215,7 +214,7 @@ button.claudian-ask-item:is(:hover, .is-focused) {
 /* Single-select: radio. */
 .claudian-ask-radio {
   border-radius: 50%;
-  transition: border-color 0.15s ease;
+  transition: border-color var(--claudian-motion-quick) ease;
 }
 
 .claudian-ask-radio.is-checked {
@@ -234,8 +233,8 @@ button.claudian-ask-item:is(:hover, .is-focused) {
 .claudian-ask-check {
   border-radius: 3px;
   transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+    background var(--claudian-motion-quick) ease,
+    border-color var(--claudian-motion-quick) ease;
 }
 
 .claudian-ask-check.is-checked {
@@ -423,14 +422,17 @@ button.claudian-ask-action.claudian-ask-action--primary .claudian-ask-item-label
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  background: var(--background-secondary);
-  border-radius: 6px;
   margin-bottom: 8px;
 }
 
 .claudian-ask-approval-icon {
+  display: flex;
   color: var(--claudian-brand);
+}
+
+.claudian-ask-approval-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .claudian-ask-approval-tool-name {
@@ -451,7 +453,7 @@ button.claudian-ask-action.claudian-ask-action--primary .claudian-ask-item-label
   background: var(--background-primary-alt);
   border-radius: 4px;
   margin-bottom: 6px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .claudian-ask-approval-desc {
@@ -463,7 +465,8 @@ button.claudian-ask-action.claudian-ask-action--primary .claudian-ask-item-label
   border-radius: 6px;
   font-family: var(--font-monospace);
   font-size: calc(12 * var(--claudian-font-px));
-  word-break: break-all;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .claudian-ask-approval-desc:focus-visible {
@@ -471,17 +474,29 @@ button.claudian-ask-action.claudian-ask-action--primary .claudian-ask-item-label
   outline-offset: -2px;
 }
 
+/* ── Immediate actions ───────────────────────── */
+
+/* Each row acts as soon as it is picked, so it reads as a button rather than a choice to submit. */
+.claudian-ask-question-inline--actions .claudian-ask-list {
+  gap: 6px;
+  margin-inline: 0;
+}
+
+.claudian-ask-question-inline--actions button.claudian-ask-item,
+.claudian-ask-question-inline--actions button.claudian-ask-item:is(:hover, :focus, :active, :disabled) {
+  padding: 6px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+}
+
+.claudian-ask-question-inline--actions button.claudian-ask-item:is(:hover, .is-focused) {
+  border-color: var(--background-modifier-border-hover);
+}
+
 /* ── Action picker ───────────────────────────── */
 
 .claudian-ask-question-inline--picker {
-  border-radius: 10px;
   overflow: hidden;
-}
-
-/* A quiet border replaces the accent outline; the rows show their own keyboard focus. */
-.claudian-ask-question-inline--picker:focus-visible {
-  outline: none;
-  border-color: var(--background-modifier-border-focus);
 }
 
 .claudian-ask-question-inline--picker .claudian-ask-inline-title {

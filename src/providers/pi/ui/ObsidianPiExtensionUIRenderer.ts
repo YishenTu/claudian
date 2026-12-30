@@ -1,4 +1,4 @@
-import { type App, Notice } from 'obsidian';
+import { type App, Notice, Setting } from 'obsidian';
 
 import { t } from '@/i18n/i18n';
 import { AccessibleModal } from '@/shared/modals/AccessibleModal';
@@ -110,10 +110,7 @@ abstract class PiExtensionModal<TAnswer> extends AccessibleModal {
       return Promise.resolve({ cancelled: true });
     }
 
-    const abortHandler = (): void => {
-      this.finish({ cancelled: true });
-      this.close();
-    };
+    const abortHandler = (): void => this.answer({ cancelled: true });
     this.signal.addEventListener('abort', abortHandler, { once: true });
     void this.resultPromise.finally(() => {
       this.signal.removeEventListener('abort', abortHandler);
@@ -143,48 +140,44 @@ abstract class PiExtensionModal<TAnswer> extends AccessibleModal {
     this.setTitle(getTitle(this.request, fallbackTitle));
     const message = getMessage(this.request);
     if (message) {
-      this.contentEl.createEl('p', { text: message });
+      this.contentEl.createEl('p', { cls: 'claudian-pi-extension-message', text: message });
     }
+  }
+
+  /** Cancel, then the primary action when the dialog has one. */
+  protected renderActions(cancelled: PiDialogResult<TAnswer>, primary?: { text: string; run: () => void }): void {
+    const actions = new Setting(this.contentEl).addButton(button => button
+      .setButtonText(t('common.cancel'))
+      .onClick(() => this.answer(cancelled)));
+    if (primary) actions.addButton(button => button.setButtonText(primary.text).setCta().onClick(primary.run));
+  }
+
+  protected answer(result: PiDialogResult<TAnswer>): void {
+    this.finish(result);
+    this.close();
   }
 }
 
 class PiSelectModal extends PiExtensionModal<{ value: string }> {
   protected render(): void {
     this.renderHeader(t('chat.pi.extension'));
-    const options = getSelectOptions(this.request);
-    const listEl = this.contentEl.createDiv({ cls: 'claudian-pi-extension-options' });
-    for (const option of options) {
-      const button = listEl.createEl('button', { text: option.label, attr: { type: 'button' } });
-      button.addEventListener('click', () => {
-        this.finish({ value: option.value });
-        this.close();
+    const listEl = this.contentEl.createDiv({ cls: 'claudian-choice-list' });
+    for (const option of getSelectOptions(this.request)) {
+      const button = listEl.createEl('button', {
+        cls: 'claudian-choice-option', text: option.label, attr: { type: 'button' },
       });
+      button.addEventListener('click', () => this.answer({ value: option.value }));
     }
-    this.renderCancelButton();
-  }
-
-  private renderCancelButton(): void {
-    const cancelButton = this.contentEl.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
-    cancelButton.addEventListener('click', () => {
-      this.finish({ cancelled: true });
-      this.close();
-    });
+    this.renderActions({ cancelled: true });
   }
 }
 
 class PiConfirmModal extends PiExtensionModal<{ confirmed: boolean }> {
   protected render(): void {
     this.renderHeader(t('chat.pi.extension'));
-    const actionsEl = this.contentEl.createDiv({ cls: 'claudian-pi-extension-actions' });
-    const confirmButton = actionsEl.createEl('button', { text: t('common.confirm'), attr: { type: 'button' } });
-    confirmButton.addEventListener('click', () => {
-      this.finish({ confirmed: true });
-      this.close();
-    });
-    const cancelButton = actionsEl.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
-    cancelButton.addEventListener('click', () => {
-      this.finish({ confirmed: false });
-      this.close();
+    this.renderActions({ confirmed: false }, {
+      text: t('common.confirm'),
+      run: () => this.answer({ confirmed: true }),
     });
   }
 }
@@ -201,33 +194,24 @@ class PiTextModal extends PiExtensionModal<{ value: string }> {
 
   protected render(): void {
     this.renderHeader(t('chat.pi.extension'));
-    const initialValue = this.multiline && typeof this.request.prefill === 'string'
-      ? this.request.prefill
-      : typeof this.request.value === 'string'
-      ? this.request.value
-      : typeof this.request.defaultValue === 'string'
-      ? this.request.defaultValue
-      : '';
     const input = this.multiline
-      ? this.contentEl.createEl('textarea')
+      ? this.contentEl.createEl('textarea', { attr: { rows: 8 } })
       : this.contentEl.createEl('input', { type: 'text' });
     input.setAttribute('aria-label', getTitle(this.request, t('chat.pi.extension')));
-    input.value = initialValue;
-    if (this.multiline) {
-      (input as HTMLTextAreaElement).rows = 8;
-    }
+    if (typeof this.request.placeholder === 'string') input.placeholder = this.request.placeholder;
+    input.value = [this.multiline ? this.request.prefill : undefined, this.request.value, this.request.defaultValue]
+      .find(value => typeof value === 'string') ?? '';
 
-    const actionsEl = this.contentEl.createDiv({ cls: 'claudian-pi-extension-actions' });
-    const submitButton = actionsEl.createEl('button', { text: t('chat.questions.submit'), attr: { type: 'button' } });
-    submitButton.addEventListener('click', () => {
-      this.finish({ value: input.value });
-      this.close();
-    });
-    const cancelButton = actionsEl.createEl('button', { text: t('common.cancel'), attr: { type: 'button' } });
-    cancelButton.addEventListener('click', () => {
-      this.finish({ cancelled: true });
-      this.close();
-    });
+    const submit = (): void => this.answer({ value: input.value });
+    if (!this.multiline) {
+      (input as HTMLInputElement).addEventListener('keydown', (event) => {
+        // Enter that commits an input-method candidate is not a submission.
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        submit();
+      });
+    }
+    this.renderActions({ cancelled: true }, { text: t('chat.questions.submit'), run: submit });
     window.setTimeout(() => input.focus(), 0);
   }
 }

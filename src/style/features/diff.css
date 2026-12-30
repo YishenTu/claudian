@@ -1,28 +1,6 @@
-/* Write/Edit Diff Block - Subagent style */
-.claudian-write-edit-block {
-  margin: 4px 0;
-  overflow: hidden;
-}
-
-.claudian-text-block+.claudian-write-edit-block,
-.claudian-write-edit-block+.claudian-text-block {
-  margin-top: 8px;
-}
-
+/* Write/Edit diff block; its row layout comes from response-blocks.css. */
 .claudian-write-edit-header {
   user-select: none;
-}
-
-.claudian-write-edit-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--text-accent);
-  flex-shrink: 0;
-}
-
-.claudian-write-edit-icon svg {
-  width: 16px;
-  height: 16px;
 }
 
 /* Two-part header: name (fixed) + summary (flexible) */
@@ -62,6 +40,9 @@
 }
 
 .claudian-write-edit-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   width: 16px;
   height: 16px;
   flex-shrink: 0;
@@ -118,7 +99,7 @@
 .claudian-diff-line {
   display: flex;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .claudian-diff-prefix {

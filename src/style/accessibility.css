@@ -10,6 +10,13 @@
   border-radius: 4px;
 }
 
+/* Links in a message or a prompt being written; Obsidian removes their outline. */
+:is(.claudian-message-content, .claudian-composer-wikilink) a:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 /* outline + offset only */
 .claudian-action-btn:focus-visible,
 .claudian-context-chip-main:focus-visible,
@@ -44,6 +51,7 @@
 }
 
 /* outline + negative offset + border-radius */
+.claudian-history-item:focus-visible,
 .claudian-history-item-content:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;

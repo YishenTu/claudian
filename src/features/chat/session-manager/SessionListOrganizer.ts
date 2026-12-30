@@ -7,6 +7,8 @@ import type {
 } from '@/core/types';
 import { orderProjects } from '@/features/chat/projects/projectOrder';
 import { isProvisionalNotePath } from '@/features/chat/session-manager/ProvisionalNoteNames';
+import { t } from '@/i18n/i18n';
+import type { TranslationKey } from '@/i18n/types';
 
 export type SessionListSectionKind = 'list' | 'recency' | 'content' | 'ungrouped' | 'missing' | 'project';
 
@@ -43,11 +45,11 @@ interface OrganizeSessionListOptions {
 }
 
 const DAY_MS = 86_400_000;
-const RECENCY_GROUPS: ReadonlyArray<{ key: string; label: string; maxAgeDays: number }> = [
-  { key: 'recency:7d', label: 'Past week', maxAgeDays: 7 },
-  { key: 'recency:14d', label: 'Past 2 weeks', maxAgeDays: 14 },
-  { key: 'recency:30d', label: 'Past month', maxAgeDays: 30 },
-  { key: 'recency:older', label: 'Older', maxAgeDays: Infinity },
+const RECENCY_GROUPS: ReadonlyArray<{ key: string; label: TranslationKey; maxAgeDays: number }> = [
+  { key: 'recency:7d', label: 'chat.sessions.recency.week', maxAgeDays: 7 },
+  { key: 'recency:14d', label: 'chat.sessions.recency.twoWeeks', maxAgeDays: 14 },
+  { key: 'recency:30d', label: 'chat.sessions.recency.month', maxAgeDays: 30 },
+  { key: 'recency:older', label: 'chat.sessions.recency.older', maxAgeDays: Infinity },
 ];
 
 export function isLegacyProvisionalLinkedContent(
@@ -76,7 +78,7 @@ function groupByRecency(
   const sections = RECENCY_GROUPS.map(({ key, label }): SessionListSection => ({
     key,
     kind: 'recency',
-    label,
+    label: t(label),
     conversations: [],
   }));
   for (const conversation of sortedConversations) {
@@ -204,7 +206,7 @@ export function organizeSessionList(
     sections.push({
       key: 'ungrouped',
       kind: 'ungrouped',
-      label: 'Unlinked',
+      label: t('chat.sessions.unlinked'),
       conversations: ungrouped,
     });
   }

@@ -68,7 +68,7 @@ describe('Chat code styles', () => {
       borderRadius: preStyle.borderRadius,
       padding: preStyle.padding,
     }).toEqual({
-      backgroundColor: 'rgba(0, 0, 0, 0.2)',
+      backgroundColor: 'var(--claudian-code-tint)',
       borderRadius: '6px',
       padding: '8px 12px',
     });

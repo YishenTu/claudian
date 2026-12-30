@@ -368,7 +368,7 @@ export function renderExpandedContent(
   // An image-only result needs no empty-state placeholder above its preview.
   if (toolCall.result || images.length === 0 || presentation.showsBodyWithImages) {
     if (!toolCall.result && !presentation.handlesMissingResult) {
-      renderEmptyResult(container);
+      renderEmptyResult(container, toolCall.status === 'running' ? t('chat.tools.running') : undefined);
     } else if (presentation.body) {
       presentation.body(container, toolCall);
     } else {

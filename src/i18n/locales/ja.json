@@ -8,6 +8,8 @@
     "add": "追加",
     "clearAll": "すべてクリア",
     "error": "エラー",
+    "warning": "警告",
+    "notice": "お知らせ",
     "confirm": "確認",
     "refresh": "更新",
     "retry": "再試行",
@@ -276,7 +278,133 @@
       "searchArchived": "アーカイブ済みセッションを検索",
       "clearSearch": "検索をクリア",
       "showArchive": "アーカイブ済みセッションを表示",
-      "showSessions": "アクティブなセッションを表示"
+      "showSessions": "アクティブなセッションを表示",
+      "new": "新規",
+      "searchAction": "検索",
+      "pinned": "ピン留め",
+      "archived": "アーカイブ済み",
+      "missing": "見つかりません",
+      "unlinked": "リンクなし",
+      "selected": "選択済み",
+      "loadMore": "さらに読み込む（残り {count} 件）",
+      "titleField": "会話のタイトル",
+      "idCopied": "セッション ID をコピーしました",
+      "recency": {
+        "week": "過去 1 週間",
+        "twoWeeks": "過去 2 週間",
+        "month": "過去 1 か月",
+        "older": "それ以前"
+      },
+      "options": {
+        "label": "セッションのオプション",
+        "organize": "セッションの整理",
+        "oneList": "1 つのリスト",
+        "byLinkedContent": "リンクされたコンテンツ別",
+        "sortBy": "セッションの並べ替え",
+        "lastActivity": "最終アクティビティ",
+        "created": "作成日時",
+        "expandGroups": "すべてのグループを展開",
+        "collapseGroups": "すべてのグループを折りたたむ"
+      },
+      "menu": {
+        "openInNewTab": "新しいタブで開く",
+        "openInBackgroundTab": "バックグラウンドのタブで開く",
+        "switchToOpen": "開いているセッションに切り替え",
+        "assignDevice": "このデバイスに割り当て",
+        "pin": "ピン留め",
+        "unpin": "ピン留めを解除",
+        "markUnread": "未読にする",
+        "markRead": "既読にする",
+        "rename": "名前を変更",
+        "copyId": "セッション ID をコピー",
+        "archive": "アーカイブ",
+        "restore": "復元",
+        "cannotArchiveRunning": "実行中のセッションはアーカイブできません",
+        "archiveAll": "すべてのセッションをアーカイブ",
+        "restoreAll": "すべてのセッションを復元",
+        "deleteAll": "すべてのセッションを削除",
+        "pinLinked": "リンクされたコンテンツをピン留め",
+        "unpinLinked": "リンクされたコンテンツのピン留めを解除"
+      },
+      "count": {
+        "pin": {
+          "one": "{count} 件のセッションをピン留め",
+          "few": "{count} 件のセッションをピン留め",
+          "other": "{count} 件のセッションをピン留め"
+        },
+        "unpin": {
+          "one": "{count} 件のピン留めを解除",
+          "few": "{count} 件のピン留めを解除",
+          "other": "{count} 件のピン留めを解除"
+        },
+        "archive": {
+          "one": "{count} 件のセッションをアーカイブ",
+          "few": "{count} 件のセッションをアーカイブ",
+          "other": "{count} 件のセッションをアーカイブ"
+        },
+        "restore": {
+          "one": "{count} 件のセッションを復元",
+          "few": "{count} 件のセッションを復元",
+          "other": "{count} 件のセッションを復元"
+        },
+        "delete": {
+          "one": "{count} 件のセッションを削除",
+          "few": "{count} 件のセッションを削除",
+          "other": "{count} 件のセッションを削除"
+        },
+        "confirmDelete": {
+          "one": "{count} 件のセッションを完全に削除しますか？",
+          "few": "{count} 件のセッションを完全に削除しますか？",
+          "other": "{count} 件のセッションを完全に削除しますか？"
+        },
+        "archiveFolded": {
+          "one": "折りたたまれた {count} 件とともにアーカイブ",
+          "few": "折りたたまれた {count} 件とともにアーカイブ",
+          "other": "折りたたまれた {count} 件とともにアーカイブ"
+        },
+        "restoreFolded": {
+          "one": "折りたたまれた {count} 件とともに復元",
+          "few": "折りたたまれた {count} 件とともに復元",
+          "other": "折りたたまれた {count} 件とともに復元"
+        }
+      },
+      "status": {
+        "needsYourInput": "入力が必要です",
+        "needsInput": "入力待ち",
+        "error": "エラーで停止しました",
+        "running": "実行中",
+        "unread": "未読",
+        "runningElsewhere": "別のペインで実行中",
+        "openElsewhere": "別のペインで開いています",
+        "runningInTab": "タブ {index} で実行中",
+        "runningInCurrentTab": "現在のタブで実行中",
+        "runningInSomeTab": "タブで実行中",
+        "currentTab": "現在のタブ {index}",
+        "openInTab": "タブ {index} で開いています",
+        "openInSomeTab": "タブで開いています"
+      },
+      "errors": {
+        "copyId": "セッション ID をコピーできませんでした",
+        "assignDevice": "セッションをこのデバイスに割り当てられませんでした",
+        "pin": "セッションをピン留めできませんでした",
+        "unpin": "セッションのピン留めを解除できませんでした",
+        "archive": "セッションをアーカイブできませんでした",
+        "restore": "セッションを復元できませんでした",
+        "delete": "会話を削除できませんでした",
+        "rename": "会話の名前を変更できませんでした",
+        "pinMany": "セッションをピン留めできませんでした",
+        "unpinMany": "セッションのピン留めを解除できませんでした",
+        "archiveMany": "セッションをアーカイブできませんでした",
+        "archiveLinked": "リンクされたコンテンツのセッションをアーカイブできませんでした",
+        "restoreMany": "セッションを復元できませんでした",
+        "deleteMany": "セッションを削除できませんでした",
+        "moveMany": "セッションを移動できませんでした",
+        "pinLinked": "リンクされたコンテンツをピン留めできませんでした",
+        "unpinLinked": "リンクされたコンテンツのピン留めを解除できませんでした",
+        "organize": "セッションの整理方法を更新できませんでした",
+        "sort": "セッションの並べ替えを更新できませんでした",
+        "saveExpansion": "プロジェクトフォルダーの展開状態を保存できませんでした"
+      }
     },
     "context": {
       "newChat": "新しいチャット",
@@ -861,12 +989,8 @@
       "changeTierFailed": "サービスティアを変更できませんでした"
     },
     "navigation": {
-      "scrollToTop": "最上部へスクロール",
-      "previousMessage": "前のメッセージ",
       "directory": "会話の目次",
-      "nextMessage": "次のメッセージ",
-      "scrollToBottom": "最下部へスクロール",
-      "emptyDirectory": "この会話にはユーザープロンプトがありません"
+      "scrollToBottom": "最下部へスクロール"
     },
     "tabNavigation": {
       "tabName": "タブ名",
@@ -1010,6 +1134,27 @@
         "discard": "破棄",
         "emptyHint": "プロジェクトの進行に合わせて Agent が記入します。"
       }
+    },
+    "compaction": {
+      "running": "圧縮中…",
+      "done": "会話を圧縮しました"
+    },
+    "commands": {
+      "fastUnavailable": "このモデルでは高速モードを利用できません。",
+      "fastFailed": "高速モードを切り替えられませんでした。",
+      "unknown": "不明なコマンド：{command}",
+      "openFailed": "会話を開けませんでした：{error}",
+      "toggleView": "チャットビューの表示を切り替え",
+      "toggleFocus": "チャット入力のフォーカスを切り替え",
+      "toggleZenHistory": "Zen モードの履歴の表示を切り替え",
+      "copyDiagnostics": "起動診断をコピー",
+      "diagnosticsCopied": "起動診断をクリップボードにコピーしました。",
+      "diagnosticsFailed": "起動診断をコピーできませんでした。"
+    },
+    "fileMenu": {
+      "add": "Claudian に追加",
+      "notReady": "Claudian のチャットの準備ができていません。",
+      "failed": "ファイルを Claudian に追加できませんでした。"
     }
   },
   "inlineEdit": {
@@ -1396,23 +1541,23 @@
         "instructionsRequired": "指示は必須です"
       },
       "edit": "{name}を編集",
-      "noSkills": "共有スキルは設定されていません。+ をクリックして作成してください。",
+      "noSkills": "スキルは設定されていません。+ をクリックして作成してください。",
       "skillBadge": "スキル",
       "diagnosticsTitle": "確認が必要なスキル",
-      "loadFailed": "共有スキルを読み込めませんでした。",
+      "loadFailed": "スキルを読み込めませんでした。",
       "savedRefreshFailed": "保存しましたが、プロバイダーの更新に失敗しました。",
       "collisionFailed": "「{name}」という名前のスキルはすでに存在します。",
-      "saveFailed": "共有スキルの保存に失敗しました：{message}",
-      "deleteFailed": "共有スキルをゴミ箱に移動できませんでした：{message}",
+      "saveFailed": "スキルの保存に失敗しました：{message}",
+      "deleteFailed": "スキルをゴミ箱に移動できませんでした：{message}",
       "staleConflict": "このスキルは別の場所で変更されました。保存する前に更新してください。",
-      "created": "共有スキル「{name}」を作成しました。",
-      "updated": "共有スキル「{name}」を更新しました。",
-      "deleted": "共有スキル「{name}」をゴミ箱に移動しました。",
+      "created": "スキル「{name}」を作成しました。",
+      "updated": "スキル「{name}」を更新しました。",
+      "deleted": "スキル「{name}」をゴミ箱に移動しました。",
       "fix": "修正",
       "fixed": "スキル「{name}」を修正しました。",
       "modal": {
-        "titleEdit": "共有スキルを編集",
-        "titleAdd": "共有スキルを追加",
+        "titleEdit": "スキルを編集",
+        "titleAdd": "スキルを追加",
         "titleFix": "スキルを修正",
         "name": "スキル名",
         "nameDesc": "英小文字と数字を単一のハイフンで区切って指定します",
@@ -1425,7 +1570,7 @@
         "instructionsPlaceholder": "提供されたコードをレビューし、対応が必要な指摘を報告してください…"
       },
       "delete": {
-        "title": "共有スキルを削除",
+        "title": "スキルを削除",
         "description": "スクリプト、参照資料、アセットを含むスキルフォルダー全体がゴミ箱に移動されます。",
         "confirm": "ゴミ箱に移動"
       }

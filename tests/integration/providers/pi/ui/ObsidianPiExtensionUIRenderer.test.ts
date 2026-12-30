@@ -66,6 +66,24 @@ it.each(['input', 'editor'] as const)('submits an accessible %s field', async me
   }
 });
 
+it('submits a single-line answer with Enter, but not while composing', async () => {
+  const send = vi.fn();
+  const bridge = new PiExtensionUIBridge({ send } as unknown as PiRPCTransport, new ObsidianPiExtensionUIRenderer(new App()));
+  try {
+    bridge.handleRequest({ type: 'extension_ui_request', id: 'enter', method: 'input', title: 'Branch name', placeholder: 'feature/name' });
+    const field = within(document.body).getByPlaceholderText('feature/name');
+    fireEvent.input(field, { target: { value: 'feature/review' } });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    expect(within(document.body).getByRole('dialog', { name: 'Branch name' })).toBeTruthy();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ type: 'extension_ui_response', id: 'enter', value: 'feature/review' }));
+    expect(within(document.body).queryByRole('dialog')).toBeNull();
+  } finally {
+    bridge.cleanup();
+    document.body.replaceChildren();
+  }
+});
+
 it.each(['input', 'editor'] as const)('cancels the %s dialog without submitting edited text', async method => {
   const controller = new AbortController();
   const renderer = new ObsidianPiExtensionUIRenderer(new App());

@@ -1,0 +1,23 @@
+/* Pi extension dialogs */
+.claudian-pi-extension-message {
+  margin-block: 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.claudian-pi-extension-modal :is(input[type="text"], textarea) {
+  width: 100%;
+}
+
+.claudian-pi-extension-modal textarea {
+  min-height: 120px;
+  max-height: 50vh;
+  resize: vertical;
+}
+
+/* A rule right under a text field reads as part of the field. */
+.modal-content.claudian-pi-extension-modal .setting-item:not(:first-child) {
+  margin-top: 12px;
+  padding-block: 0;
+  border-top: 0;
+}

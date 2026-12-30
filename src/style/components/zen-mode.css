@@ -56,6 +56,16 @@
   border-radius: var(--claudian-zen-composer-radius);
 }
 
+/* A prompt stands in for the composer, so it takes the surface's corners. */
+.claudian-zen-composer .claudian-ask-question-inline {
+  border-radius: var(--claudian-zen-composer-radius);
+}
+
+/* The side chat's outline wraps the pill with 8px of padding, so its corners grow by as much. */
+.claudian-zen-composer > .claudian-input-composer.claudian-side-chat-expanded {
+  border-radius: calc(var(--claudian-zen-composer-radius) + 8px);
+}
+
 /* Transparent inner boxes follow the surface corners without clipping overflowing menus. */
 .claudian-zen-drawer > .claudian-zen-history,
 .claudian-zen-drawer > .claudian-zen-bar,
@@ -88,7 +98,7 @@
   touch-action: none;
   pointer-events: auto;
   transform: translateX(-50%);
-  transition: opacity 120ms ease;
+  transition: opacity var(--claudian-motion-quick) ease;
 }
 
 .claudian-zen button.claudian-zen-grip::before,
@@ -146,7 +156,7 @@
   stroke: var(--background-modifier-border-hover);
   stroke-dasharray: 6 4;
   stroke-width: 1.5px;
-  transition: stroke 120ms ease;
+  transition: stroke var(--claudian-motion-quick) ease;
 }
 
 /* Centered on the outline; the snapped panel covers its inner half, leaving a ring outside. */
@@ -155,7 +165,7 @@
   stroke: color-mix(in srgb, var(--interactive-accent) 25%, transparent);
   stroke-width: 8px;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--claudian-motion-quick) ease;
 }
 
 .claudian-zen-dock-hint--active .claudian-zen-dock-hint-outline {
@@ -214,7 +224,7 @@
 
 .claudian-zen-drawer > button.claudian-zen-resize-handle::before {
   opacity: 0;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition: opacity var(--claudian-motion-quick) ease, background-color var(--claudian-motion-quick) ease;
 }
 
 .claudian-zen-drawer > button.claudian-zen-resize-handle:hover::before,
@@ -283,12 +293,23 @@
   min-height: 0;
 }
 
+/* The transcript settles in when the preview line opens; the surface itself is there at once. */
+.claudian-zen--expanded .claudian-zen-history > .claudian-messages-wrapper {
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
+}
+
 .claudian-zen-history .claudian-messages {
   flex: 1 1 auto;
   min-height: 0;
 
   /* Matches the assistant message inset so user bubbles and attachments clear both drawer borders. */
   padding-inline: 14px;
+}
+
+/* Ends with the bubble it opens from. */
+.claudian-zen-history .claudian-nav-toc-popover {
+  inset-inline-end: 14px;
+  width: min(280px, calc(100% - 28px));
 }
 
 .claudian-zen-history .claudian-message-assistant {
@@ -312,6 +333,7 @@
   font-size: calc(13 * var(--claudian-font-px));
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-zen[data-tone="working"] .claudian-zen-preview {
@@ -349,6 +371,10 @@
   cursor: pointer;
 }
 
+.claudian-zen:not([data-tone="action-required"], [data-tone="error"]) button.claudian-zen-disclosure:hover .claudian-zen-preview {
+  color: var(--text-normal);
+}
+
 .claudian-zen button.claudian-zen-disclosure:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
@@ -360,7 +386,7 @@
 }
 
 .claudian-zen-drawer {
-  transition: opacity 120ms ease;
+  transition: opacity var(--claudian-motion-quick) ease;
 }
 
 .claudian-zen--new-chat-drag {
@@ -392,7 +418,7 @@
   font-size: calc(13 * var(--claudian-font-px));
   pointer-events: none;
   transform: translate(-50%, -70%) rotate(-1.5deg);
-  transition: opacity 120ms ease, transform 120ms ease;
+  transition: opacity var(--claudian-motion-quick) ease, transform var(--claudian-motion-quick) ease;
 }
 
 .claudian-zen-new-chat-card-text {
@@ -521,8 +547,8 @@
   inset-inline: 0;
   bottom: 100%;
   margin-bottom: 6px;
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-l);
+  border-radius: var(--claudian-surface-radius);
+  box-shadow: var(--claudian-surface-shadow);
   pointer-events: auto;
 }
 

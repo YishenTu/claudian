@@ -353,7 +353,7 @@ export class SessionSidebar {
       return { control, iconEl, labelEl };
     };
 
-    const newControl = createNavControl('claudian-session-new-control', 'square-pen', 'New', () => {
+    const newControl = createNavControl('claudian-session-new-control', 'square-pen', t('chat.sessions.new'), () => {
       shared.setView('sessions');
       this.deps.requestNew();
     }, { icon: 'claudian-session-new-icon', label: 'claudian-session-new-label', parentEl: newRowEl });
@@ -368,7 +368,7 @@ export class SessionSidebar {
     const searchControl = createNavControl(
       'claudian-session-search-control',
       'search',
-      'Search',
+      t('chat.sessions.searchAction'),
       () => {
         // Search covers sessions, active or archived.
         if (shared.getView() === 'scheduled') shared.setView('sessions');
@@ -404,7 +404,7 @@ export class SessionSidebar {
     this.view?.archiveEl.setAttribute('aria-pressed', String(isArchiveView));
     const search = this.#search;
     if (search) {
-      const label = isArchiveView ? 'Search archived sessions' : 'Search sessions';
+      const label = t(isArchiveView ? 'chat.sessions.searchArchived' : 'chat.sessions.search');
       search.inputEl.setAttribute('placeholder', label);
       search.inputEl.setAttribute('aria-label', label);
     }
@@ -420,7 +420,7 @@ export class SessionSidebar {
     createSessionHeaderMenuAction(
       actions,
       'ellipsis',
-      'Session options',
+      t('chat.sessions.options.label'),
       (anchor, event) => this.showOptionsMenu(anchor, event),
     );
     if (sessionOrganization(this.deps.plugin) === 'linked-content' && this.groupKeys.size > 0) {
@@ -428,7 +428,7 @@ export class SessionSidebar {
       this.groupToggleButtonEl = createSessionHeaderAction(
         actions,
         icon => renderSessionGroupToggleIcon(icon, allCollapsed ? 'expand' : 'collapse'),
-        allCollapsed ? 'Expand all groups' : 'Collapse all groups',
+        t(allCollapsed ? 'chat.sessions.options.expandGroups' : 'chat.sessions.options.collapseGroups'),
         () => this.toggleAllGroups(),
       );
     }
@@ -633,7 +633,7 @@ export class SessionSidebar {
     if (!button) return;
 
     const allCollapsed = this.areAllGroupsCollapsed();
-    button.setAttribute('aria-label', allCollapsed ? 'Expand all groups' : 'Collapse all groups');
+    button.setAttribute('aria-label', t(allCollapsed ? 'chat.sessions.options.expandGroups' : 'chat.sessions.options.collapseGroups'));
     const icon = button.querySelector<HTMLElement>('.claudian-session-header-icon');
     if (icon) {
       renderSessionGroupToggleIcon(icon, allCollapsed ? 'expand' : 'collapse');
@@ -657,26 +657,26 @@ export class SessionSidebar {
     const sort = sessionSort(this.deps.plugin);
 
     menu.addItem(item => item
-      .setTitle('Organize sessions')
+      .setTitle(t('chat.sessions.options.organize'))
       .setIsLabel(true));
     menu.addItem(item => item
-      .setTitle('In one list')
+      .setTitle(t('chat.sessions.options.oneList'))
       .setChecked(organization === 'list')
       .onClick(() => this.setOrganization('list')));
     menu.addItem(item => item
-      .setTitle('By linked content')
+      .setTitle(t('chat.sessions.options.byLinkedContent'))
       .setChecked(organization === 'linked-content')
       .onClick(() => this.setOrganization('linked-content')));
     menu.addSeparator();
     menu.addItem(item => item
-      .setTitle('Sort sessions by')
+      .setTitle(t('chat.sessions.options.sortBy'))
       .setIsLabel(true));
     menu.addItem(item => item
-      .setTitle('Last activity')
+      .setTitle(t('chat.sessions.options.lastActivity'))
       .setChecked(sort === 'last-updated')
       .onClick(() => this.setSort('last-updated')));
     menu.addItem(item => item
-      .setTitle('Created')
+      .setTitle(t('chat.sessions.options.created'))
       .setChecked(sort === 'created')
       .onClick(() => this.setSort('created')));
 
@@ -688,14 +688,14 @@ export class SessionSidebar {
     void this.deps.plugin.mutateSettings((settings) => {
       settings.sessionManagerOrganization = organization;
     })
-      .catch(() => new Notice('Failed to update session organization'));
+      .catch(() => new Notice(t('chat.sessions.errors.organize')));
   }
 
   private setSort(sort: SessionManagerSort): void {
     void this.deps.plugin.mutateSettings((settings) => {
       settings.sessionManagerSort = sort;
     })
-      .catch(() => new Notice('Failed to update session sorting'));
+      .catch(() => new Notice(t('chat.sessions.errors.sort')));
   }
 
   private refreshPresentation(): void {

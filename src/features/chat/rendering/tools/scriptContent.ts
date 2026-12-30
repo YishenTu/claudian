@@ -1,7 +1,6 @@
-import { setIcon } from 'obsidian';
-
 import type { ScriptToolCallItem, ToolCallInfo } from '@/core/types';
 import { contentFallback, getInputText, truncateText } from '@/features/chat/rendering/tools/toolContentPrimitives';
+import { setToolStatus } from '@/features/chat/rendering/tools/toolStatus';
 import { t } from '@/i18n/i18n';
 import { stringifyUnknown } from '@/utils/stringify';
 
@@ -10,12 +9,6 @@ export type DescribeTool = (name: string, input: Record<string, unknown>) => { n
 
 export type ScriptToolContent = Pick<ToolCallInfo, 'result' | 'input' | 'resultImages' | 'scriptToolCalls'>
   & Partial<Pick<ToolCallInfo, 'status'>>;
-
-const SCRIPT_CALL_STATUS_ICONS: Partial<Record<ScriptToolCallItem['status'], string>> = {
-  completed: 'check',
-  error: 'x',
-  cancelled: 'ban',
-};
 
 function getScriptSource(input: Record<string, unknown>): string {
   return [input.code, input.raw, input.value].find((value): value is string => (
@@ -53,12 +46,7 @@ function renderScriptToolCalls(container: HTMLElement, calls: ScriptToolCallItem
   const listEl = container.createEl('ul', { cls: 'claudian-tool-script-calls', attr: { 'aria-label': t('chat.tools.calls') } });
   for (const call of calls) {
     const itemEl = listEl.createEl('li', { cls: 'claudian-tool-script-call' });
-    const statusEl = itemEl.createSpan({
-      cls: `claudian-tool-status status-${call.status}`,
-      attr: { role: 'img', 'aria-label': t(`chat.tools.status.${call.status}`) },
-    });
-    const icon = SCRIPT_CALL_STATUS_ICONS[call.status];
-    if (icon) setIcon(statusEl, icon);
+    setToolStatus(itemEl.createSpan({ attr: { role: 'img' } }), call.status);
     const described = call.input ? describeTool(call.name, call.input) : undefined;
     const summary = truncateText(
       call.input ? described?.summary || summarizeToolInput(call.input) : call.args ?? '',

@@ -3,15 +3,15 @@
 
 import { readFileSync } from 'node:fs';
 
-it('suppresses the Obsidian hover tooltip on the session divider', () => {
+it.each(['claudian-session-resizer', 'claudian-session-search-field'])('suppresses the Obsidian hover tooltip on %s', (cls) => {
   const style = document.createElement('style');
   style.textContent = readFileSync('src/style/components/history.css', 'utf8');
   document.head.appendChild(style);
-  const divider = document.body.createDiv({ cls: 'claudian-session-resizer' });
+  const el = document.body.createDiv({ cls });
   try {
-    expect(getComputedStyle(divider).getPropertyValue('--no-tooltip').trim()).toBe('true');
+    expect(getComputedStyle(el).getPropertyValue('--no-tooltip').trim()).toBe('true');
   } finally {
-    divider.remove();
+    el.remove();
     style.remove();
   }
 });

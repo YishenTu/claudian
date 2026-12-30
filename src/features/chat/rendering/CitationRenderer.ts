@@ -19,7 +19,6 @@ export function renderCitationGroup(
   const wrapperEl = markResponseElement(parentEl.createDiv({ cls: 'claudian-citations' }), 'citations');
   const headerEl = wrapperEl.createDiv({ cls: 'claudian-citations-header' });
 
-  headerEl.createSpan({ cls: 'claudian-citations-chevron', text: '\u203a' });
   headerEl.createSpan({ cls: 'claudian-citations-label', text: t('chat.citations.memoryUsed') });
   headerEl.createSpan({
     cls: 'claudian-citations-count',

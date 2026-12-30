@@ -73,7 +73,7 @@ describe('PiConversationHistoryService', () => {
       contentBlocks: [
         { type: 'thinking', content: 'Inspecting the input' },
         { type: 'text', content: 'Partial answer' },
-        { type: 'text', content: '\n\n**Error:** Provider quota exceeded' },
+        { type: 'error', content: 'Provider quota exceeded' },
       ],
     });
     expect(await fs.readFile(sessionFile, 'utf8')).toBe(transcript);

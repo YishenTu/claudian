@@ -18,6 +18,7 @@ export function renderProviderModelsSection(
     const emptyText = snapshot.status === 'ready' && snapshot.discoveredCount === 0 ? emptyCatalogText : undefined;
     status.setText(snapshot.error ?? emptyText ?? (snapshot.stale
       ? t('settings.modelPicker.stale', { provider: providerName }) : ''));
+    status.toggleClass('claudian-provider-model-status--error', !!snapshot.error);
   };
   const picker = renderProviderModelPicker({
     container,

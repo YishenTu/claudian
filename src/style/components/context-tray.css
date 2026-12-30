@@ -138,7 +138,7 @@
   line-height: 1;
   cursor: pointer;
   box-shadow: none;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-context-chip > button.claudian-context-chip-remove,

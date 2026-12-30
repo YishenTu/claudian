@@ -129,7 +129,7 @@
   border-radius: 4px;
   cursor: pointer;
   color: var(--text-muted);
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
 }
 
 .claudian-settings-action-btn:hover {

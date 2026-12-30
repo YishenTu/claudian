@@ -164,6 +164,7 @@
 
 .claudian-provider-model-picker-selected-alias {
   width: 100%;
+  text-overflow: ellipsis;
 }
 
 /* Measured on the group, since the settings pane is narrower than the window. */

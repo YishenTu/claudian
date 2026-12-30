@@ -61,10 +61,10 @@ export class BuiltInCommandController {
         try {
           const toggled = await this.deps.toggleFastMode?.() ?? false;
           if (!toggled) {
-            new Notice('Fast mode is not available for this model.');
+            new Notice(t('chat.commands.fastUnavailable'));
           }
         } catch {
-          new Notice('Failed to toggle fast mode.');
+          new Notice(t('chat.commands.fastFailed'));
         }
         break;
       }
@@ -82,7 +82,7 @@ export class BuiltInCommandController {
         const unknownAction = typeof (command as { action?: unknown }).action === 'string'
           ? (command as { action: string }).action
           : 'unknown';
-        new Notice(`Unknown command: ${unknownAction}`);
+        new Notice(t('chat.commands.unknown', { command: unknownAction }));
         break;
       }
     }
@@ -129,7 +129,7 @@ export class BuiltInCommandController {
           this.destroyResumeDropdown();
           this.deps.openConversation(id).catch((err: unknown) => {
             const msg = err instanceof Error ? err.message : String(err);
-            new Notice(`Failed to open conversation: ${msg}`);
+            new Notice(t('chat.commands.openFailed', { error: msg }));
           });
         },
         onDismiss: () => {

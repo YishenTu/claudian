@@ -126,11 +126,11 @@ describe('TabBar', () => {
       const badges = () => [...containerEl.children].map(badge => ({
         name: badge.getAttribute('aria-label'),
         current: badge.getAttribute('aria-current'),
-        underlined: badge.classList.contains('claudian-tab-badge-active'),
+        marked: badge.classList.contains('claudian-tab-badge-active'),
         hasState: badge.classList.contains(stateClass),
       }));
-      const current = { name: `Test Tab, ${status}`, current: 'true', underlined: true, hasState: true };
-      const other = { ...current, current: null, underlined: false };
+      const current = { name: `Test Tab, ${status}`, current: 'true', marked: true, hasState: true };
+      const other = { ...current, current: null, marked: false };
 
       tabBar.update([createTabBarItem({ id: 'a', ...overrides, isActive: true }), createTabBarItem({ id: 'b', ...overrides })]);
       expect(badges()).toEqual([current, other]);

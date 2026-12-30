@@ -1,5 +1,7 @@
 import { Notice } from 'obsidian';
 
+import { t } from '@/i18n/i18n';
+
 export interface InlineRenameRequest {
   currentTitle: string;
   /** Persists a changed, non-empty title. */
@@ -15,6 +17,10 @@ export interface InlineRenameRequest {
 export class SessionInlineRename {
   #active: { cancel: () => boolean; input: HTMLInputElement } | null = null;
 
+  get isActive(): boolean {
+    return this.#active !== null && this.#active.input.isConnected;
+  }
+
   begin(item: HTMLElement, request: InlineRenameRequest): void {
     const titleEl = item.querySelector<HTMLElement>('.claudian-history-item-title');
     if (!titleEl) return;
@@ -22,7 +28,7 @@ export class SessionInlineRename {
     const { currentTitle } = request;
     const input = item.createEl('input', {
       cls: 'claudian-rename-input',
-      attr: { type: 'text', value: currentTitle, 'aria-label': 'Conversation title' },
+      attr: { type: 'text', value: currentTitle, 'aria-label': t('chat.sessions.titleField') },
     });
 
     this.#mountInput(titleEl, input);
@@ -56,7 +62,7 @@ export class SessionInlineRename {
 
     const requestFinish = (): void => {
       void finish().catch(() => {
-        new Notice('Failed to rename conversation');
+        new Notice(t('chat.sessions.errors.rename'));
       });
     };
     input.addEventListener('blur', requestFinish);
@@ -117,6 +123,8 @@ export class SessionInlineRename {
     const content = title.closest('.claudian-history-item-content');
     content?.removeAttribute('role');
     content?.removeAttribute('tabindex');
+    // The row is rebuilt once editing ends; until then the title needs the actions' room.
+    title.closest('.claudian-history-item')?.querySelector(':scope > .claudian-history-item-actions')?.remove();
     title.replaceWith(input);
   }
 

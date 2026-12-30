@@ -469,6 +469,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .claudian-session-drawer .claudian-history-item,
   .claudian-recipient-art {
-    transition: transform 0.15s ease;
+    transition: transform var(--claudian-motion-quick) ease;
   }
 }

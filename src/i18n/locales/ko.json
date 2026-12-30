@@ -8,6 +8,8 @@
     "add": "추가",
     "clearAll": "모두 지우기",
     "error": "오류",
+    "warning": "경고",
+    "notice": "알림",
     "confirm": "확인",
     "refresh": "새로고침",
     "retry": "다시 시도",
@@ -276,7 +278,133 @@
       "searchArchived": "보관된 세션 검색",
       "clearSearch": "검색 지우기",
       "showArchive": "보관된 세션 보기",
-      "showSessions": "활성 세션 보기"
+      "showSessions": "활성 세션 보기",
+      "new": "새로 만들기",
+      "searchAction": "검색",
+      "pinned": "고정됨",
+      "archived": "보관됨",
+      "missing": "없음",
+      "unlinked": "연결 안 됨",
+      "selected": "선택됨",
+      "loadMore": "더 불러오기({count}개 남음)",
+      "titleField": "대화 제목",
+      "idCopied": "세션 ID를 복사했습니다",
+      "recency": {
+        "week": "지난 1주",
+        "twoWeeks": "지난 2주",
+        "month": "지난 1개월",
+        "older": "이전"
+      },
+      "options": {
+        "label": "세션 옵션",
+        "organize": "세션 정리",
+        "oneList": "하나의 목록으로",
+        "byLinkedContent": "연결된 콘텐츠별",
+        "sortBy": "세션 정렬 기준",
+        "lastActivity": "마지막 활동",
+        "created": "생성일",
+        "expandGroups": "모든 그룹 펼치기",
+        "collapseGroups": "모든 그룹 접기"
+      },
+      "menu": {
+        "openInNewTab": "새 탭에서 열기",
+        "openInBackgroundTab": "백그라운드 탭에서 열기",
+        "switchToOpen": "열린 세션으로 전환",
+        "assignDevice": "이 기기에 할당",
+        "pin": "고정",
+        "unpin": "고정 해제",
+        "markUnread": "읽지 않음으로 표시",
+        "markRead": "읽음으로 표시",
+        "rename": "이름 바꾸기",
+        "copyId": "세션 ID 복사",
+        "archive": "보관",
+        "restore": "복원",
+        "cannotArchiveRunning": "실행 중인 세션은 보관할 수 없습니다",
+        "archiveAll": "모든 세션 보관",
+        "restoreAll": "모든 세션 복원",
+        "deleteAll": "모든 세션 삭제",
+        "pinLinked": "연결된 콘텐츠 고정",
+        "unpinLinked": "연결된 콘텐츠 고정 해제"
+      },
+      "count": {
+        "pin": {
+          "one": "세션 {count}개 고정",
+          "few": "세션 {count}개 고정",
+          "other": "세션 {count}개 고정"
+        },
+        "unpin": {
+          "one": "세션 {count}개 고정 해제",
+          "few": "세션 {count}개 고정 해제",
+          "other": "세션 {count}개 고정 해제"
+        },
+        "archive": {
+          "one": "세션 {count}개 보관",
+          "few": "세션 {count}개 보관",
+          "other": "세션 {count}개 보관"
+        },
+        "restore": {
+          "one": "세션 {count}개 복원",
+          "few": "세션 {count}개 복원",
+          "other": "세션 {count}개 복원"
+        },
+        "delete": {
+          "one": "세션 {count}개 삭제",
+          "few": "세션 {count}개 삭제",
+          "other": "세션 {count}개 삭제"
+        },
+        "confirmDelete": {
+          "one": "세션 {count}개를 영구적으로 삭제할까요?",
+          "few": "세션 {count}개를 영구적으로 삭제할까요?",
+          "other": "세션 {count}개를 영구적으로 삭제할까요?"
+        },
+        "archiveFolded": {
+          "one": "접힌 세션 {count}개와 함께 보관",
+          "few": "접힌 세션 {count}개와 함께 보관",
+          "other": "접힌 세션 {count}개와 함께 보관"
+        },
+        "restoreFolded": {
+          "one": "접힌 세션 {count}개와 함께 복원",
+          "few": "접힌 세션 {count}개와 함께 복원",
+          "other": "접힌 세션 {count}개와 함께 복원"
+        }
+      },
+      "status": {
+        "needsYourInput": "입력이 필요합니다",
+        "needsInput": "입력 필요",
+        "error": "오류로 중지됨",
+        "running": "실행 중",
+        "unread": "읽지 않음",
+        "runningElsewhere": "다른 창에서 실행 중",
+        "openElsewhere": "다른 창에서 열림",
+        "runningInTab": "탭 {index}에서 실행 중",
+        "runningInCurrentTab": "현재 탭에서 실행 중",
+        "runningInSomeTab": "탭에서 실행 중",
+        "currentTab": "현재 탭 {index}",
+        "openInTab": "탭 {index}에서 열림",
+        "openInSomeTab": "탭에서 열림"
+      },
+      "errors": {
+        "copyId": "세션 ID를 복사하지 못했습니다",
+        "assignDevice": "세션을 이 기기에 할당하지 못했습니다",
+        "pin": "세션을 고정하지 못했습니다",
+        "unpin": "세션 고정을 해제하지 못했습니다",
+        "archive": "세션을 보관하지 못했습니다",
+        "restore": "세션을 복원하지 못했습니다",
+        "delete": "대화를 삭제하지 못했습니다",
+        "rename": "대화 이름을 바꾸지 못했습니다",
+        "pinMany": "세션을 고정하지 못했습니다",
+        "unpinMany": "세션 고정을 해제하지 못했습니다",
+        "archiveMany": "세션을 보관하지 못했습니다",
+        "archiveLinked": "연결된 콘텐츠의 세션을 보관하지 못했습니다",
+        "restoreMany": "세션을 복원하지 못했습니다",
+        "deleteMany": "세션을 삭제하지 못했습니다",
+        "moveMany": "세션을 이동하지 못했습니다",
+        "pinLinked": "연결된 콘텐츠를 고정하지 못했습니다",
+        "unpinLinked": "연결된 콘텐츠 고정을 해제하지 못했습니다",
+        "organize": "세션 정리 방식을 업데이트하지 못했습니다",
+        "sort": "세션 정렬을 업데이트하지 못했습니다",
+        "saveExpansion": "프로젝트 폴더의 펼침 상태를 저장하지 못했습니다"
+      }
     },
     "context": {
       "newChat": "새 채팅",
@@ -861,12 +989,8 @@
       "changeTierFailed": "서비스 등급을 변경하지 못했습니다"
     },
     "navigation": {
-      "scrollToTop": "맨 위로 스크롤",
-      "previousMessage": "이전 메시지",
       "directory": "대화 목차",
-      "nextMessage": "다음 메시지",
-      "scrollToBottom": "맨 아래로 스크롤",
-      "emptyDirectory": "이 대화에는 사용자 프롬프트가 없습니다"
+      "scrollToBottom": "맨 아래로 스크롤"
     },
     "tabNavigation": {
       "tabName": "탭 이름",
@@ -1010,6 +1134,27 @@
         "discard": "버리기",
         "emptyHint": "프로젝트가 진행됨에 따라 Agent가 이 내용을 채워 넣습니다."
       }
+    },
+    "compaction": {
+      "running": "압축 중…",
+      "done": "대화가 압축됨"
+    },
+    "commands": {
+      "fastUnavailable": "이 모델에서는 빠른 모드를 사용할 수 없습니다.",
+      "fastFailed": "빠른 모드를 전환하지 못했습니다.",
+      "unknown": "알 수 없는 명령: {command}",
+      "openFailed": "대화를 열지 못했습니다: {error}",
+      "toggleView": "채팅 보기 전환",
+      "toggleFocus": "채팅 입력 포커스 전환",
+      "toggleZenHistory": "젠 모드 기록 전환",
+      "copyDiagnostics": "시작 진단 복사",
+      "diagnosticsCopied": "시작 진단을 클립보드에 복사했습니다.",
+      "diagnosticsFailed": "시작 진단을 복사하지 못했습니다."
+    },
+    "fileMenu": {
+      "add": "Claudian에 추가",
+      "notReady": "Claudian 채팅이 준비되지 않았습니다.",
+      "failed": "파일을 Claudian에 추가하지 못했습니다."
     }
   },
   "inlineEdit": {
@@ -1396,23 +1541,23 @@
         "instructionsRequired": "지침은 필수입니다"
       },
       "edit": "{name} 편집",
-      "noSkills": "설정된 공유 스킬이 없습니다. + 버튼을 클릭하여 추가하세요.",
+      "noSkills": "설정된 스킬이 없습니다. + 버튼을 클릭하여 추가하세요.",
       "skillBadge": "스킬",
       "diagnosticsTitle": "확인이 필요한 스킬",
-      "loadFailed": "공유 스킬을 불러올 수 없습니다.",
+      "loadFailed": "스킬을 불러올 수 없습니다.",
       "savedRefreshFailed": "저장했지만 제공자 새로고침에 실패했습니다.",
       "collisionFailed": "\"{name}\" 스킬이 이미 있습니다.",
-      "saveFailed": "공유 스킬을 저장하지 못했습니다: {message}",
-      "deleteFailed": "공유 스킬을 휴지통으로 옮기지 못했습니다: {message}",
+      "saveFailed": "스킬을 저장하지 못했습니다: {message}",
+      "deleteFailed": "스킬을 휴지통으로 옮기지 못했습니다: {message}",
       "staleConflict": "이 스킬이 다른 곳에서 변경되었습니다. 저장하기 전에 새로고침하세요.",
-      "created": "\"{name}\" 공유 스킬을 만들었습니다.",
-      "updated": "\"{name}\" 공유 스킬을 업데이트했습니다.",
-      "deleted": "\"{name}\" 공유 스킬을 휴지통으로 옮겼습니다.",
+      "created": "\"{name}\" 스킬을 만들었습니다.",
+      "updated": "\"{name}\" 스킬을 업데이트했습니다.",
+      "deleted": "\"{name}\" 스킬을 휴지통으로 옮겼습니다.",
       "fix": "수정",
       "fixed": "\"{name}\" 스킬을 수정했습니다.",
       "modal": {
-        "titleEdit": "공유 스킬 편집",
-        "titleAdd": "공유 스킬 추가",
+        "titleEdit": "스킬 편집",
+        "titleAdd": "스킬 추가",
         "titleFix": "스킬 수정",
         "name": "스킬 이름",
         "nameDesc": "소문자와 숫자를 단일 하이픈(-)으로 구분하여 입력하세요.",
@@ -1425,7 +1570,7 @@
         "instructionsPlaceholder": "제공된 코드를 검토하고 조치가 필요한 사항을 정리해 주세요…"
       },
       "delete": {
-        "title": "공유 스킬 삭제",
+        "title": "스킬 삭제",
         "description": "스크립트, 참조 자료, 에셋을 포함한 스킬 폴더 전체가 휴지통으로 이동합니다.",
         "confirm": "휴지통으로 이동"
       }

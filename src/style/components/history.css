@@ -49,7 +49,7 @@
   width: 1px;
   background: transparent;
   content: "";
-  transition: background 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease;
 }
 
 .claudian-session-resizer:hover::after,
@@ -105,7 +105,7 @@
   background-image: linear-gradient(var(--background-primary), var(--background-primary));
   visibility: hidden;
   transform: translateX(100%);
-  transition: transform 0.14s ease-out, visibility 0s 0.14s;
+  transition: transform var(--claudian-motion-enter) var(--claudian-ease-out), visibility 0s var(--claudian-motion-enter);
 }
 
 body.theme-dark .claudian-wide-session-layout.claudian-session-sidebar-hidden .claudian-session-sidebar {
@@ -120,13 +120,13 @@ body.theme-dark .claudian-wide-session-layout.claudian-session-sidebar-hidden .c
 }
 
 .claudian-wide-session-layout.claudian-session-sidebar-hidden.claudian-session-sidebar-peeking .claudian-session-sidebar {
-  box-shadow: var(--shadow-l);
+  box-shadow: var(--claudian-surface-shadow);
   visibility: visible;
   transform: none;
-  transition: transform 0.14s ease-out, visibility 0s;
+  transition: transform var(--claudian-motion-enter) var(--claudian-ease-out), visibility 0s;
 }
 
-/* The edge lies in the container's side padding, clear of the transcript's scrollbar and navigation buttons. */
+/* Shows nothing but keyboard focus. It lies in the container's side padding, clear of the transcript's scrollbar. */
 button.claudian-session-edge,
 button.claudian-session-edge:hover,
 button.claudian-session-edge:focus,
@@ -155,32 +155,6 @@ button.claudian-session-edge:active {
 
 .claudian-session-sidebar-left button.claudian-session-edge {
   inset-inline: 0 auto;
-}
-
-.claudian-session-edge::after {
-  position: absolute;
-  inset: calc(50% - 24px) 4px auto;
-  height: 48px;
-  border-radius: 2px;
-  background: var(--background-modifier-border-hover);
-  content: "";
-  transition: background 0.15s ease;
-}
-
-.claudian-session-edge:hover::after {
-  background: var(--text-muted);
-}
-
-.claudian-session-edge[data-status="unread"]::after {
-  background: var(--interactive-accent);
-}
-
-.claudian-session-edge[data-status="action-required"]::after {
-  background: var(--claudian-warning-text, var(--color-orange));
-}
-
-.claudian-session-edge[data-status="error"]::after {
-  background: var(--text-error);
 }
 
 button.claudian-session-edge:focus-visible {
@@ -278,7 +252,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   font-weight: 500;
   cursor: pointer;
   border-radius: 6px;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 :is(.claudian-session-new-control, .claudian-session-search-control, .claudian-session-scheduled-control):is(:hover, :focus-visible) {
@@ -291,6 +265,9 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
 }
 
 .claudian-session-search-field {
+  /* The placeholder already names the field; Obsidian would repeat its aria-label on hover. */
+  --no-tooltip: true;
+
   display: flex;
   align-items: center;
   gap: 8px;
@@ -317,12 +294,32 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   box-shadow: none;
 }
 
-.claudian-session-search-input:hover,
-.claudian-session-search-input:focus {
+/* The type and field outrank Obsidian's own ring on focused search inputs. */
+.claudian-session-search-field input[type='search'].claudian-session-search-input,
+.claudian-session-search-field input[type='search'].claudian-session-search-input:is(:hover, :focus, :active) {
   border: 0;
   background: transparent;
   box-shadow: none;
   outline: none;
+  font-size: calc(13 * var(--claudian-font-px));
+}
+
+/* In the sidebar the field replaces the Search button in place, so it keeps that button's box and nothing around it moves. */
+.claudian-session-surface > .claudian-session-search-field {
+  padding-block: 8px;
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 500;
+}
+
+.claudian-session-surface > .claudian-session-search-field input[type='search'].claudian-session-search-input {
+  height: 1lh;
+  min-height: 0;
+  padding: 0;
+  /* Rounded corners would clip the caret at the start of the text. */
+  border-radius: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
 }
 
 .claudian-session-search-input::-webkit-search-cancel-button {
@@ -449,7 +446,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   width: var(--claudian-session-action-size);
   height: var(--claudian-session-action-size);
   color: var(--text-faint);
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-session-header-btn:hover .claudian-session-header-icon,
@@ -717,7 +714,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   border-radius: 4px;
   color: var(--text-faint);
   opacity: 0;
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 :is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-group-header:is(:hover, :focus-within) :is(.claudian-session-group-menu-action, .claudian-session-group-new-action) {
@@ -1038,10 +1035,11 @@ body:not(.is-mobile) .claudian-session-parent > .claudian-session-children-toggl
   width: min(280px, calc(100vw - 24px));
   padding: 8px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
+  border-radius: var(--claudian-surface-radius);
   background-color: #fff;
   background-image: linear-gradient(var(--background-primary), var(--background-primary));
-  box-shadow: var(--shadow-s);
+  box-shadow: var(--claudian-surface-shadow);
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
 }
 
 body.theme-dark .claudian-session-metadata-popover {
@@ -1096,6 +1094,11 @@ body.theme-dark .claudian-session-metadata-popover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A long label, as in Russian, leaves too little room for a date on one line. */
+.claudian-session-metadata-value--date {
+  white-space: normal;
 }
 
 .claudian-session-metadata-value--content {
@@ -1213,12 +1216,12 @@ body.theme-dark .claudian-session-metadata-popover {
   display: none;
   position: absolute;
   bottom: 100%;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   /* Backdrop blur can corrupt translucent Obsidian windows on macOS. */
   background-color: #fff;
   background-image: linear-gradient(var(--background-secondary), var(--background-secondary));
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--claudian-surface-radius);
   z-index: 1000;
   max-height: 400px;
   overflow: hidden;
@@ -1232,6 +1235,7 @@ body.theme-dark .claudian-nav-dropup-menu {
 
 .claudian-nav-dropup-menu.visible {
   display: block;
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
 }
 
 /*
@@ -1252,17 +1256,32 @@ body.theme-dark .claudian-nav-dropup-menu {
 
 /*
  * Drop-up project rows take the drop-up's session row look (padding, title type, 16px icon,
- * divider), so its list reads as one design; the sidebar keeps its compact rows. Members keep
- * the session row inset, and the empty hint starts at the project label, where titles do.
+ * rounded hover fill), so its list reads as one design; the sidebar keeps its compact rows. Members
+ * keep the session row inset, and the empty hint starts at the project label, where titles do.
  */
 .claudian-history-menu {
-  --claudian-history-menu-label-start: calc(12px + 16px + 10px);
+  --claudian-history-menu-label-start: calc(8px + 16px + 10px);
+  --claudian-session-inline-inset: 8px;
+}
+
+.claudian-history-menu .claudian-history-menu-list {
+  padding: 4px;
+}
+
+.claudian-history-menu .claudian-history-item,
+.claudian-history-menu .claudian-history-item:is(.active, .open) {
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--claudian-row-radius);
+}
+
+.claudian-history-menu .claudian-history-item + .claudian-history-item {
+  margin-top: 1px;
 }
 
 .claudian-history-menu .claudian-session-group-header.claudian-session-group-header--project {
   padding-block: 8px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  border-radius: 0;
+  border-radius: var(--claudian-row-radius);
   color: var(--text-normal);
   font-size: calc(13 * var(--claudian-font-px));
   font-weight: 500;
@@ -1280,11 +1299,6 @@ body.theme-dark .claudian-nav-dropup-menu {
 .claudian-history-menu .claudian-session-group-header--project .claudian-session-group-icon svg {
   width: 16px;
   height: 16px;
-}
-
-/* A project's last member still divides it from the next project row. */
-.claudian-history-menu .claudian-session-group-body .claudian-history-item:last-child {
-  border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .claudian-history-menu .claudian-session-project-empty.claudian-session-project-empty {
@@ -1324,7 +1338,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   gap: 10px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--background-modifier-border);
-  transition: background 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease;
 }
 
 .claudian-history-item-icon {
@@ -1367,13 +1381,16 @@ body.theme-dark .claudian-nav-dropup-menu {
 
 .claudian-history-item.active,
 .claudian-history-item.open {
-  background: var(--background-modifier-hover);
   border-inline-start: 2px solid var(--interactive-accent);
   padding-inline-start: 10px;
 }
 
-.claudian-history-item.active:hover,
-.claudian-history-item.open:hover {
+/* Only the session on screen is filled; one open in another tab says so with its icon and label. */
+.claudian-history-item.active {
+  background: var(--background-modifier-hover);
+}
+
+.claudian-history-item.active:hover {
   background: var(--background-modifier-active-hover, var(--background-modifier-hover));
 }
 
@@ -1397,6 +1414,10 @@ body.theme-dark .claudian-nav-dropup-menu {
 .claudian-history-item.running .claudian-history-item-date {
   color: var(--interactive-accent);
   font-weight: 500;
+}
+
+.claudian-history-item.claudian-history-item--needs-input :is(.claudian-history-item-icon, .claudian-history-item-date) {
+  color: var(--claudian-warning-text, var(--color-orange));
 }
 
 .claudian-history-item-content {
@@ -1425,7 +1446,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   gap: 4px;
   margin-inline-start: 8px;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--claudian-motion-quick) ease;
 }
 
 .claudian-history-item:hover .claudian-history-item-actions,
@@ -1440,7 +1461,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   padding: 4px;
   border-radius: 4px;
   color: var(--text-muted);
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
 }
 
 .claudian-action-btn:hover {
@@ -1466,7 +1487,7 @@ body.theme-dark .claudian-nav-dropup-menu {
   border: none;
   box-shadow: none;
   color: var(--text-muted);
-  transition: color 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-history-menu .claudian-history-item-actions .claudian-action-btn:hover,
@@ -1477,20 +1498,23 @@ body.theme-dark .claudian-nav-dropup-menu {
   color: var(--text-normal);
 }
 
-.claudian-rename-input {
+/* Like the search field: the title itself becomes editable, with no box around it and nothing moving. */
+.claudian-history-item input[type='text'].claudian-rename-input,
+.claudian-history-item input[type='text'].claudian-rename-input:is(:hover, :focus, :active) {
+  display: block;
   width: 100%;
-  padding: 2px 4px;
+  height: calc(17 * var(--claudian-font-px));
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  /* Rounded corners would clip the caret at the start of the text. */
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
   font-size: calc(13 * var(--claudian-font-px));
   font-weight: 500;
-  border: 1px solid var(--interactive-accent);
-  border-radius: 4px;
-  background: var(--background-primary);
-  color: var(--text-normal);
-}
-
-.claudian-rename-input:focus {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--interactive-accent-hover);
 }
 
 /* Loading indicator for title generation */

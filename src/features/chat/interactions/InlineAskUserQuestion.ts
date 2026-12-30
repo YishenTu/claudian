@@ -5,6 +5,7 @@ import type { AskUserAnswers, AskUserQuestionItem, AskUserQuestionOption } from 
 import { askOptionValue, parseAskUserQuestions } from '@/features/chat/interactions/askUserQuestions';
 import { mountInteractionTimeout } from '@/features/chat/interactions/interactionTimeout';
 import { QuestionInteractionState } from '@/features/chat/interactions/QuestionInteractionState';
+import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import { scheduleAnimationFrame, type ScheduledAnimationFrame } from '@/features/chat/utils/animationFrame';
 import { t } from '@/i18n/i18n';
 
@@ -116,6 +117,8 @@ export class InlineAskUserQuestion {
       titleEl.setText(this.config.title);
     }
 
+    rootEl.toggleClass('claudian-ask-question-inline--actions', this.config.immediateSelect && !picker);
+
     if (this.config.headerEl) {
       rootEl.appendChild(this.config.headerEl);
     }
@@ -150,6 +153,7 @@ export class InlineAskUserQuestion {
     rootEl.setAttribute('tabindex', '0');
     rootEl.addEventListener('keydown', this.boundKeyDown);
     this.signal?.addEventListener('abort', this.onAbort, { once: true });
+    playEntrance(rootEl, 6);
   }
 
   holdTimeout(): void {
@@ -281,7 +285,7 @@ export class InlineAskUserQuestion {
       const actionRow = this.config.actionPicker?.rowFor(optionValue);
       if (this.config.actionPicker) {
         setIcon(row.createSpan({ cls: 'claudian-ask-action-icon', attr: { 'aria-hidden': 'true' } }), actionRow?.icon ?? 'circle');
-      } else {
+      } else if (!this.config.immediateSelect) {
         this.#renderIndicator(row, isMulti, isSelected);
       }
 

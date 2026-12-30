@@ -266,6 +266,16 @@
   font-size: var(--font-ui-small);
 }
 
+.claudian-skill-sync-choices label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.claudian-skill-sync-choices input {
+  margin: 0;
+  margin-inline-end: 6px;
+}
+
 .claudian-skill-sync-failures {
   color: var(--text-error);
   font-size: var(--font-ui-small);

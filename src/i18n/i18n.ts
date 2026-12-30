@@ -79,9 +79,21 @@ function lookupTranslation(dictionary: TranslationDictionary | undefined, key: T
   return typeof value === 'string' ? value : null;
 }
 
-/** The current locale, for dates and times that appear with translated text. */
-export function getLocale(): Locale {
-  return currentLocale;
+let systemLocale: string | undefined;
+
+/**
+ * The locale for dates, numbers and lists next to translated text. A system that already uses the UI
+ * language keeps its own regional format, such as en-GB, instead of the UI language's default region.
+ */
+export function getLocale(): string {
+  systemLocale ??= new Intl.DateTimeFormat().resolvedOptions().locale;
+  return writtenLanguage(systemLocale) === writtenLanguage(currentLocale) ? systemLocale : currentLocale;
+}
+
+/** Language and script, so Simplified and Traditional Chinese stay apart. */
+function writtenLanguage(tag: string): string {
+  const { language, script } = new Intl.Locale(tag).maximize();
+  return `${language}-${script}`;
 }
 
 /**

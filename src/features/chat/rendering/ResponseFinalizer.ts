@@ -6,6 +6,7 @@ import {
   getResponseElementKind,
   getResponseLayout,
   getStopHookElapsedSeconds,
+  joinText,
   markResponseElement,
 } from '@/features/chat/rendering/ResponseLayout';
 import { t } from '@/i18n/i18n';
@@ -54,8 +55,7 @@ export class ResponseFinalizer {
       for (const child of Array.from(contentEl.children) as HTMLElement[]) {
         if (getResponseElementKind(child) === 'notification') {
           history = child.querySelector<HTMLElement>('.claudian-work-history');
-        } else if (history && getResponseElementKind(child) !== 'text'
-          && getResponseElementKind(child) !== 'citations') {
+        } else if (history && !isAnswerElement(child)) {
           history.appendChild(child);
         }
       }
@@ -91,7 +91,7 @@ export class ResponseFinalizer {
         if (folded.some(el => getResponseElementKind(el) !== 'interrupt')) {
           this.#collapsedResponses.add(msgEl);
           const before = automaticTurn ? folded.find(el => el.parentElement === workContentEl) ?? null : workContentEl.firstChild;
-          this.#fold(msg, workContentEl, before, folded, appendInterruptLabel);
+          this.#fold(msg, workContentEl, before, folded, header => appendInterruptLabel(header.createSpan()));
         }
       } else {
         const segments = splitAtStopHooks([...earlierEls, ...children], msg.durationSeconds);
@@ -99,7 +99,7 @@ export class ResponseFinalizer {
           // A reply that ended the turn before a Stop hook stays visible, as the final answer does.
           const answers = segment.next ? trailingAnswers(segment.els) : answerEls;
           const folded = segment.els.filter(el => !answers.has(el));
-          if (folded.length === 0 && segment.durationSeconds === undefined) return;
+          if (folded.length === 0 && !(segment.durationSeconds && segment.durationSeconds >= 1)) return;
           this.#collapsedResponses.add(msgEl);
           const label = segment.durationSeconds === undefined ? t('chat.worked')
             : t('chat.zen.workedFor', { duration: formatWorkDuration(segment.durationSeconds) });
@@ -116,7 +116,7 @@ export class ResponseFinalizer {
 
     if (interrupted) return { answer: null };
     return { answer: canCollapse ? answer
-      : blocks.filter(block => block.type === 'text').map(block => block.content).join('\n\n') || msg.content };
+      : joinText(blocks) || msg.content };
   }
 
   /** Moves elements into a collapsed disclosure placed before `before` in `parent`. */
@@ -129,6 +129,11 @@ export class ResponseFinalizer {
   ): void {
     const wrapper = parent.createDiv({ cls: 'claudian-work', attr: { 'data-work-message-id': msg.id } });
     parent.insertBefore(wrapper, before);
+    // A reply without work still tells its time once it took a second, but has nothing to open.
+    if (folded.length === 0 && typeof label === 'string') {
+      wrapper.createDiv({ cls: 'claudian-work-time', text: label });
+      return;
+    }
     const history = this.#createDisclosure(wrapper, 'claudian-work-history', label, this.claimFoldedContent(folded));
     for (const el of folded) {
       // An interrupted turn's header is its interrupt indicator, which the body no longer repeats.
@@ -165,7 +170,7 @@ export class ResponseFinalizer {
 
 function isAnswerElement(element: HTMLElement): boolean {
   const kind = getResponseElementKind(element);
-  return kind === 'text' || kind === 'citations';
+  return kind === 'text' || kind === 'citations' || kind === 'report';
 }
 
 /**

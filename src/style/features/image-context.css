@@ -1,15 +1,22 @@
 /* Drop overlay - inside input wrapper */
 .claudian-drop-overlay {
   position: absolute;
-  inset: 0;
-  background: rgb(var(--claudian-brand-rgb), 0.08);
-  border: 2px dashed var(--claudian-brand);
-  border-radius: 6px;
+  inset: -1px;
+  background-color: #fff;
+  background-image:
+    linear-gradient(rgb(var(--claudian-brand-rgb), 0.08), rgb(var(--claudian-brand-rgb), 0.08)),
+    linear-gradient(var(--background-primary), var(--background-primary));
+  border: 1px dashed var(--claudian-brand);
+  border-radius: inherit;
   display: none;
   align-items: center;
   justify-content: center;
   z-index: 100;
   pointer-events: none;
+}
+
+body.theme-dark .claudian-drop-overlay {
+  background-color: #1e1e1e;
 }
 
 .claudian-drop-overlay.visible {
@@ -56,7 +63,7 @@ button.claudian-message-image:active {
   border-radius: 8px;
   overflow: hidden;
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform var(--claudian-motion-quick) ease, box-shadow var(--claudian-motion-quick) ease;
   background: var(--background-secondary);
   background-image: none;
   border: 1px solid var(--background-modifier-border);

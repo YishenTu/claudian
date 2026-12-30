@@ -15,7 +15,7 @@ import {
   type ProjectRecord,
 } from '@/core/types';
 import { ProjectMemoryModal } from '@/features/chat/projects/ProjectMemoryModal';
-import { t } from '@/i18n/i18n';
+import { setLocale, t } from '@/i18n/i18n';
 
 
 
@@ -79,7 +79,7 @@ async function open(memory: InMemoryProjectMemory) {
   modal.modalEl.createDiv({ cls: 'modal-close-button' });
   opened.push(modal);
   modal.open();
-  const dialog = screen.getByRole('dialog', { name: title });
+  const dialog = screen.getByRole('dialog', { name: t('chat.projects.memory.title', { name: 'Launch' }) });
   const controls = within(dialog);
   // The editor starts hidden behind the rendered view, so its accessible name is checked once shown.
   const textarea = controls.getByRole('textbox', { hidden: true }) as HTMLTextAreaElement;
@@ -176,13 +176,18 @@ it('opens to read the rendered memory with its path, last update, and only Edit'
   expect(toggle.parentElement!.contains(textarea)).toBe(true);
   const path = controls.getByText(project.memoryPath);
   expect(path.tagName).toBe('CODE');
-  expect(path.parentElement!.textContent).toContain(t('chat.projects.memory.updated', {
-    time: new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(-5, 'minute'),
-  }));
+  expect(path.parentElement!.textContent).toContain('Updated 5 minutes ago');
   expect(controls.queryByText(t('chat.projects.memory.emptyHint'))).toBeNull();
   expect(hasDirtyMark(dialog)).toBe(false);
   for (const button of controls.getAllByRole('button')) expect(button.getAttribute('type')).toBe('button');
   expect((await axe(dialog)).violations).toEqual([]);
+});
+
+it('says when the memory was updated in the selected language', async () => {
+  onTestFinished(() => { setLocale('en'); });
+  setLocale('de');
+  const { controls } = await open(new InMemoryProjectMemory(FILLED));
+  await waitFor(() => expect(controls.getByText(project.memoryPath).parentElement!.textContent).toContain('Aktualisiert vor 5 Minuten'));
 });
 
 it('edits with a dirty mark, previews the edits, and saves from either view and by Mod+S', async () => {
@@ -224,7 +229,7 @@ it('asks before discarding edits on Cancel or close, and keeps them when decline
   type(dialog, textarea, 'Draft');
   modal.close();
   await answerDiscard(false, app, scope);
-  expect(screen.getByRole('dialog', { name: title })).toBe(dialog);
+  expect(screen.getByRole('dialog', { name: t('chat.projects.memory.title', { name: 'Launch' }) })).toBe(dialog);
   expect(textarea.value).toBe('Draft');
   expect(memory.saveMemory).not.toHaveBeenCalled();
 

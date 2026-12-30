@@ -1,3 +1,17 @@
+body {
+  --claudian-code-tint: rgb(0 0 0 / 20%);
+}
+
+/* Lighter, so highlighted comments stay readable. */
+body.theme-light {
+  --claudian-code-tint: rgb(0 0 0 / 5%);
+}
+
+/* Obsidian's sidebars sit on the secondary colour; a main tab and Zen on the primary one. */
+.mod-sidedock .claudian-code-wrapper {
+  --claudian-code-ground: var(--background-secondary);
+}
+
 /* Code block wrapper - contains pre + button outside scroll area */
 .claudian-code-wrapper {
   position: relative;
@@ -7,17 +21,11 @@
 /* Code blocks in chat messages */
 .claudian-code-wrapper pre,
 .claudian-message-content pre {
-  background: rgb(0 0 0 / 20%);
+  background-color: var(--claudian-code-tint);
   padding: 8px 12px;
   border-radius: 6px;
   overflow-x: auto;
   margin: 0;
-}
-
-/* Light mode: use a lighter background so hljs comment colors stay readable */
-body.theme-light .claudian-code-wrapper pre,
-body.theme-light .claudian-message-content pre {
-  background: rgb(0 0 0 / 8%);
 }
 
 /* Code blocks without language - wrap content */
@@ -65,18 +73,27 @@ body.theme-light .claudian-message-content pre {
   font-size: calc(12 * var(--claudian-font-px));
   font-family: var(--font-monospace);
   color: var(--text-faint);
-  background: var(--background-primary);
-  border-radius: 3px;
+  /* The block's own colour, so the label hides code under it without reading as a box. */
+  --claudian-code-label-ground: var(--claudian-code-ground, var(--background-primary));
+
+  --claudian-code-label-tint: var(--claudian-code-tint);
+
+  background:
+    linear-gradient(var(--claudian-code-label-tint), var(--claudian-code-label-tint)),
+    linear-gradient(var(--claudian-code-label-ground), var(--claudian-code-label-ground))
+    var(--background-secondary);
+  border-radius: 4px;
   cursor: pointer;
   z-index: 2;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color var(--claudian-motion-quick) ease, background var(--claudian-motion-quick) ease;
 }
 
 .claudian-code-wrapper .claudian-code-lang-label:hover,
 .claudian-code-wrapper .claudian-code-lang-label:focus-visible,
 .claudian-code-wrapper .claudian-code-lang-label:active {
+  --claudian-code-label-tint: var(--background-modifier-hover);
+
   color: var(--text-normal);
-  background: var(--background-modifier-hover);
 }
 
 .claudian-code-wrapper .claudian-code-lang-label:focus-visible {
@@ -114,7 +131,7 @@ body.theme-light .claudian-message-content pre {
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition: opacity var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease, background var(--claudian-motion-quick) ease;
   border-radius: 3px;
   z-index: 2;
 }

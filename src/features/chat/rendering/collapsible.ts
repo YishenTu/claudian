@@ -1,3 +1,4 @@
+import { playEntrance } from '@/features/chat/rendering/contentMotion';
 import { t } from '@/i18n/i18n';
 
 export interface CollapsibleState {
@@ -65,13 +66,15 @@ export function setupCollapsible(
   const toggleExpand = () => {
     applyState(!state.isExpanded);
     onToggle?.(state.isExpanded);
+    if (state.isExpanded) playEntrance(contentEl, -4);
   };
 
   headerEl.addEventListener('click', toggleExpand);
   headerEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      toggleExpand();
+      // As a native button does, so listeners for clicks also see the keyboard.
+      headerEl.click();
     }
   });
   return refreshLabel;
@@ -119,5 +122,6 @@ export function setupDisclosureButton(
     }
     body.hidden = !body.hidden;
     button.setAttribute('aria-expanded', String(!body.hidden));
+    if (!body.hidden) playEntrance(body, -4);
   });
 }

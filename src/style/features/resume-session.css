@@ -9,8 +9,9 @@
   /* Backdrop blur can corrupt translucent Obsidian windows on macOS. */
   background-color: #fff;
   background-image: linear-gradient(var(--background-secondary), var(--background-secondary));
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border-hover);
+  /* Rounder lower corners would uncover the first tab behind them. */
+  border-radius: var(--claudian-surface-radius) var(--claudian-surface-radius) var(--claudian-row-radius) var(--claudian-row-radius);
   z-index: 1000;
   max-height: 400px;
   overflow: hidden;
@@ -22,20 +23,21 @@ body.theme-dark .claudian-resume-dropdown {
 
 .claudian-resume-dropdown.visible {
   display: block;
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
 }
 
 .claudian-resume-header {
-  padding: 8px 12px;
-  font-size: calc(12 * var(--claudian-font-px));
+  padding: 10px 12px 4px;
+  font-size: calc(11 * var(--claudian-font-px));
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid var(--background-modifier-border);
+  letter-spacing: 0.05em;
 }
 
 .claudian-resume-list {
   max-height: 350px;
+  padding: 4px;
   overflow-y: auto;
 }
 
@@ -50,25 +52,15 @@ body.theme-dark .claudian-resume-dropdown {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 7px 8px;
+  border-radius: var(--claudian-row-radius);
   cursor: pointer;
-  border-bottom: 1px solid var(--background-modifier-border);
-  transition: background 0.1s ease;
-}
-
-.claudian-resume-item:last-child {
-  border-bottom: none;
+  transition: background var(--claudian-motion-quick) ease;
 }
 
 .claudian-resume-item:hover,
 .claudian-resume-item.selected {
   background: var(--background-modifier-hover);
-}
-
-.claudian-resume-item.current {
-  background: var(--background-secondary);
-  border-inline-start: 2px solid var(--interactive-accent);
-  padding-inline-start: 10px;
 }
 
 .claudian-resume-item-icon {

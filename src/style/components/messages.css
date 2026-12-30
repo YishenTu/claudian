@@ -11,7 +11,7 @@
 .claudian-messages {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 0 0;
+  padding: 12px var(--claudian-column-inset, 0) 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -30,17 +30,32 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 10px;
+  gap: 8px;
   padding: 20px;
   min-height: 200px;
 }
 
 .claudian-welcome-text {
   font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, 'Times New Roman', serif;
-  font-size: calc(28 * var(--claudian-font-px));
+  text-wrap: balance;
+  animation: claudian-surface-in calc(var(--claudian-motion-enter) * 2.5) var(--claudian-ease-out) backwards;
+}
+
+/* The one place the name appears, so it leads; the greeting answers in the same typeface's italic. */
+.claudian-welcome-brand {
+  color: var(--text-normal);
+  font-size: calc(42 * var(--claudian-font-px));
   font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.claudian-welcome-greeting {
   color: var(--text-muted);
-  letter-spacing: -0.01em;
+  font-size: calc(18 * var(--claudian-font-px));
+  font-style: italic;
+  line-height: 1.4;
+  animation-delay: calc(var(--claudian-motion-enter) / 3);
 }
 
 .claudian-message {
@@ -62,8 +77,12 @@
   box-sizing: border-box;
   padding: 10px 14px;
   background: rgb(0 0 0 / 30%);
-  border-radius: 8px;
+  border-radius: 12px;
   border-end-end-radius: 4px;
+}
+
+body.theme-light .claudian-message-user > .claudian-message-content {
+  background: rgb(0 0 0 / 6%);
 }
 
 .claudian-message-user ol {
@@ -74,8 +93,8 @@
   color: inherit;
 }
 
-/* Text selection in user messages - visible highlight */
-.claudian-message-user ::selection {
+/* Text selection in user messages - visible highlight over the dark bubble */
+body.theme-dark .claudian-message-user ::selection {
   background: rgb(255 255 255 / 35%);
   color: inherit;
 }
@@ -86,6 +105,11 @@
   width: 100%;
   padding: 10px 14px;
   text-align: start;
+}
+
+/* The prompt's action row already separates it from its reply. */
+.claudian-message-user + .claudian-message-assistant {
+  padding-top: 0;
 }
 
 .claudian-message-content {
@@ -126,7 +150,7 @@
   cursor: pointer;
   font: inherit;
   opacity: 0;
-  transition: opacity 0.15s ease, color 0.15s ease;
+  transition: opacity var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -194,6 +218,14 @@
   overflow-x: auto;
 }
 
+/* Obsidian styles quotes only inside its own rendered notes. */
+.claudian-message-content blockquote {
+  margin: 8px 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--background-modifier-border-hover);
+  color: var(--text-muted);
+}
+
 /* Full-width tables */
 .claudian-message-content table {
   width: 100%;
@@ -203,20 +235,34 @@
 
 .claudian-message-content th,
 .claudian-message-content td {
-  border: 1px solid var(--background-modifier-border);
-  padding: 6px 10px;
-  text-align: start;
+  border: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding: 7px 10px;
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
+/* Markdown's own column alignment arrives as an attribute, which any author rule would outrank. */
+.claudian-message-content :is(th, td):not([align]) {
+  text-align: start;
+}
+
 .claudian-message-content th {
-  background: var(--background-secondary);
+  background: transparent;
+  color: var(--text-muted);
   font-weight: 600;
 }
 
-.claudian-message-content tr:hover {
-  background: var(--background-secondary-alt);
+.claudian-message-content tr:last-child > td {
+  border-bottom: 0;
+}
+
+.claudian-message-content tbody tr {
+  transition: background var(--claudian-motion-quick) ease;
+}
+
+.claudian-message-content tbody tr:hover {
+  background: var(--background-modifier-hover);
 }
 
 .claudian-messages::-webkit-scrollbar {
@@ -260,13 +306,35 @@
 button.claudian-work-header {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--input-height);
   padding: 2px 0;
   border: 0;
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
   font: inherit;
+  text-align: start;
+  white-space: normal;
   cursor: pointer;
+}
+
+/* Always shown: unlike a tool row, nothing else marks this line as a control. */
+button.claudian-work-header::after {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  background: currentcolor;
+  opacity: 0.6;
+  content: '';
+  mask: var(--claudian-chevron) center / contain no-repeat;
+  transition: transform var(--claudian-motion-enter) var(--claudian-ease-out);
+}
+
+button.claudian-work-header[aria-expanded='true']::after {
+  transform: rotate(90deg);
 }
 
 button.claudian-work-header:hover,
@@ -291,6 +359,11 @@ button.claudian-work-header:disabled {
   cursor: default;
 }
 
+.claudian-work-time {
+  padding: 2px 0;
+  color: var(--text-muted);
+}
+
 .claudian-work-history {
   margin-top: 8px;
   padding-inline-start: 12px;
@@ -309,10 +382,11 @@ button.claudian-work-header:disabled {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 8px;
+  margin-top: 6px;
   /* Keep the row in the message's hover area without shifting the conversation. */
   opacity: 0;
   pointer-events: none;
+  transition: opacity var(--claudian-motion-quick) ease;
 }
 
 .claudian-message-user > .claudian-user-msg-actions {
@@ -392,7 +466,7 @@ button.claudian-work-header:disabled {
   justify-content: center;
   color: var(--text-muted);
   font: inherit;
-  transition: color 0.15s;
+  transition: color var(--claudian-motion-quick) ease;
 }
 
 .claudian-user-msg-actions.claudian-message-actions button svg {
@@ -470,6 +544,59 @@ button.claudian-work-header:disabled {
   overflow-wrap: anywhere;
 }
 
+/* What was reported beside the reply: an error stands out, a notice stays quieter than the text around it. */
+.claudian-response-report {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.claudian-response-report--error {
+  padding: 8px 12px;
+  border-radius: var(--claudian-surface-radius);
+  background: color-mix(in srgb, var(--text-error) 9%, transparent);
+}
+
+.claudian-response-report--warning,
+.claudian-response-report--info {
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+}
+
+.claudian-response-report-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: calc(1em * var(--line-height-normal));
+}
+
+.claudian-response-report--error > .claudian-response-report-icon {
+  color: var(--text-error);
+}
+
+.claudian-response-report--warning > .claudian-response-report-icon {
+  color: var(--claudian-warning-text, var(--color-orange));
+}
+
+.claudian-response-report-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.claudian-response-report-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.claudian-response-report-content > :first-child {
+  margin-block-start: 0;
+}
+
+.claudian-response-report-content > :last-child {
+  margin-block-end: 0;
+}
+
 .claudian-earlier-messages {
   display: flex;
   justify-content: center;
@@ -504,6 +631,7 @@ button.claudian-work-header:disabled {
 }
 
 .claudian-tab-hydration {
+  flex: 1 0 auto;
   min-height: 160px;
   display: flex;
   flex-direction: column;
@@ -514,6 +642,11 @@ button.claudian-work-header:disabled {
   text-align: center;
 }
 
+/* Waits before it shows, so a chat that opens at once does not flash. */
+.claudian-tab-hydration-loading {
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out) 200ms backwards;
+}
+
 .claudian-tab-hydration-loading::before {
   content: '';
   display: inline-block;
@@ -521,7 +654,7 @@ button.claudian-work-header:disabled {
   height: 12px;
   margin-right: 8px;
   border: 2px solid var(--background-modifier-border);
-  border-top-color: var(--interactive-accent);
+  border-top-color: var(--text-muted);
   border-radius: 50%;
   animation: claudian-spin 0.8s linear infinite;
   vertical-align: -2px;
@@ -558,9 +691,10 @@ button.claudian-work-header:disabled {
   width: max-content;
   max-width: calc(100% - 16px);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--background-secondary);
-  box-shadow: var(--shadow-s);
+  box-shadow: var(--claudian-surface-shadow);
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
   overflow: hidden;
 }
 

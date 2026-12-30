@@ -1854,7 +1854,7 @@ it('lists every prompt of a long transcript in the directory, including prompts 
   const view = within(tab.dom.messagesWrapperEl);
   expect(view.getByRole('button', { name: 'Show earlier messages' })).toBeTruthy();
 
-  fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
+  fireEvent.click(view.getAllByRole('button', { name: 'Conversation directory' }).at(-1)!);
   const entries = view.getAllByRole('button').filter(button => button.classList.contains('claudian-nav-toc-item'));
   expect(entries.map(entry => entry.textContent)).toEqual(Array.from({ length: 30 }, (_, index) => `${index + 1}. Prompt ${index}`));
   expect(view.getByRole('button', { name: 'Show earlier messages' })).toBeTruthy();

@@ -49,6 +49,7 @@ import {
   sessionItemIcon,
   type SessionStatusDisplay,
   sessionStatusText,
+  showsNeedsInput,
 } from '@/features/chat/session-manager/SessionStatusPresentation';
 import type { SessionStatusKind } from '@/features/chat/state/sessionStatus';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
@@ -168,7 +169,7 @@ function isNewTabModifierClick(event: MouseEvent): boolean {
 export class SessionBrowser {
   private readonly metadataPopover = new SessionMetadataPopover(
     id => this.deps.plugin.profiles.get(id)?.name,
-    () => this.isDragging,
+    () => this.isDragging || this.inlineRename.isActive,
   );
   private readonly selection = new SessionMultiSelection();
   private readonly inlineRename = new SessionInlineRename();
@@ -363,7 +364,7 @@ export class SessionBrowser {
         });
         labelSectionBy(pinnedSection, pinnedHeader.createSpan({
           cls: 'claudian-history-section-label',
-          text: 'Pinned',
+          text: t('chat.sessions.pinned'),
         }));
         if (hasPinned) {
           pinnedList = pinnedSection.createDiv({
@@ -383,7 +384,7 @@ export class SessionBrowser {
         projectsList = this.#renderProjectsSection(list, model.projectSections, listOptions, model.conversationsByProject);
       }
 
-      const sessionsLabel = options.showArchivedSection ? 'Archived' : 'Sessions';
+      const sessionsLabel = t(options.showArchivedSection ? 'chat.sessions.archived' : 'chat.sessions.title');
       const sessionsSection = list.createDiv({
         cls: [
           'claudian-history-section',
@@ -415,7 +416,7 @@ export class SessionBrowser {
       options.renderSessionsHeaderActions?.(sessionsHeader);
     } else {
       const dropdownHeader = container.createDiv({ cls: 'claudian-history-header' });
-      dropdownHeader.createSpan({ text: options.historyHeaderLabel ?? 'Sessions' });
+      dropdownHeader.createSpan({ text: options.historyHeaderLabel ?? t('chat.sessions.title') });
       list = container.createDiv({ cls: 'claudian-history-list' });
       sessionList = list;
     }
@@ -519,7 +520,7 @@ export class SessionBrowser {
     if (renderedConversationCount < visibleConversationTotal && !options.signal?.aborted) {
       const loadMoreButton = sessionList.createEl('button', {
         cls: 'claudian-history-load-more',
-        text: `Load more (${visibleConversationTotal - renderedConversationCount} remaining)`,
+        text: t('chat.sessions.loadMore', { count: visibleConversationTotal - renderedConversationCount }),
       });
       loadMoreButton.addEventListener('click', () => {
         if (options.signal?.aborted) return;
@@ -577,7 +578,7 @@ export class SessionBrowser {
     if (section.kind === 'missing') {
       groupHeader.createSpan({
         cls: 'claudian-session-group-status',
-        text: 'Missing',
+        text: t('chat.sessions.missing'),
       });
     }
     groupStatus.place();
@@ -956,7 +957,8 @@ export class SessionBrowser {
     const attention = canShowAttention(options) ? conversationStatus.attention ?? null : null;
     const showReviewState = attention !== null && isCompletedReview(attention);
     const sessionStatusKind = sessionIndicatorKind(conversationStatus, options);
-    const showRunningPresentation = isRunning
+    const needsInput = showsNeedsInput(conversationStatus, options);
+    const showRunningPresentation = isRunning && !needsInput
       && sessionStatusKind !== 'action-required';
     const isCurrent = openState === 'current';
     const isOpen = openState === 'open';
@@ -967,6 +969,7 @@ export class SessionBrowser {
         isCurrent ? 'active' : '',
         isOpen ? 'open' : '',
         showRunningPresentation ? 'running' : '',
+        needsInput ? 'claudian-history-item--needs-input' : '',
         showReviewState ? 'claudian-history-item--attention' : '',
         options.allowConversationSelection === false
           ? 'claudian-history-item--noninteractive'
@@ -986,7 +989,7 @@ export class SessionBrowser {
     }
 
     const iconEl = item.createDiv({ cls: 'claudian-history-item-icon' });
-    setIcon(iconEl, sessionItemIcon(openState, showRunningPresentation));
+    setIcon(iconEl, sessionItemIcon(openState, showRunningPresentation, needsInput));
 
     const content = item.createDiv({ cls: 'claudian-history-item-content' });
     const titleEl = content.createDiv({
@@ -1395,7 +1398,7 @@ export class SessionBrowser {
     // A native button keeps the group actions reachable by keyboard; right-click stays a shortcut.
     const actionsButton = divider.createEl('button', {
       cls: 'claudian-session-recency-divider-action',
-      attr: { type: 'button', 'aria-label': `Actions for ${section.label}`, 'aria-haspopup': 'menu' },
+      attr: { type: 'button', 'aria-label': t('chat.projects.actionsFor', { name: section.label ?? '' }), 'aria-haspopup': 'menu' },
     });
     setIcon(actionsButton, 'more-horizontal');
     actionsButton.addEventListener('click', event => event.stopPropagation());
@@ -1418,6 +1421,8 @@ export class SessionBrowser {
         rename: title => this.deps.plugin.renameConversation(conversation.id, title),
         onFinished: () => options.onRerender(),
       });
+      // Focusing the editor opened it before the rename was active.
+      this.metadataPopover.closeFor(targetItem);
     };
     if (options.onRequestInlineRename) {
       options.onRequestInlineRename({

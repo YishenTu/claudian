@@ -106,6 +106,18 @@ it.each([
   expect(resolve).toHaveBeenCalledWith({ 'Allow this command?': expected });
 });
 
+it.each([
+  { immediateSelect: true, radios: 0 },
+  { immediateSelect: false, radios: 2 },
+])('marks options as a pending choice only when picking one does not act at once ($immediateSelect)', ({ immediateSelect, radios }) => {
+  const parent = document.body.createDiv();
+  new InlineAskUserQuestion(parent, {
+    questions: [{ question: 'Allow this command?', options: ['Deny', 'Allow once'].map(label => ({ label })) }],
+  }, vi.fn(), undefined, { immediateSelect, showCustomInput: false }).render();
+  expect(within(parent).getByRole('button', { name: 'Allow once' })).toBeTruthy();
+  expect(parent.querySelectorAll('.claudian-ask-radio')).toHaveLength(radios);
+});
+
 it('checks the multi-select custom answer as soon as text is typed', () => {
   const panel = new InlineAskUserQuestion(document.body.createDiv(), {
     questions: [{ question: 'Which checks?', isOther: true, multiSelect: true, options: [{ label: 'Lint' }] }],

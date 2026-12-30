@@ -96,6 +96,28 @@ describe('SessionBrowser session metadata popover', () => {
     controller.dispose();
   });
 
+  it('stays closed while the session is being renamed', async () => {
+    const { controller } = await createController();
+    const container = document.createElement('div');
+    document.body.append(container);
+    controller.renderHistoryDropdown(container, {
+      onSelectConversation: vi.fn().mockResolvedValue(undefined), onRerender: vi.fn(), showMetadataPopover: true,
+      getProviderIcon: () => OPENAI_PROVIDER_ICON, getModelLabel: () => 'GPT-5.1 Codex',
+    });
+    const item = container.querySelector<HTMLElement>('.claudian-history-item')!;
+    fireEvent.mouseEnter(item);
+    expect(within(document.body).getByRole('tooltip')).toBeTruthy();
+    fireEvent.click(within(item).getByRole('button', { name: 'Rename' }));
+    expect(within(document.body).queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseEnter(item);
+    expect(within(document.body).queryByRole('tooltip')).toBeNull();
+
+    fireEvent.keyDown(within(item).getByRole('textbox'), { key: 'Escape' });
+    await Promise.resolve();
+    fireEvent.mouseEnter(item);
+    expect(within(document.body).getByRole('tooltip')).toBeTruthy();
+  });
+
   it('keeps focus off the row on a right-press, so closing its menu with Esc leaves no focus ring', async () => {
     const { controller } = await createController();
     const container = document.createElement('div');

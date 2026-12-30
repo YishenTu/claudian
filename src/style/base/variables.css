@@ -5,10 +5,42 @@ body {
   --claudian-font-px: calc(var(--font-text-size) / 16 * var(--claudian-font-scale, 1));
   /* Toolbar menus and the linked content picker mounted on the document body share this tick. */
   --claudian-selection-check: #86efac;
+
+  /*
+   * Motion: quick for feedback under the pointer, enter for surfaces and content that appear.
+   * Closing is always immediate. Reduced motion zeroes both here, so consumers need no query of their own.
+   */
+  --claudian-motion-quick: 0.12s;
+  --claudian-motion-enter: 0.18s;
+  --claudian-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /*
+   * Surfaces over the chat share a radius and entrance. Menus docked to the composer have a border only;
+   * the shadow belongs to detached cards and popovers.
+   */
+  --claudian-surface-radius: 10px;
+  --claudian-surface-shadow: 0 0 0 0.5px rgb(0 0 0 / 20%), 0 2px 6px rgb(0 0 0 / 12%), 0 12px 32px rgb(0 0 0 / 28%);
+  /* Rows inside a floating surface; the radius nests in the surface's with 4px of padding. */
+  --claudian-row-radius: 6px;
+  /* Disclosure chevron, painted as a mask so it takes its control's colour. */
+  --claudian-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
 }
 
 body.theme-light {
   --claudian-selection-check: #16a34a;
+  --claudian-surface-shadow: 0 1px 3px rgb(0 0 0 / 6%), 0 10px 28px rgb(0 0 0 / 12%);
+}
+
+/* Translucent macOS windows never clear behind the plugin, so soft shadows would build up to black. */
+body.is-translucent {
+  --claudian-surface-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body {
+    --claudian-motion-quick: 0s;
+    --claudian-motion-enter: 0s;
+  }
 }
 
 /* On each window's body while the setting is on. Each consumer falls back to its original theme token or tint without it. */

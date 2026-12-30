@@ -42,8 +42,8 @@
 }
 
 .claudian-meter-fill {
-  stroke: var(--claudian-brand);
-  transition: stroke-dashoffset 0.3s ease, stroke 0.3s ease;
+  stroke: var(--text-muted);
+  transition: stroke-dashoffset 0.3s ease;
 }
 
 .claudian-context-meter-percent {
@@ -53,14 +53,4 @@
 
   /* Room for longer numbers stays after the number, away from the icon. */
   text-align: start;
-  transition: color 0.3s ease;
-}
-
-/* Warning state (> 80%) */
-.claudian-context-meter.warning .claudian-meter-fill {
-  stroke: var(--claudian-warning-text, #E57373);
-}
-
-.claudian-context-meter.warning .claudian-context-meter-percent {
-  color: var(--claudian-warning-text, #E57373);
 }

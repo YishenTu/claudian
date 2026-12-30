@@ -2708,8 +2708,8 @@ describe('StreamController - Text Content', () => {
       });
       fireEvent.click(within(card).getByRole('button', { name: /^Agent: Background work/, expanded: false }));
       expect(within(card).getByRole('button', { name: /^Agent: Background work/, expanded: true })).toBeDefined();
-      // The expanded body shows the agent record's (absent) result, not the launch acknowledgement.
-      expect(card.querySelector('.claudian-tool-content')?.textContent).toBe('No result');
+      // The expanded body follows the agent record, which is still running, not the launch acknowledgement.
+      expect(card.querySelector('.claudian-tool-content')?.textContent).toBe('Running...');
     });
 
     it('passes the provider payload through to async Task result handler', async () => {

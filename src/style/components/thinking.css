@@ -1,12 +1,31 @@
-.claudian-thinking,
 .claudian-container .claudian-widget-generating {
   color: var(--claudian-brand);
   font-style: italic;
   text-align: start;
 }
 
+/* The waiting status continues the activity rows above it: mark in the icon column, text after it. */
 .claudian-thinking {
+  display: flex;
+  align-items: center;
+  /* A hint that does not fit moves under the text, so the mark hangs in the padding. */
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: 2px 0;
   padding: 4px 0;
+  padding-inline-start: 24px;
+  color: var(--text-normal);
+  font-size: calc(13 * var(--claudian-font-px));
+  text-align: start;
+}
+
+.claudian-thinking::before {
+  margin-inline-start: -22px;
+}
+
+/* Text as wide as the row still starts beside the mark. */
+.claudian-thinking > span {
+  max-width: 100%;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -18,20 +37,30 @@
 
 .claudian-thinking-hint {
   color: var(--text-muted);
-  font-style: normal;
   font-variant-numeric: tabular-nums;
 }
 
 .claudian-thinking-label {
   flex: 1;
   font-size: calc(13 * var(--claudian-font-px));
-  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.claudian-thinking-block.is-thinking .claudian-thinking-icon {
   color: var(--claudian-brand);
 }
 
-/* Thinking block content - tree-branch style */
+.claudian-thinking-block.is-thinking .claudian-thinking-label {
+  color: var(--text-normal);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .claudian-thinking-block.is-thinking .claudian-thinking-icon svg {
+    animation: thinking-pulse 1.5s ease-in-out infinite;
+  }
+}
+
 .claudian-thinking-content {
-  padding-inline-start: 24px;
   font-size: calc(13 * var(--claudian-font-px));
   line-height: 1.5;
   color: var(--text-muted);

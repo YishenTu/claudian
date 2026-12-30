@@ -160,6 +160,24 @@ it('keeps live output in place until completion, then preserves the same content
   renderer.dispose();
 });
 
+it('shows the time of a reply without work as text, with nothing to open', () => {
+  const { renderer, messagesEl } = setup();
+  renderer.renderMessages([{ id: 'plain', role: 'assistant', content: 'Hello.', timestamp: 4, durationSeconds: 3,
+    contentBlocks: [{ type: 'text', content: 'Hello.' }] }], () => 'Hi');
+  expect(within(messagesEl).getByText('Worked for 00:03')).toBeDefined();
+  expect(within(messagesEl).queryByRole('button', { name: /Worked for/ })).toBeNull();
+  renderer.dispose();
+});
+
+it('shows no time for a reply without work that took under a second', () => {
+  const { renderer, messagesEl } = setup();
+  renderer.renderMessages([{ id: 'instant', role: 'assistant', content: 'Hello.', timestamp: 4, durationSeconds: 0,
+    contentBlocks: [{ type: 'text', content: 'Hello.' }] }], () => 'Hi');
+  expect(within(messagesEl).getByText('Hello.')).toBeDefined();
+  expect(within(messagesEl).queryByText(/Worked/)).toBeNull();
+  renderer.dispose();
+});
+
 it('leaves unsuccessful output expanded', () => {
   const { renderer } = setup();
   const msg: ChatMessage = { id: 'failed', role: 'assistant', content: 'Partial', timestamp: 4,
@@ -258,8 +276,8 @@ it('keeps separate completed turns with timestamps in their own action rows', ()
     { id: 'u2', role: 'user', content: 'Next', timestamp: 6 },
     { id: 'a3', role: 'assistant', content: 'Next answer', timestamp: 7, durationSeconds: 90, completedAt: 10 },
   ], () => 'Hello');
-  const headers = within(messagesEl).getAllByRole('button', { name: /Worked for/ });
-  expect(headers.map(header => header.textContent)).toEqual(['Worked for 01:05', 'Worked for 01:30']);
+  const labels = within(messagesEl).getAllByText(/^Worked for/);
+  expect(labels.map(label => label.textContent)).toEqual(['Worked for 01:05', 'Worked for 01:30']);
   const times = messagesEl.querySelectorAll('.claudian-message-timestamp');
   expect(times).toHaveLength(4);
   for (const time of times) expect(time.parentElement!.lastElementChild).toBe(time);
@@ -413,8 +431,7 @@ it('shows one task notification disclosure between the initial and automatic rep
   expect(result.closest('[hidden]')).not.toBeNull();
   expect(within(messagesEl).getByText('Waiting for completion.').closest('[hidden]')).toBeNull();
   expect(within(messagesEl).getByText('The sleep finished successfully.').closest('[hidden]')).toBeNull();
-  expect(within(messagesEl).getAllByRole('button', { name: /^Worked/ })).toHaveLength(1);
-  expect(within(messagesEl).getByRole('button', { name: 'Worked for 00:05' })).toBeDefined();
+  expect(within(messagesEl).getAllByText(/^Worked/).map(label => label.textContent)).toEqual(['Worked for 00:05']);
   fireEvent.click(header);
   expect(result.closest('[hidden]')).toBeNull();
   expect(header.getAttribute('aria-expanded')).toBe('true');

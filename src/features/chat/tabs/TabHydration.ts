@@ -119,8 +119,9 @@ function renderTabHydrationState(
     text: error instanceof Error ? error.message : t('chat.sessions.loadFailed'),
   });
   const retryButton = statusEl.createEl('button', {
-    cls: 'mod-cta claudian-tab-hydration-retry',
+    cls: 'claudian-tab-hydration-retry',
     text: t('common.retry'),
+    attr: { type: 'button' },
   });
   retryButton.addEventListener('click', () => {
     onRetry(tab);

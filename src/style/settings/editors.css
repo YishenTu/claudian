@@ -95,7 +95,7 @@
 .claudian-profile-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-bottom: 16px;
   margin-inline: 0 28px;
 }
@@ -104,9 +104,9 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 13px;
+  width: 68px;
+  height: 68px;
+  border-radius: 14px;
   background: var(--claudian-settings-card);
   box-shadow: inset 0 0 0 1px var(--claudian-ink-line);
 }
@@ -117,14 +117,15 @@
 }
 
 .claudian-fields.claudian-fields.claudian-fields input[type="text"].claudian-profile-name:is(*, :hover, :focus, :active) {
-  padding-block: 1px;
+  padding-block: 4px;
   font-size: 21px;
   font-weight: var(--font-semibold);
 }
 
 .claudian-fields.claudian-fields.claudian-fields textarea.claudian-profile-description:is(*, :hover, :focus, :active) {
   max-height: 96px;
-  padding-block: 2px;
+  margin-top: 6px;
+  padding-block: 5px;
   color: var(--text-muted);
 }
 

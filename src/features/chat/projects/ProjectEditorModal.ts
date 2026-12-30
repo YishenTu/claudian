@@ -145,6 +145,11 @@ export class ProjectEditorModal extends AccessibleModal {
       attr: { type: 'button' },
     });
     this.saveButton.addEventListener('click', () => { void this.save(); });
+  }
+
+  open(): void {
+    super.open();
+    // Obsidian focuses the first control, here the icon picker, once onOpen returns.
     this.nameInput.focus();
   }
 

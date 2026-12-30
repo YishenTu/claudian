@@ -7,11 +7,13 @@ import { bindCopyFeedback } from '@/features/chat/rendering/markdown/CopyableCod
 import { getResponseElementKind } from '@/features/chat/rendering/ResponseLayout';
 import { formatConversationDirectoryTitle } from '@/features/chat/utils/conversationDirectoryTitle';
 import { findRewindContext } from '@/features/chat/utils/rewind';
-import { t } from '@/i18n/i18n';
+import { getLocale, t } from '@/i18n/i18n';
 
 export interface MessageActionCallbacks {
   rewind?: (messageId: string, mode?: ChatRewindMode) => Promise<void>;
   fork?: (messageId: string) => Promise<void>;
+  /** Shows or hides the conversation's directory beside a prompt's button; `takeFocus` for the keyboard. */
+  toggleDirectory?: (button: HTMLElement, takeFocus: boolean) => void;
   branches?: {
     navigate(messageId: string, branchMessageId?: string): Promise<void>;
     isBusy(): boolean;
@@ -32,7 +34,7 @@ function formatTurnDuration(durationMs: number): string {
 }
 
 /** Built once: creating a formatter per message dominates rendering a long transcript. */
-let timestampFormats: { label: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null;
+let timestampFormats: { locale: string; label: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null;
 
 /**
  * Owns each message's action toolbar: copy, rewind, fork and branch controls,
@@ -68,6 +70,8 @@ export class MessageActions {
     if (text) {
       this.#addUserCopyButton(msgEl, text);
       this.applyTocTitle(msgEl, text);
+      // Only a prompt with a title is in the directory.
+      this.#addDirectoryButton(msgEl);
     }
     if (!replay) {
       if (this.callbacks.rewind || this.callbacks.fork || this.callbacks.branches) {
@@ -109,9 +113,9 @@ export class MessageActions {
     const stats = msg.turnStats;
     if (msg.role === 'assistant' && !msg.isInterrupt && stats && this.getCapabilities().supportsResponseThroughput) {
       const rate = (stats.outputTokens / (stats.durationMs / 1000)).toFixed(1);
-      const details = [t('chat.subagentUI.tokens', { value: stats.outputTokens.toLocaleString() }), formatTurnDuration(stats.durationMs)];
+      const details = [t('chat.subagentUI.tokens', { value: stats.outputTokens.toLocaleString(getLocale()) }), formatTurnDuration(stats.durationMs)];
       if (stats.reasoningTokens !== undefined) {
-        details.push(t('chat.throughput.reasoning', { count: stats.reasoningTokens.toLocaleString() }));
+        details.push(t('chat.throughput.reasoning', { count: stats.reasoningTokens.toLocaleString(getLocale()) }));
       }
       if (stats.firstOutputMs !== undefined) {
         details.push(t('chat.throughput.firstOutput', { time: formatTurnDuration(stats.firstOutputMs) }));
@@ -130,10 +134,12 @@ export class MessageActions {
     const toolbar = this.#getOrCreateToolbar(msgEl);
     const timestampEl = toolbar.createDiv({ cls: 'claudian-message-timestamp' });
     const timestamp = new Date(timestampMs);
-    timestampFormats ??= {
-      label: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    const locale = getLocale();
+    if (!timestampFormats || timestampFormats.locale !== locale) timestampFormats = {
+      locale,
+      label: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
       // `toLocaleString`'s default fields, spelled out for a reusable formatter.
-      full: new Intl.DateTimeFormat(undefined, {
+      full: new Intl.DateTimeFormat(locale, {
         year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
       }),
     };
@@ -295,6 +301,20 @@ export class MessageActions {
     this.#bindCopy(copyBtn, content);
   }
 
+  #addDirectoryButton(msgEl: HTMLElement): void {
+    const { toggleDirectory } = this.callbacks;
+    if (!toggleDirectory) return;
+    const button = this.#getOrCreateToolbar(msgEl).createEl('button', {
+      cls: 'claudian-message-directory-btn',
+      attr: { type: 'button', 'aria-label': t('chat.navigation.directory'), 'aria-expanded': 'false' },
+    });
+    setIcon(button, 'list');
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      toggleDirectory(button, event.detail === 0);
+    });
+  }
+
   #addRewindButton(msgEl: HTMLElement, messageId: string): void {
     if (!this.getCapabilities().rewindModes?.length) return;
     const toolbar = this.#getOrCreateToolbar(msgEl);
@@ -316,7 +336,7 @@ export class MessageActions {
     messageId: string,
     anchor: HTMLButtonElement,
   ): void {
-    const menu = new Menu();
+    const menu = new Menu().setUseNativeMenu(false);
     for (const mode of this.getCapabilities().rewindModes ?? []) this.#addRewindMenuItem(menu, messageId, mode);
     if (event.detail > 0) {
       menu.showAtMouseEvent(event);

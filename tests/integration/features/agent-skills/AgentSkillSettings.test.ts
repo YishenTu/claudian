@@ -114,7 +114,7 @@ describe('AgentSkillSettings', () => {
     const dialog = await openAdd();
     fill(dialog);
     save(dialog);
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Failed to save shared skill:')));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Failed to save skill:')));
     const button = within(dialog).getByRole('button', { name: t('common.save') }) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(within(dialog).getAllByRole('textbox').every(field => !(field as HTMLInputElement).disabled)).toBe(true);
@@ -225,7 +225,7 @@ describe('AgentSkillSettings', () => {
     await setup();
     vi.mocked(fs.writeFile).mockRejectedValue(new Error('EACCES: /private/vault/.agents/skills/shared-skill/SKILL.md'));
     const dialog = await openAdd(); fill(dialog); save(dialog);
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Failed to save shared skill:')));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Failed to save skill:')));
     expect((Notice as Mock).mock.calls.flat().join(' ')).not.toContain('/private/vault');
     expect(screen.getByRole('dialog')).toBe(dialog);
   });
@@ -278,7 +278,7 @@ describe('AgentSkillSettings', () => {
       name: t('settings.agentSkills.delete.confirm'),
     });
     button.click();
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Failed to move shared skill to trash:')));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Failed to move skill to trash:')));
     expect(button.disabled).toBe(false);
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect((await repository.list()).skills).toHaveLength(1);

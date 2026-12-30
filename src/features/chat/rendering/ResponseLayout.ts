@@ -1,9 +1,11 @@
+import { setIcon } from 'obsidian';
+
 import type { ChatMessage, ContentBlock } from '@/core/types';
 import { getResponseSegments } from '@/features/chat/rendering/NotificationBoundaries';
 import { t } from '@/i18n/i18n';
 
 /** Semantic roles survive streaming updates and DOM reparenting without depending on CSS. */
-type ResponseElementKind = 'text' | 'citations' | 'notification' | 'interrupt' | 'hook' | 'work';
+type ResponseElementKind = 'text' | 'citations' | 'notification' | 'interrupt' | 'hook' | 'report' | 'work';
 const elementKinds = new WeakMap<HTMLElement, ResponseElementKind>();
 const stopHookElapsed = new WeakMap<HTMLElement, number>();
 
@@ -30,6 +32,39 @@ export function renderStopHook(parent: HTMLElement, content: string, elapsedSeco
   if (content) element.createDiv({ cls: 'claudian-stop-hook-content', text: content });
   if (elapsedSeconds !== undefined) stopHookElapsed.set(element, elapsedSeconds);
   return element;
+}
+
+/** What was reported beside a reply, rather than written by the model. */
+export type ResponseReport = Extract<ContentBlock, { type: 'notice' | 'error' }>;
+
+const REPORTS = {
+  error: { icon: 'circle-alert', label: 'common.error', prefix: '**Error:**' },
+  warning: { icon: 'triangle-alert', label: 'common.warning', prefix: '⚠️ **Warning:**' },
+  info: { icon: 'info', label: 'common.notice', prefix: '⚠️ **Notice:**' },
+} as const;
+
+function reportKind(report: ResponseReport): keyof typeof REPORTS {
+  return report.type === 'error' ? 'error' : report.level;
+}
+
+/** Sets a report apart from the reply around it. Returns the element for its Markdown. */
+export function createResponseReportBlock(parent: HTMLElement, report: ResponseReport): HTMLElement {
+  const kind = reportKind(report);
+  const element = markResponseElement(parent.createDiv({
+    cls: `claudian-response-report claudian-response-report--${kind}`,
+    attr: { role: 'group', 'aria-label': t(REPORTS[kind].label) },
+  }), 'report');
+  setIcon(element.createSpan({ cls: 'claudian-response-report-icon', attr: { 'aria-hidden': 'true' } }), REPORTS[kind].icon);
+  return element.createDiv({ cls: 'claudian-response-report-content' });
+}
+
+/** A report as Markdown, wherever a response leaves the transcript as text. */
+export function formatResponseReport(report: ResponseReport): string {
+  return `${REPORTS[reportKind(report)].prefix} ${report.content}`;
+}
+
+function isReport(block: ContentBlock): block is ResponseReport {
+  return block.type === 'notice' || block.type === 'error';
 }
 
 /** The turn time at a rendered Stop hook, when known. */
@@ -61,11 +96,13 @@ export function getAutomaticNotificationPredecessor(message: ChatMessage, messag
 }
 
 function isAnswerBlock(block: ContentBlock): boolean {
-  return block.type === 'text' || block.type === 'citations';
+  return block.type === 'text' || block.type === 'citations' || isReport(block);
 }
 
-function joinText(blocks: readonly ContentBlock[]): string {
-  return blocks.flatMap(block => block.type === 'text' ? [block.content] : []).join('\n\n');
+/** The text of a response's blocks, with its reports labelled. */
+export function joinText(blocks: readonly ContentBlock[]): string {
+  return blocks.flatMap(block => block.type === 'text' ? [block.content]
+    : isReport(block) ? [formatResponseReport(block)] : []).join('\n\n');
 }
 
 function getResponseBlocks(message: ChatMessage) {
@@ -105,6 +142,20 @@ export function getFinalResponseText(message: ChatMessage): string {
 export function formatWorkDuration(durationSeconds: number): string {
   const seconds = Math.max(0, Math.floor(durationSeconds));
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function endsWithError(message: ChatMessage): boolean {
+  return message.contentBlocks?.at(-1)?.type === 'error';
+}
+
+/**
+ * A stored reply that ends its response, so it keeps its own actions and the reply after it never
+ * folds it. Interrupts end one too, but the renderer and the fold each decide those.
+ */
+export function endsResponse(message: ChatMessage, next: ChatMessage | undefined): boolean {
+  const failedTurn = endsWithError(message) && (message.turnId === undefined || message.turnId !== next?.turnId);
+  return failedTurn || message.durationSeconds !== undefined
+    || message.contentBlocks?.some(block => block.type === 'task_notification') === true;
 }
 
 /** Output beyond blank text: any tool call, non-text block, or text with content. */
@@ -192,13 +243,15 @@ export function isFoldedByLaterInterrupt(message: ChatMessage, messages: ChatMes
  * Shared live/replay policy. Renderers only map these decisions to existing elements.
  * An interrupted turn has no answer: every message of its native turn folds under
  * "Interrupted"; a steer's user message still bounds it, and an automatic turn keeps
- * the notification that triggered it outside. Failed turns (`collapse` false) stay expanded.
+ * the notification that triggered it outside. Failed turns stay expanded: live ones pass
+ * `collapse` false, and a replayed one ends with its error.
  */
 export function getResponseLayout(message: ChatMessage, messages: ChatMessage[], collapse: boolean, index?: number) {
   const { blocks, finalBlocks, finalText } = getResponseBlocks(message);
   const end = index ?? messages.indexOf(message);
   const interrupted = isInterruptedResponse(message, messages, end);
-  const canCollapse = collapse && !endsWithInterrupt(message, messages, end) && finalText.trim().length > 0;
+  const failed = endsWithError(message);
+  const canCollapse = collapse && !failed && !endsWithInterrupt(message, messages, end) && finalText.trim().length > 0;
   const hasNotification = blocks.some(block => block.type === 'task_notification');
   const notificationPredecessor = getAutomaticNotificationPredecessor(message, messages);
   const automaticNotification = message.isAutomaticResponse === true
@@ -206,9 +259,7 @@ export function getResponseLayout(message: ChatMessage, messages: ChatMessage[],
   const segments = getResponseSegments(message, messages);
   let start = end;
   while (start > 0 && messages[start - 1].role === 'assistant'
-    && messages[start - 1].durationSeconds === undefined
-    && !messages[start - 1].isInterrupt
-    && !messages[start - 1].contentBlocks?.some(block => block.type === 'task_notification')) start--;
+    && !messages[start - 1].isInterrupt && !endsResponse(messages[start - 1], messages[start])) start--;
   const hasContinuation = segments.length > 1;
   let earlierMessages = messages.slice(start, end);
   if (hasContinuation) {
@@ -229,7 +280,7 @@ export function getResponseLayout(message: ChatMessage, messages: ChatMessage[],
   return {
     blocks, finalText, answer: joinAnswers(turnBlocks, finalText), canCollapse, interrupted, automaticTurn, notificationPredecessor, automaticNotification,
     earlierMessages, hasContinuation: interrupted ? earlierMessages.length > 0 : hasContinuation,
-    finalBlockCount: finalBlocks.filter(block => block.type === 'citations'
+    finalBlockCount: finalBlocks.filter(block => block.type === 'citations' || isReport(block)
       || (block.type === 'text' && block.content.trim())).length,
   };
 }

@@ -1,6 +1,7 @@
 import type { Command, WorkspaceLeaf } from 'obsidian';
 
 import type { TabComposerPort } from '@/features/chat/tabs/ChatTab';
+import { t } from '@/i18n/i18n';
 
 export interface ChatFocusTargets {
   /** A visible composer to toggle focus on. */
@@ -15,7 +16,7 @@ export function createChatFocusCommand(targets: ChatFocusTargets): Command {
   return {
     // Retain the original command ID so existing user hotkeys keep working.
     id: 'focus-zen-mode-input',
-    name: 'Toggle chat input focus',
+    name: t('chat.commands.toggleFocus'),
     checkCallback: (checking: boolean) => {
       const composer = targets.getComposer();
       if (composer) {

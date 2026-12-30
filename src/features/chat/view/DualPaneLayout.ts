@@ -177,7 +177,7 @@ export class DualPaneLayout {
     return this.state.phase === 'wide' && (this.state.peek?.dismiss() ?? false);
   }
 
-  /** Marks the edge with what needs the user among the hidden sessions. */
+  /** Names in the edge's text what needs the user among the hidden sessions. */
   refreshHiddenStatus(): void {
     if (this.state.phase !== 'wide' || !this.sidebarHidden) return;
     const { edgeEl } = this.state.mount;
@@ -185,8 +185,6 @@ export class DualPaneLayout {
     const title = t('chat.tabNavigation.showSidebar');
     // Text rather than an aria-label, which Obsidian would also show as a tooltip over the opening sidebar.
     edgeEl.setText(status ? t('chat.tabNavigation.badge', { title, status: t(SESSION_STATUS_LABELS[status]) }) : title);
-    if (status) edgeEl.dataset.status = status;
-    else delete edgeEl.dataset.status;
   }
 
   /** Supersedes any pending transition and releases observers and resize listeners. */

@@ -22,7 +22,7 @@ import {
 } from '@/features/chat/session-manager/SessionStatusPresentation';
 import type { TabAttention } from '@/features/chat/state/types';
 import { runSessionAction } from '@/features/chat/utils/runSessionAction';
-import { t } from '@/i18n/i18n';
+import { countForm, t } from '@/i18n/i18n';
 import type { TranslationKey } from '@/i18n/types';
 import { confirmDelete } from '@/shared/modals/ConfirmModal';
 
@@ -91,29 +91,23 @@ export interface SessionRow extends SessionRowActionInput {
   folded?: readonly { readonly id: string; readonly isRunning: boolean }[];
 }
 
-type ActionText = string | { key: TranslationKey };
-
-function actionText(text: ActionText): string {
-  return typeof text === 'string' ? text : t(text.key);
-}
-
-const ROW_ACTION_TITLES: Readonly<Record<SessionRowActionKind, ActionText>> = {
-  'open-in-new-tab': 'Open in new tab',
-  'open-in-background-tab': 'Open in background tab',
-  'switch-to-open': 'Switch to open session',
-  'open-parent': { key: 'chat.lineage.openParent' },
-  'assign-device': 'Assign to this device',
-  pin: 'Pin',
-  unpin: 'Unpin',
-  'mark-unread': 'Mark as unread',
-  'mark-read': 'Mark as read',
-  rename: 'Rename',
-  'copy-session-id': 'Copy session ID',
-  'move-to-project': { key: 'chat.projects.menu.moveTo' },
-  'remove-from-project': { key: 'chat.projects.menu.removeFrom' },
-  archive: 'Archive',
-  restore: 'Restore',
-  delete: 'Delete',
+const ROW_ACTION_TITLES: Readonly<Record<SessionRowActionKind, TranslationKey>> = {
+  'open-in-new-tab': 'chat.sessions.menu.openInNewTab',
+  'open-in-background-tab': 'chat.sessions.menu.openInBackgroundTab',
+  'switch-to-open': 'chat.sessions.menu.switchToOpen',
+  'open-parent': 'chat.lineage.openParent',
+  'assign-device': 'chat.sessions.menu.assignDevice',
+  pin: 'chat.sessions.menu.pin',
+  unpin: 'chat.sessions.menu.unpin',
+  'mark-unread': 'chat.sessions.menu.markUnread',
+  'mark-read': 'chat.sessions.menu.markRead',
+  rename: 'chat.sessions.menu.rename',
+  'copy-session-id': 'chat.sessions.menu.copyId',
+  'move-to-project': 'chat.projects.menu.moveTo',
+  'remove-from-project': 'chat.projects.menu.removeFrom',
+  archive: 'chat.sessions.menu.archive',
+  restore: 'chat.sessions.menu.restore',
+  delete: 'common.delete',
 };
 
 /** Lucide ids shared by row buttons and menu items, so an action looks the same on both surfaces. */
@@ -150,19 +144,19 @@ const INLINE_BUTTON_CLASSES: Readonly<Partial<Record<SessionRowActionKind, strin
 
 type SynchronousRowActionKind = 'rename' | 'mark-unread' | 'mark-read' | 'move-to-project';
 
-const ROW_ACTION_FAILURES: Readonly<Record<Exclude<SessionRowActionKind, SynchronousRowActionKind>, ActionText>> = {
-  'open-in-new-tab': 'Failed to load conversation',
-  'open-in-background-tab': 'Failed to load conversation',
-  'switch-to-open': 'Failed to load conversation',
-  'open-parent': 'Failed to load conversation',
-  'copy-session-id': 'Failed to copy session ID',
-  'assign-device': 'Failed to assign session to this device',
-  pin: 'Failed to pin session',
-  unpin: 'Failed to unpin session',
-  'remove-from-project': { key: 'chat.projects.errors.remove' },
-  archive: 'Failed to archive session',
-  restore: 'Failed to restore session',
-  delete: 'Failed to delete conversation',
+const ROW_ACTION_FAILURES: Readonly<Record<Exclude<SessionRowActionKind, SynchronousRowActionKind>, TranslationKey>> = {
+  'open-in-new-tab': 'chat.sessions.loadFailed',
+  'open-in-background-tab': 'chat.sessions.loadFailed',
+  'switch-to-open': 'chat.sessions.loadFailed',
+  'open-parent': 'chat.sessions.loadFailed',
+  'copy-session-id': 'chat.sessions.errors.copyId',
+  'assign-device': 'chat.sessions.errors.assignDevice',
+  pin: 'chat.sessions.errors.pin',
+  unpin: 'chat.sessions.errors.unpin',
+  'remove-from-project': 'chat.projects.errors.remove',
+  archive: 'chat.sessions.errors.archive',
+  restore: 'chat.sessions.errors.restore',
+  delete: 'chat.sessions.errors.delete',
 };
 
 function action(kind: SessionRowActionKind, disabled = false): SessionRowAction {
@@ -178,10 +172,9 @@ function foldedIdsFor(row: Pick<SessionRow, 'folded'>, isArchiving: boolean): st
 
 /** Names what an action moves besides its own row, so archiving a collapsed parent is never silent. */
 function rowActionTitle(kind: SessionRowActionKind, row: Pick<SessionRow, 'folded'>): string {
-  const title = actionText(ROW_ACTION_TITLES[kind]);
-  if (kind !== 'archive' && kind !== 'restore') return title;
-  const count = foldedIdsFor(row, kind === 'archive').length;
-  return count === 0 ? title : `${title} with ${count} folded ${count === 1 ? 'session' : 'sessions'}`;
+  const count = kind === 'archive' || kind === 'restore' ? foldedIdsFor(row, kind === 'archive').length : 0;
+  if (count === 0) return t(ROW_ACTION_TITLES[kind]);
+  return countText(kind === 'archive' ? 'archiveFolded' : 'restoreFolded', count);
 }
 
 /** Only the unread dot or no badge can be toggled; every other badge keeps its own state. */
@@ -273,8 +266,10 @@ export interface SessionActionsDeps {
   selection: SessionMultiSelection;
 }
 
-function sessionCount(count: number): string {
-  return `${count} ${count === 1 ? 'session' : 'sessions'}`;
+type SessionCountText = 'pin' | 'unpin' | 'archive' | 'restore' | 'delete' | 'confirmDelete' | 'archiveFolded' | 'restoreFolded';
+
+function countText(kind: SessionCountText, count: number): string {
+  return t(`chat.sessions.count.${kind}.${countForm(count)}`, { count });
 }
 
 /** Offers and runs session actions for rows, multi-selections, and groups. */
@@ -297,7 +292,7 @@ export class SessionActions {
       button.setAttribute(
         'aria-label',
         rowAction.kind === 'archive' && rowAction.disabled
-          ? 'Cannot archive a running session'
+          ? t('chat.sessions.menu.cannotArchiveRunning')
           : rowActionTitle(rowAction.kind, row),
       );
       if (rowAction.disabled) {
@@ -357,20 +352,20 @@ export class SessionActions {
     if (isArchivedView) {
       const ids = selected.map(conversation => conversation.id);
       menu.addItem(menuItem => menuItem
-        .setTitle(`Restore ${sessionCount(ids.length)}`)
+        .setTitle(countText('restore', ids.length))
         .setIcon(ROW_ACTION_ICONS.restore)
         .onClick(() => {
           selection.clear();
-          runSessionAction(() => lifecycle.restore(ids), 'Failed to restore sessions');
+          runSessionAction(() => lifecycle.restore(ids), t('chat.sessions.errors.restoreMany'));
         }));
       menu.addItem(menuItem => menuItem
-        .setTitle(`Delete ${sessionCount(ids.length)}`)
+        .setTitle(countText('delete', ids.length))
         .setIcon(ROW_ACTION_ICONS.delete)
         .onClick(() => {
           selection.clear();
           runSessionAction(
             () => this.deleteSessions(ids, { confirm: true, rerender: options.onRerender }),
-            'Failed to delete sessions',
+            t('chat.sessions.errors.deleteMany'),
           );
         }));
       return menu;
@@ -383,13 +378,13 @@ export class SessionActions {
       const isPinning = unpinnedIds.length > 0;
       const pinIds = isPinning ? unpinnedIds : selected.map(conversation => conversation.id);
       menu.addItem(menuItem => menuItem
-        .setTitle(`${isPinning ? 'Pin' : 'Unpin'} ${sessionCount(pinIds.length)}`)
+        .setTitle(countText(isPinning ? 'pin' : 'unpin', pinIds.length))
         .setIcon(ROW_ACTION_ICONS[isPinning ? 'pin' : 'unpin'])
         .onClick(() => {
           selection.clear();
           runSessionAction(
             () => lifecycle.setPinned(pinIds, isPinning),
-            isPinning ? 'Failed to pin sessions' : 'Failed to unpin sessions',
+            t(isPinning ? 'chat.sessions.errors.pinMany' : 'chat.sessions.errors.unpinMany'),
           );
         }));
 
@@ -428,7 +423,7 @@ export class SessionActions {
       .map(conversation => conversation.id);
     menu.addItem((menuItem) => {
       menuItem
-        .setTitle(`Archive ${sessionCount(archivableIds.length)}`)
+        .setTitle(countText('archive', archivableIds.length))
         .setIcon(ROW_ACTION_ICONS.archive)
         .setDisabled(archivableIds.length === 0);
       if (archivableIds.length > 0 && options.sessionActionMode === 'active') {
@@ -436,7 +431,7 @@ export class SessionActions {
           selection.clear();
           runSessionAction(
             () => lifecycle.archive(archivableIds),
-            'Failed to archive sessions',
+            t('chat.sessions.errors.archiveMany'),
           );
         });
       }
@@ -470,12 +465,12 @@ export class SessionActions {
       if (canTogglePin && linkedContent && onSetLinkedContentPinned) {
         const { path, isPinned } = linkedContent;
         menu.addItem(menuItem => menuItem
-          .setTitle(isPinned ? 'Unpin Linked content' : 'Pin Linked content')
+          .setTitle(t(isPinned ? 'chat.sessions.menu.unpinLinked' : 'chat.sessions.menu.pinLinked'))
           .setIcon(ROW_ACTION_ICONS[isPinned ? 'unpin' : 'pin'])
           .onClick(() => {
             runSessionAction(
               () => onSetLinkedContentPinned(path, !isPinned),
-              isPinned ? 'Failed to unpin Linked content' : 'Failed to pin Linked content',
+              t(isPinned ? 'chat.sessions.errors.unpinLinked' : 'chat.sessions.errors.pinLinked'),
             );
           }));
       }
@@ -485,8 +480,8 @@ export class SessionActions {
           menu,
           conversations,
           isRunning,
-          'Archive all sessions',
-          linkedContent ? 'Failed to archive Linked content sessions' : 'Failed to archive sessions',
+          t('chat.sessions.menu.archiveAll'),
+          t(linkedContent ? 'chat.sessions.errors.archiveLinked' : 'chat.sessions.errors.archiveMany'),
         );
       }
       if (isArchivedView) {
@@ -599,13 +594,13 @@ export class SessionActions {
     const { plugin, selection } = this.deps;
     selection.clear();
     if (target.kind === 'pinned') {
-      runSessionAction(() => plugin.conversationLifecycle.setPinned(conversationIds, true), 'Failed to pin sessions');
+      runSessionAction(() => plugin.conversationLifecycle.setPinned(conversationIds, true), t('chat.sessions.errors.pinMany'));
       return;
     }
     const projectId = target.kind === 'project' ? target.projectId : null;
     runSessionAction(
       () => plugin.conversationLifecycle.setPlacement(conversationIds, { projectId, isPinned: false }),
-      projectId ? t('chat.projects.errors.move') : 'Failed to move sessions',
+      projectId ? t('chat.projects.errors.move') : t('chat.sessions.errors.moveMany'),
     );
   }
 
@@ -665,7 +660,7 @@ export class SessionActions {
     const count = conversationIds.length;
     const confirmed = await confirmDelete(
       plugin.app,
-      `Permanently delete ${sessionCount(count)}?`,
+      countText('confirmDelete', count),
     );
     if (!confirmed) return;
 
@@ -684,20 +679,20 @@ export class SessionActions {
     const ids = conversations.map(conversation => conversation.id);
     const lifecycle = this.deps.plugin.conversationLifecycle;
     menu.addItem(menuItem => menuItem
-      .setTitle('Restore all sessions')
+      .setTitle(t('chat.sessions.menu.restoreAll'))
       .setIcon(ROW_ACTION_ICONS.restore)
       .setDisabled(ids.length === 0)
       .onClick(() => {
-        runSessionAction(() => lifecycle.restore(ids), 'Failed to restore sessions');
+        runSessionAction(() => lifecycle.restore(ids), t('chat.sessions.errors.restoreMany'));
       }));
     menu.addItem(menuItem => menuItem
-      .setTitle('Delete all sessions')
+      .setTitle(t('chat.sessions.menu.deleteAll'))
       .setIcon(ROW_ACTION_ICONS.delete)
       .setDisabled(ids.length === 0)
       .onClick(() => {
         runSessionAction(
           () => this.deleteSessions(ids, { confirm: true, rerender: options.onRerender }),
-          'Failed to delete sessions',
+          t('chat.sessions.errors.deleteMany'),
         );
       }));
   }
@@ -741,7 +736,7 @@ export class SessionActions {
       this.#showProjectPicker([id], currentProjectId, event, anchorEl);
       return;
     }
-    const failureMessage = actionText(ROW_ACTION_FAILURES[kind]);
+    const failureMessage = t(ROW_ACTION_FAILURES[kind]);
     runSessionAction((): Promise<void> | undefined => {
       switch (kind) {
         case 'open-in-new-tab':
@@ -755,7 +750,7 @@ export class SessionActions {
         case 'assign-device':
           return options.onAssignConversationToDevice?.(id);
         case 'copy-session-id':
-          return navigator.clipboard.writeText(id).then(() => { new Notice('Session ID copied'); });
+          return navigator.clipboard.writeText(id).then(() => { new Notice(t('chat.sessions.idCopied')); });
         case 'pin':
         case 'unpin':
           return this.deps.plugin.conversationLifecycle.setPinned([id], kind === 'pin');

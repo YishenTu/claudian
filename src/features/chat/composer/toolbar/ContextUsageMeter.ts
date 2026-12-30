@@ -97,7 +97,6 @@ export class ContextUsageMeter {
     const { percentage } = this.#usage;
     this.fillPath.setAttribute('stroke-dashoffset', String(this.circumference - (percentage / 100) * this.circumference));
     this.percentEl.setText(`${percentage}%`);
-    this.#menu.anchorEl.toggleClass('warning', percentage > 80);
     // The percentage leads because zen shows the gauge without its number.
     let details = `${percentage}% · ${this.#formatWindow(this.#usage)}`;
     if (percentage > 80) details += t('chat.contextUsage.nearLimit', { command: '`/compact`' });

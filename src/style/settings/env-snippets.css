@@ -110,30 +110,3 @@
   margin-top: 16px;
   justify-content: flex-end;
 }
-
-.claudian-cancel-btn,
-.claudian-save-btn {
-  padding: 6px 16px;
-  font-size: 13px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.claudian-cancel-btn {
-  background: var(--background-modifier-border);
-  color: var(--text-normal);
-}
-
-.claudian-cancel-btn:hover {
-  background: var(--background-modifier-border-hover);
-}
-
-.claudian-save-btn {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-
-.claudian-save-btn:hover {
-  opacity: 0.9;
-}

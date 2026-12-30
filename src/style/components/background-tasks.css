@@ -84,7 +84,8 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
   margin: 0 0 6px;
   padding: 2px 4px 4px;
   border: 1px solid var(--background-modifier-border-hover);
-  border-radius: 8px;
+  border-radius: var(--claudian-surface-radius);
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
 
   /* Secondary stays opaque when translucent themes clear the primary background. */
   background-color: var(--background-secondary);
@@ -104,7 +105,10 @@ button.claudian-background-tasks-pill:is(:hover, :focus-visible, [aria-expanded=
 .claudian-background-tasks-heading {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   padding: 6px 4px 3px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-faint);
   font-size: calc(10 * var(--claudian-font-px));
   font-weight: 600;
@@ -364,6 +368,8 @@ button.claudian-background-tasks-action[hidden] {
   gap: 12px;
   /* The view stands in for the list and the composer's input, so it takes their room. */
   max-height: 55vh;
+  /* Keeps a message's own surface clear of the panel's frame. */
+  padding: 6px 8px 8px;
   overflow-y: auto;
 }
 
