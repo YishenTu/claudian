@@ -14,7 +14,7 @@ import type { BuiltInCommandController } from '@/features/chat/input/BuiltInComm
 import type { ComposerSelections } from '@/features/chat/input/ComposerSelections';
 import { InputController } from '@/features/chat/input/InputController';
 import { SessionInteractions } from '@/features/chat/interactions/SessionInteractions';
-import { LinkedContentController, type LinkedContentControllerOptions } from '@/features/chat/linked-content';
+import { LinkedContentController } from '@/features/chat/linked-content';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import { AsyncSubagentHistoryRecovery } from '@/features/chat/rendering/subagents/AsyncSubagentHistoryRecovery';
 import { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
@@ -47,8 +47,6 @@ export interface SessionPresentation {
   readonly builtInCommands: Pick<BuiltInCommandController, 'execute'>;
   readonly side: SideChatControllerPresentation;
   readonly suggestions: Pick<ComposerPromptSuggestion, 'beginTurn' | 'bindTurn' | 'receive' | 'discard'>;
-  /** The view's invalidated vault index; pickers exist only while a view is attached. */
-  readonly vaultIndex: Pick<LinkedContentControllerOptions, 'getCachedVaultFiles' | 'getCachedVaultFolders'>;
   getInputEl(): ComposerInputElement;
   getWelcomeEl(): HTMLElement | null;
   setWelcomeEl(element: HTMLElement | null): void;
@@ -111,12 +109,9 @@ export class SessionModel {
     };
     this.linkedContentController = new LinkedContentController({
       app: plugin.app,
+      isSupported: () => !this.conversationController.context.chatRole,
       getExcludedTags: () => plugin.settings.excludedTags,
-      getCachedVaultFiles: () => this.presentation?.vaultIndex.getCachedVaultFiles() ?? [],
-      getCachedVaultFolders: () => this.presentation?.vaultIndex.getCachedVaultFolders() ?? [],
     });
-    if (session.conversationId) this.linkedContentController.lock(plugin.getConversationMetadata(session.conversationId)?.linkedContentPath);
-    else this.linkedContentController.resetAutoDraft();
     const recovery = this.recovery = new AsyncSubagentHistoryRecovery({
       subagentManager: this.subagentManager,
       getProviderId: () => requireSessionProviderId(session, plugin),
@@ -188,6 +183,9 @@ export class SessionModel {
     }, {
       onConversationLoaded: () => this.activated(),
     });
+    // Resolving the link reads the chat's kind from its conversation controller.
+    if (session.conversationId) this.linkedContentController.lock(plugin.getConversationMetadata(session.conversationId)?.linkedContentPath);
+    else this.linkedContentController.resetAutoDraft();
     this.inputController = new InputController({
       onWorkChanged: () => this.publish('work'),
       plugin, state: this.state, session, drafts: session.drafts, inlinePrompts: this.inlinePrompts,
@@ -453,8 +451,7 @@ export class SessionModel {
     this.session.drafts.detach();
     this.session.sideChat.detachPresentation();
     this.inlinePrompts.detachPresentation();
-    this.linkedContentController.unmountWelcome();
-    this.linkedContentController.unmountInfoRow();
+    this.linkedContentController.detachPresentation();
     this.transcript.detach();
     this.presentation = null;
   }

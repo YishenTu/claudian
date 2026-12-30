@@ -59,7 +59,7 @@ export async function createConversationControllerDeps(
   for (const method of ['renderMessages', 'refreshBranchButtons', 'refreshBranchButtonState', 'captureReadingAnchor', 'restoreReadingAnchor'] as const) vi.spyOn(renderer, method);
   const subagentManager = new SubagentManager(() => undefined);
   vi.spyOn(subagentManager, 'clear');
-  const linkedContentController = new LinkedContentController({ app: plugin.app, getExcludedTags: () => [], getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] });
+  const linkedContentController = new LinkedContentController({ app: plugin.app, getExcludedTags: () => [] });
   vi.spyOn(linkedContentController, 'resetAutoDraft');
   vi.spyOn(linkedContentController, 'lock');
   const images = new ImageContextManager(plugin.app.keymap, messagesEl, inputEl, {});

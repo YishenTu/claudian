@@ -9,7 +9,7 @@ import { formatDurationMmSs } from '@/utils/date';
 
 export type DisplayOption = keyof Pick<ClaudianSettings,
   | 'chatViewPlacement' | 'chatFontScale' | 'colorBlindFriendlyColors' | 'enableZenMode' | 'enableDualPane' | 'dualPaneSide'
-  | 'restoreTabsOnStartup' | 'showTabTitlesByDefault' | 'autoScrollMode' | 'enableFlavorTexts'
+  | 'narrowChatContextPlacement' | 'restoreTabsOnStartup' | 'showTabTitlesByDefault' | 'autoScrollMode' | 'enableFlavorTexts'
   | 'deferMathRenderingDuringStreaming' | 'enableWidgets' | 'expandFileEditsByDefault' | 'pluginRenderedFenceLanguages'
 >;
 
@@ -176,6 +176,15 @@ const PICTURES: Record<DisplayOption, (scene: Scene, value: DisplayValue) => voi
     if (value === 'left') lines(part(windowEl, 'sessions'), 4);
     chat(scene, windowEl, 'chat--fills');
     if (value === 'right') lines(part(windowEl, 'sessions'), 4);
+  },
+  // One row naming the project and the files, over the messages or under the input box.
+  narrowChatContextPlacement: (scene, value) => {
+    const chatEl = part(appWindow(scene), 'chat', 'chat--fills');
+    const context = (): void => { lines(part(chatEl, 'context'), 2); };
+    if (value === 'header') context();
+    robot(scene, chatEl);
+    part(chatEl, 'composer');
+    if (value === 'footer') context();
   },
   // Three tabs, then the app closes and opens again.
   restoreTabsOnStartup: (scene, value) => {

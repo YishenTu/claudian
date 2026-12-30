@@ -1,3 +1,4 @@
+import type { NewChatKind } from '@/features/chat/ChatFeatureHost';
 import { type ForkTargetHost, openForkTarget } from '@/features/chat/tabs/forking/ForkTarget';
 import type { TabCommandDiscovery } from '@/features/chat/tabs/TabCommandDiscovery';
 import type { TabMembership } from '@/features/chat/tabs/TabMembership';
@@ -13,7 +14,7 @@ export interface TabRuntimeCallbackHost {
   readonly providerPresence: TabProviderPresence;
   readonly forkTargetHost: ForkTargetHost;
   openPicked(conversationId: string, sourceTab: AssembledTabRuntime): Promise<void>;
-  startNew(sourceTab: AssembledTabRuntime): Promise<void>;
+  startNew(sourceTab: AssembledTabRuntime, kind: NewChatKind): Promise<void>;
 }
 
 export type TabRuntimeCallbacks = Omit<
@@ -47,9 +48,9 @@ export function createTabRuntimeCallbacks(
       const sourceTab = liveRuntime();
       if (sourceTab) await host.openPicked(id, sourceTab);
     },
-    startNewConversation: async () => {
+    startNewConversation: async kind => {
       const sourceTab = liveRuntime();
-      if (sourceTab) await host.startNew(sourceTab);
+      if (sourceTab) await host.startNew(sourceTab, kind);
     },
     onStreamingChanged: (runtime, isStreaming) => {
       if (membership.isTabStateMutable(runtime)) callbacks.onTabStreamingChanged?.(runtime.id, isStreaming);
@@ -78,6 +79,9 @@ export function createTabRuntimeCallbacks(
     },
     onCommandContextChanged: (runtime) => {
       commandDiscovery.invalidateTab(runtime.id);
+    },
+    onContextChanged: (runtime) => {
+      if (membership.isTabStateMutable(runtime)) callbacks.onTabContextChanged?.(runtime.id);
     },
     onProviderChanged: async (runtime, providerId) => {
       if (!membership.isTabAlive(runtime)) return;

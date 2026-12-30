@@ -21,7 +21,7 @@ describe('getBuiltInCommandsForDropdown - provider filtering', () => {
     const source = new SlashCommandSource({ providerId: 'antigravity' });
     try {
       const items = source.load({ atInputStart: true, end: 1, query: '', start: 0, trigger: '/' }, new AbortController().signal);
-      expect(items.map(item => item.label)).toEqual(['/compact', '/new', '/sessions', '/side']);
+      expect(items.map(item => item.label)).toEqual(['/compact', '/new', '/quick-chat', '/sessions', '/side']);
     } finally {
       source.destroy();
     }
@@ -31,6 +31,7 @@ describe('getBuiltInCommandsForDropdown - provider filtering', () => {
     const commands = getBuiltInCommandsForDropdown('codex');
     expect(commands.map(c => c.name)).toEqual([
       'new',
+      'quick-chat',
       'approve',
       'compact',
       'sessions',

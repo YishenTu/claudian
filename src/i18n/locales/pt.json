@@ -51,11 +51,6 @@
         "one": "{count} sessão de agente",
         "few": "{count} sessões de agente",
         "other": "{count} sessões de agente"
-      },
-      "forks": {
-        "one": "{count} ramificação",
-        "few": "{count} ramificações",
-        "other": "{count} ramificações"
       }
     },
     "titleGeneration": {
@@ -203,7 +198,8 @@
       "toolBlocked": "{tool} · bloqueado"
     },
     "composer": {
-      "placeholder": "Peça alterações, mencione arquivos com @, execute /comandos",
+      "placeholder": "Mencione arquivos com @, execute /comandos",
+      "placeholderWithNote": "/comandos, @arquivos, Tab para inserir a nota atual",
       "message": "Mensagem",
       "dropImage": "Solte a imagem aqui",
       "moreContext": "Mostrar mais {count} itens de contexto",
@@ -282,6 +278,15 @@
       "showArchive": "Mostrar sessões arquivadas",
       "showSessions": "Mostrar sessões ativas"
     },
+    "context": {
+      "newChat": "Novo chat",
+      "quickChat": "Chat rápido",
+      "artifacts": "Artefatos",
+      "title": "Contexto",
+      "link": "Vincular conteúdo",
+      "removeLink": "Remover vínculo",
+      "label": "Contexto do chat"
+    },
     "linkedContent": {
       "label": "Conteúdo vinculado:",
       "choices": "Opções de conteúdo vinculado",
@@ -289,9 +294,8 @@
       "missing": "Conteúdo ausente",
       "path": "Conteúdo vinculado: {path}",
       "missingPath": "Conteúdo vinculado: {path}. Conteúdo ausente",
-      "noContent": "Nenhum conteúdo vinculado",
-      "missingNotice": "Conteúdo vinculado ausente: {path}",
-      "openFailed": "Não foi possível abrir o conteúdo vinculado: {error}",
+      "missingNotice": "Não foi possível encontrar {path}",
+      "openFailed": "Não foi possível abrir {path}. {error}",
       "updatePathsFailed": "Não foi possível atualizar os caminhos do conteúdo vinculado",
       "updatePinnedFailed": "Não foi possível atualizar o conteúdo vinculado fixado"
     },
@@ -580,6 +584,7 @@
       "providerRetry": "Tentar novamente a descoberta de comandos do provedor",
       "builtInDescriptions": {
         "new": "Iniciar uma nova conversa",
+        "quickChat": "Iniciar um chat rápido",
         "compact": "Compactar o histórico da conversa",
         "sessions": "Retomar uma conversa anterior",
         "fast": "Alternar o modo rápido",
@@ -919,6 +924,7 @@
       "newProjectAction": "Novo projeto",
       "chipLabel": "Projeto: {name}",
       "noProject": "Sem projeto",
+      "unavailable": "Indisponível",
       "menu": {
         "edit": "Editar projeto",
         "openMemory": "Abrir memória do projeto",
@@ -1209,7 +1215,7 @@
     },
     "enableExperimentalChat": {
       "name": "Chat experimental",
-      "desc": "Permite que os agentes deleguem tarefas e compartilhem arquivos em uma pasta de trabalho. Os chats e projetos existentes permanecem inalterados."
+      "desc": "Uma nova forma de trabalhar com agentes para alcançar um objetivo comum. Defina a direção, troque ideias por meio de artefatos compartilhados e retome o trabalho de onde parou sem precisar acompanhar cada sessão."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que outros plugins usem a API de plugins",
@@ -1233,6 +1239,12 @@
       "desc": "Escolher em qual lado do chat o gerenciador de sessões aparece.",
       "left": "Esquerda",
       "right": "Direita"
+    },
+    "narrowChatContextPlacement": {
+      "name": "Posição do projeto e dos arquivos",
+      "desc": "Escolha onde mostrar o projeto e os arquivos do chat no modo de painel único.",
+      "header": "Cabeçalho",
+      "footer": "Rodapé"
     },
     "autoScrollMode": {
       "name": "Rolagem automática durante o streaming",

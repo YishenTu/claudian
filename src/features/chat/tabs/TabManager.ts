@@ -5,7 +5,7 @@ import { Notice } from 'obsidian';
 import { type AppTabManagerState, normalizeTabLabel, type TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { ProjectColor } from '@/core/types';
-import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import type { ChatFeatureHost, NewChatKind, TabId } from '@/features/chat/ChatFeatureHost';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { SessionAlreadyAttached, type SessionRevealOptions } from '@/features/chat/sessions/SessionRuntimePool';
@@ -54,8 +54,9 @@ type CreateTabOptions = Omit<Extract<DraftRequest, { kind: 'new' }>, 'kind'> & {
 
 type NewConversationRequest =
   | { kind: 'new-tab' }
-  | { kind: 'replace'; seed?: DraftSeed }
-  | { kind: 'command'; sourceTab?: AssembledTabRuntime };
+  | { kind: 'new-chat'; chatKind: NewChatKind }
+  | { kind: 'replace'; seed: DraftSeed }
+  | { kind: 'command'; sourceTab?: AssembledTabRuntime; chatKind?: NewChatKind };
 
 type AdmissionOptions = {
   activate?: boolean;
@@ -166,7 +167,7 @@ export class TabManager implements TabManagerInterface {
       createReplacement: () => this.createTab(null, undefined, { activate: false }),
       // The wide layout never falls back to a narrow tab: a closed preview gives way to a draft.
       createPreviewReplacement: () => (layoutPolicy.showsPreviews()
-        ? this.#createTab(null, undefined, { activate: false, lifecycleState: 'provisional' })
+        ? this.#createTab(null, undefined, { activate: false, lifecycleState: 'provisional', draft: { kind: 'new' } })
         : Promise.resolve(null)),
       releaseMetadata: tabId => this.commandDiscovery.releaseTab(tabId),
       onTabClosed: tabId => {
@@ -181,7 +182,7 @@ export class TabManager implements TabManagerInterface {
       providerPresence: this.providerPresence,
       forkTargetHost,
       openPicked: (id, sourceTab) => this.openConversation(id, {}, sourceTab),
-      startNew: sourceTab => this.createNewConversation({ kind: 'command', sourceTab }),
+      startNew: (sourceTab, chatKind) => this.createNewConversation({ kind: 'command', sourceTab, chatKind }),
     };
     this.viewerSlot = new ViewerSlot({
       app: plugin.app,
@@ -291,7 +292,7 @@ export class TabManager implements TabManagerInterface {
       // The startup scan can retire a session after its tab was restored.
       if (!restoredIdentity || !membership.isTabAlive(restoredIdentity)) return null;
       restoredIdentity = this.#resetRestoredTab(restoredIdentity);
-      draft = undefined;
+      draft = { kind: 'new' };
       new Notice(t('chat.sessionTools.sessionMissing'));
     }
 
@@ -963,14 +964,19 @@ export class TabManager implements TabManagerInterface {
   }
 
   /**
-   * Explicit New controls focus the draft. /new and the palette replacement command carry focus
+   * Explicit New controls focus the draft. Slash commands and the palette replacement command carry focus
    * from the source composer, leaving a focused note alone. Only compact New tab adds a tab.
    */
   async createNewConversation(request: NewConversationRequest = { kind: 'command' }): Promise<void> {
     const source = request.kind === 'command' && request.sourceTab ? request.sourceTab : this.getActiveTab();
-    const seed = request.kind === 'replace' && request.seed
-      ? request.seed : inheritedDraftSeed(this.plugin.projects, source);
     const focus = this.navigation.captureComposerFocus(request.kind === 'command' ? 'preserve' : 'request', source);
+    const conversation = source?.session.runtime.model.conversationController;
+    if (request.kind !== 'replace' && conversation?.context.phase === 'pending') {
+      const isCurrent = this.navigation.beginRequest(source);
+      if (!isCurrent || !await conversation.retryPendingContext() || !isCurrent() || source !== this.getActiveTab()) return;
+    }
+    const seed = request.kind === 'replace' ? request.seed
+      : inheritedDraftSeed(this.plugin, conversation?.context.projectId, request.kind === 'new-tab' ? 'default' : request.chatKind);
     let draft: AssembledTabRuntime | null;
     if (this.layoutPolicy.showsPreviews()) {
       draft = await this.viewerSlot.startDraft(seed);

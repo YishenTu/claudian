@@ -434,6 +434,7 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
     },
     getActiveTab: () => manager.getActiveTab(), isWide: () => wide, isSidebarShown: () => wide, onRefreshed: () => undefined,
     canCreateTab: () => manager.canCreateTab(), requestNew: () => { void manager.createTab(); },
+    requestQuickChat: () => { throw new Error('Quick Chat is not modeled by this surface'); },
     notifyOtherViews: () => undefined,
   });
   const first = (await manager.createTab('conversation'))!;

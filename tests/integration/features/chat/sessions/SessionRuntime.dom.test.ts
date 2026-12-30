@@ -18,8 +18,7 @@ import { createSessionRuntimePool, type RuntimePoolFixtureOptions } from '@test/
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
-import { App, Component, Menu, Notice, TFile, TFolder } from 'obsidian';
-import type { Mock } from 'vitest';
+import { App, Component, Notice, TFile, TFolder } from 'obsidian';
 
 import type { ConversationBranchResult } from '@/core/execution';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
@@ -1938,15 +1937,13 @@ it('lists Linked content choices from the attached view\'s cached vault index', 
   const getAllLoadedFiles = vi.fn(() => [folder, note]);
   Object.assign(vault, { getFiles, getAllLoadedFiles });
   const tab = await h.attach({ blank: true });
-  const selector = within(tab.dom.messagesEl).getByRole('button', { name: 'None' });
+  const link = within(tab.dom.chatContextEl).getByRole('button', { name: 'Link content' });
   for (const query of ['plan', 'notes']) {
-    fireEvent.click(selector);
-    const search = within(tab.dom.messagesEl).getByRole('combobox', { name: 'Linked content:' });
-    expect(search.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.input(search, { target: { value: query } });
-    expect(search.getAttribute('aria-expanded')).toBe('true');
-    expect(within(tab.dom.messagesEl).getByRole('option', { name: query === 'plan' ? /^Plan\./ : /^Notes\./ })).toBeTruthy();
-    fireEvent.click(selector);
+    fireEvent.click(link);
+    const picker = within(document.body);
+    fireEvent.input(picker.getByRole('combobox', { name: 'Linked content:' }), { target: { value: query } });
+    expect(picker.getAllByRole('option').map(option => option.textContent)).toContain(query === 'plan' ? 'Plan.mdNotes' : 'Notes/');
+    fireEvent.click(link);
   }
   // Repeated picker openings reuse the view's index until a vault change invalidates it.
   expect(getFiles).toHaveBeenCalledTimes(1);
@@ -2308,9 +2305,10 @@ it('releases a closed blank tab whose conversation creation failed with no prese
   expect(h.backend.sessions.flatMap(session => session.requests)).toEqual([]);
 });
 
-describe('composer project chip', () => {
+describe('chat project button', () => {
   const launch = projectRecord({ id: 'launch', name: 'Launch' });
   const chipName = 'Project: Launch';
+  const noProjectName = 'Project: No project';
 
   async function projectSetup() {
     const h = (await setup());
@@ -2336,56 +2334,48 @@ describe('composer project chip', () => {
   it('follows the draft seed, then membership, until the project is deleted', async () => {
     const { h, projects, created } = (await projectSetup());
     const tab = await h.attach({ blank: true });
-    const row = within(tab.dom.infoRowEl);
-    expect(row.queryByRole('button', { name: chipName })).toBeNull();
+    const row = within(tab.dom.chatContextEl);
+    expect(row.getByRole('button', { name: noProjectName })).toBeDefined();
 
     tab.controllers.conversationController.seedDraftProject(launch.id);
+    expect(row.queryByRole('button', { name: noProjectName })).toBeNull();
     expect(row.getByRole('button', { name: chipName }).getAttribute('type')).toBe('button');
-    expect((await axe(tab.dom.infoRowEl)).violations).toEqual([]);
+    expect((await axe(tab.dom.chatContextEl)).violations).toEqual([]);
 
     await sendFirst(tab, h);
     expect(created.projectId).toBe(launch.id);
-    // Once the session starts, the chip is a fixed label rather than a selector.
-    const fixedChip = row.getByRole('button', { name: chipName }) as HTMLButtonElement;
-    expect([fixedChip.disabled, fixedChip.hasAttribute('aria-haspopup')]).toEqual([true, false]);
+    // The started session keeps the choice, now as its own project.
+    expect((row.getByRole('button', { name: chipName }) as HTMLButtonElement).disabled).toBe(false);
 
     // Project deletion reaches each composer through the view's list-change fan-out.
     projects.remove(launch.id);
-    tab.composer.refreshProject();
-    expect(row.queryByRole('button', { name: chipName })).toBeNull();
+    tab.chatContext.refresh();
+    expect(row.getByRole('button', { name: noProjectName })).toBeDefined();
     await destroyTab(tab);
   });
 
-  type MenuEntry = { title: string; checked: boolean | null; clickHandler: (() => void) | null };
-  type MockMenu = { items: MenuEntry[]; showAtPosition: Mock };
-  const menus = () => (Menu as unknown as { instances: MockMenu[] }).instances;
-  afterEach(() => { menus().length = 0; });
-
-  function openChipMenu(row: ReturnType<typeof within>, name = chipName): MockMenu {
-    const before = menus().length;
+  function openChipMenu(row: ReturnType<typeof within>, name = chipName): HTMLElement {
     const chip = row.getByRole('button', { name });
     expect(chip.getAttribute('aria-haspopup')).toBe('menu');
     fireEvent.click(chip);
-    expect(menus()).toHaveLength(before + 1);
-    const menu = menus().at(-1)!;
-    expect(menu.showAtPosition).toHaveBeenCalledTimes(1);
-    return menu;
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    return within(document.body).getByRole('menu', { name: t('chat.projects.header') });
   }
 
-  function choose(menu: MockMenu, title: string): void {
-    menu.items.find(item => item.title === title)!.clickHandler!();
+  function choose(menu: HTMLElement, title: string): void {
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: title }));
+    expect(menu.isConnected).toBe(false);
   }
 
-  it('shows no chip for a draft outside any project, including after choosing No project', async () => {
+  it('offers a project to a draft outside any, including after choosing No project', async () => {
     const { h } = (await projectSetup());
     const tab = await h.attach({ blank: true });
-    const row = within(tab.dom.infoRowEl);
-    expect(tab.dom.infoRowEl.isConnected).toBe(true);
-    expect(row.queryByRole('button', { name: /^Project:/ })).toBeNull();
-
-    tab.controllers.conversationController.seedDraftProject(launch.id);
+    const row = within(tab.dom.chatContextEl);
+    expect(tab.dom.chatContextEl.isConnected).toBe(true);
+    choose(openChipMenu(row, noProjectName), 'Launch');
     choose(openChipMenu(row), t('chat.projects.noProject'));
-    expect(row.queryByRole('button', { name: /^Project:/ })).toBeNull();
+    expect(row.getByRole('button', { name: noProjectName })).toBeDefined();
+    expect(tab.controllers.conversationController.context.projectId).toBeUndefined();
     await destroyTab(tab);
   });
 
@@ -2395,14 +2385,14 @@ describe('composer project chip', () => {
     projects.put(projectRecord({ id: 'alpha', name: 'Alpha' }));
     const tab = await h.attach({ blank: true });
     tab.controllers.conversationController.seedDraftProject(launch.id);
-    const row = within(tab.dom.infoRowEl);
+    const row = within(tab.dom.chatContextEl);
 
     const menu = openChipMenu(row);
-    expect(menu.items.map(item => [item.title, item.checked === true])).toEqual([
+    const items = within(menu).getAllByRole('menuitemradio');
+    expect(items.map(item => [item.textContent, item.getAttribute('aria-checked') === 'true'])).toEqual([
       ['Ops', false], ['Alpha', false], ['Launch', true], [t('chat.projects.noProject'), false],
     ]);
-    expect(row.queryByRole('button', { name: `Remove ${chipName}` })).toBeNull();
-    expect((await axe(tab.dom.infoRowEl)).violations).toEqual([]);
+    expect((await axe(tab.dom.chatContextEl)).violations).toEqual([]);
     await destroyTab(tab);
   });
 
@@ -2414,13 +2404,11 @@ describe('composer project chip', () => {
     projects.put(projectRecord({ id: 'ops', name: 'Ops' }));
     const tab = await h.attach({ blank: true });
     tab.controllers.conversationController.seedDraftProject(launch.id);
-    const row = within(tab.dom.infoRowEl);
+    const row = within(tab.dom.chatContextEl);
 
     choose(openChipMenu(row), projectId ? 'Ops' : t('chat.projects.noProject'));
     expect(tab.controllers.conversationController.context).toEqual({ projectId, phase: 'editable' });
-    expect(row.queryByRole('button', { name: /^Project:/ })?.getAttribute('aria-label')).toBe(
-      projectId ? 'Project: Ops' : undefined,
-    );
+    expect(row.getByRole('button', { name: projectId ? 'Project: Ops' : noProjectName })).toBeDefined();
 
     await sendFirst(tab, h);
     expect(createConversation.mock.calls[0]?.[0]?.projectId).toBe(projectId);
@@ -2428,23 +2416,19 @@ describe('composer project chip', () => {
     await destroyTab(tab);
   });
 
-  it('shows a started session\'s project as a fixed chip, and none outside a project', async () => {
+  it('names a started session\'s project, which its draft seed can no longer set', async () => {
     const { h, created } = (await projectSetup());
     Object.assign(created, { projectId: launch.id });
     const tab = await h.attach();
-    const row = within(tab.dom.infoRowEl);
+    const row = within(tab.dom.chatContextEl);
 
     // Membership is the conversation's: the draft seed cannot be written once a conversation is bound.
     expect(() => tab.controllers.conversationController.seedDraftProject(null)).toThrow();
-    const chip = row.getByRole('button', { name: chipName }) as HTMLButtonElement;
-    expect([chip.disabled, chip.hasAttribute('aria-haspopup')]).toEqual([true, false]);
-    const menuCount = menus().length;
-    fireEvent.click(chip);
-    expect(menus()).toHaveLength(menuCount);
+    expect(row.getByRole('button', { name: chipName })).toBeDefined();
 
     Object.assign(created, { projectId: undefined });
-    tab.composer.refreshProject();
-    expect(row.queryByRole('button', { name: /^Project:/ })).toBeNull();
+    tab.chatContext.refresh();
+    expect(row.getByRole('button', { name: noProjectName })).toBeDefined();
     await destroyTab(tab);
   });
 
@@ -2455,23 +2439,22 @@ describe('composer project chip', () => {
     const tab = await h.attach({ blank: true });
     const { conversationController } = tab.controllers;
     conversationController.seedDraftProject(launch.id);
-    const row = within(tab.dom.infoRowEl);
+    const row = within(tab.dom.chatContextEl);
     expect((row.getByRole('button', { name: chipName }) as HTMLButtonElement).disabled).toBe(false);
-    // A menu opened before the first input resolves its choice when chosen, after the freeze.
-    const staleMenu = openChipMenu(row);
+    // A click queued before the menu closes cannot change the captured project.
+    const staleChoice = within(openChipMenu(row)).getByRole('menuitemradio', { name: t('chat.projects.noProject') });
 
     tab.controllers.drafts.restore('main', { content: 'First prompt' });
     const sending = tab.controllers.inputController.sendMessage();
     await waitFor(() => expect(createConversation).toHaveBeenCalledWith(expect.objectContaining({ projectId: launch.id })));
 
-    // The captured seed is what creation uses, so the chip offers no menu to change it.
+    // The captured seed is what creation uses, so the button offers no menu to change it.
     const frozenChip = row.getByRole('button', { name: chipName }) as HTMLButtonElement;
     expect(frozenChip.disabled).toBe(true);
-    const menuCount = menus().length;
-    fireEvent.click(frozenChip);
-    expect(menus()).toHaveLength(menuCount);
+    frozenChip.click();
+    expect(within(document.body).queryByRole('menu', { name: t('chat.projects.header') })).toBeNull();
     expect(() => conversationController.seedDraftProject(null)).toThrow();
-    choose(staleMenu, t('chat.projects.noProject'));
+    fireEvent.click(staleChoice);
     const frozenContext = conversationController.context;
 
     creating.reject(new Error('Disk full'));
@@ -2500,7 +2483,7 @@ describe('composer project chip', () => {
     hold.release();
 
     expect(second.session.runtime).toBe(first.session.runtime);
-    expect(within(second.dom.infoRowEl).getByRole('button', { name: chipName })).toBeTruthy();
+    expect(within(second.dom.chatContextEl).getByRole('button', { name: chipName })).toBeTruthy();
     await destroyTab(second);
   });
 });

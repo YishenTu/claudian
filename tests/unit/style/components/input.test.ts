@@ -8,7 +8,7 @@ describe('Composer input styles', () => {
   const css = [
     'src/style/components/input.css',
     'src/style/components/composer-editor.css',
-    'src/style/components/composer-info-row.css',
+    'src/style/components/chat-context.css',
     'src/style/toolbar/model-selector.css',
     'src/style/toolbar/permission-toggle.css',
     'src/style/base/visibility.css',
@@ -39,9 +39,6 @@ describe('Composer input styles', () => {
                 <div class="claudian-toolbar-popover"></div>
               </div>
             </div>
-          </div>
-          <div class="claudian-input-info-row">
-            <div class="claudian-input-info-linked"></div>
           </div>
         </div>
       </div>
@@ -92,15 +89,13 @@ describe('Composer input styles', () => {
     const rules = Array.from(document.head.querySelector('style')!.sheet!.cssRules)
       .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
     for (const control of [
-      'claudian-input-info-linked-main',
-      'claudian-input-info-linked-remove',
+      'claudian-chat-context',
       'claudian-queue-indicator-action',
       'claudian-queue-indicator-icon-action',
     ]) {
       const outline = rules
         .filter(rule => rule.selectorText.split(',').some(selector => (
-          selector.includes(':focus-visible')
-          && (selector.includes(control) || selector.includes('.claudian-input-info-linked > button:focus-visible'))
+          selector.includes(':focus-visible') && selector.includes(control)
         )))
         .map(rule => rule.style.getPropertyValue('outline'))
         .find(Boolean);
@@ -114,12 +109,5 @@ describe('Composer input styles', () => {
     expect(style(anchor).getPropertyValue('margin-inline-start')).toBe('auto');
     const popover = style(anchor.querySelector('.claudian-toolbar-popover')!);
     expect([popover.getPropertyValue('inset-inline-start'), popover.getPropertyValue('inset-inline-end')]).toEqual(['auto', '0']);
-  });
-
-  it('keeps the info row borderless', () => {
-    const composer = renderComposer();
-    const row = composer.querySelector<HTMLElement>('.claudian-input-info-row')!;
-    expect(style(row).display).toBe('flex');
-    expect(style(row).borderStyle).toBe('');
   });
 });

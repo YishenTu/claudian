@@ -24,6 +24,7 @@ export interface SessionManagerSurfaceDeps {
   /** Whether another tab fits; null while the view has no tabs. */
   canCreateTab(): boolean | null;
   requestNew(): void;
+  requestQuickChat(): void;
   /** Session presentation settings changed; other views must re-render their lists. */
   notifyOtherViews(): void;
   /** Sessions or their status changed and the showing list is up to date. */
@@ -84,6 +85,8 @@ export class SessionManagerSurface {
       isShown: () => deps.isSidebarShown() && !this.dropdown.isLent,
       canCreateTab: () => deps.canCreateTab(),
       requestNew: () => deps.requestNew(),
+      requestQuickChat: () => deps.requestQuickChat(),
+      getActiveTab: () => deps.getActiveTab(),
       notifyOtherViews: () => deps.notifyOtherViews(),
     });
   }
@@ -133,6 +136,11 @@ export class SessionManagerSurface {
    */
   refreshStatus(): void {
     this.scheduleRefresh();
+  }
+
+  /** The files of the chat shown may have changed; the lists did not. */
+  refreshFiles(): void {
+    this.sidebar.refreshFiles();
   }
 
   /** The history button and its menu, wherever they are shown. */

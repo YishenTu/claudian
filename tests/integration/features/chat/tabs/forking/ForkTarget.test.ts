@@ -4,6 +4,7 @@ import { TEST_CODEX_CATALOG, TEST_CODEX_MODEL } from '@test/helpers/codexModels'
 import { holdResponse } from '@test/helpers/ConversationPorts';
 import { useNextTaskAnimationFrames } from '@test/helpers/dom/animationFrames';
 import { registerChatTestProvider } from '@test/helpers/features/chat/ChatProviderFixture';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createManager, createPlugin, forkRequestFrom, holdHistory } from '@test/helpers/features/chat/TabManagerIntegrationHarness';
 import { testClock } from '@test/helpers/testClock';
 import { fireEvent, screen, within } from '@testing-library/dom';
@@ -59,7 +60,7 @@ it('preserves linked content, source project, messages, and provider state in a 
   expect(manager.getTabCount()).toBe(2);
 });
 
-it('creates a fork with the source choices even when new sessions use different defaults', async () => {
+it.each(['orchestrator', 'worker'] as const)('starts an independent chat with the source choices when forking a session with role %s', async role => {
   registerChatTestProvider('codex');
   const model = `openai-codex/${TEST_CODEX_MODEL}`;
   const plugin = await createPlugin({
@@ -76,14 +77,19 @@ it('creates a fork with the source choices even when new sessions use different 
     updateConversation: async (id, patch, options) => { await repository.update(id, patch, options); },
   });
   const repository = new ConversationRepository({
+    projects: createProjectsFake([projectRecord({ id: 'launch' })]),
     providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
     getSettings: () => plugin.settings, getVaultPath: () => plugin.providerHost.workingDirectory,
     persistence: new ConversationPersistenceStore(plugin.storage.getAdapter(), plugin.storage.installationKey),
     onConversationDeleted: async () => undefined,
   });
-  const parent = await repository.create({
-    providerId: 'codex', selectedModel: model, profileId: 'reviewer', chatRole: 'orchestrator',
-  });
+  const choices = { providerId: 'codex', selectedModel: model, profileId: 'reviewer' };
+  const root = await repository.create({ ...choices, chatRole: 'orchestrator', projectId: 'launch' });
+  await repository.updateChatContext(root.id, { taskFolderPath: 'Release' });
+  const parent = role === 'worker'
+    ? await repository.create({ ...choices, chatRole: role, origin: { kind: 'session-tool', conversationId: root.id } })
+    : root;
+  expect(parent.chatMembership?.role).toBe(role);
   await repository.update(parent.id, {
     sessionId: 'native-parent', selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });
@@ -100,7 +106,10 @@ it('creates a fork with the source choices even when new sessions use different 
   }, plugin, 'reply', forkRequestFrom(manager, source), () => !runtime.isDisposed);
   const child = manager.getActiveTab()!;
   expect(child.conversationId).not.toBe(parent.id);
-  expect(repository.getSummary(child.conversationId!)).toMatchObject({
+  const fork = repository.getMetadataSync(child.conversationId!);
+  expect(fork?.chatMembership).not.toHaveProperty('taskFolderPath');
+  expect(fork).toMatchObject({
+    projectId: 'launch', origin: { kind: 'fork', conversationId: parent.id },
     chatMembership: { role: 'orchestrator', orchestratorId: child.conversationId },
     profileId: 'reviewer', selectedModel: model, selectedReasoning: 'low', selectedPermissionMode: 'normal', selectedServiceTier: 'priority',
   });

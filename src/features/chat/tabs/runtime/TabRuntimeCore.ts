@@ -60,7 +60,7 @@ function buildTabDOM(contentEl: HTMLElement, options: TabRuntimeConstructionCont
   const queueIndicatorEl = inputWrapper.createDiv({ cls: 'claudian-input-queue-strip claudian-hidden' });
   const contextRowEl = inputWrapper.createDiv({ cls: 'claudian-context-row' });
   const composerEditor = new ComposerEditor(inputWrapper, options.plugin.app, options.component);
-  const infoRowEl = inputContainerEl.createDiv({ cls: 'claudian-input-info-row' });
+  const chatContextEl = inputContainerEl.createDiv({ cls: 'claudian-chat-context' });
   options.registerCleanup('tab composer editor', () => composerEditor.destroy());
   const vault = options.plugin.app.vault;
   const refresh = () => composerEditor.refreshLinks();
@@ -85,6 +85,6 @@ function buildTabDOM(contentEl: HTMLElement, options: TabRuntimeConstructionCont
     inputWrapper,
     inputEl,
     contextRowEl,
-    infoRowEl,
+    chatContextEl,
   };
 }

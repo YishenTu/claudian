@@ -68,8 +68,8 @@ Create a project with the `+` in the session list's **Projects** header, or with
 | Field | Notes |
 |---|---|
 | Name | Shown in the session list and in member sessions. Required. |
-| Icon | Click the icon before the name to pick one of Obsidian's icons; search narrows the list. Shown on the project's header in the session list and on the project chip under the composer. Without one, the project shows a folder that opens with its group; a chosen icon stays the same and dims while its group is collapsed. |
-| Color | One of the theme's eight colors, a neutral gray, or none. A colored project shows as a tinted, bordered card in the sidebar session list, holding its sessions while expanded, and its icon takes the color in the session list and the compact session menu. Colors follow the active theme. A new project has no color. |
+| Icon | Click the icon before the name to pick one of Obsidian's icons; search narrows the list. Shown on the project's header in the session list and beside the project's name in its sessions. Without one, the project shows a folder that opens with its group; a chosen icon stays the same and dims while its group is collapsed. |
+| Color | One of the theme's eight colors, a neutral gray, or none. A colored project shows as a tinted, bordered card in the sidebar session list, holding its sessions while expanded, and its icon takes the color in the session list, the compact session menu and its sessions. Colors follow the active theme. A new project has no color. |
 | Instructions | Added to every member's system prompt from its next turn. No length limit. |
 | Memory file | Vault path of the memory file. Defaults to `.claudian/projects/<project-name>/MEMORY.md`, based on the name; a missing `.md` extension is added. The path must be inside the vault and must not already be used by a file or another project. |
 
@@ -77,8 +77,8 @@ Project records are stored one per project in `.claudian/projects/<id>.json`.
 
 ## Adding sessions
 
-- **New sessions:** starting a new session keeps the current session's project, whether from the sidebar or composer New, `/new`, or the tab bar `+`. A project row's New button starts a session in that project.
-- **Draft chip:** in a new session started in a project, the project chip in the composer switches to another project or **No project** until you send the first message. After that it is a fixed label. Sessions without a project show no chip.
+- **New sessions:** starting a new session keeps the current session's project, whether from the sidebar or composer New, `/new`, `/quick-chat`, or the tab bar `+`. A project row's New button starts a session in that project.
+- **Project button:** a single-pane session names its project, or **No project**, above the messages or below the composer, depending on **Project and files position** in settings. Click it to choose another project, before or after the first message. In the dual-pane layout, the button sits above the composer until the first message. After that, use the session list to move the chat.
 - **Moving sessions:** a session's menu, or the menu for a multi-selection, offers **Move to project…** and **Remove from project**. You can also drag sessions onto a project, back to the session list to leave the project, or onto Pinned to pin them while keeping their project.
 - **Forks** join the source session's project.
 

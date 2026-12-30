@@ -115,16 +115,16 @@ describe('VaultMentionDataProvider vault events', () => {
     onTestFinished(() => compare.mockRestore());
     const paths = () => picker.list().map(item => item.path);
 
-    expect(paths()).toEqual([null, 'notes', 'zeta', 'notes/a.md', 'notes/b.md']);
+    expect(paths()).toEqual(['notes', 'zeta', 'notes/a.md', 'notes/b.md']);
     compare.mockClear();
     vault.trigger('modify', files[0]);
-    expect(paths()).toEqual([null, 'notes', 'zeta', 'notes/a.md', 'notes/b.md']);
+    expect(paths()).toEqual(['notes', 'zeta', 'notes/a.md', 'notes/b.md']);
     expect(compare).not.toHaveBeenCalled();
 
     const created = Object.assign(createFile('notes/0.md'), { basename: '0' });
     vi.mocked(vault.getFiles).mockReturnValue([...files, created]);
     vault.trigger('create', created);
-    expect(paths()).toEqual([null, 'notes', 'zeta', 'notes/0.md', 'notes/a.md', 'notes/b.md']);
+    expect(paths()).toEqual(['notes', 'zeta', 'notes/0.md', 'notes/a.md', 'notes/b.md']);
   });
 
   it('serves the last loaded lists while reloads fail and recovers on the first read that succeeds', () => {

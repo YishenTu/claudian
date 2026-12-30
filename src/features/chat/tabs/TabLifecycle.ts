@@ -40,6 +40,9 @@ export function activateTab(tab: AssembledTabRuntime): void {
   tab.controllers.inlinePrompts.holdActiveTimeouts();
   tab.controllers.composerSelections.start();
   tab.ui.navigationSidebar.updateVisibility();
+  // Recheck this draft's saved note separately from the shortcut for the active note.
+  tab.linkedContent.handleActiveFileMetadataChanged(null);
+  tab.ui.noteShortcut.refresh();
 }
 
 export function deactivateTab(tab: AssembledTabRuntime): void {

@@ -21,18 +21,8 @@ export function lineageIcon(kind: ConversationOriginKind): string {
   return LINEAGE_ICONS[kind];
 }
 
-export function lineageCount(kind: 'agents' | 'forks' | 'agentSessions' | 'sessions', count: number): string {
+export function lineageCount(kind: 'agents' | 'agentSessions' | 'sessions', count: number): string {
   return t(`chat.lineage.${kind}.${countForm(count)}`, { count });
-}
-
-/** Counts sessions by how they were started, such as "2 Agent Sessions · 1 Fork". */
-export function lineageChildrenLabel(children: readonly ConversationMeta[]): string {
-  const started = children.filter(child => child.origin?.kind === 'session-tool').length;
-  const forked = children.filter(child => child.origin?.kind === 'fork').length;
-  return [
-    started > 0 ? lineageCount('agents', started) : '',
-    forked > 0 ? lineageCount('forks', forked) : '',
-  ].filter(Boolean).join(' · ');
 }
 
 export interface SessionLineage {

@@ -58,7 +58,7 @@ describe('Zen mode styles', () => {
     'src/style/components/composer-editor.css',
     'src/style/components/context-tray.css',
     'src/style/components/context-footer.css',
-    'src/style/components/composer-info-row.css',
+    'src/style/components/chat-context.css',
     'src/style/toolbar/model-selector.css',
     'src/style/toolbar/thinking-selector.css',
     // Before side chat here: its plain chip-slot display would otherwise beat side chat's `:empty` rule.
@@ -119,9 +119,6 @@ describe('Zen mode styles', () => {
                     <div class="cm-content"><div class="cm-line"><span class="cm-placeholder">Ask</span></div></div>
                   </div>
                   <div class="claudian-input-toolbar"></div>
-                </div>
-                <div class="claudian-input-info-row">
-                  <div class="claudian-input-info-linked"></div>
                 </div>
               </div>
             </div>
@@ -231,9 +228,9 @@ describe('Zen mode styles', () => {
     expect(window.getComputedStyle(panel.querySelector('.claudian-zen-history')!).borderStyle).toBe('');
   });
 
-  it('hides the info row, and keeps the context gauge beside the model control without its number', () => {
+  it('hides the navigation row and keeps the context gauge beside the model control without its number', () => {
     const panel = renderPanel();
-    expect(window.getComputedStyle(panel.querySelector('.claudian-input-info-row')!).display).toBe('none');
+    expect(window.getComputedStyle(panel.querySelector('.claudian-input-nav-row')!).display).toBe('none');
 
     const toolbar = panel.querySelector<HTMLElement>('.claudian-input-toolbar')!;
     const meter = toolbar.querySelector<HTMLElement>('.claudian-context-meter')!;

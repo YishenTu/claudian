@@ -12,6 +12,7 @@ import type { ProviderCapabilities, ProviderId } from '../providers/types';
 
 export type BuiltInCommandAction =
   | 'clear'
+  | 'quick-chat'
   | 'approve'
   | 'compact'
   | 'resume'
@@ -48,6 +49,11 @@ export const BUILT_IN_COMMANDS: BuiltInCommand[] = [
     aliases: ['clear'],
     descriptionKey: 'chat.suggestions.builtInDescriptions.new',
     action: 'clear',
+  },
+  {
+    name: 'quick-chat',
+    descriptionKey: 'chat.suggestions.builtInDescriptions.quickChat',
+    action: 'quick-chat',
   },
   {
     name: 'approve',

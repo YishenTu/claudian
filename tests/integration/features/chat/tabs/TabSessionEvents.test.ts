@@ -77,8 +77,7 @@ async function createCodexChildTab(options?: {
   });
   const session = createTabSession({ id: 'tab', conversationId: 'conversation', draftModel: null,
     providerId: 'codex', lifecycleState: 'open' }, coordinator);
-  const linkedContent = new LinkedContentController({ app: plugin.app, getExcludedTags: () => [],
-    getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] });
+  const linkedContent = new LinkedContentController({ app: plugin.app, getExcludedTags: () => [] });
   session.runtime.drafts.attach({ getInput: () => inputEl, getImages: () => null, getDestination: () => 'main', onShown: () => undefined });
   const conversationController = new ConversationController({
     plugin, state, renderer,

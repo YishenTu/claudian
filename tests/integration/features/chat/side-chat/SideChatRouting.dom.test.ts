@@ -74,7 +74,7 @@ function createRouting(
   const state = new ChatState({}, undefined, session.turns);
   state.currentConversationId = 'conversation-1';
   const addedMessages = vi.spyOn(state, 'addMessage');
-  const linkedContent = new LinkedContentController({ app: harness.plugin.app, getExcludedTags: () => [], getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] });
+  const linkedContent = new LinkedContentController({ app: harness.plugin.app, getExcludedTags: () => [] });
   const messagesEl = document.createElement('div');
   const renderer = new MessageRenderer(harness.plugin, new Component(), messagesEl);
   const subagentManager = new SubagentManager(() => undefined);
@@ -240,7 +240,7 @@ it('keeps main-only commands and nested side commands out of the child', async (
   harness.backend.latest.complete();
   await started;
 
-  for (const command of ['/clear', '/sessions', '/side nested', '/btw nested']) {
+  for (const command of ['/clear', '/quick-chat', '/sessions', '/side nested', '/btw nested']) {
     harness.inputEl.value = command;
     await routing.controller.sendMessage();
   }

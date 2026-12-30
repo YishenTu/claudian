@@ -5,7 +5,7 @@ import { StartupProfiler } from '@/core/performance/StartupProfiler';
 import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
-import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import type { ChatFeatureHost, NewChatKind, TabId } from '@/features/chat/ChatFeatureHost';
 import { createFooterButton, SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
@@ -27,6 +27,7 @@ import {
   scheduleAnimationFrame,
   type ScheduledAnimationFrame,
 } from '@/features/chat/utils/animationFrame';
+import { defaultChatSeed } from '@/features/chat/utils/chatCreation';
 import { ChatPresentationPlacement } from '@/features/chat/view/ChatPresentationPlacement';
 import { DualPaneLayout } from '@/features/chat/view/DualPaneLayout';
 import type { ZenModeSlots, ZenModeSource, ZenPresentationPort } from '@/features/chat/zen/types';
@@ -51,6 +52,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     tabBar: TabBar;
     tabBarContainerEl: HTMLElement;
     newTabButtonEl: HTMLButtonElement;
+    newConversationButtonEl: HTMLButtonElement;
     tabCloseUndo: TabCloseUndo;
     pendingUpdate?: ScheduledAnimationFrame;
   } | null = null;
@@ -86,8 +88,8 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       navigation: {
         getConversationStatus: id => this.sessionNavigation.getConversationStatus(id),
         openConversation: (id, options) => this.openSession(id, options),
-        startLinkedContentConversation: linkedContentPath => this.replaceConversation({ linkedContentPath }),
-        startProjectConversation: projectId => this.replaceConversation({ projectId }),
+        startLinkedContentConversation: linkedContentPath => this.replaceConversation({ linkedContentPath, ...defaultChatSeed(this.plugin.settings) }),
+        startProjectConversation: projectId => this.replaceConversation({ projectId, ...defaultChatSeed(this.plugin.settings) }),
         contentExists: contentPath => this.sessionNavigation.contentExists(contentPath),
       },
       getActiveTab: () => this.getActiveTab(),
@@ -95,6 +97,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       isSidebarShown: () => this.layout.isSidebarShown,
       canCreateTab: () => this.tabManager?.canCreateTab() ?? null,
       requestNew: () => this.requestNewConversation(),
+      requestQuickChat: () => this.requestNewConversation('quick'),
       notifyOtherViews: () => this.notifyOtherViews(),
       onRefreshed: () => this.layout.refreshHiddenStatus(),
     });
@@ -103,6 +106,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       onWideChanged: () => {
         this.nav?.tabCloseUndo.hide();
         this.presentation.updateChip();
+        this.presentation.updateContext();
         this.updateTabBarVisibility();
       },
       onEnterWide: () => {
@@ -116,7 +120,10 @@ export class ClaudianView extends ItemView implements ZenModeSource {
       onLeaveWideRequested: () => this.sessions.leaveWide(),
       releaseViewerSlot: () => this.tabManager?.viewerSlot.release(),
       onSidebarHiddenChanged: (hidden) => {
-        if (hidden) this.sessions.leaveWide();
+        if (hidden) {
+          this.getActiveTab()?.composer.closeOpenMenu();
+          this.sessions.leaveWide();
+        }
         // Obsidian reads the choice from getState() when it saves.
         this.app.workspace.requestSaveLayout();
       },
@@ -126,6 +133,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.presentation = new ChatPresentationPlacement({
       getActiveTab: () => this.getActiveTab(),
       isWide: () => this.layout.isWide,
+      getContextPlacement: () => this.plugin.settings.narrowChatContextPlacement,
       getTabCount: () => this.tabManager?.getTabCount() ?? null,
     });
 
@@ -356,6 +364,9 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         onTabDraftChanged: () => {
           persist();
         },
+        onTabContextChanged: tabId => {
+          if (isTabWorkspaceInitialized() && tabManager.getActiveTabId() === tabId) this.sessions.refreshFiles();
+        },
         onTabProviderChanged: () => {
           if (isTabWorkspaceInitialized()) {
             this.updateTabBar();
@@ -491,11 +502,17 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     });
     setIcon(newBtn, 'square-pen');
     newBtn.setAttribute('aria-label', t('chat.tabNavigation.newConversation'));
-    newBtn.addEventListener('click', () => this.requestNewConversation());
+    newBtn.addEventListener('click', () => {
+      const tab = this.getActiveTab();
+      if (tab && !this.layout.isWide && this.plugin.settings.enableExperimentalChat) {
+        tab.chatContext.toggleNewChatMenu(newBtn, kind => this.requestNewConversation(kind));
+      } else this.requestNewConversation();
+    });
 
     this.sessions.mountHistoryControl(navActionsEl);
 
-    this.nav = { tabBar, tabBarContainerEl, tabCloseUndo, newTabButtonEl };
+    this.nav = { tabBar, tabBarContainerEl, tabCloseUndo, newTabButtonEl, newConversationButtonEl: newBtn };
+    this.updateNewChatChoice();
     return wrapper;
   }
 
@@ -505,15 +522,28 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.tabBar?.restoreScrollPosition();
   }
 
+  private updateNewChatChoice(): void {
+    const button = this.nav?.newConversationButtonEl;
+    if (!button) return;
+    if (this.plugin.settings.enableExperimentalChat) {
+      button.setAttribute('aria-haspopup', 'menu');
+    } else {
+      if (button.getAttribute('aria-expanded') === 'true') this.getActiveTab()?.composer.closeOpenMenu();
+      button.removeAttribute('aria-haspopup');
+      button.removeAttribute('aria-expanded');
+    }
+  }
+
   private requestNewTab(): void {
     void this.startNewConversation().catch(() => new Notice(t('chat.tabNavigation.createTabFailed')));
   }
 
-  private requestNewConversation(): void {
-    void this.replaceConversation().catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
+  private requestNewConversation(kind: NewChatKind = 'default'): void {
+    void this.tabManager?.createNewConversation({ kind: 'new-chat', chatKind: kind })
+      .catch(() => new Notice(t('chat.tabNavigation.createConversationFailed')));
   }
 
-  private async replaceConversation(seed?: DraftSeed): Promise<void> {
+  private async replaceConversation(seed: DraftSeed): Promise<void> {
     if (!this.tabManager) throw new Error('Chat tabs are unavailable');
     await this.tabManager.createNewConversation({ kind: 'replace', seed });
   }
@@ -562,6 +592,13 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   toggleSessionSidebar(): void {
     this.layout.setSidebarHidden(!this.layout.isSidebarHidden);
+  }
+
+  refreshChatContext(): void {
+    this.updateNewChatChoice();
+    this.handleLinkedContentMetadataChanged(null);
+    this.presentation.updateContext();
+    this.sessions.refreshFiles();
   }
 
   refreshDualPaneLayout(): void {
@@ -667,11 +704,15 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   // ============================================
 
   private handleWorkspaceFileOpen(file: TFile | null): void {
-    this.tabManager?.getActiveTab()?.linkedContent.handleActiveFileChanged(file, true);
+    const tab = this.tabManager?.getActiveTab();
+    tab?.linkedContent.handleActiveFileChanged(file, true);
+    tab?.composer.refreshNoteShortcut();
   }
 
   private handleLinkedContentMetadataChanged(file: TFile | null): void {
-    this.tabManager?.getActiveTab()?.linkedContent.handleActiveFileMetadataChanged(file);
+    const tab = this.tabManager?.getActiveTab();
+    tab?.linkedContent.handleActiveFileMetadataChanged(file);
+    tab?.composer.refreshNoteShortcut();
   }
 
   // ============================================
@@ -693,14 +734,14 @@ export class ClaudianView extends ItemView implements ZenModeSource {
         expanded.hidePopover();
         return false;
       }
+      // A picker can sit over a sidebar peek. Dismiss the picker first even if the keymap gets Escape first.
+      if (activeTab?.composer.closeOpenMenu('escape')) return false;
       if (this.sessions.handleEscape()) return false;
       if (this.layout.handleEscape()) return false;
       if (this.tabBar?.handleEscape()) return false;
       if (activeTab?.ui.navigationSidebar.handleEscape()) return false;
       // An open agent view or a focused task list backs out before Escape can cancel the turn.
       if (activeTab?.controllers.backgroundTasks.handleEscape()) return false;
-      // Menus also consume Escape in the capture phase; this covers a keymap that sees it first.
-      if (activeTab?.composer.closeOpenMenu('escape')) return false;
       if (activeTab?.ui.contextTray.closePreview()) return false;
       if (!e.defaultPrevented && activeTab) {
         if (!handleComposerMenuKeydown(activeTab, e)) cancelSelectedDestinationTurn(activeTab);
@@ -736,6 +777,9 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     this.registerEvent(
       this.plugin.app.metadataCache.on('resolved', () => {
         this.handleLinkedContentMetadataChanged(null);
+        // The link index just settled, and artifacts include the notes that link to them.
+        this.getActiveTab()?.chatContext.refresh();
+        this.sessions.refreshFiles();
       })
     );
   }
@@ -769,9 +813,9 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   }
 
   notifyConversationListChanged(): void {
+    this.getActiveTab()?.chatContext.refresh();
     for (const tab of this.tabManager?.getAllTabs() ?? []) {
       tab.composer.invalidateSessionMentions();
-      tab.composer.refreshProject();
       tab.controllers.backgroundTasks.refresh();
     }
     // A held draft session may have created its conversation while its blank tab was unloaded.

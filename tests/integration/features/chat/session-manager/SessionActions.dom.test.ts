@@ -288,9 +288,13 @@ describe('SessionActions archived bulk actions', () => {
     expect(deleteConversation.mock.calls).toEqual([[['plan-a', 'plan-b']]]);
   });
 
-  it('offers restoring or deleting every archived session under a date divider', async () => {
+  it.each(['', 'archived'])('restores or deletes only sessions under the chosen date divider with search %j', async searchQuery => {
     const archived = [
-      { ...session('fresh', 'Fresh archived', { isArchived: true }), lastActivityAt: testDate({ days: -2 }).getTime() },
+      {
+        ...session('fresh', 'Fresh archived', { isArchived: true }),
+        origin: { kind: 'session-tool', conversationId: 'stale' } as const,
+        lastActivityAt: testDate({ days: -2 }).getTime(),
+      },
       { ...session('stale', 'Stale archived', { isArchived: true }), lastActivityAt: testDate({ days: -60 }).getTime() },
       { ...session('ancient', 'Ancient archived', { isArchived: true }), lastActivityAt: testDate({ days: -400 }).getTime() },
     ];
@@ -304,13 +308,15 @@ describe('SessionActions archived bulk actions', () => {
       onListChanged: () => undefined,
     });
     onTestFinished(() => controller.dispose());
-  const container = document.createElement('div');
+    const container = document.createElement('div');
     document.body.append(container);
     controller.renderHistoryDropdown(container, {
       onSelectConversation: vi.fn().mockResolvedValue(undefined),
 
       onRerender: vi.fn(),
       groupByRecency: true,
+      showLineageFolds: true,
+      searchQuery,
       showArchivedSection: true,
       sessionScope: 'archived',
       sessionActionMode: 'archived',
@@ -321,11 +327,12 @@ describe('SessionActions archived bulk actions', () => {
     const menu = lastMenu();
     expect(menu.items.map(item => item.title)).toEqual(['Restore all sessions', 'Delete all sessions']);
     menu.items[0].clickHandler?.();
-    expect(onRestoreConversations).toHaveBeenCalledWith(['stale', 'ancient']);
+    const expected = searchQuery ? ['stale', 'ancient'] : ['ancient'];
+    expect(onRestoreConversations).toHaveBeenCalledWith(expected);
     menu.items[1].clickHandler?.();
     fireEvent.click(within(within(document.body).getByRole('dialog', { name: 'Confirm' })).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteConversation).toHaveBeenCalled());
 
-    expect(deleteConversation.mock.calls).toEqual([[['stale', 'ancient']]]);
+    expect(deleteConversation.mock.calls).toEqual([[expected]]);
   });
 });

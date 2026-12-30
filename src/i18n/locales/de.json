@@ -51,11 +51,6 @@
         "one": "{count} Agentensitzung",
         "few": "{count} Agentensitzungen",
         "other": "{count} Agentensitzungen"
-      },
-      "forks": {
-        "one": "{count} Abzweigung",
-        "few": "{count} Abzweigungen",
-        "other": "{count} Abzweigungen"
       }
     },
     "titleGeneration": {
@@ -203,7 +198,8 @@
       "toolBlocked": "{tool} · blockiert"
     },
     "composer": {
-      "placeholder": "Änderungen anfordern, Dateien mit @ erwähnen, /Befehle ausführen",
+      "placeholder": "Dateien mit @ erwähnen, /Befehle ausführen",
+      "placeholderWithNote": "/Befehle, @Dateien, Tab fügt aktuelle Notiz ein",
       "message": "Nachricht",
       "dropImage": "Bild hier ablegen",
       "moreContext": "{count} weitere Kontextelemente anzeigen",
@@ -282,6 +278,15 @@
       "showArchive": "Archivierte Sitzungen anzeigen",
       "showSessions": "Aktive Sitzungen anzeigen"
     },
+    "context": {
+      "newChat": "Neue Unterhaltung",
+      "quickChat": "Schnellchat",
+      "artifacts": "Artefakte",
+      "title": "Kontext",
+      "link": "Inhalt verknüpfen",
+      "removeLink": "Verknüpfung entfernen",
+      "label": "Chat-Kontext"
+    },
     "linkedContent": {
       "label": "Verknüpfter Inhalt:",
       "choices": "Auswahl verknüpfter Inhalte",
@@ -289,9 +294,8 @@
       "missing": "Inhalt fehlt",
       "path": "Verknüpfter Inhalt: {path}",
       "missingPath": "Verknüpfter Inhalt: {path}. Inhalt fehlt",
-      "noContent": "Kein verknüpfter Inhalt",
-      "missingNotice": "Verknüpfter Inhalt fehlt: {path}",
-      "openFailed": "Verknüpfter Inhalt konnte nicht geöffnet werden: {error}",
+      "missingNotice": "{path} wurde nicht gefunden",
+      "openFailed": "{path} konnte nicht geöffnet werden. {error}",
       "updatePathsFailed": "Pfade verknüpfter Inhalte konnten nicht aktualisiert werden",
       "updatePinnedFailed": "Angeheftete verknüpfte Inhalte konnten nicht aktualisiert werden"
     },
@@ -580,6 +584,7 @@
       "providerRetry": "Anbieterbefehle erneut suchen",
       "builtInDescriptions": {
         "new": "Eine neue Unterhaltung beginnen",
+        "quickChat": "Einen Schnellchat starten",
         "compact": "Den Unterhaltungsverlauf komprimieren",
         "sessions": "Eine frühere Unterhaltung fortsetzen",
         "fast": "Den Schnellmodus umschalten",
@@ -919,6 +924,7 @@
       "newProjectAction": "Neues Projekt",
       "chipLabel": "Projekt: {name}",
       "noProject": "Kein Projekt",
+      "unavailable": "Nicht verfügbar",
       "menu": {
         "edit": "Projekt bearbeiten",
         "openMemory": "Projektgedächtnis öffnen",
@@ -1209,7 +1215,7 @@
     },
     "enableExperimentalChat": {
       "name": "Experimenteller Chat",
-      "desc": "Agenten können Aufgaben delegieren und Dateien in einem Aufgabenordner teilen. Bestehende Chats und Projekte bleiben unverändert."
+      "desc": "Eine neue Art, mit Agenten an einem gemeinsamen Ziel zu arbeiten. Gib die Richtung vor, tausche Ideen über gemeinsame Artefakte aus und mach dort weiter, wo du aufgehört hast, ohne jede Sitzung einzeln verfolgen zu müssen."
     },
     "allowPluginAPIActions": {
       "name": "Anderen Plugins die Nutzung der Plugin-API erlauben",
@@ -1233,6 +1239,12 @@
       "desc": "Auswählen, auf welcher Seite des Chats die Sitzungsverwaltung angezeigt wird.",
       "left": "Links",
       "right": "Rechts"
+    },
+    "narrowChatContextPlacement": {
+      "name": "Position von Projekt und Dateien",
+      "desc": "Legt fest, wo Unterhaltungen im Einzelbereichsmodus ihr Projekt und ihre Dateien anzeigen.",
+      "header": "Kopfzeile",
+      "footer": "Fußzeile"
     },
     "autoScrollMode": {
       "name": "Automatisches Scrollen beim Streaming",

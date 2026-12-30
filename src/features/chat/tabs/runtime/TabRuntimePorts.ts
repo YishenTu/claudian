@@ -1,5 +1,5 @@
 import type { TranscriptFollow } from '@/features/chat/rendering/TranscriptFollow';
-import type { TabComposerPort, TabLinkedContentPort, TabPlacementPort, TabTranscriptPlacement } from '@/features/chat/tabs/ChatTab';
+import type { TabChatContextPort, TabComposerPort, TabLinkedContentPort, TabPlacementPort, TabTranscriptPlacement } from '@/features/chat/tabs/ChatTab';
 import type { TabRuntimeControllerBundle } from '@/features/chat/tabs/runtime/TabRuntimeConstruction';
 import { refreshTabContextUsage, refreshTabProviderUI } from '@/features/chat/tabs/tabProviderUI';
 import type { AssembledTabRuntime, TabDOMElements, TabUIComponents } from '@/features/chat/tabs/types';
@@ -8,6 +8,7 @@ import type { ZenPresentationPort } from '@/features/chat/zen/types';
 export interface TabRuntimePorts {
   readonly composer: TabComposerPort;
   readonly linkedContent: TabLinkedContentPort;
+  readonly chatContext: TabChatContextPort;
   readonly placement: TabPlacementPort;
   readonly zenPresentation: ZenPresentationPort;
   refreshProviderControls(): void;
@@ -25,6 +26,7 @@ export function buildTabRuntimePorts(
     zenPresentation: createTabZenPresentation(getRuntime, dom.messagesEl, renderer.follow),
     composer: createTabComposerPort(dom.inputEl, ui),
     linkedContent: ui.linkedContentController,
+    chatContext: ui.chatContext,
     placement: createTabPlacementPort(dom, {
       setChipHost: (hostEl) => {
         controllers.sideChatController.setCollapsedHost(hostEl);
@@ -45,7 +47,7 @@ export function buildTabRuntimePorts(
 /** Composer operations over a tab's own input and toolbar controls. */
 export function createTabComposerPort(
   inputEl: TabDOMElements['inputEl'],
-  ui: Pick<TabUIComponents, 'toolbarMenus' | 'composerDropdown' | 'fileContextManager' | 'projectChip'>,
+  ui: Pick<TabUIComponents, 'toolbarMenus' | 'composerDropdown' | 'fileContextManager' | 'chatContext' | 'noteShortcut'>,
 ): TabComposerPort {
   let previousFocus: HTMLElement | null = null;
   const isFocused = () => inputEl.contains(inputEl.ownerDocument.activeElement);
@@ -78,14 +80,14 @@ export function createTabComposerPort(
       inputEl.focus();
       return true;
     },
-    closeOpenMenu: reason => ui.toolbarMenus.closeOpenMenu(reason),
+    closeOpenMenu: reason => ui.chatContext.closePopover(reason === 'escape') || ui.toolbarMenus.closeOpenMenu(reason),
     dismissDropdownFor: (target) => {
       const dropdown = ui.composerDropdown;
       if (!dropdown.containsElement(target as Node) && !inputEl.contains(target as Node)) dropdown.hide();
     },
+    refreshNoteShortcut: () => ui.noteShortcut.refresh(),
     setHiddenCommands: commands => ui.composerDropdown.setHiddenCommands(commands),
     invalidateSessionMentions: () => ui.fileContextManager.getMentionSource().invalidate(),
-    refreshProject: () => ui.projectChip.refresh(),
   };
 }
 

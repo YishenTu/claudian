@@ -3,10 +3,12 @@ import type { ProviderCommandDiscoveryController } from '@/core/providers/comman
 import type { ProviderCommandEntry } from '@/core/providers/commands/ProviderCommandEntry';
 import type { ProviderId, TitleGenerationService } from '@/core/providers/types';
 import type { BackgroundTasksControl } from '@/features/chat/background-tasks/BackgroundTasksControl';
+import type { ChatContextPresenter } from '@/features/chat/chat-context/ChatContextPresenter';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
 import type { ComposerContextTray } from '@/features/chat/composer/ComposerContextTray';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ComposerEditorElement } from '@/features/chat/composer/ComposerEditor';
+import type { ComposerNoteShortcut } from '@/features/chat/composer/ComposerNoteShortcut';
 import type { ComposerPromptSuggestion } from '@/features/chat/composer/ComposerPromptSuggestion';
 import type { FileContextManager } from '@/features/chat/composer/FileContextManager';
 import type { ImageContextManager } from '@/features/chat/composer/ImageContextManager';
@@ -22,7 +24,6 @@ import type { InputController } from '@/features/chat/input/InputController';
 import type { SessionInteractions } from '@/features/chat/interactions/SessionInteractions';
 import type { LinkedContentController } from '@/features/chat/linked-content';
 import type { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
-import type { ProjectChip } from '@/features/chat/projects/ProjectChip';
 import type { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 import type { SubagentManager } from '@/features/chat/rendering/subagents/SubagentManager';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -101,6 +102,8 @@ export interface TabServices {
  */
 export interface TabUIComponents {
   readonly promptSuggestion: ComposerPromptSuggestion;
+  /** Tab inserts the open note into the empty main or side composer. */
+  readonly noteShortcut: ComposerNoteShortcut;
   readonly contextTray: ComposerContextTray;
   readonly fileContextManager: FileContextManager;
   readonly linkedContentController: LinkedContentController;
@@ -112,8 +115,8 @@ export interface TabUIComponents {
   /** Toolbar menus; Escape closes an open one before it can cancel a turn. */
   readonly toolbarMenus: ToolbarMenus;
   readonly navigationSidebar: NavigationSidebar;
-  /** The conversation's project in the composer info row. */
-  readonly projectChip: ProjectChip;
+  /** The chat's project, kind and files, wherever the layout shows them. */
+  readonly chatContext: ChatContextPresenter;
 }
 
 /**
@@ -136,8 +139,8 @@ export interface TabDOMElements {
   /** Composer-owned context tray container inside the input wrapper, for per-turn context. */
   readonly contextRowEl: HTMLElement;
 
-  /** Read-only conversation facts (Linked content, context usage) directly under the input wrapper. */
-  readonly infoRowEl: HTMLElement;
+  /** The narrow row with the chat's project and files; the layout places it over the transcript or under the input wrapper. */
+  readonly chatContextEl: HTMLElement;
 }
 
 /**
@@ -228,6 +231,9 @@ export interface TabManagerCallbacks {
 
   /** Called when the active provider changes within a tab (blank tab model selection). */
   onTabProviderChanged?: (tabId: TabId, providerId: ProviderId | null) => void;
+
+  /** Called when the project, kind or files a tab shows may have changed. */
+  onTabContextChanged?: (tabId: TabId) => void;
 }
 
 /**

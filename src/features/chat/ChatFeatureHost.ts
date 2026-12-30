@@ -25,6 +25,9 @@ import type { FeatureHost } from '@/features/FeatureHost';
 /** Tab identifier type. */
 export type TabId = string;
 
+/** An explicit Quick Chat bypasses the configured default for new drafts. */
+export type NewChatKind = 'default' | 'quick';
+
 export interface ChatModelSelectionPort {
   beginIntent(): number;
   commitIntent(
@@ -40,6 +43,8 @@ export interface ChatViewRefreshHost {
   notifySessionStatusChanged(): void;
   refreshModelSelector(providerId?: ProviderId): void;
   refreshDualPaneLayout(): void;
+  /** Refreshes the shown chat after changes to its layout, chat options or note exclusions. */
+  refreshChatContext(): void;
   updateHiddenCommands(): void;
   /** Re-renders shortcut hints that depend on the send-key setting. */
   refreshSendKeyHints(): void;

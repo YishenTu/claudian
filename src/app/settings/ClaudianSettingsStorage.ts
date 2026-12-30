@@ -24,6 +24,8 @@ import {
   type EnvironmentScope,
   type EnvSnippet,
   type HiddenAccountUsage,
+  NARROW_CHAT_CONTEXT_PLACEMENTS,
+  type NarrowChatContextPlacement,
   type ProviderConfigMap,
   type SessionManagerOrganization,
   type StoredChatModelSelection,
@@ -114,6 +116,13 @@ function normalizeDualPaneSide(value: unknown): DualPaneSide {
     && (DUAL_PANE_SIDES as readonly string[]).includes(value)
     ? value as DualPaneSide
     : DEFAULT_CLAUDIAN_SETTINGS.dualPaneSide;
+}
+
+function normalizeNarrowChatContextPlacement(value: unknown): NarrowChatContextPlacement {
+  return typeof value === 'string'
+    && (NARROW_CHAT_CONTEXT_PLACEMENTS as readonly string[]).includes(value)
+    ? value as NarrowChatContextPlacement
+    : DEFAULT_CLAUDIAN_SETTINGS.narrowChatContextPlacement;
 }
 
 function normalizeRestoreTabsOnStartup(value: unknown): boolean {
@@ -381,6 +390,7 @@ export class ClaudianSettingsStorage {
     const zenModeHistoryHeight = normalizeZenModeHistoryHeight(stored.zenModeHistoryHeight);
     const enableDualPane = normalizeEnableDualPane(stored.enableDualPane);
     const dualPaneSide = normalizeDualPaneSide(stored.dualPaneSide);
+    const narrowChatContextPlacement = normalizeNarrowChatContextPlacement(stored.narrowChatContextPlacement);
     const skillsSynced = stored.skillsSynced === true;
     const restoreTabsOnStartup = normalizeRestoreTabsOnStartup(
       stored.restoreTabsOnStartup,
@@ -415,6 +425,7 @@ export class ClaudianSettingsStorage {
       zenModeHistoryHeight,
       enableDualPane,
       dualPaneSide,
+      narrowChatContextPlacement,
       restoreTabsOnStartup,
       skillsSynced,
       sessionManagerOrganization,
@@ -457,6 +468,7 @@ export class ClaudianSettingsStorage {
         restoreTabsOnStartup,
       )
 
+      || ('narrowChatContextPlacement' in stored && stored.narrowChatContextPlacement !== narrowChatContextPlacement)
       || (
         'sessionManagerOrganization' in stored
         && stored.sessionManagerOrganization !== sessionManagerOrganization

@@ -422,9 +422,15 @@ describe('deriveSessionListModel with a projects section', () => {
   });
 });
 
-describe('deriveSessionListModel lineage folding', () => {
+describe('deriveSessionListModel delegated sessions', () => {
   const spawned = (parentId: string) => ({ origin: { kind: 'session-tool', conversationId: parentId } as const });
   const forked = (parentId: string) => ({ origin: { kind: 'fork', conversationId: parentId } as const });
+  const owner = (id: string) => ({
+    chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: id } as const,
+  });
+  const worker = (orchestratorId: string) => ({
+    chatMembership: { phase: 'ready', role: 'worker', orchestratorId } as const,
+  });
   const base = {
     organization: 'linked-content', sort: 'last-updated', language: 'en', scope: 'active', foldLineage: true,
   } as const;
@@ -432,7 +438,7 @@ describe('deriveSessionListModel lineage folding', () => {
     model.sections.map(section => [section.key, section.conversations.map(({ id }) => id)])
   );
   const folded = (model: ReturnType<typeof deriveSessionListModel>) => Object.fromEntries(
-    [...model.foldedChildren].map(([parentId, children]) => [parentId, children.map(({ id }) => id)]),
+    [...model.delegatesByRoot].map(([parentId, children]) => [parentId, children.map(({ id }) => id)]),
   );
   function reader(records: readonly ProjectRecord[]): Pick<ProjectReader, 'list' | 'get'> {
     return { list: () => records, get: id => records.find(record => record.id === id) ?? null };
@@ -441,7 +447,7 @@ describe('deriveSessionListModel lineage folding', () => {
     return { id, name: id, instructions: '', memoryPath: `${id}.md`, isPinned: false, isArchived: false, createdAt: 1 };
   }
 
-  it('folds unlinked agent sessions and same-note forks under their parent\'s Linked content group', () => {
+  it('groups Quick Chat delegates under the linked parent, leaving forks and differently linked sessions separate', () => {
     const model = deriveSessionListModel([
       createConversation('parent', { linkedContentPath: 'Notes/Plan.md', lastActivityAt: 10 }),
       createConversation('agent', { ...spawned('parent'), lastActivityAt: 30 }),
@@ -449,38 +455,96 @@ describe('deriveSessionListModel lineage folding', () => {
       createConversation('own-note', { ...spawned('parent'), linkedContentPath: 'Notes/Other.md', lastActivityAt: 5 }),
     ], base);
 
-    expect(rows(model)).toEqual([['content:Notes/Plan.md', ['parent']], ['content:Notes/Other.md', ['own-note']]]);
-    expect(folded(model)).toEqual({ parent: ['agent', 'fork'] });
+    expect(rows(model)).toEqual([
+      ['content:Notes/Plan.md', ['parent', 'fork']], ['content:Notes/Other.md', ['own-note']],
+    ]);
+    expect(folded(model)).toEqual({ parent: ['agent'] });
     expect(model.groupKeys).toEqual(['content:Notes/Plan.md', 'content:Notes/Other.md']);
-    expect(model.visibleConversationTotal).toBe(2);
+    expect(model.visibleConversationTotal).toBe(3);
   });
 
-  it('folds descendants under the outermost listed ancestor and follows it across recency groups', () => {
+  it('keeps independent tasks separate and groups workers by owner even after their immediate parent disappears', () => {
+    const model = deriveSessionListModel([
+      createConversation('root', { ...owner('root'), lastActivityAt: 10 }),
+      createConversation('next', { ...owner('next'), ...forked('root'), lastActivityAt: 9 }),
+      createConversation('child', { ...worker('root'), ...spawned('deleted'), lastActivityAt: 8 }),
+      createConversation('nested', { ...worker('next'), ...spawned('archived'), lastActivityAt: 7 }),
+      createConversation('archived', { ...worker('next'), ...spawned('next'), isArchived: true }),
+      createConversation('ordinary', { ...spawned('root'), lastActivityAt: 6 }),
+    ], { ...base, organization: 'list' });
+
+    expect(rows(model)).toEqual([['list', ['root', 'next', 'ordinary']]]);
+    expect(folded(model)).toEqual({ root: ['child'], next: ['nested'] });
+  });
+
+  it.each(['Quick Chat', 'Experimental Chat'])('lists all %s delegates together under the original chat, ordered by activity', kind => {
+    const isTask = kind === 'Experimental Chat';
+    const member = isTask ? worker('root') : {};
+    const sessions = [
+      createConversation('deep', { ...member, ...spawned('nested'), lastActivityAt: 60 }),
+      createConversation('nested', { ...member, ...spawned('first'), lastActivityAt: 50 }),
+      createConversation('other', { lastActivityAt: 55 }),
+      createConversation('sibling', { ...member, ...spawned('root'), lastActivityAt: 30 }),
+      createConversation('root', { ...isTask && owner('root'), lastActivityAt: 20 }),
+      createConversation('first', { ...member, ...spawned('root'), lastActivityAt: 10 }),
+    ];
+    const model = deriveSessionListModel(sessions, { ...base, organization: 'list' });
+    expect(rows(model)).toEqual([['list', ['root', 'other']]]);
+    expect(folded(model)).toEqual({ root: ['deep', 'nested', 'sibling', 'first'] });
+  });
+
+  it('leaves sessions with cyclic delegation records visible', () => {
+    const model = deriveSessionListModel([
+      createConversation('a', { ...spawned('b'), lastActivityAt: 10 }),
+      createConversation('b', { ...spawned('a'), lastActivityAt: 9 }),
+      createConversation('c', { ...spawned('c'), lastActivityAt: 8 }),
+    ], { ...base, organization: 'list' });
+    expect(rows(model)).toEqual([['list', ['a', 'b', 'c']]]);
+    expect(folded(model)).toEqual({});
+  });
+
+  it('keeps Quick Chat delegates visible when pinned, assigned elsewhere or missing a parent', () => {
+    const model = deriveSessionListModel([
+      createConversation('root', { projectId: 'alpha' }),
+      createConversation('child', { ...spawned('root'), projectId: 'alpha' }),
+      createConversation('pinned', { ...spawned('root'), projectId: 'alpha', isPinned: true }),
+      createConversation('moved', { ...spawned('root'), projectId: 'beta' }),
+      createConversation('orphan', { ...spawned('missing') }),
+    ], { ...base, organization: 'list', showPinnedSection: true, projects: reader([project('alpha'), project('beta')]) });
+    expect(model.projectSections?.map(section => section.conversations.map(({ id }) => id))).toEqual([['root'], ['moved']]);
+    expect(model.pinnedConversations.map(({ id }) => id)).toEqual(['pinned']);
+    expect(rows(model)).toEqual([['list', ['orphan']]]);
+    expect(folded(model)).toEqual({ root: ['child'] });
+  });
+
+  it('lists legacy worker forks separately without moving the original group by fork activity', () => {
     const day = 86_400_000;
     const now = 100 * day;
     const model = deriveSessionListModel([
-      createConversation('root', { lastActivityAt: now - 2 * day }),
-      createConversation('child', { ...spawned('root'), lastActivityAt: now - 40 * day }),
-      createConversation('grandchild', { ...forked('child'), lastActivityAt: now - 1 * day }),
+      createConversation('root', { ...owner('root'), lastActivityAt: now - 2 * day }),
+      createConversation('child', { ...worker('root'), ...spawned('root'), lastActivityAt: now - 40 * day }),
+      createConversation('grandchild', { ...worker('root'), ...forked('child'), lastActivityAt: now - 1 * day }),
       createConversation('plain', { lastActivityAt: now - 3 * day }),
     ], { ...base, organization: 'list', groupByRecency: { now } });
 
-    expect(rows(model)).toEqual([['recency:7d', ['root', 'plain']]]);
-    expect(folded(model)).toEqual({ root: ['grandchild', 'child'] });
+    expect(rows(model)).toEqual([['recency:7d', ['grandchild', 'root', 'plain']]]);
+    expect(folded(model)).toEqual({ root: ['child'] });
   });
 
   it.each([
-    ['folds when nothing differs', {}, {}, true],
+    ['folds when both are unassigned', {}, {}, true],
+    ['keeps a row until the worker resolves its owner', {}, { chatMembership: { phase: 'pending', role: 'worker' } }, false],
+    ['keeps a row when the session with the old owner ID is ordinary', { chatMembership: undefined }, {}, false],
     ['keeps a row when the parent is archived', { isArchived: true }, {}, false],
     ['keeps a row when the parent was deleted', null, {}, false],
     ['keeps a row when the child is pinned', {}, { isPinned: true }, false],
     ['folds when both share a project', { projectId: 'alpha' }, { projectId: 'alpha' }, true],
     ['keeps a row when the child left the parent\'s project', { projectId: 'alpha' }, {}, false],
     ['keeps a row when the child joined another project', { projectId: 'alpha' }, { projectId: 'beta' }, false],
-  ])('%s', (_case, parentOverrides, childOverrides, folds) => {
+  ] as const)('%s', (_case, parentOverrides, childOverrides, folds) => {
     const model = deriveSessionListModel([
-      ...(parentOverrides ? [createConversation('parent', { lastActivityAt: 10, ...parentOverrides })] : []),
-      createConversation('child', { ...spawned('parent'), lastActivityAt: 5, ...childOverrides }),
+      ...(parentOverrides ? [createConversation('parent', { ...owner('parent'), lastActivityAt: 10, ...parentOverrides })] : []),
+      createConversation('child', { ...worker('parent'), ...spawned('parent'), lastActivityAt: 5, ...childOverrides }),
     ], { ...base, organization: 'list', showPinnedSection: true, projects: reader([project('alpha'), project('beta')]) });
 
     const listedIds = [
@@ -494,12 +558,12 @@ describe('deriveSessionListModel lineage folding', () => {
 
   it('folds within one top-level section: in a project, but never out of the session list into Pinned', () => {
     const model = deriveSessionListModel([
-      createConversation('member', { projectId: 'alpha', lastActivityAt: 10 }),
-      createConversation('member-agent', { ...spawned('member'), projectId: 'alpha', lastActivityAt: 9 }),
-      createConversation('pinned', { isPinned: true, lastActivityAt: 8 }),
+      createConversation('member', { ...owner('member'), projectId: 'alpha', lastActivityAt: 10 }),
+      createConversation('member-agent', { ...worker('member'), ...spawned('member'), projectId: 'alpha', lastActivityAt: 9 }),
+      createConversation('pinned', { ...owner('pinned'), isPinned: true, lastActivityAt: 8 }),
       createConversation('pinned-fork', { ...forked('pinned'), lastActivityAt: 7 }),
-      createConversation('pinned-member', { projectId: 'alpha', isPinned: true, lastActivityAt: 6 }),
-      createConversation('member-of-pinned', { ...spawned('pinned-member'), projectId: 'alpha', lastActivityAt: 5 }),
+      createConversation('pinned-member', { ...owner('pinned-member'), projectId: 'alpha', isPinned: true, lastActivityAt: 6 }),
+      createConversation('member-of-pinned', { ...worker('pinned-member'), ...spawned('pinned-member'), projectId: 'alpha', lastActivityAt: 5 }),
     ], { ...base, organization: 'list', showPinnedSection: true, projects: reader([project('alpha')]) });
 
     expect(model.projectSections?.map(section => section.conversations.map(({ id }) => id)))
@@ -513,69 +577,61 @@ describe('deriveSessionListModel lineage folding', () => {
     const day = 86_400_000;
     const now = 100 * day;
     const model = deriveSessionListModel([
-      createConversation('old-parent', { lastActivityAt: now - 40 * day }),
-      createConversation('busy-fork', { ...forked('old-parent'), lastActivityAt: now - day / 2 }),
+      createConversation('old-parent', { ...owner('old-parent'), lastActivityAt: now - 40 * day }),
+      createConversation('busy-worker', { ...worker('old-parent'), ...spawned('removed-worker'), lastActivityAt: now - day / 2 }),
       createConversation('yesterday', { lastActivityAt: now - day }),
       createConversation('also-old', { lastActivityAt: now - 41 * day }),
     ], { ...base, organization: 'list', groupByRecency: { now } });
 
     expect(rows(model)).toEqual([['recency:7d', ['old-parent', 'yesterday']], ['recency:older', ['also-old']]]);
-    expect(folded(model)).toEqual({ 'old-parent': ['busy-fork'] });
+    expect(folded(model)).toEqual({ 'old-parent': ['busy-worker'] });
   });
 
-  it('lists every session as its own row unless the surface folds lineage', () => {
+  it('lists every session as its own row on a surface without worker groups', () => {
     const model = deriveSessionListModel([
-      createConversation('parent', { lastActivityAt: 10 }),
-      createConversation('child', { ...spawned('parent'), lastActivityAt: 5 }),
+      createConversation('parent', { ...owner('parent'), lastActivityAt: 10 }),
+      createConversation('child', { ...worker('parent'), ...spawned('parent'), lastActivityAt: 5 }),
     ], { ...base, organization: 'list', foldLineage: undefined });
 
     expect(rows(model)).toEqual([['list', ['parent', 'child']]]);
-    expect(model.foldedChildren.size).toBe(0);
-  });
-
-  it('keeps every member of a malformed origin cycle as a row, folding only what hangs off it', () => {
-    const model = deriveSessionListModel([
-      createConversation('a', { ...spawned('b'), lastActivityAt: 10 }),
-      createConversation('b', { ...forked('a'), lastActivityAt: 9 }),
-      createConversation('c', { ...spawned('a'), lastActivityAt: 8 }),
-    ], { ...base, organization: 'list' });
-
-    expect(rows(model)).toEqual([['list', ['a', 'b']]]);
-    expect(folded(model)).toEqual({ a: ['c'] });
+    expect(model.delegatesByRoot.size).toBe(0);
   });
 
   it('compares live project membership in the archive, where active projects are not listed', () => {
     const model = deriveSessionListModel([
-      createConversation('parent', { projectId: 'alpha', isArchived: true, lastActivityAt: 10 }),
-      createConversation('other-project', { ...spawned('parent'), projectId: 'beta', isArchived: true, lastActivityAt: 9 }),
-      createConversation('same-project', { ...spawned('parent'), projectId: 'alpha', isArchived: true, lastActivityAt: 8 }),
+      createConversation('parent', { ...owner('parent'), projectId: 'alpha', isArchived: true, lastActivityAt: 10 }),
+      createConversation('other-project', { ...worker('parent'), ...spawned('parent'), projectId: 'beta', isArchived: true, lastActivityAt: 9 }),
+      createConversation('same-project', { ...worker('parent'), ...spawned('parent'), projectId: 'alpha', isArchived: true, lastActivityAt: 8 }),
     ], { ...base, organization: 'list', scope: 'archived', projects: reader([project('alpha'), project('beta')]) });
 
     expect(rows(model)).toEqual([['list', ['parent', 'other-project']]]);
     expect(folded(model)).toEqual({ parent: ['same-project'] });
   });
 
-  it('folds a session under its nearest listed ancestor when the sessions between are not listed', () => {
+  it.each(['active', 'archived'] as const)('skips an intermediate in the opposite archive scope (%s)', scope => {
+    const isArchived = scope === 'archived';
     const model = deriveSessionListModel([
-      createConversation('root', { lastActivityAt: 10 }),
-      createConversation('archived-middle', { ...spawned('root'), isArchived: true, lastActivityAt: 9 }),
-      createConversation('grandchild', { ...spawned('archived-middle'), lastActivityAt: 8 }),
-      createConversation('loop-a', { ...spawned('loop-b'), isArchived: true, lastActivityAt: 7 }),
-      createConversation('loop-b', { ...spawned('loop-a'), isArchived: true, lastActivityAt: 6 }),
-      createConversation('off-loop', { ...spawned('loop-a'), lastActivityAt: 5 }),
-    ], { ...base, organization: 'list' });
-
-    expect(rows(model)).toEqual([['list', ['root', 'off-loop']]]);
+      createConversation('root', { isArchived }),
+      createConversation('middle', { ...spawned('root'), isArchived: !isArchived }),
+      createConversation('grandchild', { ...spawned('middle'), isArchived }),
+      createConversation('fork', { ...forked('root'), isArchived: !isArchived }),
+      createConversation('fork-child', { ...spawned('fork'), isArchived }),
+      createConversation('loop-a', { ...spawned('loop-b'), isArchived: !isArchived }),
+      createConversation('loop-b', { ...spawned('loop-a'), isArchived: !isArchived }),
+      createConversation('off-loop', { ...spawned('loop-a'), isArchived }),
+    ], { ...base, organization: 'list', scope });
     expect(folded(model)).toEqual({ root: ['grandchild'] });
+    expect(model.sections.flatMap(section => section.conversations.map(row => row.id)).sort())
+      .toEqual(['fork-child', 'off-loop', 'root']);
   });
 
   it('lists every match as its own row while searching', () => {
     const model = deriveSessionListModel([
-      createConversation('parent', { title: 'Task parent', lastActivityAt: 10 }),
-      createConversation('child', { ...spawned('parent'), title: 'Task child', lastActivityAt: 5 }),
+      createConversation('parent', { ...owner('parent'), title: 'Task parent', lastActivityAt: 10 }),
+      createConversation('child', { ...worker('parent'), ...spawned('parent'), title: 'Task child', lastActivityAt: 5 }),
     ], { ...base, organization: 'list', searchQuery: 'task' });
 
     expect(rows(model)).toEqual([['list', ['parent', 'child']]]);
-    expect(model.foldedChildren.size).toBe(0);
+    expect(folded(model)).toEqual({ parent: ['child'] });
   });
 });

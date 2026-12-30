@@ -1,19 +1,10 @@
-import type { App, WorkspaceLeaf } from 'obsidian';
-import { FileView, Notice, TFile, TFolder } from 'obsidian';
+import { type App, TFile } from 'obsidian';
 
 import {
   assertLinkedContentPath,
   normalizeLinkedContentPath,
 } from '@/core/path/LinkedContentPath';
-import type { ComposerInfoRow } from '@/features/chat/composer/ComposerInfoRow';
-import { LinkedContentChip } from '@/features/chat/linked-content/LinkedContentChip';
-import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
-import {
-  deriveLinkedContentPresentation,
-  type LinkedContentPresentation,
-} from '@/features/chat/linked-content/LinkedContentPresentation';
-import { LinkedContentSelector } from '@/features/chat/linked-content/LinkedContentSelector';
-import { t } from '@/i18n/i18n';
+import { isEligibleNote } from '@/features/chat/linked-content/activeNote';
 
 export type LinkedContentMode = 'auto-draft' | 'explicit-draft' | 'submitting' | 'locked';
 
@@ -21,8 +12,6 @@ export interface LinkedContentSnapshot {
   readonly mode: LinkedContentMode;
   readonly path: string | null;
 }
-
-type ExcludedTagState = 'excluded' | 'not-excluded' | 'unknown';
 
 export interface LinkedContentSubmissionToken {
   readonly path?: string;
@@ -43,15 +32,18 @@ export type LinkedContentPathEvent =
 
 export interface LinkedContentControllerOptions {
   readonly app: App;
+  /**
+   * False for an Experimental Chat, which has no Linked content: its snapshot is empty and nothing can be linked or
+   * submitted. Read on use, since a draft takes its kind after it is created.
+   */
+  readonly isSupported?: () => boolean;
   readonly getExcludedTags: () => readonly string[];
-  readonly getCachedVaultFiles: () => readonly TFile[];
-  readonly getCachedVaultFolders: () => readonly { readonly name: string; readonly path: string }[];
 }
 
-interface DraftCheckpoint {
-  readonly mode: 'auto-draft' | 'explicit-draft';
-  readonly path: string | null;
-}
+/** A withheld candidate can become eligible. Its deletion must not clear a link the user never had. */
+type DraftCheckpoint =
+  | { readonly mode: 'auto-draft' | 'explicit-draft'; readonly path: string | null }
+  | { readonly mode: 'withheld'; readonly path: string };
 
 interface ActiveSubmission {
   readonly token: LinkedContentSubmissionToken;
@@ -86,28 +78,28 @@ function rewritePath(
 export class LinkedContentController {
   private readonly app: App;
   private readonly options: LinkedContentControllerOptions;
-  private readonly pickerSource: LinkedContentPickerSource;
   private state: LinkedContentState = { mode: 'auto-draft', path: null };
-  // The selector and chip mount independently. The last snapshot outlives both presentations.
-  private selector: LinkedContentSelector | null = null;
-  private chip: LinkedContentChip | null = null;
+  /** The attached presentation's refresh. The snapshot outlives every presentation. */
+  private onChanged: (() => void) | null = null;
   private destroyed = false;
 
   constructor(options: LinkedContentControllerOptions) {
     this.options = options;
     this.app = options.app;
-    this.pickerSource = new LinkedContentPickerSource({
-      getCachedVaultFiles: options.getCachedVaultFiles,
-      getCachedVaultFolders: options.getCachedVaultFolders,
-    });
+  }
+
+  get #isSupported(): boolean {
+    return this.options.isSupported?.() ?? true;
   }
 
   private get mode(): LinkedContentMode {
-    return this.state.mode;
+    return this.state.mode === 'withheld' ? 'auto-draft' : this.state.mode;
   }
 
   private get path(): string | null {
-    return this.state.mode === 'submitting' ? this.state.submission.token.path ?? null : this.state.path;
+    const { state } = this;
+    if (!this.#isSupported || state.mode === 'withheld') return null;
+    return state.mode === 'submitting' ? state.submission.token.path ?? null : state.path;
   }
 
   getSnapshot(): LinkedContentSnapshot {
@@ -117,20 +109,26 @@ export class LinkedContentController {
     };
   }
 
-  resetAutoDraft(): void {
+  /** Whether the choice can still change; the first turn freezes it. */
+  get isEditable(): boolean {
+    return this.#isSupported && (this.mode === 'auto-draft' || this.mode === 'explicit-draft');
+  }
+
+  resetAutoDraft(file: TFile | null = this.app.workspace.getActiveFile()): void {
     this.#assertLive();
-    this.state = { mode: 'auto-draft', path: this.#eligibleActiveFilePath(this.app.workspace.getActiveFile()) };
+    this.state = this.#automaticLink(file);
     this.publish();
   }
 
   /** New returning to a draft drops any explicit choice and links the active Note again. */
   reopenAutoDraft(): void {
-    if (this.destroyed || (this.mode !== 'auto-draft' && this.mode !== 'explicit-draft')) return;
+    if (this.destroyed || !this.isEditable) return;
     this.resetAutoDraft();
   }
 
   selectExplicit(path: string | null): void {
     this.#assertLive();
+    if (!this.#isSupported) throw new Error('This chat has no Linked content');
     if (this.mode === 'submitting') {
       throw new Error('Linked content cannot be changed while submitting');
     }
@@ -141,16 +139,36 @@ export class LinkedContentController {
     this.publish();
   }
 
+  #automaticLink(file: TFile | null): DraftCheckpoint {
+    const path = normalizeLinkedContentPath(file?.path);
+    if (path && !isEligibleNote(this.app, file, this.options.getExcludedTags())) return { mode: 'withheld', path };
+    return { mode: 'auto-draft', path };
+  }
+
+  get #autoDraft(): DraftCheckpoint | null {
+    const { state } = this;
+    return !this.destroyed && this.#isSupported && (state.mode === 'auto-draft' || state.mode === 'withheld') ? state : null;
+  }
+
   handleActiveFileChanged(file: TFile | null, isActiveOwner: boolean): void {
-    if (this.destroyed || !isActiveOwner || this.mode !== 'auto-draft') return;
-    this.#reconcileAutoDraftPath(file);
+    if (isActiveOwner && this.#autoDraft) this.resetAutoDraft(file);
+  }
+
+  /** Recheck the draft's own candidate, even when another note is now active. */
+  #recheckLink(file: TFile | null = null): boolean {
+    const draft = this.#autoDraft;
+    if (!draft?.path || (file && file.path !== draft.path)) return false;
+    const note = file ?? this.app.vault.getAbstractFileByPath(draft.path);
+    // The deletion event uses the last eligibility decision, including during a submission rollback.
+    if (!(note instanceof TFile)) return false;
+    const next = this.#automaticLink(note);
+    if (next.mode === draft.mode) return false;
+    this.state = next;
+    return true;
   }
 
   handleActiveFileMetadataChanged(file: TFile | null): void {
-    if (this.destroyed || this.mode !== 'auto-draft') return;
-    const activeFile = this.app.workspace.getActiveFile();
-    if (file !== null && activeFile?.path !== file.path) return;
-    this.#reconcileAutoDraftPath(activeFile);
+    if (this.#recheckLink(file)) this.publish();
   }
 
   lock(path: string | undefined): void {
@@ -161,13 +179,13 @@ export class LinkedContentController {
 
   beginSubmission(): LinkedContentSubmissionToken {
     this.#assertLive();
-    if (this.state.mode !== 'auto-draft' && this.state.mode !== 'explicit-draft') {
+    this.#recheckLink();
+    if (this.state.mode === 'locked' || this.state.mode === 'submitting') {
       throw new Error('Linked content submission requires an editable draft');
     }
     const checkpoint = this.state;
-    const token = Object.freeze(
-      checkpoint.path === null ? {} : { path: checkpoint.path },
-    );
+    const { path } = this;
+    const token = Object.freeze(path === null ? {} : { path });
     this.state = { mode: 'submitting', submission: { token, checkpoint, queuedEvents: [] } };
     this.publish();
     return token;
@@ -186,6 +204,7 @@ export class LinkedContentController {
     const submission = this.#requireSubmission(token);
     this.state = submission.checkpoint;
     for (const event of submission.queuedEvents) this.#applyPathEvent(event);
+    this.#recheckLink();
     this.publish();
   }
 
@@ -220,68 +239,22 @@ export class LinkedContentController {
     if (normalizedPath === this.path) this.publish();
   }
 
-  mountWelcome(welcomeEl: HTMLElement): void {
+  /** One presentation at a time shows the choice; attaching a new one replaces it. */
+  attachPresentation(onChanged: () => void): void {
     this.#assertLive();
-    this.selector?.destroy();
-    const mountEl = welcomeEl.querySelector<HTMLElement>('.claudian-welcome-linked-content');
-    if (!mountEl) {
-      throw new Error('Welcome content does not expose a Linked content mount');
-    }
-    this.selector = new LinkedContentSelector(mountEl, {
-      listItems: () => this.pickerSource.list(),
-      onSelect: path => this.selectExplicit(path),
-    });
-    this.#renderSelector();
+    this.onChanged = onChanged;
+    this.#recheckLink();
+    onChanged();
   }
 
-  unmountWelcome(): void {
-    this.selector?.destroy();
-    this.selector = null;
-  }
-
-  mountInfoRow(infoRow: ComposerInfoRow): void {
-    this.#assertLive();
-    this.chip?.destroy();
-    this.chip = new LinkedContentChip(infoRow, () => {
-      void this.activateCurrentContent();
-    }, () => {
-      this.selectExplicit(null);
-    });
-    this.#renderChip();
-  }
-
-  unmountInfoRow(): void {
-    this.chip?.destroy();
-    this.chip = null;
-  }
-
-  async activateCurrentContent(): Promise<void> {
-    if (this.destroyed || !this.path) return;
-    const content = deriveLinkedContentPresentation(this.app, this.path);
-    if (content.missing || !content.target) {
-      new Notice(t('chat.linkedContent.missingNotice', { path: this.path }));
-      return;
-    }
-    if (content.target instanceof TFile || content.target instanceof TFolder) {
-      try {
-        if (content.target instanceof TFile) {
-          await this.#revealFile(content.target);
-        } else {
-          await this.#revealFolder(content.target);
-        }
-      } catch (error) {
-        new Notice(
-          t('chat.linkedContent.openFailed', { error: error instanceof Error ? error.message : String(error) }),
-        );
-      }
-    }
+  detachPresentation(): void {
+    this.onChanged = null;
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.unmountWelcome();
-    this.unmountInfoRow();
+    this.detachPresentation();
   }
 
   #requireSubmission(token: LinkedContentSubmissionToken): ActiveSubmission {
@@ -312,119 +285,12 @@ export class LinkedContentController {
     }
     if (!isSameOrDescendant(path, event.path, event.includeDescendants)) return false;
     if (mode === 'locked') return true;
-    this.state = { mode: 'explicit-draft', path: null };
+    this.state = { mode: mode === 'withheld' ? 'auto-draft' : 'explicit-draft', path: null };
     return true;
   }
 
-  #reconcileAutoDraftPath(file: TFile | null): void {
-    const nextPath = this.#eligibleActiveFilePath(file);
-    if (nextPath === this.path) return;
-    this.state = { mode: 'auto-draft', path: nextPath };
-    this.publish();
-  }
-
-  #eligibleActiveFilePath(file: TFile | null): string | null {
-    if (
-      !file
-      || file.extension.toLocaleLowerCase() !== 'md'
-      || this.#getExcludedTagState(file) !== 'not-excluded'
-    ) {
-      return null;
-    }
-    return normalizeLinkedContentPath(file.path);
-  }
-
-  #getExcludedTagState(file: TFile): ExcludedTagState {
-    const excludedTags = this.options.getExcludedTags();
-    if (excludedTags.length === 0) return 'not-excluded';
-    const cache = this.app.metadataCache.getFileCache(file);
-    if (!cache) return 'unknown';
-    const fileTags: string[] = [];
-    const frontmatterTags: unknown = cache.frontmatter?.tags;
-    if (Array.isArray(frontmatterTags)) {
-      fileTags.push(...frontmatterTags.filter(
-        (tag): tag is string => typeof tag === 'string',
-      ));
-    } else if (typeof frontmatterTags === 'string') {
-      fileTags.push(frontmatterTags);
-    }
-    if (cache.tags) fileTags.push(...cache.tags.map(tag => tag.tag));
-    const normalizeTag = (tag: string): string => tag.replace(/^#/, '').toLowerCase();
-    const normalizedExcluded = new Set(excludedTags.map(normalizeTag));
-    return fileTags.some(tag => normalizedExcluded.has(normalizeTag(tag)))
-      ? 'excluded'
-      : 'not-excluded';
-  }
-
   private publish(): void {
-    const snapshot = this.getSnapshot();
-    const presentation = this.#derivePresentation(snapshot.path);
-    this.#renderSelector(snapshot, presentation);
-    this.#renderChip(presentation);
-  }
-
-  #renderSelector(
-    snapshot = this.getSnapshot(),
-    presentation = this.#derivePresentation(snapshot.path),
-  ): void {
-    this.selector?.render({
-      mode: snapshot.mode,
-      path: snapshot.path,
-      label: presentation?.missing
-        ? `${presentation.label} · ${t('chat.linkedContent.missing')}`
-        : presentation?.label ?? null,
-    });
-  }
-
-  #renderChip(presentation = this.#derivePresentation(this.path)): void {
-    const removable = this.mode === 'auto-draft' || this.mode === 'explicit-draft';
-    this.chip?.render(presentation, removable);
-  }
-
-  #derivePresentation(path: string | null): LinkedContentPresentation | null {
-    return path ? deriveLinkedContentPresentation(this.app, path) : null;
-  }
-
-  async #revealFile(file: TFile): Promise<void> {
-    const workspace = this.app.workspace;
-    let existingLeaf: WorkspaceLeaf | null = null;
-    workspace.iterateRootLeaves(leaf => {
-      if (
-        existingLeaf === null
-        && (
-          leaf.view instanceof FileView
-            ? leaf.view.file?.path === file.path
-            : leaf.isDeferred && leaf.getViewState().state?.file === file.path
-        )
-      ) {
-        existingLeaf = leaf;
-      }
-    });
-    if (existingLeaf) {
-      await workspace.revealLeaf(existingLeaf);
-      return;
-    }
-    await workspace.getLeaf('tab').openFile(file);
-  }
-
-  async #revealFolder(folder: TFolder): Promise<void> {
-    type FileExplorerView = {
-      revealInFolder?: (target: TFolder) => Promise<void> | void;
-      revealFile?: (target: TFolder) => Promise<void> | void;
-    };
-    type FileExplorerLeaf = {
-      view?: FileExplorerView;
-      setViewState?: (state: { type: string; active: boolean }) => Promise<void>;
-    };
-    const workspace = this.app.workspace;
-    let leaf = workspace.getLeavesOfType('file-explorer')[0] as FileExplorerLeaf | undefined;
-    if (!leaf) {
-      leaf = (workspace.getLeftLeaf(false) ?? workspace.getLeaf('tab')) as unknown as FileExplorerLeaf;
-      await leaf.setViewState?.({ type: 'file-explorer', active: true });
-    }
-    await workspace.revealLeaf(leaf as never);
-    const reveal = leaf.view?.revealInFolder ?? leaf.view?.revealFile;
-    await reveal?.call(leaf.view, folder);
+    this.onChanged?.();
   }
 
   #assertLive(): void {

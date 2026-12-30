@@ -107,6 +107,24 @@
   flex: 1;
 }
 
+/* The project at one end of the row and the files at the other. */
+.claudian-display-picture-context {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  padding-block: 1px;
+}
+
+.claudian-display-picture-context > .claudian-display-picture-line {
+  width: 26%;
+  margin: 0;
+  background: var(--text-muted);
+}
+
+.claudian-display-picture-composer + .claudian-display-picture-context {
+  padding-top: 7px;
+}
+
 .claudian-display-picture-chat--covers {
   position: absolute;
   inset: 0;

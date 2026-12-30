@@ -1,5 +1,5 @@
 import { createFile, createFolder } from '@test/helpers/vaultEntries';
-import { TFile, TFolder } from 'obsidian';
+import type { TFile, TFolder } from 'obsidian';
 import type { Mock } from 'vitest';
 
 import {
@@ -31,12 +31,6 @@ function createHarness(initialFiles: Array<TFile | TFolder> = []) {
   const options: LinkedContentControllerOptions = {
     app: app as never,
     getExcludedTags: () => [],
-    getCachedVaultFiles: () => [...entries.values()].filter(
-      (entry): entry is TFile => entry instanceof TFile,
-    ),
-    getCachedVaultFolders: () => [...entries.values()].filter(
-      (entry): entry is TFolder => entry instanceof TFolder,
-    ),
   };
 
   return {
@@ -130,8 +124,6 @@ describe('LinkedContentController', () => {
     const excludedController = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => ['private'],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
 
     harness.setActiveFile(markdown);
@@ -153,8 +145,6 @@ describe('LinkedContentController', () => {
     const controller = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => [excludedTag],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
     harness.setActiveFile(markdown);
     controller.resetAutoDraft();
@@ -175,8 +165,6 @@ describe('LinkedContentController', () => {
     const controller = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => ['private'],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
 
     harness.setActiveFile(markdown);
@@ -198,8 +186,6 @@ describe('LinkedContentController', () => {
     const controller = new LinkedContentController({
       app: harness.app as never,
       getExcludedTags: () => ['private'],
-      getCachedVaultFiles: () => [],
-      getCachedVaultFolders: () => [],
     });
 
     harness.setActiveFile(markdown);
@@ -316,6 +302,31 @@ describe('LinkedContentController', () => {
       path: 'Projects/New/Plan.md',
     });
   });
+
+  it.each([
+    { tags: ['private'], excluded: ['private'], expected: { mode: 'auto-draft', path: 'Next.md' } },
+    { tags: [], excluded: ['private'], expected: { mode: 'explicit-draft', path: null } },
+    { tags: [], excluded: [], expected: { mode: 'explicit-draft', path: null } },
+  ].flatMap(item => [false, true].map(rollback => ({ ...item, rollback }))))(
+    'preserves the automatic link decision after deletion with $tags and exclusions $excluded (rollback $rollback)',
+    ({ tags, excluded, rollback, expected }) => {
+      const current = createFile('Current.md');
+      const next = createFile('Next.md');
+      const h = createHarness([current, next]);
+      (h.app.metadataCache.getFileCache as Mock).mockImplementation(file => ({
+        frontmatter: { tags: file === current ? tags : [] },
+      }));
+      const controller = new LinkedContentController({ app: h.app as never, getExcludedTags: () => excluded });
+      controller.handleActiveFileChanged(current, true);
+      expect(controller.getSnapshot().path).toBe(tags.length ? null : current.path);
+      const token = rollback ? controller.beginSubmission() : null;
+      h.entries.delete(current.path);
+      controller.handleDeleted(current.path);
+      if (token) controller.rollbackSubmission(token);
+      controller.handleActiveFileChanged(next, true);
+      expect(controller.getSnapshot()).toEqual(expected);
+    },
+  );
 
   it('turns a directly deleted draft target into sticky explicit None', () => {
     const harness = createHarness([createFolder('Projects')]);

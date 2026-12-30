@@ -86,6 +86,7 @@ async function createHarness(options: HarnessOptions = {}) {
     onRefreshed: () => undefined,
     canCreateTab: () => state.canCreateTab,
     requestNew,
+    requestQuickChat: vi.fn(),
     notifyOtherViews,
   });
   onTestFinished(() => surface.dispose());
@@ -560,8 +561,20 @@ describe('SessionManagerSurface session column rendering', () => {
       conversations: [
         conversation('first', { lastActivityAt: testDate().getTime() }),
         conversation('second'),
-        conversation('parent', { lastActivityAt: testDate({ hours: -2 }).getTime() }),
-        conversation('fork', { lastActivityAt: testDate({ hours: -3 }).getTime(), origin: { kind: 'fork', conversationId: 'parent' } }),
+        conversation('parent', {
+          lastActivityAt: testDate({ hours: -2 }).getTime(),
+          chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: 'parent' },
+        }),
+        conversation('fork', {
+          lastActivityAt: testDate({ hours: -3 }).getTime(),
+          origin: { kind: 'fork', conversationId: 'parent' },
+          chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: 'fork' },
+        }),
+        conversation('worker', {
+          lastActivityAt: testDate({ hours: -4 }).getTime(),
+          origin: { kind: 'session-tool', conversationId: 'parent' },
+          chatMembership: { phase: 'ready', role: 'worker', orchestratorId: 'parent' },
+        }),
       ],
     });
     h.surface.renderSidebar();
@@ -592,15 +605,49 @@ describe('SessionManagerSurface session column rendering', () => {
     expect(ui.getByRole('button', { name: /^first/ })).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
 
-    // The current session is never hidden in a collapsed fold, so opening the fork rebuilds the list.
-    expect(renderedIds(container)).not.toContain('fork');
+    // An independent fork already has a row. Selecting it only changes its status.
+    expect(renderedIds(container)).toContain('fork');
     statuses.set('fork', { openState: 'current', isRunning: false });
     statuses.delete('second');
     h.surface.refreshStatus();
     await nextAnimationFrame();
-    expect(render).toHaveBeenCalledTimes(1);
-    expect(renderedIds(container)).toContain('fork');
+    expect(render).not.toHaveBeenCalled();
+    expect(container.querySelector('.claudian-history-list')).toBe(list);
     expect(findItem(container, 'fork').classList.contains('active')).toBe(true);
+
+    // Selecting a hidden worker opens its group, which does change the list shape.
+    expect(renderedIds(container)).not.toContain('worker');
+    statuses.set('worker', { openState: 'current', isRunning: false });
+    statuses.delete('fork');
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(findItem(container, 'worker').classList.contains('active')).toBe(true);
+  });
+
+  it('keeps focus on the single delegate group during a status refresh', async () => {
+    const h = await createHarness({
+      conversations: [
+        conversation('parent'),
+        conversation('child', { origin: { kind: 'session-tool', conversationId: 'parent' } }),
+        conversation('nested', { origin: { kind: 'session-tool', conversationId: 'child' } }),
+        conversation('other'),
+      ],
+    });
+    h.surface.renderSidebar();
+    const ui = within(h.sessionSurfaceEl);
+    const toggle = ui.getByRole('button', { name: '2 Agent Sessions' });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(renderedIds(h.sessionSurfaceEl)).toEqual(expect.arrayContaining(['child', 'nested']));
+
+    h.navigation.getConversationStatus.mockImplementation(id => ({ openState: 'closed', isRunning: id === 'other' }));
+    h.surface.refreshStatus();
+    await nextAnimationFrame();
+    expect(findItem(h.sessionSurfaceEl, 'other').classList.contains('running')).toBe(true);
+    expect(document.activeElement).toBe(toggle);
   });
 
   it('patches group headers in place when a group\'s first member starts and its last member stops', async () => {

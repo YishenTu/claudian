@@ -192,7 +192,7 @@ it('returns to the reading position after cancelling a branch preview of a revea
   const controller: ConversationController = new ConversationController({ plugin, state, renderer,
     ...createConversationPorts({ state, getInputEl: () => inputEl, getImageContextManager: () => null }),
     getWelcomeEl: () => welcomeEl, setWelcomeEl: (el: HTMLElement | null) => { welcomeEl = el; },
-    getLinkedContentController: () => new LinkedContentController({ app: plugin.app, getExcludedTags: () => [], getCachedVaultFiles: () => [], getCachedVaultFolders: () => [] }),
+    getLinkedContentController: () => new LinkedContentController({ app: plugin.app, getExcludedTags: () => [] }),
     getExecutionCoordinator: () => coordinator,
   });
   state.currentConversationId = 'pi-chat';

@@ -1,5 +1,5 @@
 import type { ProviderId } from '@/core/providers/types';
-import type { ChatMembership, ChatMessage, ChatRole, ConversationSelections } from '@/core/types';
+import type { ChatMembership, ChatMessage, ConversationSelections } from '@/core/types';
 
 export interface ForkContext {
   messages: ChatMessage[];
@@ -17,7 +17,8 @@ export interface ForkContext {
   /** The source's raw project id; a fork or side chat resolves it through the live project reader. */
   projectId?: string;
   profileId?: string;
-  chatRole?: ChatRole;
+  /** A fork starts an independent chat, even when the source is a worker. */
+  chatRole?: 'orchestrator';
 }
 
 export type ForkSourceUnavailableReason =

@@ -1,3 +1,4 @@
+import type { NarrowChatContextPlacement } from '@/core/types/settings';
 import type { ChatTab, TabTranscriptPlacement } from '@/features/chat/tabs/ChatTab';
 import type { ZenModeSlots } from '@/features/chat/zen/types';
 
@@ -7,16 +8,19 @@ type ZenTabSlots = Pick<ZenModeSlots, 'historyEl' | 'composerEl' | 'sideChatChip
 export interface ChatPresentationContext {
   getActiveTab(): ChatTab | null;
   isWide(): boolean;
+  /** Where a single-pane chat shows its project and files. */
+  getContextPlacement(): NarrowChatContextPlacement;
   getTabCount(): number | null;
 }
 
 /**
- * The view's placement authority: where the active tab's composer, transcript,
- * and side-chat chip live, in the view footer or in attached zen slots.
+ * The view's placement authority: where the active tab's composer, transcript, context row,
+ * and side-chat chip live, in the view header and footer or in attached zen slots.
  */
 export class ChatPresentationPlacement {
   private footer: {
     chatPanelEl: HTMLElement;
+    contextHeaderEl: HTMLElement;
     inputFooterEl: HTMLElement;
     sideChatChipHostEl: HTMLElement;
     backgroundTasksPanelHostEl: HTMLElement;
@@ -32,16 +36,20 @@ export class ChatPresentationPlacement {
   private activeInputTab: ChatTab | null = null;
   // Chip hosts move independently on layout changes. A placed transcript survives until restored.
   private sideChatChipTab: ChatTab | null = null;
+  private contextTab: ChatTab | null = null;
   private zenSlots: ZenTabSlots | null = null;
   private zenTranscript: { tab: ChatTab; placement: TabTranscriptPlacement } | null = null;
 
   constructor(private readonly context: ChatPresentationContext) {}
 
-  /** Builds the view-owned footer: background tasks panel slot, chip slot, navigation row host, and composer slot. */
+  /** Builds the view-owned context header over the transcript, and the footer: background tasks panel slot, chip slot, navigation row host, and composer slot. */
   mount(chatPanelEl: HTMLElement): void {
+    const contextHeaderEl = chatPanelEl.createDiv({ cls: 'claudian-chat-context-header-slot' });
+    chatPanelEl.prepend(contextHeaderEl);
     const inputFooterEl = chatPanelEl.createDiv({ cls: 'claudian-input-footer' });
     this.footer = {
       chatPanelEl,
+      contextHeaderEl,
       inputFooterEl,
       // Full width above the chip row, wherever the chip row sits.
       backgroundTasksPanelHostEl: inputFooterEl.createDiv({ cls: 'claudian-background-tasks-panel-slot' }),
@@ -72,6 +80,7 @@ export class ChatPresentationPlacement {
     const activeInputSlotEl = this.footer?.activeInputSlotEl;
     if (!activeInputSlotEl) return;
     this.updateChip();
+    this.updateContext();
     this.updateZenTranscript(activeTab);
     const zenComposerSlotEl = this.zenSlots?.composerEl ?? null;
     const inputSlotEl = zenComposerSlotEl ?? activeInputSlotEl;
@@ -99,6 +108,19 @@ export class ChatPresentationPlacement {
     inputSlotEl.empty();
     activeTab.placement.placeComposer(inputSlotEl);
     this.activeInputTab = activeTab;
+  }
+
+  /** Shows the active tab's project and files where the layout and the user's preference put them. */
+  updateContext(): void {
+    if (!this.footer) return;
+    const { contextHeaderEl } = this.footer;
+    const activeTab = this.context.getActiveTab();
+    // The header belongs to the view, so the tab that leaves takes its row back.
+    if (this.contextTab !== activeTab) this.contextTab?.chatContext.setPlacement({ kind: 'footer' });
+    this.contextTab = activeTab;
+    activeTab?.chatContext.setPlacement(this.zenSlots ? { kind: 'zen' }
+      : this.context.isWide() ? { kind: 'sidebar' }
+      : this.context.getContextPlacement() === 'header' ? { kind: 'header', hostEl: contextHeaderEl } : { kind: 'footer' });
   }
 
   /** Lends the side-chat chip and full height hosts to the active tab for the current layout. */
@@ -158,6 +180,8 @@ export class ChatPresentationPlacement {
   restoreAll(): void {
     this.#releaseHosts(this.sideChatChipTab);
     this.sideChatChipTab = null;
+    this.contextTab?.chatContext.setPlacement({ kind: 'footer' });
+    this.contextTab = null;
     if (!this.activeInputTab) return;
 
     this.#closeComposerPopups(this.activeInputTab);

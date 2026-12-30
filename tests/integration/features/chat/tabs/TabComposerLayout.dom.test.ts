@@ -87,8 +87,8 @@ async function createTab(linkedContentPath?: string, options: { steerable?: bool
   return tab;
 }
 
-function infoRowOf(tab: AssembledTabRuntime): HTMLElement {
-  // The info row is the composer's last row, directly under the bordered input box.
+function contextRowOf(tab: AssembledTabRuntime): HTMLElement {
+  // The context row is the composer's last row, directly under the bordered input box.
   const row = tab.dom.inputWrapper.nextElementSibling as HTMLElement | null;
   expect(row?.parentElement).toBe(tab.dom.inputContainerEl);
   return row!;
@@ -279,15 +279,15 @@ it.each(['Edit queued message', 'Discard queued message'])(
   },
 );
 
-it('shows the linked note in an info row under the input box', async () => {
+it('shows the linked note in the context row under the input box', async () => {
   const tab = await createTab(note.path);
   try {
-    const row = infoRowOf(tab);
+    const row = contextRowOf(tab);
     const info = within(row);
     const linked = info.getByRole('button', { name: 'Linked content: Notes/Plan.md' });
     expect(linked.textContent).toBe('Plan');
-    // Locked after the first message: shown, activatable, not removable.
-    expect(info.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    // Locked after the first message: it opens the note and offers no other choice.
+    expect(linked.hasAttribute('aria-haspopup')).toBe(false);
     // The in-box tray is left to per-turn context.
     expect(within(tab.dom.inputWrapper).queryByRole('button', { name: /Linked content/ })).toBeNull();
 
@@ -303,7 +303,7 @@ it('shows context usage in the toolbar next to the model picker', async () => {
   const tab = await createTab();
   try {
     // Without a linked note the row still holds its place, so the composer does not shift.
-    const row = infoRowOf(tab);
+    const row = contextRowOf(tab);
     expect(row.classList.contains('claudian-hidden')).toBe(false);
 
     tab.state.usage = usage(42);

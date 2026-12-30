@@ -537,9 +537,7 @@
   padding-top: 0;
 }
 
-/* Optional controls and the linked note keep their values; zen only hides them. */
-.claudian-zen-composer .claudian-input-container > .claudian-input-nav-row,
-.claudian-zen-composer .claudian-input-info-row {
+.claudian-zen-composer .claudian-input-container > .claudian-input-nav-row {
   display: none;
 }
 

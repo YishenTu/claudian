@@ -51,11 +51,6 @@
         "one": "{count} Agent Session",
         "few": "{count} Agent Sessions",
         "other": "{count} Agent Sessions"
-      },
-      "forks": {
-        "one": "{count} Fork",
-        "few": "{count} Forks",
-        "other": "{count} Forks"
       }
     },
     "titleGeneration": {
@@ -203,7 +198,8 @@
       "toolBlocked": "{tool} · blocked"
     },
     "composer": {
-      "placeholder": "Ask to make changes, @mention files, run /commands",
+      "placeholder": "@mention files, run /commands",
+      "placeholderWithNote": "/commands, @files, Tab to insert current note",
       "message": "Message",
       "dropImage": "Drop image here",
       "moreContext": "Show {count} more context items",
@@ -282,6 +278,15 @@
       "showArchive": "Show archived sessions",
       "showSessions": "Show active sessions"
     },
+    "context": {
+      "newChat": "New chat",
+      "quickChat": "Quick Chat",
+      "artifacts": "Artifacts",
+      "title": "Context",
+      "link": "Link content",
+      "removeLink": "Remove link",
+      "label": "Chat context"
+    },
     "linkedContent": {
       "label": "Linked content:",
       "choices": "Linked content choices",
@@ -289,9 +294,8 @@
       "missing": "Missing content",
       "path": "Linked content: {path}",
       "missingPath": "Linked content: {path}. Missing content",
-      "noContent": "No Linked content",
-      "missingNotice": "Linked content is missing: {path}",
-      "openFailed": "Failed to open Linked content: {error}",
+      "missingNotice": "Could not find {path}",
+      "openFailed": "Could not open {path}. {error}",
       "updatePathsFailed": "Failed to update Linked content paths",
       "updatePinnedFailed": "Failed to update pinned Linked content"
     },
@@ -580,6 +584,7 @@
       "providerRetry": "Try provider command discovery again",
       "builtInDescriptions": {
         "new": "Start a new conversation",
+        "quickChat": "Start a Quick Chat",
         "compact": "Compact conversation history",
         "sessions": "Resume a previous conversation",
         "fast": "Toggle fast mode",
@@ -919,6 +924,7 @@
       "newProjectAction": "New project",
       "chipLabel": "Project: {name}",
       "noProject": "No project",
+      "unavailable": "Unavailable",
       "menu": {
         "edit": "Edit project",
         "openMemory": "Open project memory",
@@ -1209,7 +1215,7 @@
     },
     "enableExperimentalChat": {
       "name": "Experimental Chat",
-      "desc": "Let agents delegate work and share files in a task folder. Existing chats and projects stay unchanged."
+      "desc": "A new way to work with agents toward a common goal. Set the direction, exchange ideas through shared artifacts, and pick up where you left off without tracking individual sessions."
     },
     "allowPluginAPIActions": {
       "name": "Allow other plugins to use the plugin API",
@@ -1233,6 +1239,12 @@
       "desc": "Choose which side of the chat the session manager appears on.",
       "left": "Left",
       "right": "Right"
+    },
+    "narrowChatContextPlacement": {
+      "name": "Project and files position",
+      "desc": "Choose where single-pane chats show their project and files.",
+      "header": "Header",
+      "footer": "Footer"
     },
     "autoScrollMode": {
       "name": "Auto-scroll during streaming",
