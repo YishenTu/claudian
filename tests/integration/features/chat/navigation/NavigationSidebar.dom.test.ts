@@ -10,6 +10,7 @@ import { fireEvent, isInaccessible, waitFor, within } from '@testing-library/dom
 
 import type { ProviderCapabilities } from '@/core/providers/types';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
+import { setupCollapsible } from '@/features/chat/rendering/collapsible';
 import { MessageActions } from '@/features/chat/rendering/MessageActions';
 import { setLocale, t } from '@/i18n/i18n';
 
@@ -222,14 +223,20 @@ it('does not report the longer transcript of a narrower pane as new, but still r
   expect(tone()).not.toBe(dim);
 });
 
-it('does not report content the reader expanded as new, but still reports output after it', async () => {
+it.each([
+  ['click', (header: HTMLElement) => fireEvent.click(header)],
+  ['Enter', (header: HTMLElement) => fireEvent.keyDown(header, { key: 'Enter' })],
+])('does not report content the reader expanded with %s as new, but still reports output after it', async (_name, toggle) => {
   const { messagesEl, view } = mount(true);
   const bottom = view.getByRole('button', { name: 'Scroll to bottom' });
   const tone = () => getComputedStyle(bottom).color;
-  const disclosure = messagesEl.createEl('button', { text: 'Worked', attr: { 'aria-expanded': 'false' } });
+  const card = messagesEl.createDiv();
+  const header = card.createDiv({ text: 'Read' });
+  setupCollapsible(card, header, card.createDiv(), { isExpanded: false });
   await scrollTo(messagesEl, 1000);
   const dim = tone();
-  fireEvent.click(disclosure);
+  toggle(header);
+  expect(header.getAttribute('aria-expanded')).toBe('true');
   grow(messagesEl, 2_200);
   await nextFrame();
   expect(tone()).toBe(dim);
@@ -257,6 +264,27 @@ it('marks the prompt being read in the directory, counting prompts not rendered 
   expect(current()).toEqual(['3. Rendered 2']);
   await scrollTo(messagesEl, 0);
   expect(current()).toEqual(['2. Rendered 1']);
+});
+
+it('leaves focus in the composer when Escape closes a directory the pointer opened', () => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  const { parentEl, sidebar, view } = mount(true);
+  const composer = document.body.createEl('textarea');
+  composer.focus();
+  const directory = view.getByRole('button', { name: 'Conversation directory' });
+  fireEvent.mouseEnter(directory.parentElement!);
+  vi.advanceTimersByTime(1_000);
+  expect(directory.getAttribute('aria-expanded')).toBe('true');
+
+  expect(sidebar.handleEscape()).toBe(true);
+  expect(directory.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(composer);
+
+  fireEvent.click(directory);
+  within(parentEl).getByRole('button', { name: /First question/ }).focus();
+  sidebar.handleEscape();
+  expect(document.activeElement).toBe(directory);
 });
 
 it('opens the directory for a resting pointer and closes it once the pointer leaves both parts', () => {

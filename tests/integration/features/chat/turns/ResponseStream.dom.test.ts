@@ -279,17 +279,29 @@ it('keeps a notification that followed the stopped run\'s terminal event out of 
     .map(button => history.contains(button))).toEqual([true, false]);
 });
 
-it('keeps a failed turn expanded', async () => {
-  const { response, stream, messagesEl } = (await createSession());
+it('keeps a failed turn expanded live and after reload', async () => {
+  const { response, stream, renderer, state, messagesEl } = (await createSession());
   const live = response.start();
   await stream.handleStreamChunk({ type: 'tool_use', id: 'read', name: 'Read', input: { file_path: 'note.md' } }, live);
   await stream.handleStreamChunk({ type: 'text', content: 'Partial answer' }, live);
+  await stream.handleStreamChunk({ type: 'error', content: 'Quota exceeded' }, live);
   await response.finish(live, 'failed');
-  expect(within(messagesEl).getByRole('button', { name: /Read.*note\.md/ })).toBeDefined();
-  expect(within(messagesEl).getByText('Partial answer').closest('[hidden]')).toBeNull();
-  expect(within(messagesEl).queryByRole('button', { name: /^(Interrupted|Worked)/ })).toBeNull();
-  const reply = messagesEl.querySelector<HTMLElement>(`[data-message-id="${live.id}"]`)!;
-  expect(within(reply).getByRole('button', { name: 'Copy message' })).toBeDefined();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  onTestFinished(() => { Reflect.deleteProperty(navigator, 'clipboard'); });
+  const expectExpanded = async (): Promise<void> => {
+    await waitFor(() => expect(within(messagesEl).getByText('Quota exceeded')).toBeDefined());
+    expect(within(messagesEl).getByRole('button', { name: /Read.*note\.md/ })).toBeDefined();
+    expect(within(messagesEl).getByText('Partial answer').closest('[hidden]')).toBeNull();
+    expect(within(messagesEl).queryByRole('button', { name: /^(Interrupted|Worked)/ })).toBeNull();
+    const reply = messagesEl.querySelector<HTMLElement>(`[data-message-id="${live.id}"]`)!;
+    writeText.mockClear();
+    fireEvent.click(within(reply).getByRole('button', { name: 'Copy message' }));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('Partial answer\n\n**Error:** Quota exceeded');
+  };
+  await expectExpanded();
+  renderer.renderMessages(state.messages, () => 'Welcome');
+  await expectExpanded();
 });
 
 it.each([

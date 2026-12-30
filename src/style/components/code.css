@@ -76,8 +76,10 @@ body.theme-light {
   /* The block's own colour, so the label hides code under it without reading as a box. */
   --claudian-code-label-ground: var(--claudian-code-ground, var(--background-primary));
 
+  --claudian-code-label-tint: var(--claudian-code-tint);
+
   background:
-    linear-gradient(var(--claudian-code-tint), var(--claudian-code-tint)),
+    linear-gradient(var(--claudian-code-label-tint), var(--claudian-code-label-tint)),
     linear-gradient(var(--claudian-code-label-ground), var(--claudian-code-label-ground))
     var(--background-secondary);
   border-radius: 4px;
@@ -89,8 +91,9 @@ body.theme-light {
 .claudian-code-wrapper .claudian-code-lang-label:hover,
 .claudian-code-wrapper .claudian-code-lang-label:focus-visible,
 .claudian-code-wrapper .claudian-code-lang-label:active {
+  --claudian-code-label-tint: var(--background-modifier-hover);
+
   color: var(--text-normal);
-  background: var(--background-modifier-hover);
 }
 
 .claudian-code-wrapper .claudian-code-lang-label:focus-visible {

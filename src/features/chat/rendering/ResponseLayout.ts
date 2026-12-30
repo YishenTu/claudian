@@ -229,13 +229,15 @@ export function isFoldedByLaterInterrupt(message: ChatMessage, messages: ChatMes
  * Shared live/replay policy. Renderers only map these decisions to existing elements.
  * An interrupted turn has no answer: every message of its native turn folds under
  * "Interrupted"; a steer's user message still bounds it, and an automatic turn keeps
- * the notification that triggered it outside. Failed turns (`collapse` false) stay expanded.
+ * the notification that triggered it outside. Failed turns stay expanded: live ones pass
+ * `collapse` false, and a replayed one ends with its error.
  */
 export function getResponseLayout(message: ChatMessage, messages: ChatMessage[], collapse: boolean, index?: number) {
   const { blocks, finalBlocks, finalText } = getResponseBlocks(message);
   const end = index ?? messages.indexOf(message);
   const interrupted = isInterruptedResponse(message, messages, end);
-  const canCollapse = collapse && !endsWithInterrupt(message, messages, end) && finalText.trim().length > 0;
+  const failed = blocks.at(-1)?.type === 'error';
+  const canCollapse = collapse && !failed && !endsWithInterrupt(message, messages, end) && finalText.trim().length > 0;
   const hasNotification = blocks.some(block => block.type === 'task_notification');
   const notificationPredecessor = getAutomaticNotificationPredecessor(message, messages);
   const automaticNotification = message.isAutomaticResponse === true

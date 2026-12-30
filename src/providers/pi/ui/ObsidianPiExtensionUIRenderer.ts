@@ -110,10 +110,7 @@ abstract class PiExtensionModal<TAnswer> extends AccessibleModal {
       return Promise.resolve({ cancelled: true });
     }
 
-    const abortHandler = (): void => {
-      this.finish({ cancelled: true });
-      this.close();
-    };
+    const abortHandler = (): void => this.answer({ cancelled: true });
     this.signal.addEventListener('abort', abortHandler, { once: true });
     void this.resultPromise.finally(() => {
       this.signal.removeEventListener('abort', abortHandler);

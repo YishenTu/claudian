@@ -73,7 +73,8 @@ export function setupCollapsible(
   headerEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      toggleExpand();
+      // As a native button does, so listeners for clicks also see the keyboard.
+      headerEl.click();
     }
   });
   return refreshLabel;

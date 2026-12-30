@@ -89,8 +89,8 @@
   content: '';
 }
 
-/* A finished turn's fold can hold a task list left unfinished; nothing in it is still running. */
-.claudian-work-history .claudian-tool-status.status-running::before {
+/* A finished turn's fold can hold a task list left unfinished. Only a background agent still runs there. */
+.claudian-work-history .claudian-tool-call:not(.claudian-agent-tool-call) .claudian-tool-status.status-running::before {
   display: none;
 }
 

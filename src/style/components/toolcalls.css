@@ -386,6 +386,8 @@
   grid-area: 1 / 1;
   align-self: center;
   justify-self: end;
+  /* The header is positioned and shares the cell, so it would take the button's clicks. */
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;

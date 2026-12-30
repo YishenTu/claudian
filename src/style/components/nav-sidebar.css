@@ -19,11 +19,13 @@
 /* Beside the text in a wide pane, where the pane's edge can be far away or border the session list. */
 .claudian-nav-rail,
 .claudian-nav-toc-popover {
-  --claudian-nav-inset: max(0px, calc(var(--claudian-column-inset, 0px) - 28px));
+  --claudian-nav-inset: max(6px, calc(var(--claudian-column-inset, 0px) - 28px));
 }
 
-/* The rail keeps to the transcript's 14px inline padding, so it never covers text. */
+/* At rest it fits between the transcript's 6px scrollbar and its text, in 14px of inline padding. In use it widens over the text's edge. */
 .claudian-nav-rail {
+  --claudian-nav-rail-width: 8px;
+
   position: absolute;
   top: 50%;
   inset-inline-end: var(--claudian-nav-inset);
@@ -33,6 +35,10 @@
   max-height: calc(100% - 24px);
   transform: translateY(-50%);
   pointer-events: none;
+}
+
+.claudian-nav-rail:is(:hover, :focus-within) {
+  --claudian-nav-rail-width: 14px;
 }
 
 .claudian-nav-sidebar.visible .claudian-nav-rail {
@@ -45,7 +51,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 14px;
+  width: var(--claudian-nav-rail-width);
   height: 18px;
   padding: 0;
   border: 0;
@@ -106,7 +112,7 @@
   justify-content: flex-end;
   width: 100%;
   min-height: 3px;
-  padding-inline-end: 3px;
+  padding-inline-end: 1px;
   box-sizing: border-box;
 }
 
@@ -126,7 +132,7 @@
 }
 
 .claudian-nav-tick.is-current::before {
-  width: 9px;
+  width: 7px;
   background: var(--text-normal);
   opacity: 1;
 }
@@ -146,10 +152,15 @@
   height: 28px;
   border: 1px solid var(--background-modifier-border);
   border-radius: 50%;
-  background-color: var(--background-secondary);
+  background-color: #fff;
+  background-image: linear-gradient(var(--background-secondary), var(--background-secondary));
   box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
   transform: translateX(-50%);
   pointer-events: auto;
+}
+
+body.theme-dark .claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom {
+  background-color: #1e1e1e;
 }
 
 .claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom {
@@ -246,9 +257,9 @@ body.theme-dark .claudian-nav-toc-popover {
   line-height: 1.35;
   text-align: start;
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Prompts can differ only in their last words. Titles are capped, so a wrapped one stays short. */
+  white-space: normal;
+  overflow-wrap: anywhere;
   transition: background var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
 }
 

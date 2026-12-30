@@ -115,7 +115,7 @@ export class NavigationSidebar {
     this.tocBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       // A mouse can pick a tick, since hovering already shows the directory; touch and keyboard open it.
-      const tick = (event).pointerType === 'touch' ? null
+      const tick = event.pointerType === 'touch' ? null
         : (event.target as HTMLElement).closest<HTMLElement>('.claudian-nav-tick');
       const entry = tick && this.entries?.[Number(tick.dataset.index)];
       if (entry) this.#goTo(entry);
@@ -297,7 +297,9 @@ export class NavigationSidebar {
   /** The view's host key scope dismisses this disclosure before a turn can be stopped. */
   handleEscape(): boolean {
     if (this.directory.phase !== 'open') return false;
-    this.#closeDirectory(true);
+    // The pointer can open it while the user types elsewhere, and their focus stays there.
+    const { el } = this.directory;
+    this.#closeDirectory(el.contains(el.ownerDocument.activeElement));
     return true;
   }
 
