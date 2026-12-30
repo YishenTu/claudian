@@ -177,6 +177,27 @@ describe('pictures of the committed settings', () => {
     }
   });
 
+  it('sorts the display options into named subsections, with the dual-pane side beside its switch', async () => {
+    const { ui } = await openSettings({ enableDualPane: false });
+    const display = within(ui.getByRole('group', { name: t('settings.display') }));
+    const subsections = () => display.getAllByRole('heading', { level: 3 }).map((heading) => {
+      const section = display.getByRole('group', { name: heading.textContent });
+      return [heading.textContent, ...Array.from(section.querySelectorAll('.claudian-display-option .setting-item-name'), el => el.textContent)];
+    });
+    const layout = ['Layout', 'Open Claudian in', 'Enable dual-pane mode', 'Enable zen mode'];
+    const others = [
+      ['Tabs', 'Restore tabs on startup', 'Show tab titles by default'],
+      ['Appearance', 'Chat font size', 'Color-blind friendly colors', 'Playful waiting messages'],
+      ['Responses', ...(['autoScrollMode', 'expandFileEditsByDefault', 'enableWidgets', 'deferMathRenderingDuringStreaming', 'pluginRenderedFenceLanguages'] as const)
+        .map(option => t(`settings.${option}.name`))],
+    ];
+    expect(subsections()).toEqual([layout, ...others]);
+    const on = within(display.getByRole('group', { name: t('settings.enableDualPane.name') })).getByRole('button', { name: t('common.on') });
+    fireEvent.click(on);
+    await controlChangeSettled(on);
+    expect(subsections()).toEqual([[...layout.slice(0, 3), t('settings.dualPaneSide.name'), ...layout.slice(3)], ...others]);
+  });
+
   /** Leaves every element that `to` is outside of, as a browser does. */
   const movePointer = (from: Element, to: Element) => {
     for (let el: Element | null = from; el && !el.contains(to); el = el.parentElement) fireEvent.mouseLeave(el, { relatedTarget: to });

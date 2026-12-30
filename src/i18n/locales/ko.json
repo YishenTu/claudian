@@ -1058,6 +1058,11 @@
       "loadFailed": "제공자 설정을 불러올 수 없습니다: {message}"
     },
     "display": "표시",
+    "displaySections": {
+      "layout": "레이아웃",
+      "tabs": "탭",
+      "appearance": "모양"
+    },
     "conversations": "대화",
     "content": "콘텐츠",
     "input": "입력",

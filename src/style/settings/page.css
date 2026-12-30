@@ -49,6 +49,25 @@
   background: transparent;
 }
 
+/* A named run of rows within a card, under a tinted band across the whole card. */
+.claudian-settings .claudian-settings-subsection > .setting-item-heading {
+  margin: 0 -16px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--claudian-ink-wash);
+}
+
+.claudian-settings .claudian-settings-subsection + .claudian-settings-subsection {
+  margin-top: 6px;
+}
+
+.claudian-settings .claudian-settings-subsection > .setting-item-heading .setting-item-name {
+  margin: 0;
+  font-weight: var(--font-bold);
+  font-size: var(--font-ui-small);
+}
+
 /* A setting outside the sections is a card of its own. */
 .claudian-settings .claudian-settings-tab-content > .setting-item:not(.setting-item-heading) {
   padding-inline: 16px;

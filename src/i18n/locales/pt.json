@@ -1058,6 +1058,11 @@
       "loadFailed": "Não foi possível carregar as configurações do provedor: {message}"
     },
     "display": "Exibição",
+    "displaySections": {
+      "layout": "Layout",
+      "tabs": "Abas",
+      "appearance": "Aparência"
+    },
     "conversations": "Conversas",
     "content": "Conteúdo",
     "input": "Entrada",

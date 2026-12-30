@@ -1058,6 +1058,11 @@
       "loadFailed": "无法加载提供商设置：{message}"
     },
     "display": "显示",
+    "displaySections": {
+      "layout": "布局",
+      "tabs": "标签页",
+      "appearance": "外观"
+    },
     "conversations": "对话",
     "content": "内容",
     "input": "输入",

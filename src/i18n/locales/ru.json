@@ -1058,6 +1058,11 @@
       "loadFailed": "Не удалось загрузить настройки провайдера: {message}"
     },
     "display": "Отображение",
+    "displaySections": {
+      "layout": "Макет",
+      "tabs": "Вкладки",
+      "appearance": "Внешний вид"
+    },
     "conversations": "Разговоры",
     "content": "Содержание",
     "input": "Ввод",
