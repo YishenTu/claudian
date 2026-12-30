@@ -692,9 +692,7 @@ export class SessionBrowser {
       setCollapsed(collapsed: boolean): void;
     };
   } {
-    const members = options.showLineageFolds
-      ? this.#withDelegates(section.conversations, options)
-      : section.conversations;
+    const members = this.#sectionMembers(section, options);
     const readStatus = (): { kind: SessionStatusKind | null; showsReview: boolean } => {
       const statuses = members.map(conversation => this.#renderStatus(conversation, options));
       const kind = groupIndicatorKind(statuses, options);
@@ -1194,6 +1192,11 @@ export class SessionBrowser {
     });
   }
 
+  /** When search unfolds delegates, each belongs to its own visible section and date range. */
+  #sectionMembers(section: SessionListSection, options: ListRenderOptions): readonly ConversationMeta[] {
+    return options.showLineageFolds ? this.#withDelegates(section.conversations, options) : section.conversations;
+  }
+
   /** A linked note can already include some of the same delegates as their parent. Visit each once. */
   #withDelegates(
     conversations: readonly ConversationMeta[],
@@ -1376,7 +1379,7 @@ export class SessionBrowser {
     const divider = list.createDiv({ cls: 'claudian-session-recency-divider' });
     divider.createSpan({ cls: 'claudian-session-recency-divider-label', text: section.label });
     const buildMenu = this.actions.groupMenu(
-      { conversations: this.#withDelegates(section.conversations, options) },
+      { conversations: this.#sectionMembers(section, options) },
       options,
       conversation => this.#statusOf(conversation, options).isRunning,
     );
