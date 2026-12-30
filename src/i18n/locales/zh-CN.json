@@ -1102,7 +1102,7 @@
     "advanced": "高级",
     "userName": {
       "name": "Claudian 应该如何称呼你？",
-      "desc": "用于个性化问候的称呼（留空则使用通用问候）"
+      "placeholder": "你的名字（选填）"
     },
     "excludedTags": {
       "name": "排除的标签",

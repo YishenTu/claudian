@@ -1102,7 +1102,7 @@
     "advanced": "고급",
     "userName": {
       "name": "Claudian이 어떻게 불러드릴까요?",
-      "desc": "맞춤형 인사에 사용할 이름입니다(비워 두면 기본 인사를 표시합니다)."
+      "placeholder": "이름 (선택 사항)"
     },
     "excludedTags": {
       "name": "제외 태그",

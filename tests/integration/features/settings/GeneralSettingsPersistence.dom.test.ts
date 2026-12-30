@@ -346,11 +346,18 @@ describe('pictures of the committed settings', () => {
     expect(picture()).not.toBe(listed);
   });
 
-  it('greets the user by the name being typed', async () => {
+  it('previews the greeting in the name row while typing and clearing the field', async () => {
     const { ui } = await openSettings({ userName: '' });
-    expect(ui.getByText(t('chat.welcome.hey'))).toBeDefined();
-    fireEvent.input(ui.getByRole('textbox', { name: t('settings.userName.name') }), { target: { value: ' Ada ' } });
-    expect(ui.getByText(t('chat.welcome.heyNamed', { name: 'Ada' }))).toBeDefined();
+    const input = ui.getByRole<HTMLInputElement>('textbox', { name: t('settings.userName.name') });
+    const row = input.closest<HTMLElement>('.setting-item')!;
+    const preview = within(row);
+    expect(preview.getByText(t('chat.welcome.hey'))).toBeDefined();
+    expect(input.placeholder).toBe('Your name (optional)');
+    fireEvent.input(input, { target: { value: ' Ada ' } });
+    expect(preview.getByText(t('chat.welcome.heyNamed', { name: 'Ada' }))).toBeDefined();
+    fireEvent.input(input, { target: { value: '' } });
+    expect(preview.getByText(t('chat.welcome.hey'))).toBeDefined();
+    expect(await axe(row)).toHaveNoViolations();
   });
 
   it('adds, pastes and removes excluded tags, and keeps an unfinished one when the panel reopens', async () => {

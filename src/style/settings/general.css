@@ -67,20 +67,29 @@
 
 /* ── Greeting and tags ── */
 
-.claudian-settings-greeting {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--claudian-ink-line);
-  color: var(--text-muted);
-  font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, 'Times New Roman', serif;
-  font-size: 19px;
-  font-weight: 300;
+.claudian-settings .claudian-settings-tab-content .setting-item.claudian-settings-greeting {
+  padding-block: 14px;
 }
 
-.claudian-settings-greeting > div {
-  flex: 0 0 auto;
+.claudian-settings-greeting .setting-item-info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.claudian-settings-greeting .setting-item-description {
+  padding-top: 0;
+  font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, 'Times New Roman', serif;
+  font-size: 17px;
+  font-weight: 300;
+  line-height: 1.3;
+}
+
+.claudian-settings-greeting-picture {
+  grid-area: 1 / 1 / 3 / 2;
+  align-self: center;
   width: 48px;
   height: 46px;
   padding: 4px;
@@ -94,6 +103,27 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+@container (max-width: 454px) {
+  .claudian-settings-greeting {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .claudian-settings-greeting .setting-item-info {
+    width: 100%;
+    margin-inline-end: 0;
+  }
+
+  .claudian-settings-greeting .setting-item-control {
+    width: 100%;
+  }
+
+  .claudian-settings-greeting input {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 /* The field around the tags is drawn in fields.css. */

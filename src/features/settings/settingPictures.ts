@@ -1,4 +1,4 @@
-import { Platform } from 'obsidian';
+import { Platform, type Setting } from 'obsidian';
 
 import { t } from '@/i18n/i18n';
 import { drawRobot, mountDrawing } from '@/shared/art/robot';
@@ -24,12 +24,12 @@ export function drawSendKeys(el: HTMLElement, requiresModifier: boolean): void {
 }
 
 /** The robot saying hello by the user's name; the returned function follows the name as it is typed. */
-export function drawGreeting(parent: HTMLElement): (name: string) => void {
-  const el = parent.createDiv({ cls: 'claudian-settings-greeting' });
-  mountDrawing(el.createDiv(), '-16 -18 32 28', drawRobot(0, 2), 'claudian-settings-greeting-robot');
-  const textEl = el.createSpan();
+export function drawGreeting(setting: Setting): (name: string) => void {
+  setting.setClass('claudian-settings-greeting');
+  const picture = setting.infoEl.createDiv({ cls: 'claudian-settings-greeting-picture' });
+  mountDrawing(picture, '-16 -18 32 28', drawRobot(0, 2), 'claudian-settings-greeting-robot');
   return (name) => {
     const trimmed = name.trim();
-    textEl.setText(trimmed ? t('chat.welcome.heyNamed', { name: trimmed }) : t('chat.welcome.hey'));
+    setting.setDesc(trimmed ? t('chat.welcome.heyNamed', { name: trimmed }) : t('chat.welcome.hey'));
   };
 }

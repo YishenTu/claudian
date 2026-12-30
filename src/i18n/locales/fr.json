@@ -1102,7 +1102,7 @@
     "advanced": "Avancé",
     "userName": {
       "name": "Comment Claudian doit-il vous appeler ?",
-      "desc": "Votre nom pour les salutations personnalisées (laissez vide pour les salutations génériques)"
+      "placeholder": "Votre nom (facultatif)"
     },
     "excludedTags": {
       "name": "Tags exclus",

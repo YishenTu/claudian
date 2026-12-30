@@ -1102,7 +1102,7 @@
     "advanced": "Advanced",
     "userName": {
       "name": "What should Claudian call you?",
-      "desc": "Your name for personalized greetings (leave empty for generic greetings)"
+      "placeholder": "Your name (optional)"
     },
     "excludedTags": {
       "name": "Excluded tags",

@@ -546,13 +546,12 @@ export class ClaudianSettingTab extends PluginSettingTab {
     new AccessibleSetting(container).setName(t('settings.content')).setHeading();
 
     const userNameSetting = new AccessibleSetting(container)
-      .setName(t('settings.userName.name'))
-      .setDesc(t('settings.userName.desc'));
-    const greet = drawGreeting(container);
+      .setName(t('settings.userName.name'));
+    const greet = drawGreeting(userNameSetting);
     greet(textDraft.userName);
     userNameSetting.addText((text) => {
       text
-        .setPlaceholder(t('settings.userName.name'))
+        .setPlaceholder(t('settings.userName.placeholder'))
         .setValue(textDraft.userName)
         .onChange((value) => {
           greet(value);
