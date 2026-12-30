@@ -7,6 +7,11 @@ body.theme-light {
   --claudian-code-tint: rgb(0 0 0 / 5%);
 }
 
+/* Obsidian's sidebars sit on the secondary colour; a main tab and Zen on the primary one. */
+.mod-sidedock .claudian-code-wrapper {
+  --claudian-code-ground: var(--background-secondary);
+}
+
 /* Code block wrapper - contains pre + button outside scroll area */
 .claudian-code-wrapper {
   position: relative;
@@ -69,7 +74,12 @@ body.theme-light {
   font-family: var(--font-monospace);
   color: var(--text-faint);
   /* The block's own colour, so the label hides code under it without reading as a box. */
-  background: linear-gradient(var(--claudian-code-tint), var(--claudian-code-tint)) var(--background-primary);
+  --claudian-code-label-ground: var(--claudian-code-ground, var(--background-primary));
+
+  background:
+    linear-gradient(var(--claudian-code-tint), var(--claudian-code-tint)),
+    linear-gradient(var(--claudian-code-label-ground), var(--claudian-code-label-ground))
+    var(--background-secondary);
   border-radius: 4px;
   cursor: pointer;
   z-index: 2;
