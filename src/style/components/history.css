@@ -1493,24 +1493,23 @@ body.theme-dark .claudian-nav-dropup-menu {
   color: var(--text-normal);
 }
 
-/* The editor stands exactly where the title was, so no row moves; its box grows into the row's own padding. */
+/* Like the search field: the title itself becomes editable, with no box around it and nothing moving. */
 .claudian-history-item input[type='text'].claudian-rename-input,
 .claudian-history-item input[type='text'].claudian-rename-input:is(:hover, :focus, :active) {
   display: block;
-  box-sizing: border-box;
-  width: calc(100% + 10px);
-  height: calc(17 * var(--claudian-font-px) + 8px);
+  width: 100%;
+  height: calc(17 * var(--claudian-font-px));
   min-height: 0;
-  margin: -4px -5px;
-  padding: 0 4px;
-  font-size: calc(13 * var(--claudian-font-px));
-  font-weight: 500;
-  border: 1px solid var(--interactive-accent);
-  border-radius: 4px;
+  padding: 0;
+  border: 0;
+  /* Rounded corners would clip the caret at the start of the text. */
+  border-radius: 0;
   outline: none;
-  background: var(--background-primary);
+  background: transparent;
   box-shadow: none;
   color: var(--text-normal);
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 500;
 }
 
 /* Loading indicator for title generation */

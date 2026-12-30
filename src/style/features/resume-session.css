@@ -5,12 +5,13 @@
   bottom: 100%;
   left: 0;
   right: 0;
-  margin-bottom: 0;
+  margin-bottom: 4px;
   /* Backdrop blur can corrupt translucent Obsidian windows on macOS. */
   background-color: #fff;
   background-image: linear-gradient(var(--background-secondary), var(--background-secondary));
   border: 1px solid var(--background-modifier-border-hover);
-  border-radius: var(--claudian-surface-radius);
+  /* Rounder lower corners would uncover the first tab behind them. */
+  border-radius: var(--claudian-surface-radius) var(--claudian-surface-radius) var(--claudian-row-radius) var(--claudian-row-radius);
   z-index: 1000;
   max-height: 400px;
   overflow: hidden;

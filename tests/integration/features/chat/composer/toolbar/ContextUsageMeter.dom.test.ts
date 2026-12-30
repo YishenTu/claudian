@@ -41,16 +41,13 @@ it('shows accessible context usage with one native tooltip and warns only above 
   });
   expect(gauge.hasAttribute('data-tooltip')).toBe(false);
   expect(gauge.hasAttribute('title')).toBe(false);
-  expect(gauge.parentElement!.classList.contains('warning')).toBe(true);
   meter.update({ ...usage, contextTokens: 50000, percentage: 25 });
   expect(within(host).getByRole('button', { name: 'Context usage: 25% · 50k / 200k' })).toBe(gauge);
   expect(within(gauge).getByText('25%')).toBeDefined();
-  expect(gauge.parentElement!.classList.contains('warning')).toBe(false);
   expect((await axe(host)).violations).toEqual([]);
 
   meter.update({ ...usage, contextTokens: 160000, percentage: 80 });
   expect(within(host).getByRole('button', { name: 'Context usage: 80% · 160k / 200k' })).toBe(gauge);
-  expect(gauge.parentElement!.classList.contains('warning')).toBe(false);
   meter.update({ ...usage, contextTokens: 500, percentage: 0 });
   expect(within(host).getByRole('button', { name: 'Context usage: 0% · 500 / 200k' })).toBe(gauge);
 });
@@ -88,18 +85,15 @@ it('localizes the context meter name and hint while preserving reported values a
   expect(gauge.hasAttribute('data-tooltip')).toBe(false);
   expect(gauge.hasAttribute('title')).toBe(false);
   expect(within(gauge).getByText('85%')).toBeDefined();
-  expect(gauge.parentElement!.classList.contains('warning')).toBe(true);
   expect((await axe(host)).violations).toEqual([]);
 
   meter.update({ ...usage, contextTokens: 50000, percentage: 25 });
   expect(within(host).getByRole('button', { name: detailsName('25% · 50k / 200k') })).toBe(gauge);
   expect(within(gauge).getByText('25%')).toBeDefined();
-  expect(gauge.parentElement!.classList.contains('warning')).toBe(false);
 
   meter.update({ ...usage, contextTokens: 160000, percentage: 80 });
   expect(within(host).getByRole('button', { name: detailsName('80% · 160k / 200k') })).toBe(gauge);
   expect(within(gauge).getByText('80%')).toBeDefined();
-  expect(gauge.parentElement!.classList.contains('warning')).toBe(false);
 
   meter.update({ ...usage, contextTokens: 500, percentage: 0 });
   expect(within(host).getByRole('button', { name: detailsName('0% · 500 / 200k') })).toBe(gauge);

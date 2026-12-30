@@ -344,8 +344,7 @@ export class SkillSyncModal extends AccessibleModal {
     const confirm = actions.createEl('button', {
       attr: { type: 'button' },
       text: t('settings.skills.sync.confirm'),
-      // Only a sync that moves files deserves the red button.
-      cls: plan.state === 'missing' && plan.items.length === 0 ? 'mod-cta' : 'mod-warning',
+      cls: 'mod-warning',
     });
     confirm.addEventListener('click', () => {
       if (this.#step !== review || review.phase !== 'confirming') return;

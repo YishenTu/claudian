@@ -141,7 +141,7 @@ export class AccountUsagePanel {
     }
     const context = this.scope.kind === 'chat' ? this.scope.getContextPercentage() : null;
     if (context !== null) {
-      const sectionEl = this.#contentEl.createDiv({ cls: 'claudian-usage-section claudian-usage-section--context' });
+      const sectionEl = this.#contentEl.createDiv({ cls: 'claudian-usage-section' });
       this.#renderRow(sectionEl, t('chat.accountUsage.context'), context);
     }
   }
