@@ -243,7 +243,7 @@ describe('project scope', () => {
     await h.pool.get(sessionId)!.turns.drain();
     expect(h.repository.getSummary(sessionId)?.projectId).toBe(project.id);
     expect(prompt).toContain(project.instructions);
-    expect(prompt).not.toContain('## Experimental Chat');
+    expect(prompt).not.toContain('## Working Model');
   });
 
   it.each([
@@ -286,6 +286,10 @@ describe('project scope', () => {
     expect(session.chatMembership?.orchestratorId).toBe(owner);
     const prompt = request.configuration.systemInstructions.instructions;
     expect(prompt).toContain(project.memoryPath);
+    expect(prompt.includes('## Working Model')).toBe(expected !== undefined);
+    expect(prompt).not.toMatch(/Experimental Chat|Quick Chat/i);
+    expect(prompt).toMatch(/new_chat.*own orchestrator.*artifacts/);
+    expect(prompt).toMatch(/quick_chat.*self-contained/);
     expect(prompt.includes('## Orchestrator')).toBe(expected === 'orchestrator');
     expect(prompt.includes('## Worker')).toBe(expected === 'worker');
     expect(prompt.includes('Launch/Task.md')).toBe(expected === 'worker');
@@ -305,7 +309,10 @@ describe('project scope', () => {
     h.backend.latest.complete();
     await h.pool.get(sessionId)!.turns.drain();
     expect(h.repository.getMetadataSync(sessionId)?.origin).toBeUndefined();
-    expect(request.configuration.systemInstructions.instructions).not.toContain('## Experimental Chat');
+    const prompt = request.configuration.systemInstructions.instructions;
+    expect(prompt).not.toContain('## Working Model');
+    expect(prompt).toMatch(/new_chat.*quick_chat.*equivalent/);
+    expect(prompt).not.toContain('own orchestrator');
   });
 
   it('rejects a conflicting worker project before creating a session instead of changing the intent', async () => {
@@ -960,8 +967,8 @@ it('scopes context and participants to the calling chat, even through nested del
     expect.objectContaining({ sessionId: sibling.id, parentSessionId: root.id }),
   ]));
   expect(h.repository.getSummary(worker.id)?.title).toBe(worker.title);
-  await expect(contextTool(h, ordinary.id)({ action: 'get' })).rejects.toThrow(/Experimental Chat/i);
-  await expect(h.binding.port.context({ action: 'participants' }, signal())).rejects.toThrow(/Experimental Chat/i);
+  await expect(contextTool(h, ordinary.id)({ action: 'get' })).rejects.toThrow(/orchestrator or worker/i);
+  await expect(h.binding.port.context({ action: 'participants' }, signal())).rejects.toThrow(/orchestrator or worker/i);
   await h.repository.delete(worker.id);
   expect(await member({ action: 'get' })).toMatchObject({ orchestratorId: root.id, role: 'worker' });
   expect((await member({ action: 'participants' })).participants.map((item: { sessionId: string }) => item.sessionId).sort())
@@ -1070,7 +1077,7 @@ it('keeps a nested worker connected until the orchestrator is deleted, then dele
   expect(prompt).toContain('Launch notes/Task.md');
   expect(prompt).toContain(project.memoryPath);
   await h.repository.delete(owner.id);
-  await expect(contextTool(h, child.id)({ action: 'get' })).rejects.toThrow(/only available in Experimental Chat/i);
+  await expect(contextTool(h, child.id)({ action: 'get' })).rejects.toThrow(/orchestrator or worker/i);
   const binding = h.service.bindSessionTools(child.id);
   onTestFinished(() => binding.dispose());
   const next = h.backend.nextRequest(() => true);
@@ -1078,7 +1085,7 @@ it('keeps a nested worker connected until the orchestrator is deleted, then dele
   const delegated = (await next).configuration.systemInstructions.instructions;
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
-  expect(delegated).not.toContain('## Experimental Chat');
+  expect(delegated).not.toContain('## Working Model');
   expect(delegated).not.toContain(project.memoryPath);
   expect(h.repository.getMetadataSync(sessionId)?.origin?.conversationId).toBe(child.id);
 });
@@ -1154,7 +1161,7 @@ it('reads folder files, direct Task.md references and backlinks for either agent
   };
   const orchestrator = contextTool(h, root.id);
   const member = contextTool(h, worker.id);
-  await expect(contextTool(h, 'recipient')({ action: 'artifacts' })).rejects.toThrow(/Experimental Chat/i);
+  await expect(contextTool(h, 'recipient')({ action: 'artifacts' })).rejects.toThrow(/orchestrator or worker/i);
   expect(await orchestrator({ action: 'artifacts' })).toEqual({ folderPath: null, files: [], backlinks: [] });
   expect(await member({ action: 'artifacts' })).toEqual({ folderPath: null, files: [], backlinks: [] });
   await orchestrator({ action: 'set_folder', path: './Trip' });
@@ -1203,7 +1210,7 @@ it.each([false, true])('delegates from an orchestrator and a worker with shared 
     const prompt = request.configuration.systemInstructions.instructions;
     prompts.push(prompt);
     expect(prompt).toContain(profile.prompt);
-    expect(prompt).toContain('## Experimental Chat');
+    expect(prompt).toContain('## Working Model');
     expect(prompt).toContain('Task.md');
     expect(prompt).toContain('## Worker');
     expect(prompt.includes(project.instructions)).toBe(inProject);
@@ -1213,6 +1220,8 @@ it.each([false, true])('delegates from an orchestrator and a worker with shared 
     expect(prompt).toContain('participants');
     expect(prompt).not.toContain('set_folder');
     expect(prompt).toContain('Report back explicitly');
+    expect(prompt).not.toContain('Prefer delegating');
+    expect(prompt).toContain('Delegate further only');
     expect(prompt).toContain('Claudian widgets');
     expect(prompt).not.toContain('## Orchestrator');
     expect(requestText(request)).toContain(caller);
@@ -1300,7 +1309,7 @@ it.each(['tool', 'plugin'])('applies the profile in the first write and turn thr
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
   expect(request.configuration).toMatchObject({ ...setupOptions, systemInstructions: { instructions: expect.stringContaining(profile.prompt) } });
-  expect(request.configuration.systemInstructions.instructions).not.toContain('## Experimental Chat');
+  expect(request.configuration.systemInstructions.instructions).not.toContain('## Working Model');
   expect(h.backend.sessions[0].requests).toHaveLength(1);
   expect(requestText(request)).toMatch(route === 'plugin' ? /^Check$/ : /Check/);
   expect(h.host.settings).toEqual(defaults);

@@ -28,7 +28,6 @@ import {
 import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
-import { sessionToolSeed } from '@/features/chat/conversation/chatCreation';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
 import { runContextTool } from '@/features/chat/session-messaging/runContextTool';
@@ -51,6 +50,7 @@ import {
 import { describeTask, draftTask } from '@/features/chat/session-messaging/sessionTaskTools';
 import { reportUndeliveredMessages, takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
 import { sessionStatusKind } from '@/features/chat/state/sessionStatus';
+import { sessionToolSeed } from '@/features/chat/utils/chatCreation';
 import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
 

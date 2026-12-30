@@ -317,9 +317,9 @@ const SEND_MESSAGE_PROPERTIES = {
 const CREATE_SESSION_PROPERTIES = {
   intent: {
     type: 'string',
-    description: '"delegate" (default) starts a child for the current work. In Experimental Chat it shares the task and project. '
-      + '"new_chat" starts an independent chat like New, using Experimental Chat when enabled. '
-      + '"quick_chat" starts an independent ordinary chat. Use either independent option for a separate thread.',
+    description: '"delegate" (default) assigns work toward the current goal to a child session. Workers share the task folder and project. '
+      + '"new_chat" starts an independent conversation for a goal the user may want to revisit and steer separately. The current default determines whether it gets its own orchestrator for task tracking and artifacts. '
+      + '"quick_chat" starts an independent conversation for a self-contained request without dedicated task tracking or artifact organization.',
   },
   text: { type: 'string', description: 'Self-contained task for the new session. It cannot see this conversation.' },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
@@ -450,7 +450,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   },
   {
     name: TOOL_CLAUDIAN_CONTEXT,
-    description: 'Only available in Experimental Chat. Read or update the context of the chat this session belongs to. There is no target session argument.',
+    description: 'Available to the orchestrator and workers of a shared task. Read or update this task’s context. There is no target session argument.',
     inputSchema: {
       type: 'object',
       properties: {
