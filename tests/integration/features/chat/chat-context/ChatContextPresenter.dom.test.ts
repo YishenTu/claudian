@@ -147,13 +147,13 @@ it('offers to change the link only until the first turn captures it', () => {
   const picker = () => within(document.body).queryByRole('dialog', { name: LINK });
   h.linkedContent.selectExplicit(note.path);
   fireEvent.click(row.getByRole('button', { name: 'Linked content: Notes/Plan.md' }));
-  expect(picker()).not.toBeNull();
+  const remove = within(picker()!).getByRole('button', { name: 'Remove link' });
 
-  // A choice made in a picker left open changes nothing once the turn has started.
+  // Submission dismisses the picker. A late click cannot change the captured link.
   const submission = h.linkedContent.beginSubmission();
-  fireEvent.click(within(picker()!).getByRole('button', { name: 'Remove link' }));
-  expect(h.linkedContent.getSnapshot()).toEqual({ mode: 'submitting', path: note.path });
   expect(picker()).toBeNull();
+  fireEvent.click(remove);
+  expect(h.linkedContent.getSnapshot()).toEqual({ mode: 'submitting', path: note.path });
   h.linkedContent.commitSubmission(submission);
   const linked = row.getByRole('button', { name: 'Linked content: Notes/Plan.md' });
   expect(linked.hasAttribute('aria-haspopup')).toBe(false);

@@ -1,7 +1,7 @@
 import type { App, TFile } from 'obsidian';
 
 import { readChatArtifacts } from '@/features/chat/conversation/ChatArtifacts';
-import { deriveLinkedContentPresentation } from '@/features/chat/linked-content';
+import { deriveLinkedContentPresentation, type LinkedContentController } from '@/features/chat/linked-content';
 import { getVaultFileByPath } from '@/utils/obsidianCompat';
 
 export interface ChatFile {
@@ -12,13 +12,19 @@ export interface ChatFile {
   readonly missing: boolean;
 }
 
+interface LinkedFiles {
+  readonly kind: 'context';
+  readonly editable: boolean;
+  readonly files: readonly [] | readonly [ChatFile];
+}
+
 /** Experimental chats share task artifacts. Other chats show linked content. */
 export type ChatFiles =
-  | { readonly kind: 'context'; readonly files: readonly ChatFile[] }
+  | LinkedFiles
   | { readonly kind: 'artifacts'; readonly taskPath: string | null; readonly files: readonly ChatFile[] };
 
-export function hasChatFiles(files: ChatFiles): boolean {
-  return files.files.length > 0 || (files.kind === 'artifacts' && files.taskPath !== null);
+export function hasChatFileControls(files: ChatFiles): boolean {
+  return files.files.length > 0 || (files.kind === 'context' ? files.editable : files.taskPath !== null);
 }
 
 const HTML_FILE = /\.html?$/i;
@@ -28,8 +34,12 @@ function describe(app: App, path: string, icon?: string): ChatFile {
   return { path, label, missing, icon: missing ? ownIcon : icon ?? (HTML_FILE.test(path) ? 'file-code' : ownIcon) };
 }
 
-export function readLinkedFiles(app: App, linkedPath: string | null): ChatFiles {
-  return { kind: 'context', files: linkedPath === null ? [] : [describe(app, linkedPath)] };
+export function readLinkedFiles(
+  app: App,
+  linkedContent: Pick<LinkedContentController, 'getSnapshot' | 'isEditable'>,
+): LinkedFiles {
+  const { path } = linkedContent.getSnapshot();
+  return { kind: 'context', editable: linkedContent.isEditable, files: path === null ? [] : [describe(app, path)] };
 }
 
 // Only links in the task note's Artifacts section can promote files already in the task's inventory.

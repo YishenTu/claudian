@@ -1,5 +1,5 @@
 import { renderChatFileRows } from '@/features/chat/chat-context/chatFileRows';
-import { hasChatFiles } from '@/features/chat/chat-context/ChatFiles';
+import { hasChatFileControls } from '@/features/chat/chat-context/ChatFiles';
 import type { TabChatContextPort } from '@/features/chat/tabs/ChatTab';
 import { t } from '@/i18n/i18n';
 
@@ -29,13 +29,12 @@ export class ChatFilesSection {
       return;
     }
     const files = context.readFiles();
-    const { editableLink } = context;
-    if (!hasChatFiles(files) && editableLink !== null) {
+    if (!hasChatFileControls(files)) {
       this.clear();
       return;
     }
     const title = t(files.kind === 'artifacts' ? 'chat.context.artifacts' : 'chat.context.title');
-    const key = JSON.stringify([title, files, editableLink ?? null, editableLink === undefined]);
+    const key = JSON.stringify([title, files]);
     if (this.#shown?.context === context && this.#shown.key === key) return;
 
     const isSameChat = this.#shown?.context === context;
@@ -48,15 +47,15 @@ export class ChatFilesSection {
     this.#sectionEl.setAttribute('aria-label', title);
     this.#rowsEl.empty();
     const rows = renderChatFileRows(this.#rowsEl, files, {
-      editableLink, headerEl: this.#headerEl,
+      headerEl: this.#headerEl,
       onOpen: path => context.openFile(path),
       onLink: () => context.toggleLinkPicker(() => this.#rowsEl.querySelector<HTMLElement>('[aria-haspopup="dialog"]')),
     });
-    if (!isSameChat) return;
-    this.#rowsEl.scrollTop = scrollTop;
-    if (wasFocused) {
-      const row = editableLink !== undefined ? rows[0] : rows.find(item => item.dataset.path === focusedPath);
-      (row ?? rows[0])?.focus({ preventScroll: true });
+    this.#rowsEl.scrollTop = isSameChat ? scrollTop : 0;
+    if (isSameChat && wasFocused) {
+      const row = rows.find(item => item.dataset.path === focusedPath) ?? rows[0];
+      // Native focus reveals a row that moved outside the list viewport.
+      row?.focus();
     }
   }
 

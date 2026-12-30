@@ -57,6 +57,7 @@ function placement(h: View): 'header' | 'footer' | 'draft' | null {
   return 'header';
 }
 const section = (h: View, name: 'Artifacts' | 'Context') => within(h.sidebar()).queryByRole('group', { name });
+const editableNote = (path: string) => ({ kind: 'context', editable: true, files: [{ path }] });
 const rowNames = (el: HTMLElement) => within(el).getAllByRole('button').map(row => row.textContent);
 
 describe('New and Quick Chat', () => {
@@ -215,7 +216,7 @@ describe('New and Quick Chat', () => {
       await tab.controllers.inputController.sendMessage();
       expect(h.manager.getActiveTab()!.conversationId).toBeNull();
       expect(h.context()).toEqual({ phase: 'editable', projectId });
-      expect(h.manager.getActiveTab()!.chatContext.editableLink).toBe('Plan.md');
+      expect(h.manager.getActiveTab()!.chatContext.readFiles()).toMatchObject(editableNote('Plan.md'));
       expect(h.manager.getTabCount()).toBe(count);
     }
   });
@@ -590,6 +591,25 @@ describe('files', () => {
     expect(names()).toEqual(shared);
   });
 
+  it('keeps the artifact scroll position during updates and resets it for another chat', async () => {
+    const second = chat('second', { chatMembership: member('second', 'orchestrator', 'Trip') });
+    const notes = (folder: string) => Array.from({ length: 20 }, (_, i) => `${folder}/Note ${i}.md`);
+    const h = await openContextView({
+      width: WIDE, settings: experiment(true), chats: [owner(), second],
+      files: ['Swap/Task.md', ...notes('Swap'), ...notes('Trip')],
+    });
+    await h.open('owner');
+    const group = await within(h.sidebar()).findByRole('group', { name: 'Artifacts' });
+    const list = within(group).getByRole('button', { name: 'Swap/Note 0.md' }).parentElement!;
+    list.scrollTop = 112;
+    indexTask(h, ['Swap/Note 9.md|First']);
+    expect(rowNames(group)).toContain('First');
+    expect(list.scrollTop).toBe(112);
+    await h.open('second');
+    const next = await within(h.sidebar()).findByRole('button', { name: 'Trip/Note 0.md' });
+    expect(next.parentElement!.scrollTop).toBe(0);
+  });
+
   it('follows the shown chat, and leaves when it has no files', async () => {
     const h = await openContextView({ width: WIDE, settings: experiment(true), files, links, chats: [owner(), quick(), chat('plain')] });
     await h.open('quick');
@@ -826,7 +846,7 @@ describe('files', () => {
       await h.manager.viewerSlot.startDraft({});
       panel.bind(h.view.getZenPresentation(), h.view.getZenProviderId());
       expect(h.context().chatRole).toBeUndefined();
-      expect(h.manager.getActiveTab()!.chatContext.editableLink).toBe('Notes/Brief.md');
+      expect(h.manager.getActiveTab()!.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
       expect(composer.getByRole('textbox', { name: 'Message' })).toBeDefined();
       for (const host of [slots.composerEl, slots.historyEl]) {
         expect(within(host).queryByRole('button', { name: /Link content|Linked content/ })).toBeNull();
@@ -931,13 +951,13 @@ describe('the current note in the composer', () => {
     await h.manager.createTab();
     h.openNote('Notes/Other.md');
     await h.manager.switchToTab(tab.id);
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     h.plugin.app.metadataCache.getFileCache = () => ({ tags: [] });
     await h.fixture.host.mutateSettings(settings => { settings.narrowChatContextPlacement = 'header'; });
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     await h.fixture.host.mutateSettings(settings => { settings.enableExperimentalChat = true; });
     await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
   });
 
   it.each([
@@ -949,7 +969,7 @@ describe('the current note in the composer', () => {
     const tab = h.manager.getActiveTab()!;
     h.plugin.app.metadataCache.getFileCache = () => ({ frontmatter: { tags: ['private'] } }) as never;
     if (choice === 'explicit') tab.linkedContent.selectExplicit('Notes/Brief.md');
-    expect(tab.chatContext.editableLink).toBe('Notes/Brief.md');
+    expect(tab.chatContext.readFiles()).toMatchObject(editableNote('Notes/Brief.md'));
     expect(input(h).placeholder).toBe(HINT);
     if (inactive) await h.manager.createTab();
     await h.fixture.host.mutateSettings(settings => { settings.excludedTags = ['private']; });

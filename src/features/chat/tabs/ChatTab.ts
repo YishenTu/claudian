@@ -64,7 +64,7 @@ export interface TabLinkedContentPort {
 
 /** A chat's project, kind and files, which the host view places and the session sidebar lists. */
 export type TabChatContextPort = Pick<ChatContextPresenter,
-  'setPlacement' | 'refresh' | 'readFiles' | 'editableLink' | 'openFile' | 'toggleLinkPicker' | 'toggleNewChatMenu'>;
+  'setPlacement' | 'refresh' | 'readFiles' | 'openFile' | 'toggleLinkPicker' | 'toggleNewChatMenu'>;
 
 /** Composer operations a host view drives without reaching into the composer's DOM or controls. */
 export interface TabComposerPort {
