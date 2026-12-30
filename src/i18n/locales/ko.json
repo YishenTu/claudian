@@ -852,6 +852,8 @@
       "emptyDirectory": "이 대화에는 사용자 프롬프트가 없습니다"
     },
     "tabNavigation": {
+      "followNote": "활성 노트 따라가기",
+      "noteConversations": "노트 대화",
       "tabName": "탭 이름",
       "renameTab": "탭 이름 바꾸기…",
       "resetName": "탭 이름 초기화",

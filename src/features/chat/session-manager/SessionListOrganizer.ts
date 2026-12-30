@@ -104,6 +104,12 @@ function compareConversations(
     || idCollator.compare(left.id, right.id);
 }
 
+export function noteConversations(records: readonly ConversationMeta[], path: string): ConversationMeta[] {
+  const activity = sortTimestampOf('last-updated');
+  return records.filter(record => record.linkedContentPath === path)
+    .sort((left, right) => compareConversations(left, right, activity));
+}
+
 function getSectionTimestamp(section: SessionListSection, timestampOf: SortTimestamp): number {
   return section.conversations.reduce((latest, conversation) => Math.max(latest, timestampOf(conversation)), 0);
 }

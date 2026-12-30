@@ -807,6 +807,113 @@ describe('ClaudianView linked sessions in the background-task pill', () => {
   });
 });
 
+describe('ClaudianView note history', () => {
+  async function setup() {
+    const fixture = await openView();
+    const { plugin, contentEl, records } = fixture;
+    records[0] = conversationRecord('one', { linkedContentPath: 'A/Study.md' });
+    records[1] = conversationRecord('two', { linkedContentPath: 'A/Study.md', lastActivityAt: records[0].lastActivityAt + 1 });
+    const list = () => records.map(record => ({ ...record, messageCount: 0, preview: '' }));
+    vi.spyOn(plugin, 'getConversationList').mockImplementation(list);
+    const active = vi.spyOn(plugin.app.workspace, 'getActiveFile');
+    function open(path: string) {
+      const file = Object.assign(new TFile(), { path, extension: 'md', name: 'Study.md', basename: 'Study' });
+      active.mockReturnValue(file);
+      plugin.app.workspace.trigger('file-open', file);
+    }
+    open('A/Study.md');
+    const controls = within(contentEl);
+    const follow = controls.getByRole('button', { name: 'Follow active note', pressed: false });
+    return { ...fixture, open, follow, controls };
+  }
+
+  it('resumes the latest conversation, lists closed ones and returns to regular navigation', async () => {
+    const { manager, controls, follow, open } = await setup();
+    expect(manager.getActiveTab()!.conversationId).toBeNull();
+    fireEvent.click(follow);
+    const group = await controls.findByRole('group', { name: 'Note conversations' });
+    const history = within(group);
+    await waitFor(() => expect(manager.getActiveTab()!.conversationId).toBe('two'));
+    expect(history.getAllByRole('button').map(button => button.textContent)).toEqual(['two', 'one']);
+    expect(manager.getTabCount()).toBe(1);
+    expect(await axe(follow)).toHaveNoViolations();
+    expect(await axe(group)).toHaveNoViolations();
+    fireEvent.click(history.getByRole('button', { name: 'one' }));
+    await waitFor(() => expect(manager.getActiveTab()!.conversationId).toBe('one'));
+    open('B/Study.md');
+    await waitFor(() => expect(manager.getActiveTab()!.conversationId).toBeNull());
+    expect(manager.getActiveTab()!.ui.linkedContentController.getSnapshot().path).toBe('B/Study.md');
+    expect(manager.getTabCount()).toBe(1);
+    open('A/Study.md');
+    await waitFor(() => expect(manager.getActiveTab()!.conversationId).toBe('two'));
+    fireEvent.click(follow);
+    open('B/Study.md');
+    await nextTask();
+    expect(manager.getActiveTab()!.conversationId).toBe('two');
+    expect(controls.queryByRole('group', { name: 'Note conversations' })).toBeNull();
+  });
+
+  it('includes archived history without selecting it, and reuses an existing tab', async () => {
+    const { manager, controls, follow, records } = await setup();
+    records[1].isArchived = true;
+    await manager.openConversation('one');
+    const original = manager.getActiveTab();
+    await manager.createTab();
+    fireEvent.click(follow);
+    await waitFor(() => expect(manager.getActiveTab()).toBe(original));
+    expect(manager.getTabCount()).toBe(2);
+    const history = within(controls.getByRole('group', { name: 'Note conversations' }));
+    expect(history.getByRole('button', { name: 'Archived · two' })).toBeTruthy();
+    expect(await history.findByRole('button', { name: 'one', current: true })).toBeTruthy();
+  });
+
+  it('drops a pending history load when the user changes notes', async () => {
+    const { plugin, follow, open, manager } = await setup();
+    const requests = vi.spyOn(manager, 'followNote');
+    const history = holdHistory(plugin, 'two');
+    fireEvent.click(follow);
+    await history.started;
+    open('B/Study.md');
+    history.release();
+    await settledCall(requests, 1);
+    expect(manager.getActiveTab()!.conversationId).toBeNull();
+    expect(manager.getActiveTab()!.ui.linkedContentController.getSnapshot().path).toBe('B/Study.md');
+  });
+
+  it('keeps a running response in place while browsing another note', async () => {
+    const { manager, follow, open } = await setup();
+    fireEvent.click(follow);
+    await waitFor(() => expect(manager.getActiveTab()!.conversationId).toBe('two'));
+    const tab = manager.getActiveTab()!;
+    const requests = vi.spyOn(manager, 'followNote');
+    const release = holdResponse(tab.session.runtime.turns);
+    try {
+      open('B/Study.md');
+      await settledCall(requests, 0);
+      expect(manager.getActiveTab()).toBe(tab);
+      expect(tab.state.isStreaming).toBe(true);
+      expect(tab.session.runtime.turns.cancelRequested).toBe(false);
+    } finally {
+      await release();
+    }
+  });
+
+  it('leaves an unsent draft and its original link intact across note switches', async () => {
+    const { manager, follow, open, plugin } = await setup();
+    open('B/Study.md');
+    fireEvent.click(follow);
+    const tab = manager.getActiveTab()!;
+    tab.controllers.drafts.restore('main', { content: 'unfinished' });
+    const requests = vi.spyOn(manager, 'followNote');
+    open('A/Study.md');
+    plugin.app.metadataCache.trigger('resolved');
+    await settledCall(requests, 0);
+    expect(manager.getActiveTab()).toBe(tab);
+    expect(tab.controllers.drafts.capture('main').content).toBe('unfinished');
+    expect(tab.ui.linkedContentController.getSnapshot().path).toBe('B/Study.md');
+  });
+});
+
 describe('ClaudianView tab controls and layout', () => {
   it.each(['en', 'zh-CN'] as const)('uses native %s navigation buttons, creates and focuses a real tab, and opens history', async locale => {
     setLocale('en');

@@ -852,6 +852,8 @@
       "emptyDirectory": "此对话中暂无用户提示词"
     },
     "tabNavigation": {
+      "followNote": "跟随当前笔记",
+      "noteConversations": "笔记会话",
       "tabName": "标签页名称",
       "renameTab": "重命名标签页…",
       "resetName": "重置标签页名称",
