@@ -91,6 +91,7 @@ export interface SessionToolProfile {
 
 export interface SessionToolCreateSessionArgs {
   readonly text: string;
+  readonly intent?: 'delegate' | 'new_chat' | 'quick_chat';
   readonly profile?: string;
   readonly projectId?: string;
   readonly provider?: string;
@@ -314,12 +315,18 @@ const SEND_MESSAGE_PROPERTIES = {
 } as const satisfies Record<string, SessionToolProperty>;
 
 const CREATE_SESSION_PROPERTIES = {
+  intent: {
+    type: 'string',
+    description: '"delegate" (default) starts a child for the current work. In Experimental Chat it shares the task and project. '
+      + '"new_chat" starts an independent chat like New, using Experimental Chat when enabled. '
+      + '"quick_chat" starts an independent ordinary chat. Use either independent option for a separate thread.',
+  },
   text: { type: 'string', description: 'Self-contained task for the new session. It cannot see this conversation.' },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
   model: { type: 'string', description: `Model id for the specified or new-tab provider. ${LIST_OPTIONS_HINT}` },
   reasoning: { type: 'string', description: `Reasoning level for the chosen model. ${LIST_OPTIONS_HINT}` },
-  projectId: { type: 'string', description: `Project whose instructions and memory the session uses. Defaults to the caller's project, if any. ${LIST_PROJECTS_HINT}` },
+  projectId: { type: 'string', description: `Defaults to the caller's project. Use new_chat or quick_chat to start in another project. ${LIST_PROJECTS_HINT}` },
 } as const satisfies Record<string, SessionToolProperty>;
 
 const MANAGE_TASK_PROPERTIES = {
@@ -415,7 +422,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_CREATE_SESSION,
     description: [
-      'Start a Claudian session with a task now. Choose a profile by name or specify model options. Omitted options use new-tab defaults.',
+      'Start a Claudian session with a task now. Use a profile or model options, or omit them for the new-tab model defaults.',
       'Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
       `The result stays in the new session, so request a reply in the task or read it later with ${TOOL_CLAUDIAN_READ_SESSION}.`,
     ].join(' '),
@@ -619,7 +626,13 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   }
   // Older Codex threads start a session by sending without a recipient.
   if (fields.sessionId === undefined) {
-    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: { ...fields, text: fields.text! } } };
+    const { intent } = record;
+    if (intent != null && intent !== 'delegate' && intent !== 'new_chat' && intent !== 'quick_chat') {
+      return { ok: false, error: '"intent" must be "delegate", "new_chat" or "quick_chat".' };
+    }
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_CREATE_SESSION, args: {
+      ...fields, text: fields.text!, ...(intent != null && { intent }),
+    } } };
   }
   return { ok: true, call: { tool: TOOL_CLAUDIAN_SEND_MESSAGE, args: {
     ...fields, sessionId: fields.sessionId, ...(mode !== 'queue' ? { mode } : {}),

@@ -63,19 +63,30 @@ With `at`, the message is saved and sent at that time, for example when an agent
 
 `claudian_create_session` accepts a task in `text` and returns the session details as soon as the task is accepted. Replies are never forwarded automatically.
 
+The optional `intent` tells Claudian how the session relates to the current work.
+
+| Intent | What starts |
+|---|---|
+| `delegate` (default) | A child session. In Experimental Chat it is a worker sharing the orchestrator's project, task folder and `Task.md`. In an ordinary chat it is an ordinary delegate. |
+| `new_chat` | An independent conversation. With Experimental Chat enabled it starts a new orchestrator with no registered task folder. Otherwise it starts an ordinary chat. |
+| `quick_chat` | An independent ordinary chat, even when Experimental Chat is enabled. |
+
+All three start in the background. The first message identifies the sender so the recipient can reply. Independent chats have their own rows and no parent. For example, ask for a review of the current work with `delegate`, start planning a separate release with `new_chat`, or request a translation in its own `quick_chat`.
+
+Omit `projectId` to inherit the caller's current project. To start independent work in another project, supply its `projectId` with `new_chat` or `quick_chat`. The first turn uses that project's instructions and memory. Claudian rejects unknown or archived projects and attempts to place a worker outside its task's project.
+
 An agent can pass a [`profile`](profiles.md) by name, ignoring case. The new session uses that profile's model, effort, permission mode and prompt, even if the caller asks for approval and the profile skips it. An unknown or unavailable profile, or a name shared by several profiles, is rejected before creation with the usable names listed. `profile` cannot be combined with `provider`, `model` or `reasoning`.
 
-Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed. A session started from a project member joins that project. An agent can pass a `projectId` to start the session in another project instead: its first turn uses that project's instructions and memory, and it appears with the project's sessions. An unknown or archived project is rejected before the session is created.
+Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed.
 
-The new session records the session that started it, and the session list shows the two together. In the sidebar, sessions an agent started, and forks, fold under the session they came from, behind a collapsed row such as **2 Agent Sessions · 1 Fork**:
+The sidebar groups only Experimental Chat workers under their orchestrator. A worker delegated by another worker or forked from one appears in the same group. Ordinary delegates and independent forks have their own rows.
 
-- A fold sits where its most recently active session would, and opens on its own while it holds the session you are in.
-- A collapsed fold shows its sessions' combined status, such as running or waiting for input.
-- A session keeps its own row when it is pinned, is in a different project, or is linked to different content. Folds stay within Pinned, Projects or Sessions, and nothing folds while you search. The compact history drop-up lists every session.
-- Hovering a session shows which session started it and which sessions it started. Its menu offers **Open parent session** while that session is active.
-- **Archive** and **Restore** on a session also move the sessions folded under it, except running ones, and say how many. A group's **Archive all sessions** includes the sessions folded in it. Deleting a session never deletes the sessions it started.
+- The group sits where its most recently active session would. It opens when you select a worker and shows a combined status when collapsed.
+- A pinned worker keeps its own row. A worker also stands alone when the orchestrator is missing from its section or project. Search and compact history list every matching session separately.
+- Hover a session to see what started it and what it started. Use **Open parent session** while its parent is active.
+- **Archive** and **Restore** include grouped workers, except those still running. Ordinary delegates and independent forks stay where they are. **Archive all sessions** includes grouped workers. Deleting a session never deletes its children.
 
-The link is stored as `origin` (`{ "kind": "session-tool" | "fork", "conversationId": "…" }`) in the session's `.meta.json`. It is written once, when the session is created. Sessions created before this version have no link and keep their own rows.
+Claudian records the immediate parent of a delegate or fork once in `origin` in the session's `.meta.json`. Workers also store `orchestratorId` so they stay grouped even if their immediate parent is deleted.
 
 #### Switching an existing session's model
 
@@ -108,8 +119,7 @@ The **Experimental Chat** setting applies to new drafts. Existing sessions and p
 - Use `/new` for the default chat or `/quick-chat` for an ordinary session. Both keep the current project. With the setting off, both commands start an ordinary session.
 - An experimental chat lists its task folder's files, and the notes that link to them, under **Artifacts**. Its agents show the same list.
 - Experimental chats have no linked content. Mention files with `@` instead. In any empty chat composer, including Quick Chat and side chats, Tab inserts the open note as an editable reference. This leaves the chat’s linked content unchanged.
-
-- When delegating, omit `projectId` or specify the current project to keep the worker in the same chat. Choosing a different project starts an independent session there.
+- Use [`delegate`](#starting-a-new-session) to add a worker. Use `new_chat` or `quick_chat` to start a separate conversation, including in the same project.
 - A fork of the orchestrator starts a separate experimental chat with no registered folder. A fork of a worker stays with its orchestrator.
 - Deleting a worker leaves its workers and forks connected to the orchestrator. Archiving the orchestrator keeps the group intact.
 - Deleting the orchestrator makes each worker an independent session. Workers lose their inherited project and can join projects individually. Pins, conversation history and vault files stay in place.

@@ -898,7 +898,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
 }
 
 /*
- * Sessions folded under the session that started them: a quiet native disclosure button over their rows. Obsidian
+ * Workers grouped under their orchestrator use a native disclosure button above their rows. Obsidian
  * restores button chrome on interaction states, so the reset covers them.
  */
 :is(.claudian-session-sidebar, .claudian-history-menu) .claudian-session-children-toggle,
