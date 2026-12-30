@@ -40,7 +40,7 @@ function resolveImageFile(
   app: App,
   imagePath: string,
   sourcePath: string,
-  folder: string | undefined
+  getFolder: () => string
 ): TFile | null {
   // With a note context, resolve the embed through Obsidian's note-relative
   // link resolution before the attachment folder fallback.
@@ -52,6 +52,7 @@ function resolveImageFile(
   let file = getVaultFileByPath(app, imagePath);
   if (file) return file;
 
+  const folder = getFolder();
   if (folder) {
     file = getVaultFileByPath(app, `${folder}/${imagePath}`);
     if (file) return file;
@@ -115,7 +116,12 @@ export function replaceImageEmbedsWithHTML(
     return markdown;
   }
 
-  const folder = attachmentPath(app.vault, sourcePath);
+  // A missing folder can require scanning the vault. Cache even an empty result for this render.
+  let folder: string | undefined;
+  const getFolder = () => {
+    folder ??= attachmentPath(app.vault, sourcePath) ?? '';
+    return folder;
+  };
 
   // Reset lastIndex to avoid issues with global regex
   IMAGE_EMBED_PATTERN.lastIndex = 0;
@@ -134,7 +140,7 @@ export function replaceImageEmbedsWithHTML(
               return match;
             }
 
-            const file = resolveImageFile(app, imagePath, sourcePath, folder);
+            const file = resolveImageFile(app, imagePath, sourcePath, getFolder);
             if (!file) {
               return createFallbackHTML(match);
             }

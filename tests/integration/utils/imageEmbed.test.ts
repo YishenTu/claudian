@@ -292,6 +292,38 @@ describe('replaceImageEmbedsWithHTML', () => {
       expect(result).toContain('src="app://local/' + photo.path + '"');
     });
 
+    it('skips the attachment preference for non-images and images resolved by the note or exact path', () => {
+      const app = createMockApp(
+        new Map([['Trip/photo.png', 'app://local/Trip/photo.png']]),
+        (link, source, files) => source && link === 'photo.png' ? files.get('Trip/photo.png') : null,
+      );
+      const getConfig = vi.fn(() => 'assets');
+      Object.assign(app.vault, { getConfig });
+
+      expect(replaceImageEmbedsWithHTML('![[Notes.md]]', app)).toBe('![[Notes.md]]');
+      expect(replaceImageEmbedsWithHTML('![[Trip/photo.png]]', app)).toContain('app://local/Trip/photo.png');
+      expect(replaceImageEmbedsWithHTML('![[photo.png]]', app, { sourcePath: 'Trip/Plan.md' }))
+        .toContain('app://local/Trip/photo.png');
+      expect(getConfig).not.toHaveBeenCalled();
+    });
+
+    it.each(['assets', undefined])('reads the fallback folder %s only once per render', preference => {
+      const app = createMockApp(new Map([
+        ['Other/a.png', 'app://local/Other/a.png'],
+        ['Other/b.png', 'app://local/Other/b.png'],
+        ['assets/a.png', 'app://local/assets/a.png'],
+        ['assets/b.png', 'app://local/assets/b.png'],
+      ]));
+      const getConfig = vi.fn(() => preference);
+      Object.assign(app.vault, { getConfig });
+
+      const result = replaceImageEmbedsWithHTML('![[a.png]] ![[b.png]]', app);
+      const expected = preference ?? 'Other';
+      expect(result).toContain('app://local/' + expected + '/a.png');
+      expect(result).toContain('app://local/' + expected + '/b.png');
+      expect(getConfig).toHaveBeenCalledTimes(1);
+    });
+
     it('reads the current attachment setting and skips note-relative folders without a source', () => {
       const app = createMockApp(new Map([
         ['Other/image.png', 'app://local/Other/image.png'],
