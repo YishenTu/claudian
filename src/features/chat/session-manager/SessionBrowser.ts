@@ -655,7 +655,7 @@ export class SessionBrowser {
     const buildGroupMenu = contentPath
       ? this.actions.groupMenu(
           {
-            conversations: this.#withFoldedChildren(linkedContentConversations, options),
+            conversations: this.#withDelegates(linkedContentConversations, options),
             linkedContent: {
               path: contentPath,
               kind: section.kind,
@@ -692,7 +692,9 @@ export class SessionBrowser {
       setCollapsed(collapsed: boolean): void;
     };
   } {
-    const members = this.#withFoldedChildren(section.conversations, options);
+    const members = options.showLineageFolds
+      ? this.#withDelegates(section.conversations, options)
+      : section.conversations;
     const readStatus = (): { kind: SessionStatusKind | null; showsReview: boolean } => {
       const statuses = members.map(conversation => this.#renderStatus(conversation, options));
       const kind = groupIndicatorKind(statuses, options);
@@ -1193,11 +1195,11 @@ export class SessionBrowser {
   }
 
   /** A linked note can already include some of the same delegates as their parent. Visit each once. */
-  #withFoldedChildren(
+  #withDelegates(
     conversations: readonly ConversationMeta[],
     options: ListRenderOptions,
   ): readonly ConversationMeta[] {
-    if (!options.showLineageFolds) return conversations;
+    if (!options.delegatesByRoot.size) return conversations;
     const members = new Set(conversations);
     for (const session of conversations) {
       for (const child of options.delegatesByRoot.get(session.id) ?? []) members.add(child);
@@ -1374,7 +1376,7 @@ export class SessionBrowser {
     const divider = list.createDiv({ cls: 'claudian-session-recency-divider' });
     divider.createSpan({ cls: 'claudian-session-recency-divider-label', text: section.label });
     const buildMenu = this.actions.groupMenu(
-      { conversations: this.#withFoldedChildren(section.conversations, options) },
+      { conversations: this.#withDelegates(section.conversations, options) },
       options,
       conversation => this.#statusOf(conversation, options).isRunning,
     );

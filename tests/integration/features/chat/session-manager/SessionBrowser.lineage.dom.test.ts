@@ -377,9 +377,10 @@ it('lists every session as its own row on a surface that does not fold lineage',
   }
 });
 
-it('includes a nested delegate in Archive all for its parent’s Linked content group', async () => {
+it.each(['', 'parent'])('includes a nested delegate in Archive all for a linked note with search %j', async searchQuery => {
   const conversations = lineage().map(conversation => ({ ...conversation, isArchived: false }));
   const { records, view } = await setup(conversations, {
+    searchQuery,
     getConversationStatus: (): HistoryConversationStatus => ({ openState: 'closed', isRunning: false }),
   });
 
