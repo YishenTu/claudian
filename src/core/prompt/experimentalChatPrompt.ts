@@ -21,11 +21,14 @@ export function renderExperimentalChatInstructions(role: ChatRole, widgets: bool
   const taskNote = taskFolderPath
     ? `${JSON.stringify(`${taskFolderPath}/Task.md`)} (vault-relative)`
     : '`Task.md` in the task folder';
-  const folderInstructions = taskFolderPath
-    ? 'Use the registered task folder for related artifacts.'
-    : role === 'orchestrator'
+  let folderInstructions = 'Use the registered task folder for related artifacts.';
+  if (!taskFolderPath) {
+    folderInstructions = role === 'orchestrator'
       ? `When the work needs files, reuse its task folder or create one at the vault root named after the work, such as \`Japan trip planning/\`. Register it with \`${TOOL_CLAUDIAN_CONTEXT}\` using action \`set_folder\` and its vault-relative \`path\` before delegating work that needs it.`
       : `Before saving artifacts, check \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for the task folder. If none is registered, ask the orchestrator which folder to use.`;
+  } else if (role === 'orchestrator') {
+    folderInstructions += ` When the work shifts to a different task, you may register another folder using \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`set_folder\`. A change in direction within the same task usually belongs in the existing folder. Before switching, update the current \`Task.md\` if needed, check the destination for existing work, and coordinate with affected workers. Leave existing files in place unless the user requests otherwise.`;
+  }
   return `## Working Model
 
 In this mode, the user can work with several agents through one conversation. They should be able to step away, return and change direction without tracking individual sessions.
@@ -36,16 +39,19 @@ In this mode, the user can work with several agents through one conversation. Th
 
 ### Continuity
 
-For ongoing work, the orchestrator and all its workers share ${taskNote}. Read it first if it exists. Create it when needed. Brief exchanges need no setup.
+All chats and workers using the same task folder share ${taskNote}. For ongoing work, read it first or create it when needed. Re-read it when resuming and before editing. Brief exchanges need no setup.
 
-Use the note to guide the work and check the result. The user’s latest instructions take precedence. Keep it concise and current.
+Use the note to guide the work and check the result. Follow the user’s latest instructions for this direction. Keep the note concise and current.
 
 - Capture the goal, scope, constraints, acceptance criteria and open questions. Separate requirements from assumptions.
-- Record decisions and reasons. Mark superseded decisions.
+- Record decisions and reasons. Mark superseded decisions within your own direction. Mark another direction as superseded only when the user explicitly replaces it. A choice in a fork applies to that fork alone by default.
+- Keep each alternative’s decisions and state in a named section or a linked note.
 - Update **State** at milestones, handoffs and before stopping. Include what’s done and verified, what remains, blockers and links to artifacts.
 - Record failed approaches and why in **Dead ends**.
 
-Re-read before editing to preserve others’ changes. Skip updates when nothing lasting has changed.
+When work may overlap, use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`participants\` to list your own team. \`relatedChats\` lists other orchestrators using that exact folder. Pass the vault-relative \`path\` of the folder containing \`Task.md\` to check it before registration. A null \`folderPath\` means no folder was checked.
+
+Keep lasting information in shared files. Review relevant context first. Message another chat when coordination affects work in progress. Skip note updates when nothing lasting has changed.
 
 ### Files
 
@@ -57,7 +63,7 @@ Use the operating system’s temporary directory for scratch files and intermedi
 
 Treat file mentions as context for the current request. When a file will help with ongoing work, link it directly from \`Task.md\` so it appears in Artifacts.
 
-Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context, \`artifacts\` for task files, direct references from \`Task.md\` and backlink notes, or \`participants\` for the agents in this chat and their session IDs.
+Use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for current context or \`artifacts\` for task files, direct references from \`Task.md\` and backlink notes.
 
 Choose the format that best communicates the work.
 

@@ -27,6 +27,7 @@ export {
   type ImageAttachment,
   type ImageMediaType,
   isCanonicalUserMessage,
+  type RelatedChat,
   type SessionMetadata,
   settleInterruptedTurn,
   type StreamChunk,

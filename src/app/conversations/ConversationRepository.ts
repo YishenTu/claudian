@@ -23,6 +23,7 @@ import {
   type ChatContextUpdate,
   type ChatMessage,
   type ChatParticipant,
+  type ChatParticipants,
   type ChatRole,
   type Conversation,
   type ConversationContext,
@@ -34,6 +35,7 @@ import {
   type ConversationPlacement,
   type ConversationSummary,
   hasChosenTitle,
+  type RelatedChat,
   type SessionMetadata,
   TaskNoteConflictError,
 } from '../../core/types';
@@ -118,7 +120,7 @@ type ConversationMetadataPatch = ConversationMutablePatch & {
 };
 
 type MutableVaultPaths = { [K in 'linkedContentPath' | 'taskFolderPath']?: string };
-type CreationMembership = Pick<ConversationRecord, 'projectId' | 'chatRole' | 'orchestratorId'>;
+type CreationMembership = Pick<ConversationRecord, 'projectId' | 'chatRole' | 'orchestratorId' | 'taskFolderPath'>;
 
 /** A removing owner still supplies the read context until deletion commits, but cannot accept group writes. */
 type Membership =
@@ -453,11 +455,12 @@ export class ConversationRepository {
     }
   }
 
-  /** Resolve both the project and the requested worker role after earlier moves have committed. */
+  /** Workers follow their owner. An independent fork copies the current folder once, even at an earlier checkpoint. */
   #creationMembership({ origin, chatRole, projectId }: ConversationCreateInput = {}): CreationMembership {
     const toolStart = origin && origin.kind !== 'fork';
     const inheritProject = toolStart && projectId === undefined;
-    const parent = origin && (inheritProject || chatRole === 'worker')
+    const inheritFolder = origin?.kind === 'fork' && chatRole === 'orchestrator';
+    const parent = origin && (inheritProject || inheritFolder || chatRole === 'worker')
       ? this.#getRecord(origin.conversationId) : null;
     const owner = parent && this.#requireAvailableOwner(parent);
     const destination = inheritProject ? owner?.projectId : projectId;
@@ -474,6 +477,7 @@ export class ConversationRepository {
     }
     return {
       ...(chatRole === 'orchestrator' && { chatRole }),
+      ...(inheritFolder && owner?.taskFolderPath && { taskFolderPath: owner.taskFolderPath }),
       ...(liveProject && { projectId: liveProject.id }),
     };
   }
@@ -1263,24 +1267,47 @@ export class ConversationRepository {
     }
   }
 
-  listChatParticipants(callerId: string): ChatParticipant[] {
+  listChatParticipants(
+    callerId: string,
+    path: string | undefined,
+    isRunning: (id: string) => boolean,
+  ): ChatParticipants {
     const caller = this.#getRecord(callerId);
     const membership = caller && this.#membership(caller);
     if (membership?.phase !== 'member') throw new Error('The chat’s orchestrator is unavailable.');
 
+    // A lookup can target a different folder without changing the caller's own group.
+    const folder = path ?? membership.owner.taskFolderPath;
     const participants: ChatParticipant[] = [];
+    // Workers can precede their orchestrator in the list. Group by the resolved owner.
+    const activity = new Map<ConversationRecord, { lastActivityAt: number; running: boolean }>();
     for (const record of this.conversations) {
       if (!record.chatRole) continue;
       const member = this.#membership(record);
-      if (member.phase !== 'member' || member.owner !== membership.owner) continue;
-      participants.push({
-        sessionId: record.id, title: record.title, provider: record.providerId, role: member.role,
-        ...(member.role === 'worker' && record.origin && { parentSessionId: record.origin.conversationId }),
-        ...(record.id === callerId && { self: true }),
-        ...(record.isArchived && { archived: true }),
+      if (member.phase !== 'member') continue;
+      if (member.owner === membership.owner) {
+        participants.push({
+          sessionId: record.id, title: record.title, provider: record.providerId, role: member.role,
+          ...(member.role === 'worker' && record.origin && { parentSessionId: record.origin.conversationId }),
+          ...(record.id === callerId && { self: true }),
+          ...(record.isArchived && { archived: true }),
+        });
+      } else if (folder && member.owner.taskFolderPath === folder) {
+        const group = activity.get(member.owner) ?? { lastActivityAt: record.lastActivityAt, running: false };
+        group.lastActivityAt = Math.max(group.lastActivityAt, record.lastActivityAt);
+        group.running ||= isRunning(record.id);
+        activity.set(member.owner, group);
+      }
+    }
+    const relatedChats: RelatedChat[] = [];
+    for (const [owner, group] of activity) {
+      relatedChats.push({
+        sessionId: owner.id, title: owner.title, provider: owner.providerId,
+        lastActivityAt: new Date(group.lastActivityAt).toISOString(), running: group.running,
+        ...(owner.isArchived && { archived: true }),
       });
     }
-    return participants;
+    return { folderPath: folder ?? null, participants, relatedChats };
   }
 
   getSummary(id: string): ConversationSummary | null {

@@ -231,9 +231,14 @@ export class ConversationService {
     return this.getConversationList();
   }
 
-  async loadChatParticipants(callerId: string): Promise<ChatParticipants> {
+  async loadChatParticipants(
+    callerId: string,
+    path: string | undefined,
+    isRunning: (id: string) => boolean,
+  ): Promise<ChatParticipants> {
     const complete = await this.deps.sessionMetadata.ensureAllLoaded('chat-ownership').then(() => true, () => false);
-    return { complete, participants: this.deps.repository.listChatParticipants(callerId) };
+    const result = this.deps.repository.listChatParticipants(callerId, path, isRunning);
+    return complete ? result : { ...result, incomplete: true };
   }
 
   ensureAllConversationMetadataLoaded(): Promise<void> {

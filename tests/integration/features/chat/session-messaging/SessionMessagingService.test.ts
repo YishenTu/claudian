@@ -149,7 +149,7 @@ async function setup(options: {
       return conversation && { ...conversation, messages: structuredClone(saved) };
     },
     getConversationList: () => repository.list(),
-    loadChatParticipants: id => conversations.loadChatParticipants(id),
+    loadChatParticipants: (id, path) => conversations.loadChatParticipants(id, path, sessionId => pool.isRunning(sessionId)),
     updateChatContext: (id, patch) => conversations.updateChatContext(id, patch),
     ensureConversationMetadataLoaded: ids => conversations.ensureConversationMetadataLoaded(ids),
     renameConversation: async () => undefined,
@@ -958,7 +958,9 @@ it('scopes context and participants to the calling chat, even through nested del
     sessionId: nested.id, role: 'worker', parentSessionId: worker.id, orchestratorId: root.id,
     title: 'Kyoto itinerary', folderPath: null,
   });
-  const { participants } = await member({ action: 'participants' });
+  const { participants, relatedChats, folderPath } = await member({ action: 'participants' });
+  expect(folderPath).toBeNull();
+  expect(relatedChats).toEqual([]);
   expect(participants).toHaveLength(4);
   expect(participants).toEqual(expect.arrayContaining([
     expect.objectContaining({ sessionId: root.id, role: 'orchestrator', title: 'Kyoto itinerary' }),
@@ -975,6 +977,95 @@ it('scopes context and participants to the calling chat, even through nested del
     .toEqual([root.id, sibling.id, nested.id].sort());
   expect(history).not.toHaveBeenCalled();
   expect(h.backend.sessions).toHaveLength(0);
+});
+
+it('discovers other orchestrators by exact folder without changing membership or registration', async () => {
+  const project = projectRecord({ id: 'travel' });
+  const h = await setup({ projects: createProjectsFake([project]) });
+  h.host.app.vault.getAllLoadedFiles = () => ['Trip', 'Trip/Maps', 'Trip/Maps/Local', 'Trip/Other'].map(path => createFolder(path));
+  const root = await h.repository.create({ chatRole: 'orchestrator', projectId: project.id });
+  const worker = await h.repository.create({
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+  });
+  const fork = await h.repository.create({ chatRole: 'orchestrator', origin: { kind: 'fork', conversationId: root.id } });
+  await h.repository.create({ chatRole: 'worker', origin: { kind: 'session-tool', conversationId: fork.id } });
+  const folder = 'Trip/Maps';
+  for (const taskFolderPath of ['Trip', 'Trip/Maps/Local']) {
+    const other = await h.repository.create({ chatRole: 'orchestrator' });
+    await h.repository.updateChatContext(other.id, { taskFolderPath });
+  }
+  const owner = contextTool(h, root.id);
+  const member = contextTool(h, worker.id);
+  const forkContext = contextTool(h, fork.id);
+  expect(await forkContext({ action: 'participants' })).toMatchObject({ folderPath: null, relatedChats: [] });
+  await forkContext({ action: 'set_folder', path: folder });
+  const activity = testDate({ minutes: 5 });
+  await h.repository.recordConversationActivity(fork.id, activity.getTime());
+  const lookup = { action: 'participants', path: './Trip/Maps/' };
+  const peer = {
+    sessionId: fork.id, title: fork.title, provider: fork.providerId,
+    lastActivityAt: activity.toISOString(), running: false,
+  };
+  h.saveMetadata.mockClear();
+  const history = vi.spyOn(h.repository, 'loadHistory');
+  const current = await member({ action: 'participants' });
+  expect(current).toMatchObject({ folderPath: null, relatedChats: [] });
+  expect(await member({ action: 'participants', path: 'Trip/Other' })).toMatchObject({
+    folderPath: 'Trip/Other', relatedChats: [],
+  });
+  expect(await member(lookup)).toEqual({ folderPath: folder, participants: current.participants, relatedChats: [peer] });
+  expect((await owner(lookup)).relatedChats).toEqual([peer]);
+  expect(h.pool.getAll()).toHaveLength(0);
+  expect((await owner({ action: 'get' })).folderPath).toBeNull();
+  expect(h.saveMetadata).not.toHaveBeenCalled();
+
+  await owner({ action: 'set_folder', path: folder });
+  expect(await member({ action: 'participants' })).toEqual({
+    folderPath: folder, participants: current.participants, relatedChats: [peer],
+  });
+  await h.repository.setArchived(fork.id, true);
+  expect((await owner({ action: 'participants' })).relatedChats).toEqual([{ ...peer, archived: true }]);
+  await owner({ action: 'set_folder', path: 'Trip' });
+  expect((await member(lookup)).relatedChats).toEqual([{ ...peer, archived: true }]);
+  expect((await member({ action: 'get' })).folderPath).toBe('Trip');
+  expect(history).not.toHaveBeenCalled();
+});
+
+it('reports work across a related chat while its orchestrator is idle, without exposing workers', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const peer = await h.repository.create({ chatRole: 'orchestrator' });
+  const worker = await h.repository.create({
+    chatRole: 'worker', origin: { kind: 'session-tool', conversationId: peer.id },
+  });
+  for (const id of [root.id, peer.id]) await h.repository.updateChatContext(id, { taskFolderPath: 'Trip' });
+  const lookup = contextTool(h, root.id);
+  const started = h.backend.nextRequest(() => true);
+  await h.binding.port.send({ sessionId: worker.id, text: 'Compare routes' }, signal());
+  await started;
+  const activity = testDate({ minutes: 10 });
+  await h.repository.recordConversationActivity(worker.id, activity.getTime());
+  await h.repository.setArchived(peer.id, true);
+  const expected = {
+    sessionId: peer.id, title: peer.title, provider: peer.providerId,
+    archived: true, lastActivityAt: activity.toISOString(),
+  };
+  try {
+    // No folder exists in this vault. The stored registration still identifies both chats.
+    expect(await lookup({ action: 'participants' })).toEqual({
+      folderPath: 'Trip',
+      participants: [expect.objectContaining({ sessionId: root.id, self: true })],
+      relatedChats: [{ ...expected, running: true }],
+    });
+    expect(h.pool.get(peer.id)).toBeNull();
+  } finally {
+    h.backend.latest.complete();
+    await h.pool.get(worker.id)!.turns.drain();
+  }
+  const finishedAt = h.repository.getMetadataSync(worker.id)!.lastActivityAt;
+  expect((await lookup({ action: 'participants' })).relatedChats).toEqual([
+    { ...expected, lastActivityAt: new Date(finishedAt).toISOString(), running: false },
+  ]);
 });
 
 it('keeps mail queued while a worker cannot read its owner and retries once it recovers', async () => {
@@ -1114,6 +1205,7 @@ it('allows only the orchestrator to choose an existing vault folder and rename t
   h.saveMetadata.mockClear();
   for (const path of ['.', '/', '..', '../Trip', '/Trip', 'Trip/Task.md', 'Missing']) {
     await expect(orchestrator({ ...register, path })).rejects.toThrow(/folder/i);
+    await expect(member({ action: 'participants', path })).rejects.toThrow(/folder/i);
   }
   await expect(member(register)).rejects.toThrow(/orchestrator/i);
   await expect(member({ action: 'rename', title: 'New' })).rejects.toThrow(/orchestrator/i);
@@ -1218,6 +1310,12 @@ it.each([false, true])('delegates from an orchestrator and a worker with shared 
     expect(prompt.includes('record it once in project memory')).toBe(inProject);
     expect(prompt).toContain('claudian_context');
     expect(prompt).toContain('participants');
+    expect(prompt).toContain('relatedChats');
+    expect(prompt).toContain('Re-read it when resuming');
+    expect(prompt).toMatch(/When work may overlap.*participants/);
+    expect(prompt).toContain('a named section or a linked note');
+    expect(prompt).not.toContain('work specific to this chat');
+    expect(prompt).not.toContain('A fork starts without');
     expect(prompt).not.toContain('set_folder');
     expect(prompt).toContain('Report back explicitly');
     expect(prompt).not.toContain('Prefer delegating');

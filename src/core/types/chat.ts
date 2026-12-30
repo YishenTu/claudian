@@ -27,9 +27,23 @@ export interface ChatParticipant {
   readonly archived?: true;
 }
 
+export interface RelatedChat {
+  readonly sessionId: string;
+  readonly title: string;
+  readonly provider: ProviderId;
+  /** Latest activity of the orchestrator or any of its workers, in ISO 8601. */
+  readonly lastActivityAt: string;
+  /** Work in progress anywhere in this group on this device. */
+  readonly running: boolean;
+  readonly archived?: true;
+}
+
 export interface ChatParticipants {
+  /** The exact folder checked, or null when no path was supplied or registered. */
+  readonly folderPath: string | null;
   readonly participants: readonly ChatParticipant[];
-  readonly complete: boolean;
+  readonly relatedChats: readonly RelatedChat[];
+  readonly incomplete?: true;
 }
 
 /** Only the orchestrator can change these fields through the chat context tool. */

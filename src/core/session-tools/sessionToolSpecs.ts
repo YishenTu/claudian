@@ -11,7 +11,7 @@ import {
   TOOL_CLAUDIAN_READ_SESSION,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
-import type { ChatParticipant, ChatRole } from '@/core/types';
+import type { ChatParticipants, ChatRole } from '@/core/types';
 
 export type SessionToolSessionStatus = 'idle' | 'running' | 'awaiting-user';
 
@@ -177,7 +177,8 @@ export interface SessionToolSendMessageResult {
 }
 
 export type SessionToolContextArgs =
-  | { readonly action: 'get' | 'artifacts' | 'participants' }
+  | { readonly action: 'get' | 'artifacts' }
+  | { readonly action: 'participants'; readonly path?: string }
   | { readonly action: 'set_folder'; readonly path: string }
   | { readonly action: 'rename'; readonly title: string };
 
@@ -190,7 +191,7 @@ export type SessionToolContextResult =
     readonly title: string;
     readonly folderPath: string | null;
   }
-  | { readonly participants: readonly ChatParticipant[]; readonly incomplete?: true }
+  | ChatParticipants
   | { readonly folderPath: string | null; readonly files: readonly string[]; readonly backlinks: readonly string[] };
 
 export interface SessionToolReadSessionArgs {
@@ -292,7 +293,7 @@ const SEND_TIME_HINT = 'an ISO 8601 date and time such as "2030-01-31T09:00", lo
 const SEND_MESSAGE_PROPERTIES = {
   sessionId: {
     type: 'string',
-    description: `Recipient sessionId from ${TOOL_CLAUDIAN_LIST_DESTINATIONS}, or the session_id of a received message.`,
+    description: `Recipient sessionId from ${TOOL_CLAUDIAN_LIST_DESTINATIONS} or ${TOOL_CLAUDIAN_CONTEXT} (participants or relatedChats), or the session_id of a received message. Archived sessions cannot receive messages.`,
   },
   text: {
     type: 'string',
@@ -349,7 +350,7 @@ const MANAGE_TASK_PROPERTIES = {
 const READ_SESSION_PROPERTIES = {
   sessionId: {
     type: 'string',
-    description: `Session to read: a sessionId from ${TOOL_CLAUDIAN_LIST_DESTINATIONS}, the id of a <context_session>, or the session_id of a received message.`,
+    description: `Use a sessionId from ${TOOL_CLAUDIAN_LIST_DESTINATIONS} or ${TOOL_CLAUDIAN_CONTEXT} (participants or relatedChats), the id of a <context_session>, or the session_id of a received message. Archived sessions can be read.`,
   },
   beforeTurn: {
     type: 'integer',
@@ -456,9 +457,16 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       properties: {
         action: {
           type: 'string',
-          description: 'get returns your role, session and parent IDs, orchestratorId, chat title and folderPath. participants lists members and session IDs for messaging. If incomplete is true, some members may be missing. Retry to refresh. artifacts lists task folder files, files referenced directly by Task.md and notes linking to task folder files. Only the orchestrator may use set_folder or rename. Both return the updated context.',
+          description: [
+            'get returns your role, session and parent IDs, orchestratorId, chat title and folderPath.',
+            'participants returns your own members and relatedChats for other orchestrators sharing the exact folder across projects. Use their session IDs to read or message them. Archived sessions are read-only.',
+            'folderPath is the folder checked, or null if none. Retry if incomplete is true.',
+            'For each related chat, lastActivityAt is the latest activity across its orchestrator and workers. running means any of them has work in progress on this device.',
+            'artifacts lists task folder files, files referenced directly by Task.md and notes linking to task folder files.',
+            'Only the orchestrator may use set_folder or rename. Both return the updated context.',
+          ].join(' '),
         },
-        path: { type: 'string', description: 'Required only for set_folder. Existing vault-relative task folder. This registers the folder without creating or moving files.' },
+        path: { type: 'string', description: 'Existing vault-relative folder, usually the one containing Task.md. Required for set_folder. Optional for participants to check another folder or look before registration. Lookup defaults to the registered folder and never changes it.' },
         title: { type: 'string', description: 'Required only for rename. New display name for the chat. User-chosen names are protected.' },
       },
       required: ['action'],
@@ -533,15 +541,18 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   if (name === TOOL_CLAUDIAN_MANAGE_TASK) return decodeManageTask(record);
   if (name === TOOL_CLAUDIAN_CONTEXT) {
     const { action, path, title } = record;
-    if (path != null && action !== 'set_folder') return { ok: false, error: '"path" is only for set_folder.' };
+    if (path != null && action !== 'set_folder' && action !== 'participants') {
+      return { ok: false, error: '"path" is only for set_folder or participants.' };
+    }
     if (title != null && action !== 'rename') return { ok: false, error: '"title" is only for rename.' };
     switch (action) {
       case 'get':
       case 'artifacts':
-      case 'participants':
         return { ok: true, call: { tool: name, args: { action } } };
+      case 'participants':
       case 'set_folder':
-        if (typeof path !== 'string' || !path.trim()) return { ok: false, error: 'set_folder needs a non-empty "path".' };
+        if (action === 'participants' && path == null) return { ok: true, call: { tool: name, args: { action } } };
+        if (typeof path !== 'string' || !path.trim()) return { ok: false, error: `${action} needs a non-empty "path".` };
         return { ok: true, call: { tool: name, args: { action, path } } };
       case 'rename':
         if (typeof title !== 'string' || !title.trim()) return { ok: false, error: 'rename needs a non-empty "title".' };

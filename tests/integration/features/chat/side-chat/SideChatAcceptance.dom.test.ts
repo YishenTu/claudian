@@ -99,7 +99,10 @@ it('waits for readable worker context before taking a side chat snapshot', async
   h.backend.latest.establishChild('child-session');
   h.backend.latest.complete();
   await started;
-  expect((await submitted).configuration.systemInstructions.instructions).toContain('Event/Task.md');
+  const prompt = (await submitted).configuration.systemInstructions.instructions;
+  expect(prompt).toContain('Event/Task.md');
+  expect(prompt).toContain('## Worker');
+  expect(prompt).not.toContain('set_folder');
 });
 
 it('retains the chat role and both memory paths for an in-memory side chat', async () => {
@@ -123,7 +126,7 @@ it('retains the chat role and both memory paths for an in-memory side chat', asy
   expect(prompt).toContain(project.instructions);
   expect(prompt).toContain('Shared notes/Task.md');
   expect(prompt).toContain('claudian_context');
-  expect(prompt).not.toContain('set_folder');
+  expect(prompt).toMatch(/different task.*claudian_context.*set_folder/);
   expect(prompt).not.toContain('create one at the vault root');
 });
 
