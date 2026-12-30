@@ -159,6 +159,10 @@ Open the shared `Task.md` from the checklist icon in the Artifacts heading. You 
 
 Claudian shows the linked files in order, using the first link's alias when present. The remaining task files, direct references and backlinks follow in the same scrollable list. Without any matching links, the list keeps its usual order. All chats using the folder see the same ordering.
 
+To share a widget across chats, embed it in a note in the task folder. A widget shown only in a reply stays in that chat.
+
+Widgets run automatically in assistant replies and notes, even if you previously turned them off. The sandbox blocks direct access to your vault and restricts network requests, but it cannot fully block WebRTC or DNS lookups.
+
 ## How messages are delivered
 
 Each session has its own mailbox. A queued message waits for the current turn, including an automatic reply, and any question or approval awaiting your answer. Your queued input always goes first. Background subagents, shell tasks and side chats can keep running between turns. If a provider needs to finish stopping, apply a permission change or restart after an external history change before it can take a new prompt, the message waits.

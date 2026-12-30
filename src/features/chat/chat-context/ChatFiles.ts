@@ -51,7 +51,9 @@ function orderArtifactFiles({ metadataCache }: App, task: TFile, files: ChatFile
     const file = remaining.get(target.path);
     if (!file) continue;
     remaining.delete(target.path);
-    const alias = link.displayText?.trim();
+    // Obsidian also generates display text for unaliased heading links.
+    const unaliasedWikiLink = link.original.startsWith('[[') && !link.original.includes('|');
+    const alias = unaliasedWikiLink ? undefined : link.displayText?.trim();
     ordered.push(alias && alias !== link.link ? { ...file, alias } : file);
   }
   return ordered.concat([...remaining.values()]);

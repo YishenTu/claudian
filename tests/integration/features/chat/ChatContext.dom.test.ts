@@ -511,7 +511,8 @@ describe('files', () => {
         { level: 2, heading: 'State', position: position(20) },
       ],
       links: ['Notes/Brief.md', ...names, 'Swap/Sub/Rota.md'].map((name, index) => {
-        const [link, displayText] = name.split('|');
+        // Obsidian supplies a breadcrumb even when a heading link has no alias.
+        const [link, displayText = link.replaceAll('#', ' > ')] = name.split('|');
         return { link, displayText, original: '[[' + name + ']]', position: position(index > names.length ? 21 : index * 2) };
       }),
     } : null;
@@ -537,8 +538,9 @@ describe('files', () => {
     indexTask(h, ['Notes/Other.md|Agenda']);
     expect(rowNames(group)).toEqual(['', 'Agenda', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
     expect(document.activeElement).toBe(within(group).getByRole('button', { name: 'Swap/Room.html' }));
-    indexTask(h, ['Notes/Other.md', 'Swap/Room.html|Room map']);
+    indexTask(h, ['Notes/Other.md#Plan', 'Swap/Room.html|Room map']);
     expect(rowNames(group)).toEqual(['', 'Other', 'Room map', 'Run of show', 'Rota', 'Brief', 'Programme']);
+    expect(within(group).getByRole('button', { name: 'Notes/Other.md' }).textContent).toBe('Other');
     expect(document.activeElement).toBe(within(group).getByRole('button', { name: /Room map/ }));
     indexTask(h, ['Missing']);
     expect(rowNames(group)).toEqual(['', 'Other', 'Run of show', 'Rota', 'Room.html', 'Brief', 'Programme']);
