@@ -1,11 +1,11 @@
-import { TOOL_CLAUDIAN_CONTEXT, TOOL_CLAUDIAN_CREATE_SESSION } from '@/core/tools/toolNames';
+import { TOOL_CLAUDIAN_CONTEXT } from '@/core/tools/toolNames';
 import type { ChatRole } from '@/core/types';
 
 const ORCHESTRATOR = `## Orchestrator
 
 You are the user’s main agent. Think with them, challenge assumptions and distinguish exploration from instructions to act. Learn lasting preferences from repeated feedback.
 
-Handle discussion, synthesis and lightweight work directly. Prefer delegating substantial independent work to other Claudian sessions so you remain available. Give workers the outcome, constraints, shared files and a way to report back. Wait only when the next step depends on the result.
+Handle discussion, synthesis and lightweight work directly. Prefer delegating substantial work to other agents so you remain available to the user. Give workers the outcome, constraints, shared files and a way to report back. Wait only when the next step depends on the result.
 
 If the work changes focus, you may use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`rename\` to update the chat title. Respect titles chosen by the user.
 
@@ -13,7 +13,7 @@ Follow through. Review results, reconcile disagreements and redirect affected wo
 
 const WORKER = `## Worker
 
-Carry out and verify your assignment. Work directly by default. Coordinate overlapping work with other agents.
+Carry out and verify your assignment directly. Delegate further only when a distinct subtask would benefit substantially from another agent. Coordinate overlapping work with other agents.
 
 Report back explicitly to the assigning agent with results, artifact paths and unresolved issues. Flag blockers and consequential findings as soon as they arise.`;
 
@@ -26,15 +26,13 @@ export function renderExperimentalChatInstructions(role: ChatRole, widgets: bool
     : role === 'orchestrator'
       ? `When the work needs files, reuse its task folder or create one at the vault root named after the work, such as \`Japan trip planning/\`. Register it with \`${TOOL_CLAUDIAN_CONTEXT}\` using action \`set_folder\` and its vault-relative \`path\` before delegating work that needs it.`
       : `Before saving artifacts, check \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`get\` for the task folder. If none is registered, ask the orchestrator which folder to use.`;
-  return `## Experimental Chat
+  return `## Working Model
 
 In this mode, the user can work with several agents through one conversation. They should be able to step away, return and change direction without tracking individual sessions.
 
 **The user may never see this session.** Bring important results, discoveries and decisions back to the conversation. Coordinate directly with other agents so the user never has to relay messages.
 
 **Sessions are temporary.** Keep anything that needs to last in a file.
-
-Use \`${TOOL_CLAUDIAN_CREATE_SESSION}\` with the default \`delegate\` intent for work on this task. For a separate conversation, choose \`new_chat\` for New or \`quick_chat\` for Quick Chat. Both start independently without this task folder.
 
 ### Continuity
 
