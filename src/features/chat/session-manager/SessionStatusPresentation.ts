@@ -1,5 +1,7 @@
 import { mostUrgentStatus, SESSION_STATUS_ICONS, type SessionStatusKind, sessionStatusKind } from '@/features/chat/state/sessionStatus';
 import type { TabAttention } from '@/features/chat/state/types';
+import { getDateLocale, t } from '@/i18n/i18n';
+import type { TranslationKey } from '@/i18n/types';
 
 export type HistoryConversationOpenState = 'closed' | 'open' | 'current';
 
@@ -18,11 +20,11 @@ export interface SessionStatusDisplay {
   sessionScope?: 'active' | 'archived';
 }
 
-const INDICATOR_LABELS: Readonly<Record<SessionStatusKind, string>> = {
-  'action-required': 'Needs your input',
-  error: 'Stopped with an error',
-  running: 'Running',
-  unread: 'Unread',
+const INDICATOR_LABELS: Readonly<Record<SessionStatusKind, TranslationKey>> = {
+  'action-required': 'chat.sessions.status.needsYourInput',
+  error: 'chat.sessions.status.error',
+  running: 'chat.sessions.status.running',
+  unread: 'chat.sessions.status.unread',
 };
 
 /** Archived rows never present attention, even when their tab still carries it. */
@@ -59,7 +61,7 @@ export function indicatorPresentation(kind: SessionStatusKind): {
   icon: string | null;
   label: string;
 } {
-  return { icon: SESSION_STATUS_ICONS[kind], label: INDICATOR_LABELS[kind] };
+  return { icon: SESSION_STATUS_ICONS[kind], label: t(INDICATOR_LABELS[kind]) };
 }
 
 /** A row that labels its state says the session waits for the user, which outranks its running turn. */
@@ -78,39 +80,36 @@ export function sessionItemIcon(
   return 'message-square';
 }
 
-function tabLabel(status: HistoryConversationStatus): string {
-  if (typeof status.tabIndex === 'number') return `tab ${status.tabIndex}`;
-  if (status.openState === 'current') return 'current tab';
-  return 'tab';
-}
-
 export function sessionStatusText(
   status: HistoryConversationStatus,
   timestamp: number,
   showOpenStateLabels: boolean,
 ): string {
-  const { openState, isRunning } = status;
+  const { openState, isRunning, tabIndex } = status;
   const location = status.location ?? 'current-view';
 
   if (!showOpenStateLabels) return formatSessionDate(timestamp);
-  if (status.attention?.kind === 'action-required') return 'Needs input';
+  if (status.attention?.kind === 'action-required') return t('chat.sessions.status.needsInput');
 
   if (openState !== 'closed' && location === 'other-view') {
-    return isRunning ? 'Running in another pane' : 'Open in another pane';
+    return t(isRunning ? 'chat.sessions.status.runningElsewhere' : 'chat.sessions.status.openElsewhere');
   }
 
   if (isRunning) {
-    if (openState === 'closed') return 'Running';
-    return `Running in ${tabLabel(status)}`;
+    if (openState === 'closed') return t('chat.sessions.status.running');
+    if (tabIndex !== undefined) return t('chat.sessions.status.runningInTab', { index: tabIndex });
+    return t(openState === 'current' ? 'chat.sessions.status.runningInCurrentTab' : 'chat.sessions.status.runningInSomeTab');
   }
 
   switch (openState) {
     case 'current':
-      return typeof status.tabIndex === 'number'
-        ? `Current tab ${status.tabIndex}`
-        : 'Current session';
+      return tabIndex === undefined
+        ? t('chat.sessions.current')
+        : t('chat.sessions.status.currentTab', { index: tabIndex });
     case 'open':
-      return `Open in ${tabLabel(status)}`;
+      return tabIndex === undefined
+        ? t('chat.sessions.status.openInSomeTab')
+        : t('chat.sessions.status.openInTab', { index: tabIndex });
     case 'closed':
       return formatSessionDate(timestamp);
   }
@@ -120,7 +119,7 @@ export function sessionStatusText(
 export function formatSessionDate(timestamp: number, now: Date = new Date()): string {
   const date = new Date(timestamp);
   if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+    return date.toLocaleTimeString(getDateLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
   }
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return date.toLocaleDateString(getDateLocale(), { month: 'short', day: 'numeric' });
 }

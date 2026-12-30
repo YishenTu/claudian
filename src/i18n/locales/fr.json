@@ -278,7 +278,133 @@
       "searchArchived": "Rechercher des sessions archivées",
       "clearSearch": "Effacer la recherche",
       "showArchive": "Afficher les sessions archivées",
-      "showSessions": "Afficher les sessions actives"
+      "showSessions": "Afficher les sessions actives",
+      "new": "Nouveau",
+      "searchAction": "Rechercher",
+      "pinned": "Épinglées",
+      "archived": "Archivées",
+      "missing": "Manquant",
+      "unlinked": "Non liées",
+      "selected": "Sélectionnée",
+      "loadMore": "Charger plus ({count} restantes)",
+      "titleField": "Titre de la conversation",
+      "idCopied": "ID de session copié",
+      "recency": {
+        "week": "Semaine passée",
+        "twoWeeks": "2 dernières semaines",
+        "month": "Mois passé",
+        "older": "Plus anciennes"
+      },
+      "options": {
+        "label": "Options des sessions",
+        "organize": "Organiser les sessions",
+        "oneList": "En une seule liste",
+        "byLinkedContent": "Par contenu lié",
+        "sortBy": "Trier les sessions par",
+        "lastActivity": "Dernière activité",
+        "created": "Date de création",
+        "expandGroups": "Développer tous les groupes",
+        "collapseGroups": "Réduire tous les groupes"
+      },
+      "menu": {
+        "openInNewTab": "Ouvrir dans un nouvel onglet",
+        "openInBackgroundTab": "Ouvrir dans un onglet en arrière-plan",
+        "switchToOpen": "Aller à la session ouverte",
+        "assignDevice": "Attribuer à cet appareil",
+        "pin": "Épingler",
+        "unpin": "Désépingler",
+        "markUnread": "Marquer comme non lue",
+        "markRead": "Marquer comme lue",
+        "rename": "Renommer",
+        "copyId": "Copier l’ID de session",
+        "archive": "Archiver",
+        "restore": "Restaurer",
+        "cannotArchiveRunning": "Impossible d’archiver une session en cours",
+        "archiveAll": "Archiver toutes les sessions",
+        "restoreAll": "Restaurer toutes les sessions",
+        "deleteAll": "Supprimer toutes les sessions",
+        "pinLinked": "Épingler le contenu lié",
+        "unpinLinked": "Désépingler le contenu lié"
+      },
+      "count": {
+        "pin": {
+          "one": "Épingler {count} session",
+          "few": "Épingler {count} sessions",
+          "other": "Épingler {count} sessions"
+        },
+        "unpin": {
+          "one": "Désépingler {count} session",
+          "few": "Désépingler {count} sessions",
+          "other": "Désépingler {count} sessions"
+        },
+        "archive": {
+          "one": "Archiver {count} session",
+          "few": "Archiver {count} sessions",
+          "other": "Archiver {count} sessions"
+        },
+        "restore": {
+          "one": "Restaurer {count} session",
+          "few": "Restaurer {count} sessions",
+          "other": "Restaurer {count} sessions"
+        },
+        "delete": {
+          "one": "Supprimer {count} session",
+          "few": "Supprimer {count} sessions",
+          "other": "Supprimer {count} sessions"
+        },
+        "confirmDelete": {
+          "one": "Supprimer définitivement {count} session ?",
+          "few": "Supprimer définitivement {count} sessions ?",
+          "other": "Supprimer définitivement {count} sessions ?"
+        },
+        "archiveFolded": {
+          "one": "Archiver avec {count} session repliée",
+          "few": "Archiver avec {count} sessions repliées",
+          "other": "Archiver avec {count} sessions repliées"
+        },
+        "restoreFolded": {
+          "one": "Restaurer avec {count} session repliée",
+          "few": "Restaurer avec {count} sessions repliées",
+          "other": "Restaurer avec {count} sessions repliées"
+        }
+      },
+      "status": {
+        "needsYourInput": "Attend votre réponse",
+        "needsInput": "Réponse requise",
+        "error": "Arrêtée par une erreur",
+        "running": "En cours",
+        "unread": "Non lue",
+        "runningElsewhere": "En cours dans un autre volet",
+        "openElsewhere": "Ouverte dans un autre volet",
+        "runningInTab": "En cours dans l’onglet {index}",
+        "runningInCurrentTab": "En cours dans l’onglet actuel",
+        "runningInSomeTab": "En cours dans un onglet",
+        "currentTab": "Onglet actuel {index}",
+        "openInTab": "Ouverte dans l’onglet {index}",
+        "openInSomeTab": "Ouverte dans un onglet"
+      },
+      "errors": {
+        "copyId": "Impossible de copier l’ID de session",
+        "assignDevice": "Impossible d’attribuer la session à cet appareil",
+        "pin": "Impossible d’épingler la session",
+        "unpin": "Impossible de désépingler la session",
+        "archive": "Impossible d’archiver la session",
+        "restore": "Impossible de restaurer la session",
+        "delete": "Impossible de supprimer la conversation",
+        "rename": "Impossible de renommer la conversation",
+        "pinMany": "Impossible d’épingler les sessions",
+        "unpinMany": "Impossible de désépingler les sessions",
+        "archiveMany": "Impossible d’archiver les sessions",
+        "archiveLinked": "Impossible d’archiver les sessions du contenu lié",
+        "restoreMany": "Impossible de restaurer les sessions",
+        "deleteMany": "Impossible de supprimer les sessions",
+        "moveMany": "Impossible de déplacer les sessions",
+        "pinLinked": "Impossible d’épingler le contenu lié",
+        "unpinLinked": "Impossible de désépingler le contenu lié",
+        "organize": "Impossible de modifier l’organisation des sessions",
+        "sort": "Impossible de modifier le tri des sessions",
+        "saveExpansion": "Impossible d’enregistrer l’état d’affichage du projet"
+      }
     },
     "context": {
       "newChat": "Nouvelle discussion",
@@ -1012,6 +1138,27 @@
         "discard": "Abandonner",
         "emptyHint": "Les Agents le complètent au fil du projet."
       }
+    },
+    "compaction": {
+      "running": "Compactage en cours…",
+      "done": "Conversation compactée"
+    },
+    "commands": {
+      "fastUnavailable": "Le mode rapide n’est pas disponible pour ce modèle.",
+      "fastFailed": "Impossible de changer le mode rapide.",
+      "unknown": "Commande inconnue : {command}",
+      "openFailed": "Impossible d’ouvrir la conversation : {error}",
+      "toggleView": "Afficher/masquer le chat",
+      "toggleFocus": "Activer/quitter la saisie du chat",
+      "toggleZenHistory": "Afficher/masquer l’historique du mode zen",
+      "copyDiagnostics": "Copier le diagnostic de démarrage",
+      "diagnosticsCopied": "Diagnostic de démarrage copié dans le presse-papiers.",
+      "diagnosticsFailed": "Impossible de copier le diagnostic de démarrage."
+    },
+    "fileMenu": {
+      "add": "Ajouter à Claudian",
+      "notReady": "Le chat Claudian n’est pas prêt.",
+      "failed": "Impossible d’ajouter le fichier à Claudian."
     }
   },
   "inlineEdit": {
@@ -1398,23 +1545,23 @@
         "instructionsRequired": "Des instructions sont obligatoires"
       },
       "edit": "Modifier {name}",
-      "noSkills": "Aucun skill partagé configuré. Cliquez sur + pour en créer un.",
+      "noSkills": "Aucun skill configuré. Cliquez sur + pour en créer un.",
       "skillBadge": "skill",
       "diagnosticsTitle": "Skills à vérifier",
-      "loadFailed": "Impossible de charger les skills partagés.",
+      "loadFailed": "Impossible de charger les skills.",
       "savedRefreshFailed": "Enregistré, mais l’actualisation des fournisseurs a échoué.",
       "collisionFailed": "Un skill nommé « {name} » existe déjà.",
-      "saveFailed": "Impossible d’enregistrer le skill partagé : {message}",
-      "deleteFailed": "Impossible de placer le skill partagé dans la corbeille : {message}",
+      "saveFailed": "Impossible d’enregistrer le skill : {message}",
+      "deleteFailed": "Impossible de placer le skill dans la corbeille : {message}",
       "staleConflict": "Ce skill a été modifié ailleurs ; actualisez avant d’enregistrer.",
-      "created": "Skill partagé « {name} » créé.",
-      "updated": "Skill partagé « {name} » mis à jour.",
-      "deleted": "Skill partagé « {name} » placé dans la corbeille.",
+      "created": "Skill « {name} » créé.",
+      "updated": "Skill « {name} » mis à jour.",
+      "deleted": "Skill « {name} » placé dans la corbeille.",
       "fix": "Corriger",
       "fixed": "Skill « {name} » corrigé.",
       "modal": {
-        "titleEdit": "Modifier le skill partagé",
-        "titleAdd": "Ajouter un skill partagé",
+        "titleEdit": "Modifier le skill",
+        "titleAdd": "Ajouter un skill",
         "titleFix": "Corriger le skill",
         "name": "Nom du skill",
         "nameDesc": "Lettres minuscules et chiffres séparés par des tirets simples",
@@ -1427,7 +1574,7 @@
         "instructionsPlaceholder": "Examine le code fourni et signale les points d’amélioration concrets…"
       },
       "delete": {
-        "title": "Supprimer le skill partagé",
+        "title": "Supprimer le skill",
         "description": "L’intégralité du dossier du skill, y compris les scripts, références et ressources, sera placée dans la corbeille.",
         "confirm": "Placer dans la corbeille"
       }

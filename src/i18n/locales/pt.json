@@ -278,7 +278,133 @@
       "searchArchived": "Pesquisar sessões arquivadas",
       "clearSearch": "Limpar pesquisa",
       "showArchive": "Mostrar sessões arquivadas",
-      "showSessions": "Mostrar sessões ativas"
+      "showSessions": "Mostrar sessões ativas",
+      "new": "Novo",
+      "searchAction": "Pesquisar",
+      "pinned": "Fixadas",
+      "archived": "Arquivadas",
+      "missing": "Ausente",
+      "unlinked": "Sem vínculo",
+      "selected": "Selecionada",
+      "loadMore": "Carregar mais ({count} restantes)",
+      "titleField": "Título da conversa",
+      "idCopied": "ID da sessão copiado",
+      "recency": {
+        "week": "Última semana",
+        "twoWeeks": "Últimas 2 semanas",
+        "month": "Último mês",
+        "older": "Mais antigas"
+      },
+      "options": {
+        "label": "Opções de sessões",
+        "organize": "Organizar sessões",
+        "oneList": "Em uma única lista",
+        "byLinkedContent": "Por conteúdo vinculado",
+        "sortBy": "Ordenar sessões por",
+        "lastActivity": "Última atividade",
+        "created": "Data de criação",
+        "expandGroups": "Expandir todos os grupos",
+        "collapseGroups": "Recolher todos os grupos"
+      },
+      "menu": {
+        "openInNewTab": "Abrir em nova aba",
+        "openInBackgroundTab": "Abrir em aba em segundo plano",
+        "switchToOpen": "Ir para a sessão aberta",
+        "assignDevice": "Atribuir a este dispositivo",
+        "pin": "Fixar",
+        "unpin": "Desafixar",
+        "markUnread": "Marcar como não lida",
+        "markRead": "Marcar como lida",
+        "rename": "Renomear",
+        "copyId": "Copiar ID da sessão",
+        "archive": "Arquivar",
+        "restore": "Restaurar",
+        "cannotArchiveRunning": "Não é possível arquivar uma sessão em execução",
+        "archiveAll": "Arquivar todas as sessões",
+        "restoreAll": "Restaurar todas as sessões",
+        "deleteAll": "Excluir todas as sessões",
+        "pinLinked": "Fixar conteúdo vinculado",
+        "unpinLinked": "Desafixar conteúdo vinculado"
+      },
+      "count": {
+        "pin": {
+          "one": "Fixar {count} sessão",
+          "few": "Fixar {count} sessões",
+          "other": "Fixar {count} sessões"
+        },
+        "unpin": {
+          "one": "Desafixar {count} sessão",
+          "few": "Desafixar {count} sessões",
+          "other": "Desafixar {count} sessões"
+        },
+        "archive": {
+          "one": "Arquivar {count} sessão",
+          "few": "Arquivar {count} sessões",
+          "other": "Arquivar {count} sessões"
+        },
+        "restore": {
+          "one": "Restaurar {count} sessão",
+          "few": "Restaurar {count} sessões",
+          "other": "Restaurar {count} sessões"
+        },
+        "delete": {
+          "one": "Excluir {count} sessão",
+          "few": "Excluir {count} sessões",
+          "other": "Excluir {count} sessões"
+        },
+        "confirmDelete": {
+          "one": "Excluir {count} sessão permanentemente?",
+          "few": "Excluir {count} sessões permanentemente?",
+          "other": "Excluir {count} sessões permanentemente?"
+        },
+        "archiveFolded": {
+          "one": "Arquivar com {count} sessão recolhida",
+          "few": "Arquivar com {count} sessões recolhidas",
+          "other": "Arquivar com {count} sessões recolhidas"
+        },
+        "restoreFolded": {
+          "one": "Restaurar com {count} sessão recolhida",
+          "few": "Restaurar com {count} sessões recolhidas",
+          "other": "Restaurar com {count} sessões recolhidas"
+        }
+      },
+      "status": {
+        "needsYourInput": "Precisa da sua resposta",
+        "needsInput": "Requer resposta",
+        "error": "Interrompida por um erro",
+        "running": "Em execução",
+        "unread": "Não lida",
+        "runningElsewhere": "Em execução em outro painel",
+        "openElsewhere": "Aberta em outro painel",
+        "runningInTab": "Em execução na aba {index}",
+        "runningInCurrentTab": "Em execução na aba atual",
+        "runningInSomeTab": "Em execução em uma aba",
+        "currentTab": "Aba atual {index}",
+        "openInTab": "Aberta na aba {index}",
+        "openInSomeTab": "Aberta em uma aba"
+      },
+      "errors": {
+        "copyId": "Falha ao copiar o ID da sessão",
+        "assignDevice": "Falha ao atribuir a sessão a este dispositivo",
+        "pin": "Falha ao fixar a sessão",
+        "unpin": "Falha ao desafixar a sessão",
+        "archive": "Falha ao arquivar a sessão",
+        "restore": "Falha ao restaurar a sessão",
+        "delete": "Falha ao excluir a conversa",
+        "rename": "Falha ao renomear a conversa",
+        "pinMany": "Falha ao fixar as sessões",
+        "unpinMany": "Falha ao desafixar as sessões",
+        "archiveMany": "Falha ao arquivar as sessões",
+        "archiveLinked": "Falha ao arquivar as sessões do conteúdo vinculado",
+        "restoreMany": "Falha ao restaurar as sessões",
+        "deleteMany": "Falha ao excluir as sessões",
+        "moveMany": "Falha ao mover as sessões",
+        "pinLinked": "Falha ao fixar o conteúdo vinculado",
+        "unpinLinked": "Falha ao desafixar o conteúdo vinculado",
+        "organize": "Falha ao atualizar a organização das sessões",
+        "sort": "Falha ao atualizar a ordenação das sessões",
+        "saveExpansion": "Falha ao salvar o estado da pasta do projeto"
+      }
     },
     "context": {
       "newChat": "Novo chat",
@@ -1012,6 +1138,27 @@
         "discard": "Descartar",
         "emptyHint": "Os Agents preenchem este arquivo conforme o projeto avança."
       }
+    },
+    "compaction": {
+      "running": "Compactando…",
+      "done": "Conversa compactada"
+    },
+    "commands": {
+      "fastUnavailable": "O modo rápido não está disponível para este modelo.",
+      "fastFailed": "Falha ao alternar o modo rápido.",
+      "unknown": "Comando desconhecido: {command}",
+      "openFailed": "Falha ao abrir a conversa: {error}",
+      "toggleView": "Mostrar/ocultar o chat",
+      "toggleFocus": "Alternar o foco na entrada do chat",
+      "toggleZenHistory": "Mostrar/ocultar o histórico do modo zen",
+      "copyDiagnostics": "Copiar diagnóstico de inicialização",
+      "diagnosticsCopied": "Diagnóstico de inicialização copiado para a área de transferência.",
+      "diagnosticsFailed": "Falha ao copiar o diagnóstico de inicialização."
+    },
+    "fileMenu": {
+      "add": "Adicionar ao Claudian",
+      "notReady": "O chat do Claudian não está pronto.",
+      "failed": "Falha ao adicionar o arquivo ao Claudian."
     }
   },
   "inlineEdit": {
@@ -1398,23 +1545,23 @@
         "instructionsRequired": "As instruções são obrigatórias"
       },
       "edit": "Editar {name}",
-      "noSkills": "Nenhum skill compartilhado configurado. Clique em + para criar um.",
+      "noSkills": "Nenhum skill configurado. Clique em + para criar um.",
       "skillBadge": "skill",
       "diagnosticsTitle": "Skills que precisam de atenção",
-      "loadFailed": "Não foi possível carregar os skills compartilhados.",
+      "loadFailed": "Não foi possível carregar os skills.",
       "savedRefreshFailed": "Salvo, mas a atualização do provedor falhou.",
       "collisionFailed": "Já existe um skill chamado \"{name}\".",
-      "saveFailed": "Falha ao salvar o skill compartilhado: {message}",
-      "deleteFailed": "Falha ao mover o skill compartilhado para a lixeira: {message}",
+      "saveFailed": "Falha ao salvar o skill: {message}",
+      "deleteFailed": "Falha ao mover o skill para a lixeira: {message}",
       "staleConflict": "Este skill foi alterado em outro lugar; atualize antes de salvar.",
-      "created": "Skill compartilhado \"{name}\" criado.",
-      "updated": "Skill compartilhado \"{name}\" atualizado.",
-      "deleted": "Skill compartilhado \"{name}\" movido para a lixeira.",
+      "created": "Skill \"{name}\" criado.",
+      "updated": "Skill \"{name}\" atualizado.",
+      "deleted": "Skill \"{name}\" movido para a lixeira.",
       "fix": "Corrigir",
       "fixed": "Skill \"{name}\" corrigido.",
       "modal": {
-        "titleEdit": "Editar skill compartilhado",
-        "titleAdd": "Adicionar skill compartilhado",
+        "titleEdit": "Editar skill",
+        "titleAdd": "Adicionar skill",
         "titleFix": "Corrigir skill",
         "name": "Nome do skill",
         "nameDesc": "Letras minúsculas e números separados por hífens simples",
@@ -1427,7 +1574,7 @@
         "instructionsPlaceholder": "Revise o código fornecido e relate problemas e sugestões práticas..."
       },
       "delete": {
-        "title": "Excluir skill compartilhado",
+        "title": "Excluir skill",
         "description": "Toda a pasta do skill, incluindo scripts, referências e recursos, será movida para a lixeira.",
         "confirm": "Mover para a lixeira"
       }

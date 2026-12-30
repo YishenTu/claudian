@@ -84,6 +84,21 @@ export function getLocale(): Locale {
   return currentLocale;
 }
 
+let systemLanguage: string | undefined;
+
+/**
+ * The locale for dates next to translated text. When the system already uses the UI language, its own
+ * regional format (such as en-GB) applies instead of the UI language's default region.
+ */
+export function getDateLocale(): Locale | undefined {
+  systemLanguage ??= languageOf(new Intl.DateTimeFormat().resolvedOptions().locale);
+  return systemLanguage === languageOf(currentLocale) ? undefined : currentLocale;
+}
+
+function languageOf(locale: string): string {
+  return locale.split('-')[0];
+}
+
 /**
  * Set the current locale
  * @returns true if locale was set successfully, false if locale is invalid

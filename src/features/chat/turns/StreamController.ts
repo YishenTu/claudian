@@ -23,6 +23,7 @@ import { StreamingRenderCoordinator } from '@/features/chat/turns/StreamingRende
 import { SubagentStreamRouter } from '@/features/chat/turns/SubagentStreamRouter';
 import { ThinkingIndicator } from '@/features/chat/turns/ThinkingIndicator';
 import { mergeToolProviderPayload, ToolCallStream } from '@/features/chat/turns/ToolCallStream';
+import { t } from '@/i18n/i18n';
 
 export interface StreamControllerDeps {
   onQuestionToolChanged?: (tool: ToolCallInfo) => void;
@@ -469,7 +470,7 @@ export class StreamController {
     // Compaction is over; later waiting in this response shows ordinary flavor.
     this.thinkingIndicator.endExplicit();
     const el = state.currentContentEl.createDiv({ cls: 'claudian-compact-boundary' });
-    el.createSpan({ cls: 'claudian-compact-boundary-label', text: 'Conversation compacted' });
+    el.createSpan({ cls: 'claudian-compact-boundary-label', text: t('chat.compaction.done') });
   }
 
   // ============================================

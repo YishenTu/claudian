@@ -278,7 +278,133 @@
       "searchArchived": "搜尋已封存的工作階段",
       "clearSearch": "清除搜尋",
       "showArchive": "顯示已封存的工作階段",
-      "showSessions": "顯示使用中的工作階段"
+      "showSessions": "顯示使用中的工作階段",
+      "new": "新增",
+      "searchAction": "搜尋",
+      "pinned": "已釘選",
+      "archived": "已封存",
+      "missing": "遺失",
+      "unlinked": "未關聯",
+      "selected": "已選取",
+      "loadMore": "載入更多（剩餘 {count} 個）",
+      "titleField": "對話標題",
+      "idCopied": "已複製工作階段 ID",
+      "recency": {
+        "week": "過去一週",
+        "twoWeeks": "過去兩週",
+        "month": "過去一個月",
+        "older": "更早"
+      },
+      "options": {
+        "label": "工作階段選項",
+        "organize": "整理工作階段",
+        "oneList": "單一清單",
+        "byLinkedContent": "依關聯內容",
+        "sortBy": "工作階段排序方式",
+        "lastActivity": "上次活動",
+        "created": "建立時間",
+        "expandGroups": "展開所有群組",
+        "collapseGroups": "收合所有群組"
+      },
+      "menu": {
+        "openInNewTab": "在新分頁中開啟",
+        "openInBackgroundTab": "在背景分頁中開啟",
+        "switchToOpen": "切換到已開啟的工作階段",
+        "assignDevice": "指派給此裝置",
+        "pin": "釘選",
+        "unpin": "取消釘選",
+        "markUnread": "標示為未讀",
+        "markRead": "標示為已讀",
+        "rename": "重新命名",
+        "copyId": "複製工作階段 ID",
+        "archive": "封存",
+        "restore": "還原",
+        "cannotArchiveRunning": "無法封存執行中的工作階段",
+        "archiveAll": "封存所有工作階段",
+        "restoreAll": "還原所有工作階段",
+        "deleteAll": "刪除所有工作階段",
+        "pinLinked": "釘選關聯內容",
+        "unpinLinked": "取消釘選關聯內容"
+      },
+      "count": {
+        "pin": {
+          "one": "釘選 {count} 個工作階段",
+          "few": "釘選 {count} 個工作階段",
+          "other": "釘選 {count} 個工作階段"
+        },
+        "unpin": {
+          "one": "取消釘選 {count} 個工作階段",
+          "few": "取消釘選 {count} 個工作階段",
+          "other": "取消釘選 {count} 個工作階段"
+        },
+        "archive": {
+          "one": "封存 {count} 個工作階段",
+          "few": "封存 {count} 個工作階段",
+          "other": "封存 {count} 個工作階段"
+        },
+        "restore": {
+          "one": "還原 {count} 個工作階段",
+          "few": "還原 {count} 個工作階段",
+          "other": "還原 {count} 個工作階段"
+        },
+        "delete": {
+          "one": "刪除 {count} 個工作階段",
+          "few": "刪除 {count} 個工作階段",
+          "other": "刪除 {count} 個工作階段"
+        },
+        "confirmDelete": {
+          "one": "要永久刪除 {count} 個工作階段嗎？",
+          "few": "要永久刪除 {count} 個工作階段嗎？",
+          "other": "要永久刪除 {count} 個工作階段嗎？"
+        },
+        "archiveFolded": {
+          "one": "連同 {count} 個收合的工作階段一起封存",
+          "few": "連同 {count} 個收合的工作階段一起封存",
+          "other": "連同 {count} 個收合的工作階段一起封存"
+        },
+        "restoreFolded": {
+          "one": "連同 {count} 個收合的工作階段一起還原",
+          "few": "連同 {count} 個收合的工作階段一起還原",
+          "other": "連同 {count} 個收合的工作階段一起還原"
+        }
+      },
+      "status": {
+        "needsYourInput": "需要您的輸入",
+        "needsInput": "需要輸入",
+        "error": "因錯誤停止",
+        "running": "執行中",
+        "unread": "未讀",
+        "runningElsewhere": "正在另一個窗格中執行",
+        "openElsewhere": "已在另一個窗格中開啟",
+        "runningInTab": "正在分頁 {index} 中執行",
+        "runningInCurrentTab": "正在目前分頁中執行",
+        "runningInSomeTab": "正在分頁中執行",
+        "currentTab": "目前分頁 {index}",
+        "openInTab": "已在分頁 {index} 中開啟",
+        "openInSomeTab": "已在分頁中開啟"
+      },
+      "errors": {
+        "copyId": "複製工作階段 ID 失敗",
+        "assignDevice": "將工作階段指派給此裝置失敗",
+        "pin": "釘選工作階段失敗",
+        "unpin": "取消釘選工作階段失敗",
+        "archive": "封存工作階段失敗",
+        "restore": "還原工作階段失敗",
+        "delete": "刪除對話失敗",
+        "rename": "重新命名對話失敗",
+        "pinMany": "釘選工作階段失敗",
+        "unpinMany": "取消釘選工作階段失敗",
+        "archiveMany": "封存工作階段失敗",
+        "archiveLinked": "封存關聯內容的工作階段失敗",
+        "restoreMany": "還原工作階段失敗",
+        "deleteMany": "刪除工作階段失敗",
+        "moveMany": "移動工作階段失敗",
+        "pinLinked": "釘選關聯內容失敗",
+        "unpinLinked": "取消釘選關聯內容失敗",
+        "organize": "更新工作階段整理方式失敗",
+        "sort": "更新工作階段排序失敗",
+        "saveExpansion": "儲存專案資料夾展開狀態失敗"
+      }
     },
     "context": {
       "newChat": "新對話",
@@ -1012,6 +1138,27 @@
         "discard": "捨棄",
         "emptyHint": "Agent 會隨著專案進展自動填寫此處。"
       }
+    },
+    "compaction": {
+      "running": "正在壓縮…",
+      "done": "對話已壓縮"
+    },
+    "commands": {
+      "fastUnavailable": "此模型不支援快速模式。",
+      "fastFailed": "切換快速模式失敗。",
+      "unknown": "未知命令：{command}",
+      "openFailed": "開啟對話失敗：{error}",
+      "toggleView": "切換對話檢視",
+      "toggleFocus": "切換對話輸入框焦點",
+      "toggleZenHistory": "切換禪模式歷史記錄",
+      "copyDiagnostics": "複製啟動診斷資訊",
+      "diagnosticsCopied": "啟動診斷資訊已複製到剪貼簿。",
+      "diagnosticsFailed": "複製啟動診斷資訊失敗。"
+    },
+    "fileMenu": {
+      "add": "加入 Claudian",
+      "notReady": "Claudian 對話尚未就緒。",
+      "failed": "將檔案加入 Claudian 失敗。"
     }
   },
   "inlineEdit": {
@@ -1398,23 +1545,23 @@
         "instructionsRequired": "指示為必填"
       },
       "edit": "編輯{name}",
-      "noSkills": "尚未設定共用技能。點選 + 建立一個。",
+      "noSkills": "尚未設定技能。點選 + 建立一個。",
       "skillBadge": "技能",
       "diagnosticsTitle": "需要處理的技能",
-      "loadFailed": "無法載入共用技能。",
+      "loadFailed": "無法載入技能。",
       "savedRefreshFailed": "已儲存，但重新整理提供者失敗。",
       "collisionFailed": "名為「{name}」的技能已存在。",
-      "saveFailed": "無法儲存共用技能：{message}",
-      "deleteFailed": "無法將共用技能移至垃圾桶：{message}",
+      "saveFailed": "無法儲存技能：{message}",
+      "deleteFailed": "無法將技能移至垃圾桶：{message}",
       "staleConflict": "此技能已在其他地方變更；請先重新整理再儲存。",
-      "created": "已建立共用技能「{name}」。",
-      "updated": "已更新共用技能「{name}」。",
-      "deleted": "已將共用技能「{name}」移至垃圾桶。",
+      "created": "已建立技能「{name}」。",
+      "updated": "已更新技能「{name}」。",
+      "deleted": "已將技能「{name}」移至垃圾桶。",
       "fix": "修復",
       "fixed": "已修復技能「{name}」。",
       "modal": {
-        "titleEdit": "編輯共用技能",
-        "titleAdd": "新增共用技能",
+        "titleEdit": "編輯技能",
+        "titleAdd": "新增技能",
         "titleFix": "修復技能",
         "name": "技能名稱",
         "nameDesc": "小寫字母與數字，以單一連字號分隔",
@@ -1427,7 +1574,7 @@
         "instructionsPlaceholder": "審查提供的程式碼並回報需要處理的問題…"
       },
       "delete": {
-        "title": "刪除共用技能",
+        "title": "刪除技能",
         "description": "整個技能資料夾（包括指令碼、參考資料與資源）將移至垃圾桶。",
         "confirm": "移至垃圾桶"
       }

@@ -278,7 +278,133 @@
       "searchArchived": "Archivierte Sitzungen durchsuchen",
       "clearSearch": "Suche zurücksetzen",
       "showArchive": "Archivierte Sitzungen anzeigen",
-      "showSessions": "Aktive Sitzungen anzeigen"
+      "showSessions": "Aktive Sitzungen anzeigen",
+      "new": "Neu",
+      "searchAction": "Suchen",
+      "pinned": "Angeheftet",
+      "archived": "Archiviert",
+      "missing": "Fehlt",
+      "unlinked": "Nicht verknüpft",
+      "selected": "Ausgewählt",
+      "loadMore": "Mehr laden ({count} übrig)",
+      "titleField": "Titel der Unterhaltung",
+      "idCopied": "Sitzungs-ID kopiert",
+      "recency": {
+        "week": "Letzte Woche",
+        "twoWeeks": "Letzte 2 Wochen",
+        "month": "Letzter Monat",
+        "older": "Älter"
+      },
+      "options": {
+        "label": "Sitzungsoptionen",
+        "organize": "Sitzungen anordnen",
+        "oneList": "In einer Liste",
+        "byLinkedContent": "Nach verknüpftem Inhalt",
+        "sortBy": "Sitzungen sortieren nach",
+        "lastActivity": "Letzte Aktivität",
+        "created": "Erstellungsdatum",
+        "expandGroups": "Alle Gruppen aufklappen",
+        "collapseGroups": "Alle Gruppen zuklappen"
+      },
+      "menu": {
+        "openInNewTab": "In neuem Tab öffnen",
+        "openInBackgroundTab": "In Hintergrund-Tab öffnen",
+        "switchToOpen": "Zur geöffneten Sitzung wechseln",
+        "assignDevice": "Diesem Gerät zuweisen",
+        "pin": "Anheften",
+        "unpin": "Lösen",
+        "markUnread": "Als ungelesen markieren",
+        "markRead": "Als gelesen markieren",
+        "rename": "Umbenennen",
+        "copyId": "Sitzungs-ID kopieren",
+        "archive": "Archivieren",
+        "restore": "Wiederherstellen",
+        "cannotArchiveRunning": "Eine laufende Sitzung kann nicht archiviert werden",
+        "archiveAll": "Alle Sitzungen archivieren",
+        "restoreAll": "Alle Sitzungen wiederherstellen",
+        "deleteAll": "Alle Sitzungen löschen",
+        "pinLinked": "Verknüpften Inhalt anheften",
+        "unpinLinked": "Verknüpften Inhalt lösen"
+      },
+      "count": {
+        "pin": {
+          "one": "{count} Sitzung anheften",
+          "few": "{count} Sitzungen anheften",
+          "other": "{count} Sitzungen anheften"
+        },
+        "unpin": {
+          "one": "{count} Sitzung lösen",
+          "few": "{count} Sitzungen lösen",
+          "other": "{count} Sitzungen lösen"
+        },
+        "archive": {
+          "one": "{count} Sitzung archivieren",
+          "few": "{count} Sitzungen archivieren",
+          "other": "{count} Sitzungen archivieren"
+        },
+        "restore": {
+          "one": "{count} Sitzung wiederherstellen",
+          "few": "{count} Sitzungen wiederherstellen",
+          "other": "{count} Sitzungen wiederherstellen"
+        },
+        "delete": {
+          "one": "{count} Sitzung löschen",
+          "few": "{count} Sitzungen löschen",
+          "other": "{count} Sitzungen löschen"
+        },
+        "confirmDelete": {
+          "one": "{count} Sitzung endgültig löschen?",
+          "few": "{count} Sitzungen endgültig löschen?",
+          "other": "{count} Sitzungen endgültig löschen?"
+        },
+        "archiveFolded": {
+          "one": "Mit {count} eingeklappten Sitzung archivieren",
+          "few": "Mit {count} eingeklappten Sitzungen archivieren",
+          "other": "Mit {count} eingeklappten Sitzungen archivieren"
+        },
+        "restoreFolded": {
+          "one": "Mit {count} eingeklappten Sitzung wiederherstellen",
+          "few": "Mit {count} eingeklappten Sitzungen wiederherstellen",
+          "other": "Mit {count} eingeklappten Sitzungen wiederherstellen"
+        }
+      },
+      "status": {
+        "needsYourInput": "Wartet auf deine Eingabe",
+        "needsInput": "Eingabe nötig",
+        "error": "Mit Fehler beendet",
+        "running": "Läuft",
+        "unread": "Ungelesen",
+        "runningElsewhere": "Läuft in einem anderen Bereich",
+        "openElsewhere": "In einem anderen Bereich geöffnet",
+        "runningInTab": "Läuft in Tab {index}",
+        "runningInCurrentTab": "Läuft im aktuellen Tab",
+        "runningInSomeTab": "Läuft in einem Tab",
+        "currentTab": "Aktueller Tab {index}",
+        "openInTab": "In Tab {index} geöffnet",
+        "openInSomeTab": "In einem Tab geöffnet"
+      },
+      "errors": {
+        "copyId": "Sitzungs-ID konnte nicht kopiert werden",
+        "assignDevice": "Sitzung konnte diesem Gerät nicht zugewiesen werden",
+        "pin": "Sitzung konnte nicht angeheftet werden",
+        "unpin": "Sitzung konnte nicht gelöst werden",
+        "archive": "Sitzung konnte nicht archiviert werden",
+        "restore": "Sitzung konnte nicht wiederhergestellt werden",
+        "delete": "Unterhaltung konnte nicht gelöscht werden",
+        "rename": "Unterhaltung konnte nicht umbenannt werden",
+        "pinMany": "Sitzungen konnten nicht angeheftet werden",
+        "unpinMany": "Sitzungen konnten nicht gelöst werden",
+        "archiveMany": "Sitzungen konnten nicht archiviert werden",
+        "archiveLinked": "Sitzungen des verknüpften Inhalts konnten nicht archiviert werden",
+        "restoreMany": "Sitzungen konnten nicht wiederhergestellt werden",
+        "deleteMany": "Sitzungen konnten nicht gelöscht werden",
+        "moveMany": "Sitzungen konnten nicht verschoben werden",
+        "pinLinked": "Verknüpfter Inhalt konnte nicht angeheftet werden",
+        "unpinLinked": "Verknüpfter Inhalt konnte nicht gelöst werden",
+        "organize": "Anordnung der Sitzungen konnte nicht geändert werden",
+        "sort": "Sortierung der Sitzungen konnte nicht geändert werden",
+        "saveExpansion": "Aufklappzustand des Projektordners konnte nicht gespeichert werden"
+      }
     },
     "context": {
       "newChat": "Neue Unterhaltung",
@@ -1012,6 +1138,27 @@
         "discard": "Verwerfen",
         "emptyHint": "Agents füllen dies im Laufe des Projekts aus."
       }
+    },
+    "compaction": {
+      "running": "Wird komprimiert…",
+      "done": "Unterhaltung komprimiert"
+    },
+    "commands": {
+      "fastUnavailable": "Der Schnellmodus ist für dieses Modell nicht verfügbar.",
+      "fastFailed": "Der Schnellmodus konnte nicht umgeschaltet werden.",
+      "unknown": "Unbekannter Befehl: {command}",
+      "openFailed": "Unterhaltung konnte nicht geöffnet werden: {error}",
+      "toggleView": "Chatansicht ein-/ausblenden",
+      "toggleFocus": "Fokus auf Chateingabe umschalten",
+      "toggleZenHistory": "Zen-Modus-Verlauf ein-/ausblenden",
+      "copyDiagnostics": "Startdiagnose kopieren",
+      "diagnosticsCopied": "Startdiagnose in die Zwischenablage kopiert.",
+      "diagnosticsFailed": "Startdiagnose konnte nicht kopiert werden."
+    },
+    "fileMenu": {
+      "add": "Zu Claudian hinzufügen",
+      "notReady": "Der Claudian-Chat ist noch nicht bereit.",
+      "failed": "Datei konnte nicht zu Claudian hinzugefügt werden."
     }
   },
   "inlineEdit": {
@@ -1398,23 +1545,23 @@
         "instructionsRequired": "Anweisungen sind erforderlich"
       },
       "edit": "{name} bearbeiten",
-      "noSkills": "Keine gemeinsamen Skills konfiguriert. Klicke auf +, um einen zu erstellen.",
+      "noSkills": "Keine Skills konfiguriert. Klicke auf +, um einen zu erstellen.",
       "skillBadge": "Skill",
       "diagnosticsTitle": "Skills, die Aufmerksamkeit brauchen",
-      "loadFailed": "Gemeinsame Skills konnten nicht geladen werden.",
+      "loadFailed": "Skills konnten nicht geladen werden.",
       "savedRefreshFailed": "Gespeichert, aber die Aktualisierung der Anbieter ist fehlgeschlagen.",
       "collisionFailed": "Ein Skill namens „{name}“ existiert bereits.",
-      "saveFailed": "Gemeinsamer Skill konnte nicht gespeichert werden: {message}",
-      "deleteFailed": "Gemeinsamer Skill konnte nicht in den Papierkorb verschoben werden: {message}",
+      "saveFailed": "Skill konnte nicht gespeichert werden: {message}",
+      "deleteFailed": "Skill konnte nicht in den Papierkorb verschoben werden: {message}",
       "staleConflict": "Dieser Skill wurde an anderer Stelle geändert; vor dem Speichern aktualisieren.",
-      "created": "Gemeinsamer Skill „{name}“ erstellt.",
-      "updated": "Gemeinsamer Skill „{name}“ aktualisiert.",
-      "deleted": "Gemeinsamer Skill „{name}“ in den Papierkorb verschoben.",
+      "created": "Skill „{name}“ erstellt.",
+      "updated": "Skill „{name}“ aktualisiert.",
+      "deleted": "Skill „{name}“ in den Papierkorb verschoben.",
       "fix": "Reparieren",
       "fixed": "Skill „{name}“ repariert.",
       "modal": {
-        "titleEdit": "Gemeinsamen Skill bearbeiten",
-        "titleAdd": "Gemeinsamen Skill hinzufügen",
+        "titleEdit": "Skill bearbeiten",
+        "titleAdd": "Skill hinzufügen",
         "titleFix": "Skill reparieren",
         "name": "Skill-Name",
         "nameDesc": "Kleinbuchstaben und Zahlen, getrennt durch einzelne Bindestriche",
@@ -1427,7 +1574,7 @@
         "instructionsPlaceholder": "Prüfe den bereitgestellten Code und melde umsetzbare Befunde..."
       },
       "delete": {
-        "title": "Gemeinsamen Skill löschen",
+        "title": "Skill löschen",
         "description": "Der gesamte Skill-Ordner, einschließlich Skripten, Referenzen und Assets, wird in den Papierkorb verschoben.",
         "confirm": "In den Papierkorb verschieben"
       }

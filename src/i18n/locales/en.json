@@ -278,7 +278,133 @@
       "searchArchived": "Search archived sessions",
       "clearSearch": "Clear search",
       "showArchive": "Show archived sessions",
-      "showSessions": "Show active sessions"
+      "showSessions": "Show active sessions",
+      "new": "New",
+      "searchAction": "Search",
+      "pinned": "Pinned",
+      "archived": "Archived",
+      "missing": "Missing",
+      "unlinked": "Unlinked",
+      "selected": "Selected",
+      "loadMore": "Load more ({count} remaining)",
+      "titleField": "Conversation title",
+      "idCopied": "Session ID copied",
+      "recency": {
+        "week": "Past week",
+        "twoWeeks": "Past 2 weeks",
+        "month": "Past month",
+        "older": "Older"
+      },
+      "options": {
+        "label": "Session options",
+        "organize": "Organize sessions",
+        "oneList": "In one list",
+        "byLinkedContent": "By linked content",
+        "sortBy": "Sort sessions by",
+        "lastActivity": "Last activity",
+        "created": "Created",
+        "expandGroups": "Expand all groups",
+        "collapseGroups": "Collapse all groups"
+      },
+      "menu": {
+        "openInNewTab": "Open in new tab",
+        "openInBackgroundTab": "Open in background tab",
+        "switchToOpen": "Switch to open session",
+        "assignDevice": "Assign to this device",
+        "pin": "Pin",
+        "unpin": "Unpin",
+        "markUnread": "Mark as unread",
+        "markRead": "Mark as read",
+        "rename": "Rename",
+        "copyId": "Copy session ID",
+        "archive": "Archive",
+        "restore": "Restore",
+        "cannotArchiveRunning": "Cannot archive a running session",
+        "archiveAll": "Archive all sessions",
+        "restoreAll": "Restore all sessions",
+        "deleteAll": "Delete all sessions",
+        "pinLinked": "Pin Linked content",
+        "unpinLinked": "Unpin Linked content"
+      },
+      "count": {
+        "pin": {
+          "one": "Pin {count} session",
+          "few": "Pin {count} sessions",
+          "other": "Pin {count} sessions"
+        },
+        "unpin": {
+          "one": "Unpin {count} session",
+          "few": "Unpin {count} sessions",
+          "other": "Unpin {count} sessions"
+        },
+        "archive": {
+          "one": "Archive {count} session",
+          "few": "Archive {count} sessions",
+          "other": "Archive {count} sessions"
+        },
+        "restore": {
+          "one": "Restore {count} session",
+          "few": "Restore {count} sessions",
+          "other": "Restore {count} sessions"
+        },
+        "delete": {
+          "one": "Delete {count} session",
+          "few": "Delete {count} sessions",
+          "other": "Delete {count} sessions"
+        },
+        "confirmDelete": {
+          "one": "Permanently delete {count} session?",
+          "few": "Permanently delete {count} sessions?",
+          "other": "Permanently delete {count} sessions?"
+        },
+        "archiveFolded": {
+          "one": "Archive with {count} folded session",
+          "few": "Archive with {count} folded sessions",
+          "other": "Archive with {count} folded sessions"
+        },
+        "restoreFolded": {
+          "one": "Restore with {count} folded session",
+          "few": "Restore with {count} folded sessions",
+          "other": "Restore with {count} folded sessions"
+        }
+      },
+      "status": {
+        "needsYourInput": "Needs your input",
+        "needsInput": "Needs input",
+        "error": "Stopped with an error",
+        "running": "Running",
+        "unread": "Unread",
+        "runningElsewhere": "Running in another pane",
+        "openElsewhere": "Open in another pane",
+        "runningInTab": "Running in tab {index}",
+        "runningInCurrentTab": "Running in current tab",
+        "runningInSomeTab": "Running in tab",
+        "currentTab": "Current tab {index}",
+        "openInTab": "Open in tab {index}",
+        "openInSomeTab": "Open in tab"
+      },
+      "errors": {
+        "copyId": "Failed to copy session ID",
+        "assignDevice": "Failed to assign session to this device",
+        "pin": "Failed to pin session",
+        "unpin": "Failed to unpin session",
+        "archive": "Failed to archive session",
+        "restore": "Failed to restore session",
+        "delete": "Failed to delete conversation",
+        "rename": "Failed to rename conversation",
+        "pinMany": "Failed to pin sessions",
+        "unpinMany": "Failed to unpin sessions",
+        "archiveMany": "Failed to archive sessions",
+        "archiveLinked": "Failed to archive Linked content sessions",
+        "restoreMany": "Failed to restore sessions",
+        "deleteMany": "Failed to delete sessions",
+        "moveMany": "Failed to move sessions",
+        "pinLinked": "Failed to pin Linked content",
+        "unpinLinked": "Failed to unpin Linked content",
+        "organize": "Failed to update session organization",
+        "sort": "Failed to update session sorting",
+        "saveExpansion": "Failed to save project folder expansion"
+      }
     },
     "context": {
       "newChat": "New chat",
@@ -1012,6 +1138,27 @@
         "discard": "Discard",
         "emptyHint": "Agents fill this in as the project progresses."
       }
+    },
+    "compaction": {
+      "running": "Compacting...",
+      "done": "Conversation compacted"
+    },
+    "commands": {
+      "fastUnavailable": "Fast mode is not available for this model.",
+      "fastFailed": "Failed to toggle fast mode.",
+      "unknown": "Unknown command: {command}",
+      "openFailed": "Failed to open conversation: {error}",
+      "toggleView": "Toggle chat view",
+      "toggleFocus": "Toggle chat input focus",
+      "toggleZenHistory": "Toggle zen mode history",
+      "copyDiagnostics": "Copy startup diagnostics",
+      "diagnosticsCopied": "Startup diagnostics copied to clipboard.",
+      "diagnosticsFailed": "Failed to copy startup diagnostics."
+    },
+    "fileMenu": {
+      "add": "Add to Claudian",
+      "notReady": "Claudian chat is not ready.",
+      "failed": "Failed to add file to Claudian."
     }
   },
   "inlineEdit": {
@@ -1398,23 +1545,23 @@
         "instructionsRequired": "Instructions are required"
       },
       "edit": "Edit {name}",
-      "noSkills": "No shared skills configured. Click + to create one.",
+      "noSkills": "No skills configured. Click + to create one.",
       "skillBadge": "skill",
       "diagnosticsTitle": "Skills needing attention",
-      "loadFailed": "Could not load shared skills.",
+      "loadFailed": "Could not load skills.",
       "savedRefreshFailed": "Saved, but provider refresh failed.",
       "collisionFailed": "A skill named \"{name}\" already exists.",
-      "saveFailed": "Failed to save shared skill: {message}",
-      "deleteFailed": "Failed to move shared skill to trash: {message}",
+      "saveFailed": "Failed to save skill: {message}",
+      "deleteFailed": "Failed to move skill to trash: {message}",
       "staleConflict": "This skill changed elsewhere; refresh before saving.",
-      "created": "Shared skill \"{name}\" created.",
-      "updated": "Shared skill \"{name}\" updated.",
-      "deleted": "Shared skill \"{name}\" moved to trash.",
+      "created": "Skill \"{name}\" created.",
+      "updated": "Skill \"{name}\" updated.",
+      "deleted": "Skill \"{name}\" moved to trash.",
       "fix": "Fix",
       "fixed": "Skill \"{name}\" fixed.",
       "modal": {
-        "titleEdit": "Edit Shared Skill",
-        "titleAdd": "Add Shared Skill",
+        "titleEdit": "Edit Skill",
+        "titleAdd": "Add Skill",
         "titleFix": "Fix Skill",
         "name": "Skill name",
         "nameDesc": "Lowercase letters and numbers separated by single hyphens",
@@ -1427,7 +1574,7 @@
         "instructionsPlaceholder": "Review the supplied code and report actionable findings..."
       },
       "delete": {
-        "title": "Delete Shared Skill",
+        "title": "Delete Skill",
         "description": "The entire skill folder, including scripts, references, and assets, will be moved to trash.",
         "confirm": "Move to trash"
       }

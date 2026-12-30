@@ -1,6 +1,7 @@
 import type { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
 import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
+import { t } from '@/i18n/i18n';
 
 /** The session-opening policy the session manager presentations delegate to. */
 export interface SessionSurfaceNavigation {
@@ -78,7 +79,7 @@ export function archiveScopeOptions(isArchiveView: boolean) {
   return {
     sessionScope: isArchiveView ? 'archived' : 'active',
     sessionActionMode: isArchiveView ? 'archived' : 'active',
-    historyHeaderLabel: isArchiveView ? 'Archived' : 'Sessions',
+    historyHeaderLabel: t(isArchiveView ? 'chat.sessions.archived' : 'chat.sessions.title'),
     allowConversationSelection: !isArchiveView,
   } as const;
 }

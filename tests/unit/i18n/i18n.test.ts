@@ -88,4 +88,21 @@ describe('i18n', () => {
   ])('resolves the display name or falls back to the locale code for %s', (locale, expected) => {
     expect(getLocaleDisplayName(locale as Locale)).toBe(expected);
   });
+
+  it.each<[string, Locale, Locale | undefined]>([
+    ['en-GB', 'en', undefined],
+    ['en-GB', 'de', 'de'],
+    ['zh-Hans-CN', 'zh-CN', undefined],
+  ])('formats dates for a %s system and %s UI with locale %s', async (system, ui, expected) => {
+    vi.resetModules();
+    const options = new Intl.DateTimeFormat().resolvedOptions();
+    const resolved = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...options, locale: system });
+    try {
+      const i18n = await import('@/i18n/i18n');
+      i18n.setLocale(ui);
+      expect(i18n.getDateLocale()).toBe(expected);
+    } finally {
+      resolved.mockRestore();
+    }
+  });
 });

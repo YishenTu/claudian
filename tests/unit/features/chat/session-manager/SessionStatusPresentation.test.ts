@@ -1,8 +1,13 @@
 import { testDate } from '@test/helpers/testClock';
 
 import { formatSessionDate } from '@/features/chat/session-manager/SessionStatusPresentation';
+import { setLocale } from '@/i18n/i18n';
 
 describe('formatSessionDate', () => {
+  afterEach(() => {
+    setLocale('en');
+  });
+
   it('should return time format for today', () => {
     const now = testDate();
 
@@ -24,5 +29,13 @@ describe('formatSessionDate', () => {
     yesterday.setDate(yesterday.getDate() - 1);
 
     expect(formatSessionDate(yesterday.getTime(), now)).not.toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it('formats dates in the UI language when the system uses another one', () => {
+    setLocale('de');
+    const past = testDate({ days: -400 });
+
+    expect(formatSessionDate(past.getTime(), testDate()))
+      .toBe(past.toLocaleDateString('de', { month: 'short', day: 'numeric' }));
   });
 });

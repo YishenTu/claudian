@@ -5,6 +5,7 @@ import { VIEW_TYPE_CLAUDIAN, type ZenModePosition } from '@/core/types';
 import { scheduleAnimationFrame } from '@/features/chat/utils/animationFrame';
 import type { ZenModeSource, ZenPresentationPort, ZenScrollSnapshot } from '@/features/chat/zen/types';
 import { ZenModePanel } from '@/features/chat/zen/ZenModePanel';
+import { t } from '@/i18n/i18n';
 
 export interface ZenModeControllerDeps {
   readonly app: App;
@@ -71,7 +72,7 @@ export class ZenModeController {
   createToggleHistoryCommand(): Command {
     return {
       id: 'toggle-zen-mode-history',
-      name: 'Toggle zen mode history',
+      name: t('chat.commands.toggleZenHistory'),
       checkCallback: (checking: boolean) => {
         const panel = this.#attachment?.panel;
         if (!panel?.runtime?.state.messages.length) return false;

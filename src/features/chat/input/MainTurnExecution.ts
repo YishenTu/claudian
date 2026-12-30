@@ -266,7 +266,7 @@ export class MainTurnExecution {
     const assistantMsg = this.responseStream.start(turn.onDelivery);
 
     streamController.thinkingIndicator.show(
-      isCompact ? 'Compacting...' : undefined,
+      isCompact ? t('chat.compaction.running') : undefined,
       isCompact ? 'claudian-thinking--compact' : undefined,
     );
     state.responseStartTime = performance.now();

@@ -4,7 +4,7 @@ import type { ProviderIconSvg } from '@/core/providers/types';
 import type { ConversationMeta } from '@/core/types';
 import { lineageCount, lineageIcon, type SessionLineage } from '@/features/chat/session-manager/SessionLineage';
 import { getLinkedContentTitle, isLegacyProvisionalLinkedContent } from '@/features/chat/session-manager/SessionListOrganizer';
-import { t } from '@/i18n/i18n';
+import { getDateLocale, t } from '@/i18n/i18n';
 import { createProviderIconSvg } from '@/shared/icons';
 
 /** Presentation inputs the popover reads from the current list render. */
@@ -43,7 +43,7 @@ interface SessionMetadataView {
 }
 
 export function formatSessionCreatedDate(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString(undefined, {
+  return new Date(timestamp).toLocaleDateString(getDateLocale(), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -51,7 +51,7 @@ export function formatSessionCreatedDate(timestamp: number): string {
 }
 
 export function formatSessionLastActive(timestamp: number): string {
-  return new Date(timestamp).toLocaleString(undefined, {
+  return new Date(timestamp).toLocaleString(getDateLocale(), {
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
@@ -328,8 +328,8 @@ export class SessionMetadataPopover {
     this.view = {
       el, linkedContent, provider,
       profile: this.#renderRow(el, null, t('settings.profiles.label'), ''),
-      created: this.#renderRow(el, 'calendar-days', t('chat.lineage.created'), ''),
-      lastActive: this.#renderRow(el, 'clock-3', t('chat.lineage.lastActive'), ''),
+      created: this.#renderRow(el, 'calendar-days', t('chat.lineage.created'), '', { className: 'claudian-session-metadata-value--date' }),
+      lastActive: this.#renderRow(el, 'clock-3', t('chat.lineage.lastActive'), '', { className: 'claudian-session-metadata-value--date' }),
       parent: this.#renderLineageRow(el),
       started: this.#renderRow(el, 'bot', t('chat.lineage.started'), ''),
       forked: this.#renderRow(el, 'git-branch', t('chat.lineage.forked'), ''),

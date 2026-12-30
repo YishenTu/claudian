@@ -1096,6 +1096,11 @@ body.theme-dark .claudian-session-metadata-popover {
   white-space: nowrap;
 }
 
+/* A long label, as in Russian, leaves too little room for a date on one line. */
+.claudian-session-metadata-value--date {
+  white-space: normal;
+}
+
 .claudian-session-metadata-value--content {
   overflow-x: auto;
   overflow-y: hidden;

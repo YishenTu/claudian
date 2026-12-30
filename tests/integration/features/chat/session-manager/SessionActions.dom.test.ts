@@ -12,9 +12,11 @@ import type { ConversationMeta } from '@/core/types';
 import { SessionActions } from '@/features/chat/session-manager/SessionActions';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
+import { setLocale } from '@/i18n/i18n';
 
 describe('SessionActions selection menu', () => {
   afterEach(() => {
+    setLocale('en');
     document.body.replaceChildren();
     (Menu as unknown as { instances: MockMenu[] }).instances.length = 0;
   });
@@ -30,6 +32,19 @@ describe('SessionActions selection menu', () => {
     menu.items[2].clickHandler?.();
 
     expect(onSetConversationsArchived).toHaveBeenCalledWith(['alpha']);
+  });
+
+  it('names selections and actions in the UI language', async () => {
+    setLocale('de');
+    const { container, button } = await renderList();
+
+    fireEvent.click(button('Alpha session'), { altKey: true });
+    fireEvent.click(button('Running session'), { altKey: true });
+    expect(within(container).getAllByText('Ausgewählt')).toHaveLength(2);
+    fireEvent.contextMenu(button('Alpha session'));
+    expect(lastMenu().items.map(menuItem => menuItem.title)).toEqual([
+      '2 Sitzungen anheften', '2 Sitzungen in Projekt verschieben…', '1 Sitzung archivieren',
+    ]);
   });
 
   it('pins the unpinned sessions in a mixed selection', async () => {
