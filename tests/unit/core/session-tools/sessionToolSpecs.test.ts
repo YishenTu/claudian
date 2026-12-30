@@ -23,9 +23,11 @@ describe('session tool specs', () => {
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
     expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'at', 'mode', 'model', 'reasoning']);
     expect(create.inputSchema.properties.projectId?.description).toContain('claudian_list_destinations with includeProjects: true');
-    for (const intent of ['"delegate"', '"new_chat"', '"quick_chat"']) {
-      expect(create.inputSchema.properties.intent?.description).toContain(intent);
-    }
+    const intents = create.inputSchema.properties.intent?.description;
+    expect(intents).toMatch(/"delegate".*current goal.*task folder/);
+    expect(intents).toMatch(/"new_chat".*independent.*revisit/);
+    expect(intents).toMatch(/"quick_chat".*self-contained.*task tracking/);
+    expect(JSON.stringify(SESSION_TOOL_SPECS)).not.toMatch(/Experimental Chat|Quick Chat/i);
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);
     expect(send.description).toContain('<session_message');
     expect(send.description).toMatch(/only if a response is needed/);
