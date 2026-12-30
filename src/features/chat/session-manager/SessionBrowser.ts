@@ -91,7 +91,7 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
    * Without it everything is expanded.
    */
   isGroupCollapsed?: (groupKey: string, defaultCollapsed?: boolean) => boolean;
-  /** Folds sessions under the listed session that started them; the compact quick switcher lists every row. */
+  /** Group workers under their orchestrator. The compact quick switcher lists every row. */
   showLineageFolds?: boolean;
   onGroupCollapseChange?: (groupKey: string, collapsed: boolean) => void;
   onGroupKeysChange?: (groupKeys: readonly string[]) => void;
@@ -654,7 +654,7 @@ export class SessionBrowser {
     const buildGroupMenu = contentPath
       ? this.actions.groupMenu(
           {
-            conversations: this.#withFoldedChildren(linkedContentConversations, options),
+            conversations: linkedContentConversations,
             linkedContent: {
               path: contentPath,
               kind: section.kind,
@@ -952,7 +952,7 @@ export class SessionBrowser {
 
     this.#createConversationItem(list, conversation, options);
     const children = options.foldedChildren.get(conversation.id);
-    if (children?.length) this.#renderLineageFold(list, conversation.id, children, options);
+    if (children?.length) this.#renderWorkerFold(list, conversation.id, children, options);
   }
 
   /** Appends a session row presenting its current status, recorded so a status refresh can replace it alone. */
@@ -1094,11 +1094,10 @@ export class SessionBrowser {
   }
 
   /**
-   * The sessions folded under the row of the session that started them: a native disclosure button, which shows
-   * their combined status while collapsed, over their rows. It opens and closes in place, so keyboard focus stays
-   * on it.
+   * Show the workers' combined status when collapsed. Open and close the disclosure in place
+   * to preserve keyboard focus.
    */
-  #renderLineageFold(
+  #renderWorkerFold(
     list: HTMLElement,
     parentId: string,
     children: readonly ConversationMeta[],
@@ -1170,12 +1169,10 @@ export class SessionBrowser {
     conversations: readonly ConversationMeta[],
     options: ListRenderOptions,
   ): readonly ConversationMeta[] {
-    const withChildren = conversations.flatMap(conversation => [
+    return conversations.flatMap(conversation => [
       conversation,
       ...options.foldedChildren.get(conversation.id) ?? [],
     ]);
-    // A fork can belong to the group by its own Linked content and also be folded under a member.
-    return [...new Map(withChildren.map(conversation => [conversation.id, conversation])).values()];
   }
 
   /** Drag and drop places sessions in the persistent sidebar's active view only. */

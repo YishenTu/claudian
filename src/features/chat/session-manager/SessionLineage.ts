@@ -25,10 +25,10 @@ export function lineageCount(kind: 'agents' | 'forks' | 'agentSessions' | 'sessi
   return t(`chat.lineage.${kind}.${countForm(count)}`, { count });
 }
 
-/** Counts sessions by how they were started, such as "2 Agent Sessions · 1 Fork". */
+/** Count workers by how they started. Missing origin data still represents a worker. */
 export function lineageChildrenLabel(children: readonly ConversationMeta[]): string {
-  const started = children.filter(child => child.origin?.kind === 'session-tool').length;
   const forked = children.filter(child => child.origin?.kind === 'fork').length;
+  const started = children.length - forked;
   return [
     started > 0 ? lineageCount('agents', started) : '',
     forked > 0 ? lineageCount('forks', forked) : '',
