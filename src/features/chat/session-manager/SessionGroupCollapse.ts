@@ -6,10 +6,9 @@ import { isProjectSectionKey } from '@/features/chat/session-manager/SessionList
 
 /**
  * Which groups and sections one session list shows collapsed, by key. Linked content groups and whole sections
- * start expanded; projects use saved expansion when a host is provided. A fold of sessions under the session that
- * started them keeps the state the user chose, or else the default its list gives (collapsed unless it holds the
- * current session). Without a host they start collapsed
- * unless `projectsStartExpanded` (search shows matching projects open without changing saved preferences).
+ * start expanded. Worker groups remember the user's choice and otherwise open for the current worker.
+ * Projects use saved expansion when a host is provided. Without a host they start collapsed unless
+ * `projectsStartExpanded` (search shows matching projects open without changing saved preferences).
  */
 export class SessionGroupCollapse {
   /** Keys toggled away from their default state. */

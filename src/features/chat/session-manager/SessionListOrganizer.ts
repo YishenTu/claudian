@@ -233,7 +233,7 @@ export interface SessionListModelOptions {
   contentIsNote?: (contentPath: string) => boolean;
   /** Divides an unpinned flat list into recency groups relative to `now`. */
   groupByRecency?: { now: number };
-  /** Folds sessions under the listed session that started them (`foldedChildren`); never while searching. */
+  /** Group workers under their orchestrator except while searching. */
   foldLineage?: boolean;
 }
 
@@ -279,80 +279,31 @@ export interface SessionListModel {
   /** Session list rows shown when every expanded group is fully paged in. */
   readonly visibleConversationTotal: number;
   /**
-   * Sessions folded under the listed session they descend from, by that ancestor's id, in list order. Folded
+   * Workers in list order, keyed by the visible orchestrator's ID. Folded
    * sessions appear in no other list. A fold stays within one top-level section (Pinned, projects, sessions).
    */
   readonly foldedChildren: ReadonlyMap<string, readonly ConversationMeta[]>;
 }
 
 /**
- * Folds each session started by another listed session (`origin`) under its outermost listed ancestor, so it
- * shows with the session that started it. Its parent is its nearest listed ancestor: the lineage passes through
- * sessions this list does not show, such as archived ones. A session keeps its own row when it is pinned, or its
- * live project or Linked content differs from that parent's; no Linked content counts as matching.
+ * Workers share one task even when their immediate parent is missing. Only a visible orchestrator
+ * can own a fold. Creation history is still available for navigation on every row.
  */
-function foldLineage(
+function foldWorkers(
   listed: readonly ConversationMeta[],
-  conversations: readonly ConversationMeta[],
   projectIdOf: (conversation: ConversationMeta) => string | undefined,
   sort: SessionManagerSort,
 ): Map<string, ConversationMeta[]> {
-  const byId = new Map(listed.map(conversation => [conversation.id, conversation]));
-  const allById = new Map(conversations.map(conversation => [conversation.id, conversation]));
-  const nearestListedAncestor = (conversation: ConversationMeta): ConversationMeta | undefined => {
-    const passed = new Set([conversation.id]);
-    let ancestorId = conversation.origin?.conversationId;
-    while (ancestorId !== undefined && !passed.has(ancestorId)) {
-      const listedAncestor = byId.get(ancestorId);
-      if (listedAncestor) return listedAncestor;
-      passed.add(ancestorId);
-      ancestorId = allById.get(ancestorId)?.origin?.conversationId;
-    }
-    return undefined;
-  };
-  const foldParentOf = (conversation: ConversationMeta): ConversationMeta | null => {
-    const parent = conversation.isPinned ? undefined : nearestListedAncestor(conversation);
-    return parent !== undefined
-      && projectIdOf(conversation) === projectIdOf(parent)
-      && (conversation.linkedContentPath === undefined
-        || conversation.linkedContentPath === parent.linkedContentPath)
-      ? parent
-      : null;
-  };
-  // Null marks a row. Only malformed metadata forms an origin cycle; its members stay rows.
-  const roots = new Map<string, ConversationMeta | null>();
-  const resolving: ConversationMeta[] = [];
-  const rootOf = (conversation: ConversationMeta): ConversationMeta | null => {
-    const known = roots.get(conversation.id);
-    if (known !== undefined) return known;
-    const parent = foldParentOf(conversation);
-    if (!parent) {
-      roots.set(conversation.id, null);
-      return null;
-    }
-    const cycleStart = resolving.indexOf(parent);
-    if (parent === conversation || cycleStart >= 0) {
-      const members = cycleStart >= 0 ? resolving.slice(cycleStart) : [];
-      for (const member of [...members, conversation]) roots.set(member.id, null);
-      return null;
-    }
-    resolving.push(conversation);
-    const parentRoot = rootOf(parent);
-    resolving.pop();
-    // Resolving the parent can close a cycle through this session.
-    if (roots.has(conversation.id)) return roots.get(conversation.id) ?? null;
-    const root = parentRoot ?? parent;
-    roots.set(conversation.id, root);
-    return root;
-  };
-  const foldedChildren = new Map<string, ConversationMeta[]>();
-  for (const conversation of listed) {
-    const root = rootOf(conversation);
-    if (!root) continue;
-    const children = foldedChildren.get(root.id) ?? [];
-    children.push(conversation);
-    foldedChildren.set(root.id, children);
+  const owners = new Map<string, ConversationMeta>();
+  for (const session of listed) {
+    if (session.chatMembership?.role === 'orchestrator') owners.set(session.id, session);
   }
+  const foldedChildren = groupBy(listed, session => {
+    const member = session.chatMembership;
+    if (session.isPinned || member?.role !== 'worker' || member.phase !== 'ready') return undefined;
+    const owner = owners.get(member.orchestratorId);
+    return owner && projectIdOf(session) === projectIdOf(owner) ? owner.id : undefined;
+  });
   const timestampOf = sortTimestampOf(sort);
   for (const children of foldedChildren.values()) {
     children.sort((left, right) => compareConversations(left, right, timestampOf));
@@ -487,7 +438,7 @@ export function deriveSessionListModel(
       membersOf(unpinnedProjectSections ?? []),
       sessionRows,
     ]) {
-      for (const [parentId, children] of foldLineage(rows, conversations, projectIdOf, sort)) {
+      for (const [parentId, children] of foldWorkers(rows, projectIdOf, sort)) {
         foldedChildren.set(parentId, children);
       }
     }
