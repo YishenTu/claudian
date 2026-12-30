@@ -116,6 +116,44 @@ it('folds workers and their forks under their orchestrator with their combined s
   expect(view.queryByText('agent session')).toBeNull();
 });
 
+it.each(['Quick Chat', 'Experimental Chat'])('opens nested %s delegates one level at a time and preserves their expansion', async kind => {
+  const isTask = kind === 'Experimental Chat';
+  const sessions = [
+    session('parent', 3, { chatMembership: isTask ? orchestrator : undefined }),
+    session('review', 2, { chatMembership: isTask ? worker : undefined, origin: { kind: 'session-tool', conversationId: 'parent' } }),
+    session('agent', 1, { chatMembership: isTask ? worker : undefined, origin: { kind: 'session-tool', conversationId: 'review' } }),
+  ];
+  const { container, view } = await setup(sessions);
+  const outer = view.getByRole('button', { name: /^1 Agent Session/ });
+  expect(within(outer).getByLabelText('Running')).toBeTruthy();
+  expect(view.queryByText('review session')).toBeNull();
+  fireEvent.click(outer);
+  expect(row(view, 'review session')).toBeTruthy();
+  expect(view.queryByText('agent session')).toBeNull();
+  const inner = view.getAllByRole('button', { name: /^1 Agent Session/ })[1];
+  expect(within(inner).getByLabelText('Running')).toBeTruthy();
+  fireEvent.click(inner);
+  expect(row(view, 'agent session')).toBeTruthy();
+  expect(await axe(container)).toHaveNoViolations();
+  fireEvent.click(outer);
+  expect(view.queryByText('agent session')).toBeNull();
+  fireEvent.click(outer);
+  expect(row(view, 'agent session')).toBeTruthy();
+});
+
+it('reveals a selected nested delegate and includes its entire branch in the parent action', async () => {
+  const { view, records } = await setup([
+    session('parent', 3, { linkedContentPath: NOTE }),
+    session('review', 2, { origin: { kind: 'session-tool', conversationId: 'parent' } }),
+    session('deep', 1, { origin: { kind: 'session-tool', conversationId: 'review' } }),
+  ], {}, 'deep');
+  expect(view.getAllByRole('button', { name: '1 Agent Session', expanded: true })).toHaveLength(2);
+  expect(view.getByText('deep session')).toBeTruthy();
+  fireEvent.contextMenu(row(view, 'parent session'));
+  menus().at(-1)!.items.find(item => item.title === 'Archive with 2 folded sessions')!.clickHandler!();
+  await vi.waitFor(() => expect(records.filter(item => item.isArchived).map(item => item.id)).toEqual(['parent', 'review', 'deep']));
+});
+
 it('names a worker group even if the creation record is missing', async () => {
   const { view } = await setup([
     session('parent', 3, { chatMembership: orchestrator }),
@@ -152,9 +190,14 @@ it('shows a running worker on the collapsed group containing its orchestrator', 
   expect(within(groupHeader).getByLabelText('Running')).toBeTruthy();
 });
 
-it('keeps historical parents in the popover for ordinary sessions with separate rows', async () => {
+it('nests a Quick Chat delegate, keeping its parent link and the independent fork row', async () => {
   const { view } = await setup(lineage());
-  expect(view.queryByRole('button', { name: /^1 Agent Session · 1 Fork/ })).toBeNull();
+  const toggle = view.getByRole('button', { name: /^1 Agent Session/ });
+  expect(toggle.textContent).toBe('1 Agent Session');
+  expect(view.queryByText('agent session')).toBeNull();
+  expect(row(view, 'fork session')).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(row(view, 'agent session')).toBeTruthy();
   // The popover is reused across rows, so only its shown rows describe the focused one.
   const popoverText = (title: string): string => {
     fireEvent.focusIn(row(view, title));
@@ -198,6 +241,7 @@ it('uses the active locale and its plural forms for session lineage', async () =
 
 it('opens the parent session from a child row menu, and offers it only while the parent exists', async () => {
   const { onSelectConversation, view } = await setup(lineage());
+  fireEvent.click(view.getByRole('button', { name: /^1 Agent Session/ }));
 
   fireEvent.contextMenu(row(view, 'agent session'));
   const menu = menus().at(-1)!;
@@ -230,15 +274,15 @@ it('archives the sessions folded into a recency group with the group', async () 
   expect(records.find(({ id }) => id === 'older')!.isArchived).toBeFalsy();
 });
 
-it('archives only the selected ordinary parent, leaving its idle delegate and fork visible', async () => {
+it('archives a Quick Chat and its idle delegate while leaving the independent fork visible', async () => {
   const { records, view } = await setup(lineage(), {
     getConversationStatus: (): HistoryConversationStatus => ({ openState: 'closed', isRunning: false }),
   });
-  expect(row(view, 'agent session')).toBeTruthy();
+  expect(view.getByRole('button', { name: '1 Agent Session' }).getAttribute('aria-expanded')).toBe('false');
   expect(row(view, 'fork session')).toBeTruthy();
   fireEvent.contextMenu(row(view, 'parent session'));
-  menus().at(-1)!.items.find(item => item.title === 'Archive')!.clickHandler!();
-  await vi.waitFor(() => expect(records.filter(item => item.isArchived).map(item => item.id)).toEqual(['parent']));
+  menus().at(-1)!.items.find(item => item.title === 'Archive with 1 folded session')!.clickHandler!();
+  await vi.waitFor(() => expect(records.filter(item => item.isArchived).map(item => item.id)).toEqual(['parent', 'agent']));
 });
 
 it('archives a parent with the idle sessions folded under it, leaving running ones', async () => {
@@ -292,7 +336,7 @@ it('lists every session as its own row on a surface that does not fold lineage',
   }
 });
 
-it('archives only the sessions in the selected Linked content group', async () => {
+it('includes a nested delegate in Archive all for its parent’s Linked content group', async () => {
   const conversations = lineage().map(conversation => ({ ...conversation, isArchived: false }));
   const { records, view } = await setup(conversations, {
     getConversationStatus: (): HistoryConversationStatus => ({ openState: 'closed', isRunning: false }),
@@ -303,7 +347,7 @@ it('archives only the sessions in the selected Linked content group', async () =
   await vi.waitFor(() => expect(records.find(({ id }) => id === 'parent')!.isArchived).toBe(true));
 
   const archived = Object.fromEntries(records.map(({ id, isArchived }) => [id, !!isArchived]));
-  expect(archived).toEqual({ parent: true, agent: false, fork: true, orphan: false });
+  expect(archived).toEqual({ parent: true, agent: true, fork: true, orphan: false });
 });
 
 it('offers the parent only while it is active, and never in the archive', async () => {
@@ -318,6 +362,7 @@ it('offers the parent only while it is active, and never in the archive', async 
   const archive = await setup(lineage().map(conversation => ({ ...conversation, isArchived: true })), {
     sessionScope: 'archived', sessionActionMode: 'archived', showArchivedSection: true, showPinnedSection: false,
   });
+  fireEvent.click(archive.view.getByRole('button', { name: /^1 Agent Session/ }));
   fireEvent.contextMenu(row(archive.view, 'agent session'));
   expect(titles(menus().at(-1)!)).toEqual(expect.arrayContaining(['Restore']));
   expect(titles(menus().at(-1)!)).not.toContain('Open parent session');
