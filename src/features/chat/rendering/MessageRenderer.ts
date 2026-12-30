@@ -17,6 +17,7 @@ import {
   appendInterruptLabel,
   createResponseReportBlock,
   createResponseTextBlock,
+  endsResponse,
   isConsumedInterruptMarker,
   isFoldedByLaterInterrupt,
   isInterruptedResponse,
@@ -157,6 +158,7 @@ export class MessageRenderer {
     branchActions?: MessageActionCallbacks['branches'],
     /** Opens a session from a transcript link; omitted where the presentation cannot navigate. */
     openConversation?: (conversationId: string) => Promise<void>,
+    toggleDirectory?: MessageActionCallbacks['toggleDirectory'],
   ) {
     this.app = plugin.app;
     this.#component = component;
@@ -179,6 +181,7 @@ export class MessageRenderer {
       rewind: rewindCallback,
       fork: forkCallback,
       branches: branchActions,
+      toggleDirectory,
     }, () => this.#earlier !== null);
     this.#finalizer = new ResponseFinalizer(
       id => this.findMessageEl(id),
@@ -568,8 +571,7 @@ export class MessageRenderer {
     this.#actions.appendTimestamp(msgEl, msg.completedAt);
     const next = index === undefined ? undefined : allMessages?.[index + 1];
     if (msg.role === 'assistant' && !open && !isFoldedByLaterInterrupt(msg, allMessages ?? [msg], index)
-      && (msg.durationSeconds !== undefined || next?.role !== 'assistant'
-      || interrupted || msg.contentBlocks?.some(block => block.type === 'task_notification'))) {
+      && (next?.role !== 'assistant' || interrupted || endsResponse(msg, next))) {
       this.finalizeResponse(msg, allMessages ?? [msg], true, index);
     }
   }

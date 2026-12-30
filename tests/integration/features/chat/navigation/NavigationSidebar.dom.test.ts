@@ -24,6 +24,15 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** The first prompt's real action row, whose directory button opens `sidebar`'s directory. */
+function addDirectoryButton(messagesEl: HTMLElement, sidebar: NavigationSidebar): void {
+  const msgEl = messagesEl.querySelector<HTMLElement>('.claudian-message-user')!;
+  msgEl.querySelector('.claudian-message-actions')?.remove();
+  new MessageActions(messagesEl, () => ({}) as ProviderCapabilities,
+    { toggleDirectory: (button, takeFocus) => sidebar.toggleDirectory(button, takeFocus) }, () => false,
+  ).decorateUserMessage(msgEl, { id: 'first', role: 'user', content: '', timestamp: 0 }, 'First question');
+}
+
 function mount(scrollable: boolean) {
   const style = document.createElement('style');
   style.textContent = css;
@@ -40,6 +49,7 @@ function mount(scrollable: boolean) {
 
   const sidebar = new NavigationSidebar(parentEl, messagesEl);
   sidebars.push(sidebar);
+  addDirectoryButton(messagesEl, sidebar);
   return { parentEl, messagesEl, sidebar, view: within(parentEl) };
 }
 
@@ -49,43 +59,28 @@ it('localizes the named navigation controls and the directory in the selected lo
   const { messagesEl, sidebar, view } = mount(true);
 
   const names = {
-    top: t('chat.navigation.scrollToTop'),
-    previous: t('chat.navigation.previousMessage'),
     directory: t('chat.navigation.directory'),
-    next: t('chat.navigation.nextMessage'),
     bottom: t('chat.navigation.scrollToBottom'),
   };
   expect(names.directory).not.toBe(englishDirectory);
-  for (const name of [names.top, names.previous, names.directory, names.next, names.bottom]) {
-    expect(view.getByRole('button', { name }).getAttribute('type')).toBe('button');
+  for (const name of [names.directory, names.bottom]) {
+    const button = view.getByRole('button', { name });
+    expect(button.getAttribute('type')).toBe('button');
   }
+  // Obsidian turns aria-label into a hover tooltip, which would cover the text.
+  expect(view.getByRole('button', { name: names.bottom }).closest('[aria-label]')).toBeNull();
 
   // External geometry the owner must target; jsdom lays nothing out.
-  const [firstMessage, secondMessage] = Array.from(
-    messagesEl.querySelectorAll<HTMLElement>('.claudian-message-user'),
-  );
-  Object.defineProperty(firstMessage, 'offsetTop', { configurable: true, value: 600 });
+  const secondMessage = messagesEl.querySelectorAll<HTMLElement>('.claudian-message-user')[1];
   Object.defineProperty(secondMessage, 'offsetTop', { configurable: true, value: 1_200 });
   Object.defineProperty(messagesEl, 'scrollTop', { configurable: true, value: 1_000 });
 
   const navigate = vi.fn();
   sidebar.setOnNavigate(navigate);
 
-  fireEvent.click(view.getByRole('button', { name: names.top }));
-  expect(navigate).toHaveBeenNthCalledWith(1, 'away');
-  expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'smooth' });
-
   fireEvent.click(view.getByRole('button', { name: names.bottom }));
-  expect(navigate).toHaveBeenNthCalledWith(2, 'bottom');
+  expect(navigate).toHaveBeenNthCalledWith(1, 'bottom');
   expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: 'smooth' });
-
-  fireEvent.click(view.getByRole('button', { name: names.previous }));
-  expect(navigate).toHaveBeenNthCalledWith(3, 'away');
-  expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 590, behavior: 'smooth' });
-
-  fireEvent.click(view.getByRole('button', { name: names.next }));
-  expect(navigate).toHaveBeenNthCalledWith(4, 'away');
-  expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 1_190, behavior: 'smooth' });
 
   const directory = view.getByRole('button', { name: names.directory });
   expect(directory.getAttribute('aria-expanded')).toBe('false');
@@ -94,7 +89,7 @@ it('localizes the named navigation controls and the directory in the selected lo
   fireEvent.click(directory);
   expect(directory.getAttribute('aria-expanded')).toBe('true');
   // The heading reuses the directory name; entries keep the user-authored titles and numbering.
-  expect(view.getByText(names.directory)).toBeTruthy();
+  expect(view.getByText(names.directory, { selector: 'div' })).toBeTruthy();
   expect(view.getByRole('button', { name: '1. First question' })).toBeTruthy();
 
   const entry = view.getByRole('button', { name: '2. Second question' });
@@ -102,42 +97,53 @@ it('localizes the named navigation controls and the directory in the selected lo
   entry.focus();
   expect(document.activeElement).toBe(entry);
   fireEvent.click(entry);
-  expect(navigate).toHaveBeenNthCalledWith(5, 'away');
+  expect(navigate).toHaveBeenNthCalledWith(2, 'away');
   expect(messagesEl.scrollTo).toHaveBeenLastCalledWith({ top: 1_190, behavior: 'smooth' });
   expect(view.queryByRole('button', { name: '2. Second question' })).toBeNull();
   expect(directory.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('renders the localized empty directory state once the messages are cleared', async () => {
-  const englishEmpty = t('chat.navigation.emptyDirectory');
-  expect(setLocale('zh-CN')).toBe(true);
-  const directoryName = t('chat.navigation.directory');
-  const emptyDirectoryText = t('chat.navigation.emptyDirectory');
-  expect(emptyDirectoryText).not.toBe(englishEmpty);
+it('closes the directory once no prompt is left', async () => {
   const { messagesEl, view } = mount(true);
-
-  const directory = view.getByRole('button', { name: directoryName });
-  fireEvent.click(directory);
-  // The entry query addresses live entries while they exist.
+  fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
   expect(view.getByRole('button', { name: '1. First question' })).toBeTruthy();
 
-  for (const message of Array.from(messagesEl.querySelectorAll('.claudian-message-user'))) {
-    message.remove();
-  }
+  for (const message of Array.from(messagesEl.querySelectorAll('.claudian-message-user'))) message.remove();
 
-  // The owner's observer refreshes the open directory to the empty state.
-  await waitFor(() => expect(view.getByText(emptyDirectoryText)).toBeTruthy());
-  expect(directory.getAttribute('aria-expanded')).toBe('true');
-  expect(view.getByText(directoryName)).toBeTruthy();
-  expect(view.queryAllByRole('button', { name: /^\d+\.\s/ })).toEqual([]);
-  // A hidden sidebar would make the absence check trivial; the controls stay in the accessibility tree.
-  expect(view.getAllByRole('button')).toHaveLength(5);
+  await waitFor(() => expect(view.queryByText('Conversation directory')).toBeNull());
+  expect(view.queryAllByRole('button').map(button => button.textContent)).toEqual(['Scroll to bottom']);
+});
+
+it('moves from one prompt\'s button to another\'s, and closes from the same one', () => {
+  const { messagesEl, sidebar, view } = mount(true);
+  const [first, second] = Array.from({ length: 2 }, () => messagesEl.createEl('button'));
+  sidebar.toggleDirectory(first);
+  sidebar.toggleDirectory(second);
+  expect([first, second].map(button => button.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+  expect(view.getAllByRole('button', { name: '2. Second question' })).toHaveLength(1);
+  sidebar.toggleDirectory(second);
+  expect(second.getAttribute('aria-expanded')).toBe('false');
+  expect(view.queryByRole('button', { name: '2. Second question' })).toBeNull();
+});
+
+it('moves keyboard focus into the directory, and leaves a pointer user\'s focus alone', () => {
+  const { view } = mount(true);
+  const directory = view.getByRole('button', { name: 'Conversation directory' });
+  directory.focus();
+  fireEvent.click(directory, { detail: 1 });
+  expect(document.activeElement).toBe(directory);
+  fireEvent.click(directory, { detail: 1 });
+  fireEvent.click(directory, { detail: 0 });
+  expect(document.activeElement).toBe(view.getByRole('button', { current: true }));
+  // Focus would keep the old prompt's action row on screen after a click elsewhere in the list.
+  fireEvent.click(view.getByRole('button', { name: '2. Second question' }), { detail: 1 });
+  expect(document.activeElement).not.toBe(directory);
 });
 
 it('offers history navigation as named native buttons and the directory as a disclosure', async () => {
   const { parentEl, messagesEl, view } = mount(true);
 
-  for (const name of ['Scroll to top', 'Previous message', 'Conversation directory', 'Next message', 'Scroll to bottom']) {
+  for (const name of ['Conversation directory', 'Scroll to bottom']) {
     expect(view.getByRole('button', { name }).getAttribute('type')).toBe('button');
   }
 
@@ -245,79 +251,159 @@ it.each([
   expect(tone()).not.toBe(dim);
 });
 
-it('marks the prompt being read in the directory, counting prompts not rendered yet', async () => {
+it('marks the prompt the directory was opened from, counting prompts not rendered yet, and keeps the mark while scrolling', async () => {
   const { parentEl, messagesEl, sidebar } = mount(true);
   sidebar.destroy();
-  const [first, second] = Array.from(messagesEl.querySelectorAll<HTMLElement>('.claudian-message-user'));
-  Object.defineProperty(first, 'offsetTop', { configurable: true, value: 0 });
-  Object.defineProperty(second, 'offsetTop', { configurable: true, value: 900 });
-  const rendered = [first, second].map((element, index) => ({ title: `Rendered ${index + 1}`, element, reveal: () => element }));
-  sidebars.push(new NavigationSidebar(parentEl, messagesEl, () => [{ title: 'Earlier', reveal: () => null }, ...rendered]));
+  const prompts = Array.from(messagesEl.querySelectorAll<HTMLElement>('.claudian-message-user'));
+  const rendered = prompts.map((element, index) => ({ title: `Rendered ${index + 1}`, element, reveal: () => element }));
+  const next = new NavigationSidebar(parentEl, messagesEl, () => [{ title: 'Earlier', reveal: () => null }, ...rendered]);
+  sidebars.push(next);
   const view = within(parentEl);
   const current = () => view.getAllByRole('button', { current: true }).map(item => item.textContent);
 
-  fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
-  expect(current()).toEqual(['2. Rendered 1']);
-  await scrollTo(messagesEl, 700);
-  expect(current()).toEqual(['2. Rendered 1']);
-  await scrollTo(messagesEl, 800);
+  const [first, second] = prompts.map(prompt => prompt.createEl('button'));
+  next.toggleDirectory(second);
   expect(current()).toEqual(['3. Rendered 2']);
   await scrollTo(messagesEl, 0);
+  expect(current()).toEqual(['3. Rendered 2']);
+  next.toggleDirectory(first);
   expect(current()).toEqual(['2. Rendered 1']);
 });
 
-it('leaves focus in the composer when Escape closes a directory the pointer opened', () => {
-  vi.useFakeTimers();
-  onTestFinished(() => { vi.useRealTimers(); });
-  const { parentEl, sidebar, view } = mount(true);
+it('leaves focus in the composer when Escape closes a directory opened from elsewhere', () => {
+  const { sidebar, view } = mount(true);
   const composer = document.body.createEl('textarea');
-  composer.focus();
   const directory = view.getByRole('button', { name: 'Conversation directory' });
-  fireEvent.mouseEnter(directory.parentElement!);
-  vi.advanceTimersByTime(1_000);
-  expect(directory.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(directory, { detail: 1 });
+  composer.focus();
 
   expect(sidebar.handleEscape()).toBe(true);
   expect(directory.getAttribute('aria-expanded')).toBe('false');
   expect(document.activeElement).toBe(composer);
 
   fireEvent.click(directory);
-  within(parentEl).getByRole('button', { name: /First question/ }).focus();
+  view.getByRole('button', { name: /First question/ }).focus();
   sidebar.handleEscape();
   expect(document.activeElement).toBe(directory);
 });
 
-it('opens the directory for a resting pointer and closes it once the pointer leaves both parts', () => {
-  vi.useFakeTimers();
-  try {
-    const { parentEl, view } = mount(true);
-    const toggle = view.getByRole('button', { name: 'Conversation directory' });
-    const rail = toggle.parentElement!;
-    const isOpen = () => view.queryByRole('button', { name: '1. First question' }) !== null;
+it('opens the directory scrolled to its prompt', () => {
+  const { parentEl, messagesEl, sidebar } = mount(true);
+  const prompts = Array.from({ length: 28 }, (_, index) => messagesEl.createDiv({
+    cls: 'claudian-message-user', attr: { 'data-toc-title': `Question ${index + 3}` },
+  }));
+  // External geometry: 20px rows in a list that shows three of them.
+  const rowTop = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.matches('.claudian-nav-toc-item') ? Array.from(this.parentElement!.children).indexOf(this) * 20 : 0;
+  });
+  const rowHeight = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(20);
+  const listHeight = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(60);
+  onTestFinished(() => { for (const spy of [rowTop, rowHeight, listHeight]) spy.mockRestore(); });
 
-    // Crossing the rail on the way elsewhere opens nothing.
-    fireEvent.mouseEnter(rail);
-    fireEvent.mouseLeave(rail);
-    vi.advanceTimersByTime(1_000);
-    expect(isOpen()).toBe(false);
+  sidebar.toggleDirectory(prompts[18].createEl('button'));
+  expect(parentEl.querySelector('.claudian-nav-toc-list')!.scrollTop).toBe(20 * 20 - 20);
+});
 
-    fireEvent.mouseEnter(rail);
-    vi.advanceTimersByTime(1_000);
-    expect(isOpen()).toBe(true);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-
-    fireEvent.mouseLeave(rail);
-    fireEvent.mouseEnter(parentEl.querySelector('.claudian-nav-toc-popover')!);
-    vi.advanceTimersByTime(1_000);
-    expect(isOpen()).toBe(true);
-
-    fireEvent.mouseLeave(parentEl.querySelector('.claudian-nav-toc-popover')!);
-    vi.advanceTimersByTime(1_000);
-    expect(isOpen()).toBe(false);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  } finally {
-    vi.useRealTimers();
+describe('directory placement', () => {
+  /** External geometry: a pane, a 20px button in it, and a list that would be `listHeight` tall. */
+  function layOut(buttonTop: number, paneHeight: number, listHeight = 420) {
+    const mounted = mount(true);
+    const { parentEl, messagesEl, view } = mounted;
+    const directory = view.getByRole('button', { name: 'Conversation directory' });
+    const setPane = (height: number) => {
+      parentEl.getBoundingClientRect = () => ({ top: 0, bottom: height, height }) as DOMRect;
+      Object.defineProperty(messagesEl, 'clientHeight', { configurable: true, value: height });
+    };
+    setPane(paneHeight);
+    directory.getBoundingClientRect = () => ({ top: buttonTop, bottom: buttonTop + 20 }) as DOMRect;
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(listHeight);
+    onTestFinished(() => { height.mockRestore(); });
+    const placement = () => {
+      const style = getComputedStyle(parentEl.querySelector('.claudian-nav-toc-popover')!);
+      return ['top', 'bottom', 'max-height'].map(name => style.getPropertyValue(`--claudian-directory-${name}`));
+    };
+    return { ...mounted, directory, setPane, placement };
   }
+
+  it.each([
+    ['below a prompt near the top', 100, 800, 420, ['126px', 'auto', '420px']],
+    ['above a prompt near the end', 700, 800, 420, ['auto', '106px', '420px']],
+    ['on the roomier side of a short pane, no taller than it', 300, 500, 420, ['auto', '206px', '288px']],
+    ['over the button when neither side shows an entry', 50, 120, 420, ['6px', 'auto', '108px']],
+    ['beside the button when a short list fits there', 40, 160, 80, ['66px', 'auto', '88px']],
+  ])('opens %s', (_name, buttonTop, paneHeight, listHeight, expected) => {
+    const { directory, placement } = layOut(buttonTop, paneHeight, listHeight);
+    fireEvent.click(directory);
+    expect(placement()).toEqual(expected);
+  });
+
+  it('moves with the pane when it is resized, and stays put while the transcript scrolls', async () => {
+    const { directory, messagesEl, setPane, placement } = layOut(300, 800);
+    await scrollTo(messagesEl, 10);
+    fireEvent.click(directory);
+    expect(placement()).toEqual(['326px', 'auto', '420px']);
+    directory.getBoundingClientRect = () => ({ top: 250, bottom: 270 }) as DOMRect;
+    await scrollTo(messagesEl, 50);
+    expect(placement()).toEqual(['326px', 'auto', '420px']);
+    setPane(300);
+    grow(messagesEl, 2_000);
+    await nextFrame();
+    expect(placement()).toEqual(['auto', '56px', '238px']);
+  });
+
+  it('keeps its place while its tab is hidden, when the pane measures nothing', async () => {
+    const { directory, messagesEl, setPane, placement } = layOut(300, 800);
+    await scrollTo(messagesEl, 10);
+    fireEvent.click(directory);
+    for (const height of [0, 800]) {
+      setPane(height);
+      grow(messagesEl, 2_000);
+      await nextFrame();
+      expect(placement()).toEqual(['326px', 'auto', '420px']);
+    }
+  });
+
+  it('keeps the focused entry in view when the pane is resized', async () => {
+    const { directory, messagesEl, setPane, view } = layOut(300, 800);
+    await scrollTo(messagesEl, 10);
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView'); });
+    fireEvent.click(directory);
+    const entry = view.getByRole('button', { name: '2. Second question' });
+    const resize = async (height: number) => {
+      setPane(height);
+      grow(messagesEl, 2_000);
+      await nextFrame();
+    };
+    entry.focus();
+    await resize(300);
+    expect(scrollIntoView.mock.contexts).toEqual([entry]);
+    // The list keeps its own scroll position while focus is elsewhere.
+    directory.focus();
+    await resize(400);
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+  });
+});
+
+it('keeps keyboard focus on its entry when another prompt arrives', async () => {
+  const { messagesEl, sidebar, view } = mount(true);
+  const directory = view.getByRole('button', { name: 'Conversation directory' });
+  fireEvent.click(directory);
+  view.getByRole('button', { name: '2. Second question' }).focus();
+  messagesEl.createDiv({ cls: 'claudian-message-user', attr: { 'data-toc-title': 'Queued question' } });
+  await waitFor(() => expect(view.getByRole('button', { name: '3. Queued question' })).toBeTruthy());
+  expect(document.activeElement).toBe(view.getByRole('button', { name: '2. Second question' }));
+  sidebar.handleEscape();
+  expect(document.activeElement).toBe(directory);
+});
+
+it('closes the directory when a rerender replaces the prompt it was opened from', async () => {
+  const { messagesEl, view } = mount(true);
+  fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
+  const first = messagesEl.querySelector('.claudian-message-user')!;
+  first.replaceWith(first.cloneNode(true));
+  await waitFor(() => expect(view.queryByRole('button', { name: '1. First question' })).toBeNull());
 });
 
 it('stops measuring the transcript on destroy, including queued and later visibility updates', () => {
@@ -328,7 +414,7 @@ it('stops measuring the transcript on destroy, including queued and later visibi
     Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, get: measure });
     sidebar.updateVisibility();
     vi.advanceTimersToNextFrame();
-    expect(view.getByRole('button', { name: 'Scroll to top' })).toBeInstanceOf(HTMLButtonElement);
+    expect(view.getByRole('button', { name: 'Scroll to bottom' })).toBeInstanceOf(HTMLButtonElement);
     expect(measure).toHaveBeenCalled();
     measure.mockClear();
     sidebar.updateVisibility();
@@ -343,12 +429,12 @@ it('stops measuring the transcript on destroy, including queued and later visibi
   }
 });
 
-it('keeps the navigation out of the accessibility tree and tab order while it is not shown', () => {
+it('keeps the way back to the end out of the accessibility tree and tab order while it is not shown', () => {
   const { view } = mount(false);
 
-  expect(view.queryAllByRole('button')).toEqual([]);
-  // The controls still exist, so the empty query reflects their hidden state.
-  expect(view.getAllByRole('button', { hidden: true })).toHaveLength(5);
+  expect(view.queryByRole('button', { name: 'Scroll to bottom' })).toBeNull();
+  // The control still exists, so the empty query reflects its hidden state.
+  expect(view.getByText('Scroll to bottom')).toBeTruthy();
 });
 
 // Expected names are acceptance literals: the title keeps whole characters and
@@ -380,9 +466,10 @@ function addUserPrompt(messagesEl: HTMLElement, rawText: string): HTMLElement {
 
 describe.each(directoryTitleCases)('directory title: %s', (_name, rawText, expectedTitle) => {
   it('shows the published title from real MessageActions metadata', () => {
-    const { messagesEl, view } = mount(true);
+    const { messagesEl, sidebar, view } = mount(true);
     messagesEl.replaceChildren();
     const msgEl = addUserPrompt(messagesEl, rawText);
+    addDirectoryButton(messagesEl, sidebar);
     const actions = new MessageActions(
       messagesEl, () => ({}) as ProviderCapabilities, {}, () => false,
     );
@@ -395,11 +482,10 @@ describe.each(directoryTitleCases)('directory title: %s', (_name, rawText, expec
 
 it('falls back to visible message text without metadata through the same formatter', () => {
   const rawText = `${'x'.repeat(76)}${EMOJI}tail`;
-  const { messagesEl, view } = mount(true);
+  const { messagesEl, sidebar, view } = mount(true);
   messagesEl.replaceChildren();
   addUserPrompt(messagesEl, rawText);
-
-  fireEvent.click(view.getByRole('button', { name: 'Conversation directory' }));
+  sidebar.toggleDirectory(messagesEl.createEl('button'));
   expect(view.getByRole('button', { name: `1. ${'x'.repeat(76)}...` }).textContent).toBe(`1. ${'x'.repeat(76)}...`);
 });
 

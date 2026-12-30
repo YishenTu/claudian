@@ -306,6 +306,12 @@
   padding-inline: 14px;
 }
 
+/* Ends with the bubble it opens from. */
+.claudian-zen-history .claudian-nav-toc-popover {
+  inset-inline-end: 14px;
+  width: min(280px, calc(100% - 28px));
+}
+
 .claudian-zen-history .claudian-message-assistant {
   padding-inline: 0;
 }

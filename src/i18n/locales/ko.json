@@ -989,12 +989,8 @@
       "changeTierFailed": "서비스 등급을 변경하지 못했습니다"
     },
     "navigation": {
-      "scrollToTop": "맨 위로 스크롤",
-      "previousMessage": "이전 메시지",
       "directory": "대화 목차",
-      "nextMessage": "다음 메시지",
-      "scrollToBottom": "맨 아래로 스크롤",
-      "emptyDirectory": "이 대화에는 사용자 프롬프트가 없습니다"
+      "scrollToBottom": "맨 아래로 스크롤"
     },
     "tabNavigation": {
       "tabName": "탭 이름",

@@ -989,12 +989,8 @@
       "changeTierFailed": "Impossible de modifier le niveau de service"
     },
     "navigation": {
-      "scrollToTop": "Défiler vers le haut",
-      "previousMessage": "Message précédent",
       "directory": "Sommaire de la conversation",
-      "nextMessage": "Message suivant",
-      "scrollToBottom": "Défiler vers le bas",
-      "emptyDirectory": "Aucun prompt utilisateur dans cette conversation"
+      "scrollToBottom": "Défiler vers le bas"
     },
     "tabNavigation": {
       "tabName": "Nom de l’onglet",

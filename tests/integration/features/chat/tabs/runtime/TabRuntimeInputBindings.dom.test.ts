@@ -286,15 +286,14 @@ it('keeps following paused after a manual scroll back to the bottom', async () =
   expect(messagesEl.scrollTop).toBe(700);
 });
 
-it('jumps to the bottom once after Next at the last prompt without resuming', async () => {
+it('jumps to the bottom once from the navigation without resuming', async () => {
   const messagesEl = tab.dom.messagesEl;
-  messagesEl.createDiv({ cls: 'claudian-message claudian-message-user', attr: { 'data-toc-title': 'Prompt' } });
   messagesEl.scrollTo = vi.fn();
   fireEvent.wheel(messagesEl, { deltaY: -100 });
   messagesEl.scrollTop = 250;
   fireEvent.scroll(messagesEl);
 
-  fireEvent.click(getByRole(tab.dom.messagesWrapperEl, 'button', { name: 'Next message' }));
+  fireEvent.click(getByRole(tab.dom.messagesWrapperEl, 'button', { name: 'Scroll to bottom' }));
   expect(messagesEl.scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
   // The smooth scroll arrives at the bottom.
   messagesEl.scrollTop = 500;

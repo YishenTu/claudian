@@ -8,7 +8,7 @@ import {
   type ProjectMemoryReadResult,
   type ProjectRecord,
 } from '@/core/types';
-import { t } from '@/i18n/i18n';
+import { getLocale, t } from '@/i18n/i18n';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
 import { AccessibleModal, setModalAccessibility } from '@/shared/modals/AccessibleModal';
 import { confirm } from '@/shared/modals/ConfirmModal';
@@ -478,7 +478,7 @@ function hasBody(markdown: string): boolean {
 
 function formatRelativeTime(timestamp: number, now: number): string {
   const seconds = Math.round((timestamp - now) / 1000);
-  const format = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const format = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' });
   const abs = Math.abs(seconds);
   if (abs < 60) return format.format(0, 'second');
   if (abs < 3_600) return format.format(Math.round(seconds / 60), 'minute');

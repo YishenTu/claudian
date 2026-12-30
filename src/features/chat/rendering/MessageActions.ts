@@ -12,6 +12,8 @@ import { getLocale, t } from '@/i18n/i18n';
 export interface MessageActionCallbacks {
   rewind?: (messageId: string, mode?: ChatRewindMode) => Promise<void>;
   fork?: (messageId: string) => Promise<void>;
+  /** Shows or hides the conversation's directory beside a prompt's button; `takeFocus` for the keyboard. */
+  toggleDirectory?: (button: HTMLElement, takeFocus: boolean) => void;
   branches?: {
     navigate(messageId: string, branchMessageId?: string): Promise<void>;
     isBusy(): boolean;
@@ -68,6 +70,8 @@ export class MessageActions {
     if (text) {
       this.#addUserCopyButton(msgEl, text);
       this.applyTocTitle(msgEl, text);
+      // Only a prompt with a title is in the directory.
+      this.#addDirectoryButton(msgEl);
     }
     if (!replay) {
       if (this.callbacks.rewind || this.callbacks.fork || this.callbacks.branches) {
@@ -295,6 +299,20 @@ export class MessageActions {
     setIcon(copyBtn, 'copy');
     copyBtn.setAttribute('aria-label', t('chat.copyMessage'));
     this.#bindCopy(copyBtn, content);
+  }
+
+  #addDirectoryButton(msgEl: HTMLElement): void {
+    const { toggleDirectory } = this.callbacks;
+    if (!toggleDirectory) return;
+    const button = this.#getOrCreateToolbar(msgEl).createEl('button', {
+      cls: 'claudian-message-directory-btn',
+      attr: { type: 'button', 'aria-label': t('chat.navigation.directory'), 'aria-expanded': 'false' },
+    });
+    setIcon(button, 'list');
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      toggleDirectory(button, event.detail === 0);
+    });
   }
 
   #addRewindButton(msgEl: HTMLElement, messageId: string): void {

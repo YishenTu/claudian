@@ -989,12 +989,8 @@
       "changeTierFailed": "Failed to change service tier"
     },
     "navigation": {
-      "scrollToTop": "Scroll to top",
-      "previousMessage": "Previous message",
       "directory": "Conversation directory",
-      "nextMessage": "Next message",
-      "scrollToBottom": "Scroll to bottom",
-      "emptyDirectory": "No user prompts in this conversation"
+      "scrollToBottom": "Scroll to bottom"
     },
     "tabNavigation": {
       "tabName": "Tab name",

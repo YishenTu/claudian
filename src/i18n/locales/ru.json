@@ -989,12 +989,8 @@
       "changeTierFailed": "Не удалось изменить уровень обслуживания"
     },
     "navigation": {
-      "scrollToTop": "Прокрутить вверх",
-      "previousMessage": "Предыдущее сообщение",
       "directory": "Содержание разговора",
-      "nextMessage": "Следующее сообщение",
-      "scrollToBottom": "Прокрутить вниз",
-      "emptyDirectory": "В этом разговоре нет пользовательских запросов"
+      "scrollToBottom": "Прокрутить вниз"
     },
     "tabNavigation": {
       "tabName": "Имя вкладки",

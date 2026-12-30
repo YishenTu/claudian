@@ -43,7 +43,10 @@ function transcript(): ChatMessage[] {
   return messages;
 }
 
-async function setup(providerId?: string, navigate: (id: string, target?: string) => Promise<void> = vi.fn()) {
+async function setup(
+  providerId?: string, navigate: (id: string, target?: string) => Promise<void> = vi.fn(),
+  toggleDirectory?: (button: HTMLElement) => void,
+) {
   const messagesEl = document.body.createDiv();
   // jsdom has no layout: a 500px viewport over top-level nodes 100px tall each.
   let scrollTop = 0;
@@ -58,7 +61,7 @@ async function setup(providerId?: string, navigate: (id: string, target?: string
   const renderer = new MessageRenderer(
     await createChatFeatureHost(), new Component(), messagesEl, undefined, undefined,
     providerId ? () => ProviderRegistry.getCapabilities(providerId) : undefined,
-    { navigate, isBusy: () => false },
+    { navigate, isBusy: () => false }, undefined, toggleDirectory,
   );
   return { renderer, messagesEl };
 }
@@ -120,7 +123,7 @@ it('renders a short transcript whole without an earlier-messages control', async
 });
 
 it('lists every prompt without rendering earlier bodies and reveals only through the selected prompt', async () => {
-  const { renderer, messagesEl } = (await setup());
+  const { renderer, messagesEl } = (await setup(undefined, undefined, button => sidebar.toggleDirectory(button)));
   const parent = document.body.createDiv();
   parent.append(messagesEl);
   messagesEl.scrollTo = vi.fn();
@@ -130,10 +133,10 @@ it('lists every prompt without rendering earlier bodies and reveals only through
   const messages = Array.from({ length: 60 }, (_, index) => turn(index)).flat();
   messages[20].displayContent = 'Visible prompt ten';
   renderer.renderMessages(messages, () => 'Hello');
-  const sidebar = new NavigationSidebar(parent, messagesEl, () => renderer.getDirectoryEntries());
+  const sidebar: NavigationSidebar = new NavigationSidebar(parent, messagesEl, () => renderer.getDirectoryEntries());
   try {
     const rendersBefore = vi.mocked(MarkdownRenderer.render).mock.calls.length;
-    fireEvent.click(within(parent).getByRole('button', { name: 'Conversation directory' }));
+    fireEvent.click(within(parent).getAllByRole('button', { name: 'Conversation directory' }).at(-1)!);
     expect(within(parent).getAllByRole('button', { name: /^\d+\. / })).toHaveLength(60);
     expect(within(parent).getByRole('button', { name: '11. Visible prompt ten' })).toBeDefined();
     expect(vi.mocked(MarkdownRenderer.render)).toHaveBeenCalledTimes(rendersBefore);
@@ -148,7 +151,7 @@ it('lists every prompt without rendering earlier bodies and reveals only through
     renderer.removeMessage('u3');
     renderer.removeMessage('u15');
     renderer.addMessage(turn(60)[0]);
-    fireEvent.click(within(parent).getByRole('button', { name: 'Conversation directory' }));
+    fireEvent.click(within(parent).getAllByRole('button', { name: 'Conversation directory' }).at(-1)!);
     const labels = within(parent).getAllByRole('button', { name: /^\d+\. / }).map(button => button.textContent);
     expect(labels).toHaveLength(59);
     expect(labels).not.toContain('4. Prompt 3');
@@ -158,6 +161,18 @@ it('lists every prompt without rendering earlier bodies and reveals only through
     sidebar.destroy();
     renderer.dispose();
   }
+});
+
+it.each(['pi', 'claude'])('offers the directory only on prompts it lists (%s)', async providerId => {
+  const { renderer, messagesEl } = (await setup(providerId, undefined, vi.fn()));
+  const image = { id: 'image', name: 'chart.png', mediaType: 'image/png' as const, data: '', size: 1, source: 'paste' as const };
+  renderer.renderMessages([
+    { id: 'image-only', role: 'user', content: '', images: [image], timestamp: start },
+    { id: 'titled', role: 'user', content: 'Describe it', images: [image], timestamp: start },
+  ], () => 'Hello');
+  expect(renderer.getDirectoryEntries().map(entry => entry.title)).toEqual(['Describe it']);
+  expect(within(messagesEl).getAllByRole('button', { name: 'Conversation directory' })
+    .map(button => button.closest<HTMLElement>('[data-message-id]')?.dataset.messageId)).toEqual(['titled']);
 });
 
 it('offers branching from the first rendered prompt while earlier prompts are unrendered, never from the transcript start', async () => {

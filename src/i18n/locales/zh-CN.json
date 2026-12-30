@@ -989,12 +989,8 @@
       "changeTierFailed": "无法更改服务层级"
     },
     "navigation": {
-      "scrollToTop": "滚动到顶部",
-      "previousMessage": "上一条消息",
       "directory": "对话目录",
-      "nextMessage": "下一条消息",
-      "scrollToBottom": "滚动到底部",
-      "emptyDirectory": "此对话中暂无用户提示词"
+      "scrollToBottom": "滚动到底部"
     },
     "tabNavigation": {
       "tabName": "标签页名称",

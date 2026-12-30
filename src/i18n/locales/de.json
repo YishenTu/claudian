@@ -989,12 +989,8 @@
       "changeTierFailed": "Servicestufe konnte nicht geändert werden"
     },
     "navigation": {
-      "scrollToTop": "Nach oben scrollen",
-      "previousMessage": "Vorherige Nachricht",
       "directory": "Unterhaltungsübersicht",
-      "nextMessage": "Nächste Nachricht",
-      "scrollToBottom": "Nach unten scrollen",
-      "emptyDirectory": "Keine Benutzer-Prompts in dieser Unterhaltung"
+      "scrollToBottom": "Nach unten scrollen"
     },
     "tabNavigation": {
       "tabName": "Tab-Name",

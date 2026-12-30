@@ -538,22 +538,19 @@ describe('Tab provider execution ownership', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it.each(['top', 'directory', 'previous'] as const)('pauses before smooth %s navigation starts', async destination => {
+  it('pauses before smooth directory navigation starts', async () => {
     const tab = await createTestTab({ plugin: await createPlugin(), containerEl: document.createElement('div') });
     const { messagesEl, messagesWrapperEl } = tab.dom;
     Object.defineProperty(messagesEl, 'scrollHeight', { configurable: true, value: 1_000 });
     Object.defineProperty(messagesEl, 'clientHeight', { configurable: true, value: 500 });
     messagesEl.scrollTop = 500;
     messagesEl.scrollTo = vi.fn();
-    const prompt = messagesEl.createDiv({ cls: 'claudian-message-user' });
-    prompt.setAttribute('data-toc-title', 'Prompt');
+    tab.renderer.addMessage({ id: 'prompt', role: 'user', content: 'Prompt', timestamp: 0 });
     const click = (selector: string) => messagesWrapperEl.querySelector<HTMLElement>(selector)!.click();
 
     expect(followsGrowth(messagesEl)).toBe(true);
-    if (destination === 'directory') {
-      click('.claudian-nav-btn-toc');
-      click('.claudian-nav-toc-item');
-    } else click(destination === 'top' ? '.claudian-nav-btn-top' : '.claudian-nav-btn-prev');
+    fireEvent.click(within(messagesEl).getByRole('button', { name: 'Conversation directory' }));
+    click('.claudian-nav-toc-item');
     expect(messagesEl.scrollTo).toHaveBeenCalled();
     fireEvent.wheel(messagesEl, { deltaY: 120 });
     fireEvent.scroll(messagesEl);

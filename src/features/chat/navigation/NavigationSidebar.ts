@@ -15,48 +15,31 @@ interface SidebarMount {
   onNavigate?: (destination: 'away' | 'bottom') => void;
 }
 
-/** Resting on the rail opens the directory; crossing it on the way elsewhere does not. */
-const HOVER_OPEN_DELAY_MS = 120;
-/** Time to cross the gap between the rail and the directory. */
-const HOVER_CLOSE_DELAY_MS = 220;
-/** The rail shows at most this many prompts, centred on the one being read. */
-const MAX_TICKS = 40;
-/** A prompt counts as being read once it passes this share of the viewport. */
-const READING_LINE = 0.35;
 /** Close enough to the end that a button back to it would only cover text. */
 const AT_END_DISTANCE = 24;
 
-interface HoverTimer {
-  readonly id: number;
-  readonly view: Window;
+/** Between the directory and the button it opened from, and at least this far from the transcript's edges. */
+const DIRECTORY_GAP = 6;
+const DIRECTORY_MAX_HEIGHT = 420;
+/** Its heading and two prompts. With less beside its button, the directory covers the button. */
+const DIRECTORY_MIN_HEIGHT = 110;
+
+interface OpenDirectory {
+  /** The prompt's button it opened from. */
+  readonly button: HTMLElement;
+  readonly el: HTMLElement;
+  readonly listEl: HTMLElement;
 }
 
-type DirectoryState =
-  | { phase: 'closed' }
-  | { phase: 'opening'; timer: HoverTimer }
-  | { phase: 'open'; el: HTMLElement; listEl: HTMLElement; items: HTMLElement[]; closing?: HoverTimer };
-
-/**
- * The transcript's navigation: a rail with one tick per prompt, its directory and
- * previous/next controls, and a button back to the latest message.
- */
+/** The transcript's navigation: the directory of its prompts, opened from any of them, and a button back to the latest message. */
 export class NavigationSidebar {
   private container: HTMLElement;
-  private topBtn!: HTMLButtonElement;
-  private prevBtn!: HTMLButtonElement;
-  private tocBtn!: HTMLButtonElement;
-  private nextBtn!: HTMLButtonElement;
   private bottomBtn!: HTMLButtonElement;
-  private railEl!: HTMLElement;
-  private ticksEl!: HTMLElement;
-  private directory: DirectoryState = { phase: 'closed' };
+  private directory: OpenDirectory | null = null;
   private mount: SidebarMount | null;
-  /** Null until the next frame reads the prompts again. */
-  private entries: readonly ConversationDirectoryEntry[] | null = null;
-  private current = -1;
   /** The reader's own disclosure is growing the transcript; that is not new content. */
   private readerResized = false;
-  private lastView?: { height: number; width: number; below: number; unread: boolean };
+  private lastView?: { height: number; width: number; viewport: number; below: number; unread: boolean };
 
   constructor(
     private parentEl: HTMLElement,
@@ -68,14 +51,10 @@ export class NavigationSidebar {
 
     this.mount = { cleanups: [] };
     try {
-      this.railEl = this.container.createDiv({ cls: 'claudian-nav-rail' });
-      this.topBtn = this.#createButton(this.railEl, 'claudian-nav-btn-top', 'chevrons-up', t('chat.navigation.scrollToTop'));
-      this.prevBtn = this.#createButton(this.railEl, 'claudian-nav-btn-prev', 'chevron-up', t('chat.navigation.previousMessage'));
-      this.tocBtn = this.#createButton(this.railEl, 'claudian-nav-btn-toc', null, t('chat.navigation.directory'));
-      this.ticksEl = this.tocBtn.createSpan({ cls: 'claudian-nav-ticks', attr: { 'aria-hidden': 'true' } });
-      this.tocBtn.setAttribute('aria-expanded', 'false');
-      this.nextBtn = this.#createButton(this.railEl, 'claudian-nav-btn-next', 'chevron-down', t('chat.navigation.nextMessage'));
-      this.bottomBtn = this.#createButton(this.container, 'claudian-nav-btn-bottom', 'arrow-down', t('chat.navigation.scrollToBottom'));
+      this.bottomBtn = this.container.createEl('button', { cls: 'claudian-nav-btn-bottom', attr: { type: 'button' } });
+      setIcon(this.bottomBtn, 'arrow-down');
+      // Text names the button without the hover tooltip Obsidian makes of an aria-label.
+      this.bottomBtn.createSpan({ cls: 'claudian-nav-btn-label', text: t('chat.navigation.scrollToBottom') });
 
       this.#setupEventListeners(this.mount.cleanups);
       this.#applyVisibility();
@@ -85,44 +64,15 @@ export class NavigationSidebar {
     }
   }
 
-  #createButton(parent: HTMLElement, cls: string, icon: string | null, label: string): HTMLButtonElement {
-    const btn = parent.createEl('button', {
-      cls: `claudian-nav-btn ${cls}`,
-      attr: { type: 'button', 'aria-label': label },
-    });
-    if (icon) setIcon(btn, icon);
-    return btn;
-  }
-
   #setupEventListeners(cleanups: SidebarMount['cleanups']): void {
     const onScroll = () => this.updateVisibility();
     this.messagesEl.addEventListener('scroll', onScroll, { passive: true });
     cleanups.push(() => this.messagesEl.removeEventListener('scroll', onScroll));
 
-    // Button clicks
-    this.topBtn.addEventListener('click', () => {
-      this.mount?.onNavigate?.('away');
-      this.messagesEl.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-
     this.bottomBtn.addEventListener('click', () => {
       this.mount?.onNavigate?.('bottom');
       this.messagesEl.scrollTo({ top: this.messagesEl.scrollHeight, behavior: 'smooth' });
     });
-
-    this.prevBtn.addEventListener('click', () => this.#scrollToMessage('prev'));
-    this.nextBtn.addEventListener('click', () => this.#scrollToMessage('next'));
-    this.tocBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      // A mouse can pick a tick, since hovering already shows the directory; touch and keyboard open it.
-      const tick = event.pointerType === 'touch' ? null
-        : (event.target as HTMLElement).closest<HTMLElement>('.claudian-nav-tick');
-      const entry = tick && this.entries?.[Number(tick.dataset.index)];
-      if (entry) this.#goTo(entry);
-      else this.#toggleDirectory();
-    });
-    this.railEl.addEventListener('mouseenter', () => this.#hoverDirectory());
-    this.railEl.addEventListener('mouseleave', () => this.#leaveDirectory());
 
     const onDisclosure = (event: MouseEvent) => {
       if ((event.target as Element | null)?.closest?.('[aria-expanded]')) this.readerResized = true;
@@ -135,7 +85,7 @@ export class NavigationSidebar {
       if (!target) return;
       const containerContainsTarget = typeof this.container.contains === 'function'
         && this.container.contains(target);
-      const popoverContainsTarget = this.directory.phase === 'open' && this.directory.el.contains(target);
+      const popoverContainsTarget = this.directory?.el.contains(target) === true;
       if (!containerContainsTarget && !popoverContainsTarget) {
         this.#closeDirectory();
       }
@@ -209,57 +159,22 @@ export class NavigationSidebar {
     const unread = below > 1 && !!previous && (previous.unread
       || (!this.readerResized && clientWidth === previous.width && scrollHeight > previous.height && below > previous.below + 1));
     if (previous && scrollHeight !== previous.height) this.readerResized = false;
-    if (clientHeight > 0) this.lastView = { height: scrollHeight, width: clientWidth, below, unread };
+    if (clientHeight > 0) this.lastView = { height: scrollHeight, width: clientWidth, viewport: clientHeight, below, unread };
+    // A hidden tab measures nothing and returns at its old size.
+    if (this.directory && previous && clientHeight > 0 && (clientWidth !== previous.width || clientHeight !== previous.viewport)) {
+      const { button, el, listEl } = this.directory;
+      this.#place(el, button);
+      const focused = el.ownerDocument.activeElement;
+      if (listEl.contains(focused)) focused?.scrollIntoView({ block: 'nearest' });
+    }
     const isScrollable = unread || scrollHeight > clientHeight + 50;
-    const entries = this.entries ??= this.#readEntries();
-    // Read every position before the writes below invalidate layout.
-    const current = isScrollable ? this.#findCurrent(entries, scrollTop, clientHeight, below) : -1;
     this.bottomBtn.classList.toggle('claudian-nav-new-content', unread);
     this.bottomBtn.classList.toggle('claudian-nav-at-end', below <= AT_END_DISTANCE);
     this.container.classList.toggle('visible', isScrollable);
-    this.#showCurrent(entries, current);
   }
 
   #readEntries(): readonly ConversationDirectoryEntry[] {
     return this.getDirectoryEntries?.() ?? getRenderedConversationDirectory(this.messagesEl);
-  }
-
-  /** The last prompt above the reading line; only rendered prompts have a position. */
-  #findCurrent(
-    entries: readonly ConversationDirectoryEntry[], scrollTop: number, clientHeight: number, below: number,
-  ): number {
-    if (below <= 1) return entries.length - 1;
-    const line = scrollTop + clientHeight * READING_LINE;
-    let current = entries.findIndex(entry => entry.element);
-    for (let index = current + 1; index > 0 && index < entries.length; index += 1) {
-      const { element } = entries[index];
-      if (!element || element.offsetTop > line) break;
-      current = index;
-    }
-    return current;
-  }
-
-  /** Marks the prompt being read on the rail and in an open directory. */
-  #showCurrent(entries: readonly ConversationDirectoryEntry[], current: number): void {
-    const start = Math.max(0, Math.min(current - MAX_TICKS / 2, entries.length - MAX_TICKS));
-    const count = Math.min(entries.length, MAX_TICKS);
-    if (this.ticksEl.childElementCount !== count) {
-      this.ticksEl.empty();
-      for (let index = 0; index < count; index += 1) this.ticksEl.createSpan({ cls: 'claudian-nav-tick' });
-    }
-    Array.from(this.ticksEl.children).forEach((tick, offset) => {
-      (tick as HTMLElement).dataset.index = String(start + offset);
-      tick.classList.toggle('is-current', start + offset === current);
-    });
-    this.current = current;
-    if (this.directory.phase === 'open') this.#markCurrentItem(this.directory.items);
-  }
-
-  #markCurrentItem(items: readonly HTMLElement[]): void {
-    items.forEach((item, index) => {
-      if (index === this.current) item.setAttribute('aria-current', 'true');
-      else item.removeAttribute('aria-current');
-    });
   }
 
   #changesDirectory(mutations: MutationRecord[]): boolean {
@@ -296,52 +211,24 @@ export class NavigationSidebar {
 
   /** The view's host key scope dismisses this disclosure before a turn can be stopped. */
   handleEscape(): boolean {
-    if (this.directory.phase !== 'open') return false;
-    // The pointer can open it while the user types elsewhere, and their focus stays there.
+    if (!this.directory) return false;
+    // The user may have moved on to type elsewhere, and their focus stays there.
     const { el } = this.directory;
     this.#closeDirectory(el.contains(el.ownerDocument.activeElement));
     return true;
   }
 
-  #toggleDirectory(): void {
-    if (this.directory.phase === 'open') this.#closeDirectory();
-    else this.#openDirectory();
-  }
-
-  #hoverDirectory(): void {
-    if (this.directory.phase === 'open') {
-      this.#cancelTimer(this.directory.closing);
-      this.directory.closing = undefined;
-    } else if (this.directory.phase === 'closed') {
-      this.directory = { phase: 'opening', timer: this.#startTimer(() => this.#openDirectory(), HOVER_OPEN_DELAY_MS) };
-    }
-  }
-
-  #leaveDirectory(): void {
-    if (this.directory.phase === 'opening') {
-      this.#closeDirectory();
-    } else if (this.directory.phase === 'open') {
-      this.#cancelTimer(this.directory.closing);
-      this.directory.closing = this.#startTimer(() => {
-        // Keyboard focus inside keeps the directory open after the pointer leaves.
-        if (this.directory.phase === 'open'
-          && !this.directory.el.contains(this.directory.el.ownerDocument.activeElement)) this.#closeDirectory();
-      }, HOVER_CLOSE_DELAY_MS);
-    }
-  }
-
-  #startTimer(run: () => void, delay: number): HoverTimer {
-    const view = this.parentEl.ownerDocument.defaultView ?? window;
-    return { view, id: view.setTimeout(run, delay) };
-  }
-
-  #cancelTimer(timer: HoverTimer | undefined): void {
-    timer?.view.clearTimeout(timer.id);
-  }
-
-  #openDirectory(): void {
+  /** Opens the directory beside `button`, or closes the one it opened. The keyboard needs focus moved into it. */
+  toggleDirectory(button: HTMLElement, takeFocus = false): void {
+    const opened = this.directory?.button;
     this.#closeDirectory();
-    this.tocBtn.setAttribute('aria-expanded', 'true');
+    if (opened !== button) this.#openDirectory(button, takeFocus);
+  }
+
+  #openDirectory(button: HTMLElement, takeFocus: boolean): void {
+    const entries = this.#readEntries();
+    if (entries.length === 0) return;
+    button.setAttribute('aria-expanded', 'true');
     const el = this.parentEl.createDiv({ cls: 'claudian-nav-toc-popover' });
     el.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || event.isComposing) return;
@@ -349,41 +236,53 @@ export class NavigationSidebar {
       event.stopPropagation();
       this.#closeDirectory(true);
     });
-    el.addEventListener('mouseenter', () => this.#hoverDirectory());
-    el.addEventListener('mouseleave', () => this.#leaveDirectory());
     el.createDiv({ cls: 'claudian-nav-toc-title', text: t('chat.navigation.directory') });
     const listEl = el.createDiv({ cls: 'claudian-nav-toc-list' });
-    this.entries = this.#readEntries();
-    const items = this.#renderDirectory(listEl, this.entries);
-    this.directory = { phase: 'open', el, listEl, items };
-    const item = items[this.current];
-    if (item) listEl.scrollTop = item.offsetTop - listEl.offsetTop - (listEl.clientHeight - item.offsetHeight) / 2;
+    const current = this.#renderDirectory(listEl, entries, button);
+    this.directory = { button, el, listEl };
+    this.#place(el, button);
+    listEl.scrollTop = current.offsetTop - listEl.offsetTop - (listEl.clientHeight - current.offsetHeight) / 2;
+    if (takeFocus) current.focus({ preventScroll: true });
   }
 
-  #renderDirectory(listEl: HTMLElement, entries: readonly ConversationDirectoryEntry[]): HTMLElement[] {
-    listEl.empty();
-    if (entries.length === 0) {
-      listEl.createDiv({
-        cls: 'claudian-nav-toc-empty',
-        text: t('chat.navigation.emptyDirectory'),
-      });
-      return [];
-    }
+  /** Below the button, or above it when only that side has the room. */
+  #place(el: HTMLElement, button: HTMLElement): void {
+    el.setCssProps({ '--claudian-directory-max-height': `${DIRECTORY_MAX_HEIGHT}px` });
+    const height = el.offsetHeight;
+    const frame = this.parentEl.getBoundingClientRect();
+    const anchor = button.getBoundingClientRect();
+    // A resize can find the button scrolled out of the transcript.
+    const top = Math.min(Math.max(anchor.top - frame.top, 0), frame.height);
+    const bottom = Math.min(Math.max(anchor.bottom - frame.top, 0), frame.height);
+    const below = frame.height - bottom - 2 * DIRECTORY_GAP;
+    const above = top - 2 * DIRECTORY_GAP;
+    const up = above > below && height > below;
+    const room = up ? above : below;
+    const covers = room < Math.min(height, DIRECTORY_MIN_HEIGHT);
+    el.setCssProps({
+      '--claudian-directory-max-height': `${Math.min(covers ? frame.height - 2 * DIRECTORY_GAP : room, DIRECTORY_MAX_HEIGHT)}px`,
+      '--claudian-directory-top': covers ? `${DIRECTORY_GAP}px` : up ? 'auto' : `${bottom + DIRECTORY_GAP}px`,
+      '--claudian-directory-bottom': up && !covers ? `${frame.height - top + DIRECTORY_GAP}px` : 'auto',
+    });
+  }
 
+  /** Lists the prompts and marks the one `button` belongs to. Returns that item, or the first without one. */
+  #renderDirectory(listEl: HTMLElement, entries: readonly ConversationDirectoryEntry[], button: HTMLElement): HTMLElement {
+    listEl.empty();
     const items = entries.map((entry, index) => {
       const itemEl = listEl.createEl('button', {
         cls: 'claudian-nav-toc-item',
         text: `${index + 1}. ${entry.title}`,
-        attr: { type: 'button' },
+        attr: { type: 'button', ...(entry.element?.contains(button) ? { 'aria-current': 'true' } : {}) },
       });
-      itemEl.addEventListener('click', () => {
+      itemEl.addEventListener('click', event => {
         this.#goTo(entry);
-        this.#closeDirectory(true);
+        // Only the keyboard needs its place back; focus would keep the old prompt's action row showing.
+        this.#closeDirectory(event.detail === 0);
       });
       return itemEl;
     });
-    this.#markCurrentItem(items);
-    return items;
+    return items.find(item => item.hasAttribute('aria-current')) ?? items[0];
   }
 
   #goTo(entry: ConversationDirectoryEntry): void {
@@ -394,23 +293,26 @@ export class NavigationSidebar {
 
   /** Rereads the prompts; an open directory keeps its place and only its list is rebuilt. */
   #refreshDirectory(): void {
-    this.entries = null;
-    this.updateVisibility();
-    if (this.directory.phase !== 'open') return;
-    this.entries = this.#readEntries();
-    this.directory.items = this.#renderDirectory(this.directory.listEl, this.entries);
+    if (!this.directory) return;
+    const entries = this.#readEntries();
+    const { button, listEl } = this.directory;
+    // A rerender replaces the prompt with its button.
+    if (entries.length === 0 || !button.isConnected) {
+      this.#closeDirectory();
+      return;
+    }
+    const focused = Array.from(listEl.children).indexOf(listEl.ownerDocument.activeElement as Element);
+    this.#renderDirectory(listEl, entries, button);
+    if (focused >= 0) (listEl.children[Math.min(focused, entries.length - 1)] as HTMLElement).focus({ preventScroll: true });
   }
 
   #closeDirectory(restoreFocus = false): void {
-    if (this.directory.phase === 'opening') this.#cancelTimer(this.directory.timer);
-    if (this.directory.phase === 'open') {
-      this.#cancelTimer(this.directory.closing);
-      this.directory.el.remove();
-    }
-    this.directory = { phase: 'closed' };
-    // Construction can fail before the toggle exists; destroy() still closes the directory.
-    this.tocBtn?.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) this.tocBtn?.focus({ preventScroll: true });
+    if (!this.directory) return;
+    const { button, el } = this.directory;
+    this.directory = null;
+    el.remove();
+    button.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) button.focus({ preventScroll: true });
   }
 
   #scrollToElement(el: HTMLElement): void {
@@ -418,32 +320,6 @@ export class NavigationSidebar {
       top: Math.max(el.offsetTop - 10, 0),
       behavior: 'smooth',
     });
-  }
-
-  /**
-   * Scrolls to previous or next user message, skipping assistant messages.
-   */
-  #scrollToMessage(direction: 'prev' | 'next'): void {
-    const messages = Array.from(this.messagesEl.querySelectorAll<HTMLElement>('.claudian-message-user'));
-
-    if (messages.length === 0) return;
-
-    const scrollTop = this.messagesEl.scrollTop;
-    const threshold = 30;
-    const target = direction === 'prev'
-      // The last message strictly above the current scroll position
-      ? [...messages].reverse().find(message => message.offsetTop < scrollTop - threshold)
-      // The first message strictly below the current scroll position
-      : messages.find(message => message.offsetTop > scrollTop + threshold);
-    if (target) {
-      this.mount?.onNavigate?.('away');
-      this.#scrollToElement(target);
-      return;
-    }
-    // Past the last prompt in that direction, jump to the transcript's edge.
-    const toBottom = direction === 'next';
-    this.mount?.onNavigate?.(toBottom ? 'bottom' : 'away');
-    this.messagesEl.scrollTo({ top: toBottom ? this.messagesEl.scrollHeight : 0, behavior: 'smooth' });
   }
 
   setOnNavigate(callback: SidebarMount['onNavigate'] | null): void {

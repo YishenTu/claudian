@@ -989,12 +989,8 @@
       "changeTierFailed": "No se pudo cambiar el nivel de servicio"
     },
     "navigation": {
-      "scrollToTop": "Desplazarse al principio",
-      "previousMessage": "Mensaje anterior",
       "directory": "Índice de la conversación",
-      "nextMessage": "Mensaje siguiente",
-      "scrollToBottom": "Desplazarse al final",
-      "emptyDirectory": "No hay prompts de usuario en esta conversación"
+      "scrollToBottom": "Desplazarse al final"
     },
     "tabNavigation": {
       "tabName": "Nombre de la pestaña",

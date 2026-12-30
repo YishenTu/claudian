@@ -989,12 +989,8 @@
       "changeTierFailed": "サービスティアを変更できませんでした"
     },
     "navigation": {
-      "scrollToTop": "最上部へスクロール",
-      "previousMessage": "前のメッセージ",
       "directory": "会話の目次",
-      "nextMessage": "次のメッセージ",
-      "scrollToBottom": "最下部へスクロール",
-      "emptyDirectory": "この会話にはユーザープロンプトがありません"
+      "scrollToBottom": "最下部へスクロール"
     },
     "tabNavigation": {
       "tabName": "タブ名",

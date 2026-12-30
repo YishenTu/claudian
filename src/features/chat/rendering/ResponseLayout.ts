@@ -144,6 +144,20 @@ export function formatWorkDuration(durationSeconds: number): string {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+function endsWithError(message: ChatMessage): boolean {
+  return message.contentBlocks?.at(-1)?.type === 'error';
+}
+
+/**
+ * A stored reply that ends its response, so it keeps its own actions and the reply after it never
+ * folds it. Interrupts end one too, but the renderer and the fold each decide those.
+ */
+export function endsResponse(message: ChatMessage, next: ChatMessage | undefined): boolean {
+  const failedTurn = endsWithError(message) && (message.turnId === undefined || message.turnId !== next?.turnId);
+  return failedTurn || message.durationSeconds !== undefined
+    || message.contentBlocks?.some(block => block.type === 'task_notification') === true;
+}
+
 /** Output beyond blank text: any tool call, non-text block, or text with content. */
 export function hasResponseOutput(message: ChatMessage): boolean {
   return message.content.trim().length > 0 || (message.toolCalls?.length ?? 0) > 0
@@ -236,7 +250,7 @@ export function getResponseLayout(message: ChatMessage, messages: ChatMessage[],
   const { blocks, finalBlocks, finalText } = getResponseBlocks(message);
   const end = index ?? messages.indexOf(message);
   const interrupted = isInterruptedResponse(message, messages, end);
-  const failed = blocks.at(-1)?.type === 'error';
+  const failed = endsWithError(message);
   const canCollapse = collapse && !failed && !endsWithInterrupt(message, messages, end) && finalText.trim().length > 0;
   const hasNotification = blocks.some(block => block.type === 'task_notification');
   const notificationPredecessor = getAutomaticNotificationPredecessor(message, messages);
@@ -245,9 +259,7 @@ export function getResponseLayout(message: ChatMessage, messages: ChatMessage[],
   const segments = getResponseSegments(message, messages);
   let start = end;
   while (start > 0 && messages[start - 1].role === 'assistant'
-    && messages[start - 1].durationSeconds === undefined
-    && !messages[start - 1].isInterrupt
-    && !messages[start - 1].contentBlocks?.some(block => block.type === 'task_notification')) start--;
+    && !messages[start - 1].isInterrupt && !endsResponse(messages[start - 1], messages[start])) start--;
   const hasContinuation = segments.length > 1;
   let earlierMessages = messages.slice(start, end);
   if (hasContinuation) {

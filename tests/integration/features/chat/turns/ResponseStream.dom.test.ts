@@ -279,11 +279,12 @@ it('keeps a notification that followed the stopped run\'s terminal event out of 
     .map(button => history.contains(button))).toEqual([true, false]);
 });
 
-it('keeps a failed turn expanded live and after reload', async () => {
+it.each(['before', 'after'] as const)('keeps a failed turn expanded live and after reload (text %s the tool)', async order => {
   const { response, stream, renderer, state, messagesEl } = (await createSession());
   const live = response.start();
+  if (order === 'before') await stream.handleStreamChunk({ type: 'text', content: 'Partial answer' }, live);
   await stream.handleStreamChunk({ type: 'tool_use', id: 'read', name: 'Read', input: { file_path: 'note.md' } }, live);
-  await stream.handleStreamChunk({ type: 'text', content: 'Partial answer' }, live);
+  if (order === 'after') await stream.handleStreamChunk({ type: 'text', content: 'Partial answer' }, live);
   await stream.handleStreamChunk({ type: 'error', content: 'Quota exceeded' }, live);
   await response.finish(live, 'failed');
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -302,6 +303,27 @@ it('keeps a failed turn expanded live and after reload', async () => {
   await expectExpanded();
   renderer.renderMessages(state.messages, () => 'Welcome');
   await expectExpanded();
+});
+
+it.each([false, true])('keeps a failed Pi request apart from the automatic turn after it on reload (display: %s)', async display => {
+  const { renderer, messagesEl } = (await createSession());
+  renderer.renderMessages(parsePiSessionContent([
+    { type: 'message', id: 'u', message: { role: 'user', content: 'First request' } },
+    { type: 'message', id: 'failed', parentId: 'u', message: {
+      role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Quota exceeded',
+    } },
+    { type: 'custom_message', id: 'custom', parentId: 'failed', customType: 'context', display, content: 'New automatic task' },
+    { type: 'message', id: 'read', parentId: 'custom', message: { role: 'assistant', stopReason: 'toolUse',
+      content: [{ type: 'toolCall', id: 'call', name: 'read', arguments: { path: 'note.md' } }] } },
+    { type: 'message', id: 'done', parentId: 'read', message: { role: 'assistant', content: 'Automatic success', stopReason: 'stop' } },
+  ].map(entry => JSON.stringify(entry)).join('\n')), () => 'Welcome');
+  await waitFor(() => expect(within(messagesEl).getByText('Automatic success')).toBeDefined());
+
+  const failed = within(messagesEl).getByText('Quota exceeded').closest<HTMLElement>('.claudian-message-assistant')!;
+  expect(failed.closest('[hidden]')).toBeNull();
+  expect(within(messagesEl).getByText('Quota exceeded').closest('[hidden]')).toBeNull();
+  expect(within(failed).getByRole('button', { name: 'Copy message' })).toBeDefined();
+  expect(within(failed).queryByText('Automatic success')).toBeNull();
 });
 
 it.each([

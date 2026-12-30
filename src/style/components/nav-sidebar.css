@@ -1,4 +1,4 @@
-/* Transcript navigation: a rail of prompts at the end edge and a way back to the latest message. */
+/* Transcript navigation: the directory of prompts and a way back to the latest message. */
 .claudian-nav-sidebar {
   position: absolute;
   inset: 0;
@@ -16,166 +16,64 @@
   visibility: visible;
 }
 
-/* Beside the text in a wide pane, where the pane's edge can be far away or border the session list. */
-.claudian-nav-rail,
-.claudian-nav-toc-popover {
-  --claudian-nav-inset: max(6px, calc(var(--claudian-column-inset, 0px) - 28px));
-}
-
-/* At rest it fits between the transcript's 6px scrollbar and its text, in 14px of inline padding. In use it widens over the text's edge. */
-.claudian-nav-rail {
-  --claudian-nav-rail-width: 8px;
-
-  position: absolute;
-  top: 50%;
-  inset-inline-end: var(--claudian-nav-inset);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  max-height: calc(100% - 24px);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.claudian-nav-rail:is(:hover, :focus-within) {
-  --claudian-nav-rail-width: 14px;
-}
-
-.claudian-nav-sidebar.visible .claudian-nav-rail {
-  pointer-events: auto;
-}
-
-.claudian-nav-sidebar button.claudian-nav-btn,
-.claudian-nav-sidebar button.claudian-nav-btn:is(:hover, :focus, :active) {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--claudian-nav-rail-width);
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-/* Steps appear with the rail under the pointer, or alone with keyboard focus. */
-.claudian-nav-rail button.claudian-nav-btn:not(.claudian-nav-btn-toc) {
-  opacity: 0;
-  transition: opacity var(--claudian-motion-quick) ease, color var(--claudian-motion-quick) ease;
-}
-
-.claudian-nav-rail:hover button.claudian-nav-btn:not(.claudian-nav-btn-toc),
-.claudian-nav-rail button.claudian-nav-btn:not(.claudian-nav-btn-toc):focus-visible {
-  opacity: 1;
-}
-
-.claudian-nav-sidebar button.claudian-nav-btn:hover {
-  color: var(--text-normal);
-}
-
-.claudian-nav-sidebar button.claudian-nav-btn:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -1px;
-}
-
-.claudian-nav-btn svg {
-  width: 14px;
-  height: 14px;
-}
-
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-toc,
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-toc:is(:hover, :focus, :active) {
-  flex: 0 1 auto;
-  align-items: stretch;
-  height: auto;
-  min-height: 24px;
-}
-
-.claudian-nav-ticks {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  width: 100%;
-  min-height: 0;
-}
-
-/* The tick's box is its pointer target; the line inside is what shows. */
-.claudian-nav-tick {
-  display: flex;
-  flex: 0 1 9px;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  min-height: 3px;
-  padding-inline-end: 1px;
-  box-sizing: border-box;
-}
-
-.claudian-nav-tick::before {
-  width: 5px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--text-faint);
-  opacity: 0.6;
-  content: '';
-  transition: width var(--claudian-motion-enter) var(--claudian-ease-out), opacity var(--claudian-motion-enter) ease,
-    background var(--claudian-motion-enter) ease;
-}
-
-.claudian-nav-rail:hover .claudian-nav-tick::before {
-  opacity: 1;
-}
-
-.claudian-nav-tick.is-current::before {
-  width: 7px;
-  background: var(--text-normal);
-  opacity: 1;
-}
-
-.claudian-nav-tick:hover::before {
-  width: 9px;
-  background: var(--text-normal);
-}
-
-/* Back to the latest message. It dims by colour: any opacity would let the text under it show through. */
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom,
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom:is(:hover, :focus, :active) {
+/* It dims by colour: any opacity would let the text under it show through. */
+.claudian-nav-sidebar button.claudian-nav-btn-bottom,
+.claudian-nav-sidebar button.claudian-nav-btn-bottom:is(:hover, :focus, :active) {
   position: absolute;
   bottom: 8px;
   left: 50%;
-  width: 28px;
-  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 24px;
+  padding: 0;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 50%;
+  border-radius: 8px;
   background-color: #fff;
   background-image: linear-gradient(var(--background-secondary), var(--background-secondary));
   box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
   transform: translateX(-50%);
+  cursor: pointer;
   pointer-events: auto;
 }
 
-body.theme-dark .claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom {
+body.theme-dark .claudian-nav-sidebar button.claudian-nav-btn-bottom {
   background-color: #1e1e1e;
 }
 
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom {
+.claudian-nav-sidebar button.claudian-nav-btn-bottom {
   color: var(--text-faint);
   transition: opacity var(--claudian-motion-enter) ease, translate var(--claudian-motion-enter) var(--claudian-ease-out),
     visibility var(--claudian-motion-enter), color var(--claudian-motion-quick) ease;
 }
 
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom:is(:hover, :focus-visible),
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom.claudian-nav-new-content {
+.claudian-nav-sidebar button.claudian-nav-btn-bottom:is(:hover, :focus-visible, .claudian-nav-new-content) {
   color: var(--text-normal);
 }
 
-.claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-bottom.claudian-nav-at-end,
-.claudian-nav-sidebar:not(.visible) button.claudian-nav-btn.claudian-nav-btn-bottom {
+.claudian-nav-sidebar button.claudian-nav-btn-bottom:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+
+/* The name for assistive technology; sighted readers have the icon. */
+.claudian-nav-btn-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.claudian-nav-btn-bottom svg {
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-nav-sidebar button.claudian-nav-btn-bottom.claudian-nav-at-end,
+.claudian-nav-sidebar:not(.visible) button.claudian-nav-btn-bottom {
   opacity: 0;
   visibility: hidden;
   translate: 0 6px;
@@ -198,11 +96,12 @@ body.theme-dark .claudian-nav-sidebar button.claudian-nav-btn.claudian-nav-btn-b
   --claudian-surface-from: 0;
 
   position: absolute;
-  inset-inline-end: calc(var(--claudian-nav-inset) + 20px);
-  top: 50%;
-  transform: translateY(-50%);
-  width: min(280px, calc(100% - 40px));
-  max-height: min(420px, calc(100% - 32px));
+  /* Ends with the prompt's bubble. NavigationSidebar picks the side of its button and the height that fits there. */
+  inset-inline-end: var(--claudian-column-inset, 0);
+  top: var(--claudian-directory-top, auto);
+  bottom: var(--claudian-directory-bottom, auto);
+  width: min(280px, 100%);
+  max-height: var(--claudian-directory-max-height, 420px);
   z-index: 101;
   display: flex;
   flex-direction: column;
@@ -234,7 +133,11 @@ body.theme-dark .claudian-nav-toc-popover {
   flex-direction: column;
   gap: 1px;
   min-height: 0;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.claudian-nav-toc-list::-webkit-scrollbar {
+  display: none;
 }
 
 .claudian-nav-toc-popover button.claudian-nav-toc-item,
@@ -278,11 +181,4 @@ body.theme-dark .claudian-nav-toc-popover {
 .claudian-nav-toc-popover button.claudian-nav-toc-item:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
-}
-
-.claudian-nav-toc-empty {
-  padding: 8px;
-  color: var(--text-muted);
-  font-size: calc(13 * var(--claudian-font-px));
-  line-height: 1.35;
 }
