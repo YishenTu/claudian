@@ -190,7 +190,7 @@ describe('pictures of the committed settings', () => {
       const section = display.getByRole('group', { name: heading.textContent });
       return [heading.textContent, ...Array.from(section.querySelectorAll('.claudian-display-option .setting-item-name'), el => el.textContent)];
     });
-    const layout = ['Layout', 'Open Claudian in', 'Enable dual-pane mode', 'Enable zen mode'];
+    const layout = ['Layout', 'Open Claudian in', 'Enable dual-pane mode', 'Project and files position', 'Enable zen mode'];
     const others = [
       ['Tabs', 'Restore tabs on startup', 'Show tab titles by default'],
       ['Appearance', 'Chat font size', 'Color-blind friendly colors', 'Playful waiting messages'],
