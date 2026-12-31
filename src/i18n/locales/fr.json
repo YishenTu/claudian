@@ -500,6 +500,7 @@
       "messageAgent": "Envoyer un message à l’Agent",
       "listProfiles": "Lister les profils",
       "chatContext": "Contexte de la discussion",
+      "createTaskFolder": "Créer un dossier de tâche",
       "setTaskFolder": "Définir le dossier de la tâche",
       "listParticipants": "Afficher les participants",
       "listArtifacts": "Afficher les artefacts",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "Chat expérimental",
       "desc": "Une nouvelle façon de travailler avec des agents autour d’un objectif commun. Donnez le cap, échangez des idées à travers des artefacts partagés et reprenez là où vous en étiez sans avoir à suivre chaque session."
+    },
+    "taskFolderLocation": {
+      "name": "Emplacement des dossiers de tâches",
+      "desc": "Les dossiers des nouvelles tâches sont créés ici sauf si vous indiquez un autre emplacement. Laissez vide pour utiliser {path}. Les tâches existantes restent en place.",
+      "invalid": "Saisissez le chemin d’un dossier visible dans le coffre ou laissez ce champ vide."
     },
     "allowPluginAPIActions": {
       "name": "Autoriser les autres plugins à utiliser l'API de plugin",

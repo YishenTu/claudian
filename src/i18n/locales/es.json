@@ -500,6 +500,7 @@
       "messageAgent": "Enviar mensaje al Agent",
       "listProfiles": "Listar perfiles",
       "chatContext": "Contexto del chat",
+      "createTaskFolder": "Crear carpeta de tarea",
       "setTaskFolder": "Establecer carpeta de la tarea",
       "listParticipants": "Listar participantes",
       "listArtifacts": "Listar artefactos",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "Chat experimental",
       "desc": "Una nueva forma de trabajar con agentes para lograr un objetivo común. Marca el rumbo, intercambia ideas a través de artefactos compartidos y retoma el trabajo donde lo dejaste sin tener que seguir cada sesión."
+    },
+    "taskFolderLocation": {
+      "name": "Ubicación de las carpetas de tareas",
+      "desc": "Las carpetas de tareas nuevas se crean aquí salvo que indiques otra ubicación. Deja el campo vacío para usar {path}. Las tareas existentes no se mueven.",
+      "invalid": "Escribe la ruta de una carpeta visible dentro de la bóveda o deja el campo en blanco."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que otros plugins usen la API de plugins",

@@ -500,6 +500,7 @@
       "messageAgent": "Agent에 메시지 보내기",
       "listProfiles": "프로필 목록 보기",
       "chatContext": "채팅 컨텍스트",
+      "createTaskFolder": "작업 폴더 만들기",
       "setTaskFolder": "작업 폴더 설정",
       "listParticipants": "참여자 목록 보기",
       "listArtifacts": "결과물 목록 보기",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "실험적 채팅",
       "desc": "공동의 목표를 향해 에이전트와 함께 일하는 새로운 방식입니다. 방향을 정하고 공유한 결과물을 통해 아이디어를 나누세요. 각 세션을 일일이 살펴보지 않아도 중단한 지점부터 작업을 이어갈 수 있습니다."
+    },
+    "taskFolderLocation": {
+      "name": "작업 폴더 위치",
+      "desc": "다른 위치를 지정하지 않으면 여기에 새 작업 폴더를 만듭니다. 비워 두면 {path} 경로를 사용합니다. 기존 작업은 이동하지 않습니다.",
+      "invalid": "보관함에서 숨겨지지 않은 폴더의 경로를 입력하거나 비워 두세요."
     },
     "allowPluginAPIActions": {
       "name": "다른 플러그인의 플러그인 API 사용 허용",

@@ -184,6 +184,8 @@ export interface ClaudianSettings {
   showChatTitle: boolean;
   /** Allows starting new Experimental Chat drafts. Existing conversations keep their role. */
   enableExperimentalChat: boolean;
+  /** Preferred parent for new task folders. Empty uses the default parent. */
+  taskFolderLocation: string;
   /** Lets other plugins send prompts, answer interactions, prefill drafts, and create or open sessions through the plugin API. */
   allowPluginAPIActions: boolean;
   /**

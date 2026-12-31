@@ -31,7 +31,7 @@ describe('session tool specs', () => {
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
     const context = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_context')!;
     expect(context.inputSchema.required).toEqual(['action']);
-    expect(Object.keys(context.inputSchema.properties).sort()).toEqual(['action', 'path', 'title']);
+    expect(Object.keys(context.inputSchema.properties).sort()).toEqual(['action', 'name', 'path', 'title']);
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
     expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'at', 'mode', 'model', 'reasoning']);
@@ -93,6 +93,11 @@ describe('decodeSessionToolCall', () => {
     [{ action: 'participants', path: 42 }, /path/],
     [{ action: 'artifacts', path: 'folder' }, /path/],
     [{ action: 'rename', title: '   ' }, /title/],
+    [{ action: 'create_task' }, /name/],
+    [{ action: 'create_task', name: '  ' }, /name/],
+    [{ action: 'create_task', name: 'Plan', path: 'New' }, /path/],
+    [{ action: 'create_task', path: 42 }, /path/],
+    [{ action: 'get', name: 'Plan' }, /name/],
     [{ action: 'set_folder', path: 42 }, /path/],
     [{ action: 'set_folder', path: 'Folder', title: 'New' }, /title/],
   ] as const)('rejects mismatched chat fields %j', (args, error) => {

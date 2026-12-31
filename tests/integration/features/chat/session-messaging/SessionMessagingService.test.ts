@@ -974,6 +974,121 @@ it('reads live context from an ordinary session without granting task actions', 
   }
 });
 
+it('looks up the latest task location without changing an existing registration', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const worker = await h.repository.create({ chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id } });
+  const read = contextTool(h, root.id);
+  h.host.settings.taskFolderLocation = 'Work/Tasks';
+  expect(await read({ action: 'get' })).toMatchObject({ taskFolderLocation: 'Work/Tasks', folderPath: null });
+  await h.repository.updateChatContext(root.id, { taskFolderPath: 'Original' });
+  h.host.settings.taskFolderLocation = 'New location';
+  expect(await read({ action: 'get' })).toMatchObject({
+    taskFolderLocation: 'New location', folderPath: 'Original', notePath: 'Original/Task.md',
+  });
+  for (const id of [worker.id, 'sender']) {
+    expect(await contextTool(h, id)({ action: 'get' })).not.toHaveProperty('taskFolderLocation');
+  }
+  h.host.settings.taskFolderLocation = '';
+  expect(await read({ action: 'get' })).toMatchObject({ taskFolderLocation: 'Claudian/Tasks' });
+});
+
+it('creates and registers a new task and its note under the live parent or an explicit destination', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const worker = await h.repository.create({ chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id } });
+  const call = contextTool(h, root.id);
+  const member = contextTool(h, worker.id);
+  const { vault } = h.host.app;
+  const write = vi.spyOn(vault, 'create');
+  await call({ action: 'get' });
+  expect(vault.getAllLoadedFiles()).toEqual([]);
+  await expect(call({ action: 'create_task', name: 'Trip' })).resolves.toMatchObject({
+    folderPath: 'Claudian/Tasks/Trip', notePath: 'Claudian/Tasks/Trip/Task.md',
+  });
+  expect(write).toHaveBeenCalledWith('Claudian/Tasks/Trip/Task.md', '# Trip\n');
+  expect(await member({ action: 'artifacts' })).toMatchObject({ files: ['Claudian/Tasks/Trip/Task.md'] });
+  h.host.settings.taskFolderLocation = 'Work/Projects';
+  await expect(call({ action: 'create_task', name: 'Plans' })).resolves.toMatchObject({
+    folderPath: 'Work/Projects/Plans', notePath: 'Work/Projects/Plans/Task.md',
+  });
+  await call({ action: 'create_task', path: 'Travel/Japan' });
+  expect(await member({ action: 'get' })).toMatchObject({ folderPath: 'Travel/Japan', notePath: 'Travel/Japan/Task.md' });
+  expect(write).toHaveBeenCalledWith('Travel/Japan/Task.md', '# Japan\n');
+  await expect(call({ action: 'create_task', name: 'Plans' })).rejects.toThrow(/exists/i);
+  expect(write).toHaveBeenCalledTimes(3);
+  expect((await call({ action: 'get' })).folderPath).toBe('Travel/Japan');
+  expect(vault.getFiles().map(file => file.path)).toEqual([
+    'Claudian/Tasks/Trip/Task.md', 'Work/Projects/Plans/Task.md', 'Travel/Japan/Task.md',
+  ]);
+});
+
+it('uses actual vault spelling for existing parents, missing descendants and duplicate task names', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const call = contextTool(h, root.id);
+  const { vault } = h.host.app;
+  await vault.createFolder('Work');
+  await vault.createFolder('Work/Tasks');
+  h.host.settings.taskFolderLocation = 'work/tasks';
+  await expect(call({ action: 'create_task', name: 'Trip' })).resolves.toMatchObject({
+    folderPath: 'Work/Tasks/Trip', notePath: 'Work/Tasks/Trip/Task.md',
+  });
+  expect((await call({ action: 'artifacts' })).files).toEqual(['Work/Tasks/Trip/Task.md']);
+  await expect(call({ action: 'create_task', name: 'trip' })).rejects.toThrow(/Work\/Tasks\/Trip.*set_folder/);
+  await expect(call({ action: 'create_task', path: 'WORK/Travel/Plans' })).resolves.toMatchObject({
+    folderPath: 'Work/Travel/Plans', notePath: 'Work/Travel/Plans/Task.md',
+  });
+  expect(vault.getFiles().map(file => file.path)).toEqual(['Work/Tasks/Trip/Task.md', 'Work/Travel/Plans/Task.md']);
+});
+
+it('rejects unauthorized, unsafe and project-owned task destinations before creating any files', async () => {
+  const project = projectRecord({ id: 'planning', memoryPath: 'work/trip/task.md', isArchived: true });
+  const h = await setup({ projects: createProjectsFake([project]) });
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const worker = await h.repository.create({ chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id } });
+  const call = contextTool(h, root.id);
+  const create = { action: 'create_task', name: 'Trip' };
+  h.host.settings.taskFolderLocation = 'Work';
+  await expect(call(create)).rejects.toThrow(/project memory/i);
+  for (const id of [worker.id, 'sender']) {
+    await expect(contextTool(h, id)({ ...create, name: 'Secret' })).rejects.toThrow(/orchestrator/i);
+  }
+  for (const name of ['../Secret', 'Walk/Day', 'Walk\\Day', '.hidden', 'Bad:Name']) {
+    await expect(call({ ...create, name })).rejects.toThrow(/name/i);
+  }
+  for (const path of ['../Work', '/Outside', 'Work/.hidden', 'Work']) {
+    await expect(call({ action: 'create_task', path })).rejects.toThrow(/folder|path/i);
+  }
+  expect((await call({ action: 'get' })).folderPath).toBeNull();
+  await h.repository.setArchived(root.id, true);
+  await expect(call({ ...create, name: 'Archived' })).rejects.toThrow(/archived|active orchestrator/i);
+  expect(h.host.app.vault.getAllLoadedFiles()).toEqual([]);
+});
+
+it('can register a newly created task after a failed metadata write without rewriting the note', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const call = contextTool(h, root.id);
+  const write = vi.spyOn(h.host.app.vault, 'create');
+  h.saveMetadata.mockRejectedValueOnce(new Error('Disk full'));
+  await expect(call({ action: 'create_task', name: 'Trip' })).rejects.toThrow('Disk full');
+  expect((await call({ action: 'get' })).folderPath).toBeNull();
+  await call({ action: 'set_folder', path: 'Claudian/Tasks/Trip' });
+  expect((await call({ action: 'artifacts' })).files).toEqual(['Claudian/Tasks/Trip/Task.md']);
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the previous registration when creating the new task note fails', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const call = contextTool(h, root.id);
+  await h.repository.updateChatContext(root.id, { taskFolderPath: 'Previous' });
+  vi.spyOn(h.host.app.vault, 'create').mockRejectedValueOnce(new Error('Disk full'));
+  await expect(call({ action: 'create_task', name: 'New' })).rejects.toThrow('Disk full');
+  expect((await call({ action: 'get' })).folderPath).toBe('Previous');
+});
+
 it('scopes context and participants to the calling chat, even through nested delegation', async () => {
   const h = await setup();
   const root = await h.repository.create({ chatRole: 'orchestrator' });

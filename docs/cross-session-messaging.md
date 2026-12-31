@@ -139,6 +139,7 @@ Each `claudian_context` call takes an `action` and applies to the caller's chat,
 | `get` | All chats | The caller’s role, session ID, parent ID if present, chat title and live details above. Workers see their orchestrator’s ID and title. Quick Chat has no orchestrator and can only use `get`. |
 | `participants` | Orchestrator and workers | Your chat's members in `participants` and other orchestrators sharing the exact task folder in `relatedChats`. Pass an optional folder `path` to look elsewhere. Retry if `incomplete` is true. |
 | `artifacts` | Orchestrator and workers | Files in the task folder and its subfolders, files referenced directly by its `Task.md`, and external Markdown notes linking to files inside the folder. Each file appears once. |
+| `create_task` | Orchestrator | Creates a new task folder and its `Task.md`, registers the folder, and returns the updated context. Pass a single folder `name` or a user-requested full folder `path`. |
 | `set_folder` | Orchestrator | Registers an existing folder using its vault-relative `path`, such as `Japan trip`. Files stay in place. |
 | `rename` | Orchestrator | Changes the chat's display `title`. A title you set yourself takes precedence. The folder keeps its name. |
 
@@ -150,7 +151,11 @@ Each related chat lists its orchestrator's session ID, title, provider and, when
 
 Discovery sends no messages. Agents can read a related session by ID, including archived sessions. Messaging a non-archived peer can start a turn there, so agents use shared files for lasting updates and message peers when work in progress needs coordination.
 
-Brief exchanges need no folder. For ongoing work the orchestrator reuses or creates a task folder and registers it. It follows your preferred location, then the way you organize similar work in the vault, and uses the vault root as a fallback.
+Brief exchanges need no folder. For ongoing work the orchestrator reuses or creates a task folder and registers it. In **Settings → Claudian → General → Advanced**, turn on **Experimental Chat** to reveal **Task folder location** directly below it. Turning the feature off hides the field and keeps your preference. Enter a visible vault-relative path. The folder can be new. Changing this setting leaves existing tasks and files in place.
+
+The orchestrator sees the configured parent in `taskFolderLocation`. A blank setting uses `Claudian/Tasks`. For a new task, `{"action":"create_task","name":"Japan trip"}` creates any missing parent folders, starts `Japan trip/Task.md` with the task name as its heading and registers the individual task folder. If you ask for a different location, the orchestrator can pass the full vault-relative task folder in `path` instead of `name`. This leaves the setting unchanged.
+
+If the destination exists, creation stops. The agent can inspect the existing folder and join it with `set_folder` or choose another name. If a write fails partway through setup, any files already created stay in place and the previous registration stays active.
 
 Agents are instructed to keep temporary files and intermediate outputs outside the vault, since even files in subfolders appear in Artifacts. Drafts you can review and files needed to continue the work belong in the task folder.
 

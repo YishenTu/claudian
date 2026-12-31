@@ -500,6 +500,7 @@
       "messageAgent": "Message agent",
       "listProfiles": "List profiles",
       "chatContext": "Chat context",
+      "createTaskFolder": "Create task folder",
       "setTaskFolder": "Set task folder",
       "listParticipants": "List participants",
       "listArtifacts": "List artifacts",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "Experimental Chat",
       "desc": "A new way to work with agents toward a common goal. Set the direction, exchange ideas through shared artifacts, and pick up where you left off without tracking individual sessions."
+    },
+    "taskFolderLocation": {
+      "name": "Task folder location",
+      "desc": "Create new task folders here unless you specify another location. Leave blank to use {path}. Existing tasks stay in place.",
+      "invalid": "Enter a visible folder path inside the vault, or leave it blank."
     },
     "allowPluginAPIActions": {
       "name": "Allow other plugins to use the plugin API",

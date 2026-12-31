@@ -276,6 +276,7 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
   [TOOL_CLAUDIAN_CONTEXT, {
     name: input => {
       switch (input.action) {
+        case 'create_task': return t('chat.tools.createTaskFolder');
         case 'set_folder': return t('chat.tools.setTaskFolder');
         case 'participants': return t('chat.tools.listParticipants');
         case 'artifacts': return t('chat.tools.listArtifacts');
@@ -283,7 +284,9 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
         default: return t('chat.tools.chatContext');
       }
     },
-    summary: input => getInputText(input, input.action === 'set_folder' ? 'path' : 'title'),
+    summary: input => input.action === 'create_task'
+      ? getInputText(input, 'name') || getInputText(input, 'path')
+      : getInputText(input, input.action === 'set_folder' ? 'path' : 'title'),
     body: renderContextContent,
   }],
   [TOOL_CLAUDIAN_LIST_PROFILES, {

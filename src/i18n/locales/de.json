@@ -500,6 +500,7 @@
       "messageAgent": "Agent benachrichtigen",
       "listProfiles": "Profile auflisten",
       "chatContext": "Chatkontext",
+      "createTaskFolder": "Aufgabenordner erstellen",
       "setTaskFolder": "Aufgabenordner festlegen",
       "listParticipants": "Teilnehmer anzeigen",
       "listArtifacts": "Artefakte anzeigen",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "Experimenteller Chat",
       "desc": "Eine neue Art, mit Agenten an einem gemeinsamen Ziel zu arbeiten. Gib die Richtung vor, tausche Ideen über gemeinsame Artefakte aus und mach dort weiter, wo du aufgehört hast, ohne jede Sitzung einzeln verfolgen zu müssen."
+    },
+    "taskFolderLocation": {
+      "name": "Speicherort für Aufgabenordner",
+      "desc": "Neue Aufgabenordner hier erstellen, sofern du keinen anderen Ort angibst. Leer lassen, um {path} zu verwenden. Bestehende Aufgaben bleiben an ihrem Ort.",
+      "invalid": "Gib einen sichtbaren Ordnerpfad im Vault ein oder lass das Feld leer."
     },
     "allowPluginAPIActions": {
       "name": "Anderen Plugins die Nutzung der Plugin-API erlauben",

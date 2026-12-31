@@ -500,6 +500,7 @@
       "messageAgent": "向 Agent 傳送訊息",
       "listProfiles": "列出設定檔",
       "chatContext": "對話上下文",
+      "createTaskFolder": "建立任務資料夾",
       "setTaskFolder": "設定任務資料夾",
       "listParticipants": "列出參與者",
       "listArtifacts": "列出成果",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "實驗性對話",
       "desc": "與代理程式一起實現共同目標的新方式。你可以掌握方向，透過共享的成果交流想法，隨時接續上次的進度，無須逐一追蹤每個工作階段。"
+    },
+    "taskFolderLocation": {
+      "name": "任務資料夾位置",
+      "desc": "除非你另行指定位置，否則在此建立新任務資料夾。留空時使用 {path}。現有任務不會移動。",
+      "invalid": "請輸入儲存庫內可見資料夾的路徑，或留空。"
     },
     "allowPluginAPIActions": {
       "name": "允許其他外掛使用外掛 API",

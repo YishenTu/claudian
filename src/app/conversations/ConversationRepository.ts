@@ -677,7 +677,8 @@ export class ConversationRepository {
       }
       if ('taskFolderPath' in change) {
         const taskFolderPath = this.#validateTaskFolder(change.taskFolderPath);
-        return conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
+        const patch = conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
+        return change.createTask ? change.createTask(taskFolderPath).then(() => patch) : patch;
       }
       const title = change.title.trim();
       if (!title) throw new Error('Provide a non-empty chat title.');
@@ -844,7 +845,7 @@ export class ConversationRepository {
    */
   #mutateMetadata(
     id: string,
-    createPatch: (conversation: ConversationRecord) => ConversationMetadataPatch | null,
+    createPatch: (conversation: ConversationRecord) => ConversationMetadataPatch | null | Promise<ConversationMetadataPatch | null>,
     transcript?: readonly ChatMessage[],
   ): Promise<void> {
     const conversation = this.#getRecord(id);
@@ -852,7 +853,8 @@ export class ConversationRepository {
     const generation = this.#getConversationGeneration(id);
     return this.#enqueuePersistence(id, async () => {
       if (!this.#canWriteConversation(conversation)) return;
-      const patch = createPatch(conversation);
+      const pending = createPatch(conversation);
+      const patch = pending instanceof Promise ? await pending : pending;
       if (!patch) return;
       const isSuperseded = (): boolean => {
         const deletion = this.#deletionState(id);

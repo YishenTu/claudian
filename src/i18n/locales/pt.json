@@ -500,6 +500,7 @@
       "messageAgent": "Enviar mensagem ao Agent",
       "listProfiles": "Listar perfis",
       "chatContext": "Contexto do chat",
+      "createTaskFolder": "Criar pasta de tarefa",
       "setTaskFolder": "Definir pasta da tarefa",
       "listParticipants": "Listar participantes",
       "listArtifacts": "Listar artefatos",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "Chat experimental",
       "desc": "Uma nova forma de trabalhar com agentes para alcançar um objetivo comum. Defina a direção, troque ideias por meio de artefatos compartilhados e retome o trabalho de onde parou sem precisar acompanhar cada sessão."
+    },
+    "taskFolderLocation": {
+      "name": "Local das pastas de tarefas",
+      "desc": "As pastas de novas tarefas são criadas aqui, a menos que você indique outro local. Deixe em branco para usar {path}. As tarefas existentes não são movidas.",
+      "invalid": "Informe o caminho de uma pasta visível no cofre ou deixe em branco."
     },
     "allowPluginAPIActions": {
       "name": "Permitir que outros plugins usem a API de plugins",

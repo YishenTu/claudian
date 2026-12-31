@@ -61,6 +61,7 @@ export const DEFAULT_CLAUDIAN_SETTINGS: ClaudianSettings = {
   dualPaneSide: 'right',
   showChatTitle: true,
   enableExperimentalChat: false,
+  taskFolderLocation: '',
   allowPluginAPIActions: false,
   skillsSynced: false,
   sessionManagerOrganization: 'list',

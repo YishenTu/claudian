@@ -182,6 +182,8 @@ export interface SessionToolSendMessageResult {
 export type SessionToolContextArgs =
   | { readonly action: 'get' | 'artifacts' }
   | { readonly action: 'participants'; readonly path?: string }
+  | { readonly action: 'create_task'; readonly name: string }
+  | { readonly action: 'create_task'; readonly path: string }
   | { readonly action: 'set_folder'; readonly path: string }
   | { readonly action: 'rename'; readonly title: string };
 
@@ -197,7 +199,13 @@ interface SessionContext {
 export type SessionToolContextResult =
   | (SessionContext & (
     | { readonly role: 'quick_chat'; readonly orchestratorId: null; readonly folderPath: null; readonly notePath: null }
-    | { readonly role: ChatRole; readonly orchestratorId: string; readonly folderPath: string | null; readonly notePath: string | null }
+    | {
+      readonly role: ChatRole;
+      readonly orchestratorId: string;
+      readonly folderPath: string | null;
+      readonly notePath: string | null;
+      readonly taskFolderLocation?: string;
+    }
   ))
   | ChatParticipants
   | { readonly folderPath: string | null; readonly files: readonly string[]; readonly backlinks: readonly string[] };
@@ -511,6 +519,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       'Project is null or an object with id, name and memoryPath.',
       'Without a registered task folder, folderPath and notePath are null.',
       'The task note is Task.md.',
+      'For orchestrators, taskFolderLocation is the default parent for new tasks. Changing it leaves folderPath unchanged.',
       'vaultPath is absolute or null without a local root. Other paths are vault-relative.',
       'newChatDefault is orchestrator or quick_chat for an independent new_chat.',
       'Project membership and folder registration are independent.',
@@ -532,11 +541,13 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
             'Archived chats are read-only.',
             'artifacts lists task-folder files, direct references from Task.md and backlinks.',
             'Read Task.md for display order and aliases.',
-            'Only the orchestrator may use set_folder or rename.',
-            'Both return updated context.',
+            'create_task creates a new folder and Task.md and registers it in one call. Supply a name unless the user requests a specific path.',
+            'For an existing task, inspect it first and use set_folder to register its folder without changing any files.',
+            'Only the orchestrator may use create_task, set_folder or rename. Each returns updated context.',
           ].join(' '),
         },
-        path: { type: 'string', description: 'Existing vault-relative folder, usually the one containing Task.md. Required for set_folder. Optional for participants to check another folder or look before registration. Lookup defaults to the registered folder and never changes it.' },
+        name: { type: 'string', description: 'For create_task only. A single folder name under taskFolderLocation. Omit path.' },
+        path: { type: 'string', description: 'Vault-relative task folder. For create_task, use instead of name only for a user-requested location. Give the full new folder path. For set_folder, give an existing folder, usually the one containing Task.md. Optional for participants to inspect another folder without registering it.' },
         title: { type: 'string', description: 'Required only for rename. New display name for the chat. User-chosen names are protected.' },
       },
       required: ['action'],
@@ -667,15 +678,27 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
     return { ok: true, call: { tool: name, args: { action, text, subject: subject?.trim() } } };
   }
   if (name === TOOL_CLAUDIAN_CONTEXT) {
-    const { action, path, title } = record;
-    if (path != null && action !== 'set_folder' && action !== 'participants') {
-      return { ok: false, error: '"path" is only for set_folder or participants.' };
+    const { action, path, title, name: folderName } = record;
+    if (folderName != null && action !== 'create_task') return { ok: false, error: '"name" is only for create_task.' };
+    if (path != null && action !== 'set_folder' && action !== 'participants' && action !== 'create_task') {
+      return { ok: false, error: '"path" is only for create_task, set_folder or participants.' };
     }
     if (title != null && action !== 'rename') return { ok: false, error: '"title" is only for rename.' };
     switch (action) {
       case 'get':
       case 'artifacts':
         return { ok: true, call: { tool: name, args: { action } } };
+      case 'create_task':
+        if (path != null) {
+          if (folderName != null || typeof path !== 'string' || !path.trim()) {
+            return { ok: false, error: 'Provide a task "name" or a user-requested folder "path", never both.' };
+          }
+          return { ok: true, call: { tool: name, args: { action, path } } };
+        }
+        if (typeof folderName !== 'string' || !folderName.trim()) {
+          return { ok: false, error: 'create_task needs a folder "name".' };
+        }
+        return { ok: true, call: { tool: name, args: { action, name: folderName.trim() } } };
       case 'participants':
       case 'set_folder':
         if (action === 'participants' && path == null) return { ok: true, call: { tool: name, args: { action } } };
@@ -685,7 +708,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
         if (typeof title !== 'string' || !title.trim()) return { ok: false, error: 'rename needs a non-empty "title".' };
         return { ok: true, call: { tool: name, args: { action, title } } };
       default:
-        return { ok: false, error: '"action" must be get, artifacts, participants, set_folder or rename.' };
+        return { ok: false, error: '"action" must be get, artifacts, participants, create_task, set_folder or rename.' };
     }
   }
   if (name === TOOL_CLAUDIAN_LIST_DESTINATIONS) {

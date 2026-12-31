@@ -500,6 +500,7 @@
       "messageAgent": "向 Agent 发送消息",
       "listProfiles": "列出配置档",
       "chatContext": "对话上下文",
+      "createTaskFolder": "创建任务文件夹",
       "setTaskFolder": "设置任务文件夹",
       "listParticipants": "列出参与者",
       "listArtifacts": "列出成果",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "实验性对话",
       "desc": "与智能体一起实现共同目标的新方式。你可以把握方向，围绕共享成果交流想法，随时接着上次的进度继续工作，无需逐一跟进每个会话。"
+    },
+    "taskFolderLocation": {
+      "name": "任务文件夹位置",
+      "desc": "除非你另行指定位置，否则在此创建新任务文件夹。留空时使用 {path}。已有任务不会移动。",
+      "invalid": "请输入仓库中可见文件夹的路径，或留空。"
     },
     "allowPluginAPIActions": {
       "name": "允许其他插件使用插件 API",

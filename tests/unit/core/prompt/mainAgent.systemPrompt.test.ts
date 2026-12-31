@@ -98,7 +98,11 @@ it('leaves worker reporting discretionary unless requested and avoids owner-only
 
 it('requires registration even for solo work and lets orchestrators ask for replies', () => {
   const prompt = buildSystemPrompt({ ...unix, chatRole: 'orchestrator' });
-  expect(prompt).toMatch(/user’s preferred location.*organize similar work.*vault root only as a fallback/);
-  expect(prompt).toContain('Register it before saving task artifacts');
+  expect(prompt).toContain('configured task folder location');
+  expect(prompt).toContain('unless the user asks for a different location');
+  expect(prompt).toContain('create and register the task folder and its `Task.md`');
+  expect(prompt).not.toContain('organize similar work');
+  expect(prompt).not.toContain('vault root only as a fallback');
+  expect(prompt).toContain('before saving task artifacts');
   expect(prompt).toContain('If you need a reply, ask for it explicitly');
 });

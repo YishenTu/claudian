@@ -291,7 +291,32 @@ export const Platform = {
 
 export class Vault extends Events {
   adapter = { basePath: '/mock/vault/path' };
-  getAllLoadedFiles(): Array<TFile | TFolder> { return []; }
+  private readonly entries: Array<TFile | TFolder> = [];
+  getAllLoadedFiles(): Array<TFile | TFolder> { return [...this.entries]; }
+
+  private addEntry<T extends TFile | TFolder>(entry: T): T {
+    if (this.getAbstractFileByPathInsensitive(entry.path)) throw new Error('File already exists.');
+    const separator = entry.path.lastIndexOf('/');
+    if (separator >= 0) {
+      const parent = this.getAbstractFileByPath(entry.path.slice(0, separator));
+      if (!(parent instanceof TFolder)) throw new Error('Parent folder missing.');
+      parent.children.push(entry);
+    }
+    this.entries.push(entry);
+    return entry;
+  }
+
+  async createFolder(path: string): Promise<TFolder> {
+    return this.addEntry(Object.assign(new TFolder(), { path, name: path.split('/').pop() }));
+  }
+
+  async create(path: string, _data: string): Promise<TFile> {
+    const name = path.split('/').pop() ?? '';
+    return this.addEntry(Object.assign(new TFile(), {
+      path, name, basename: name.replace(/\.[^.]+$/, ''), extension: name.split('.').pop() ?? '',
+    }));
+  }
+
   getFiles(): TFile[] { return this.getAllLoadedFiles().filter((file): file is TFile => file instanceof TFile); }
   getMarkdownFiles(): TFile[] { return this.getFiles().filter(file => file.extension === 'md'); }
   getAbstractFileByPathInsensitive(path: string): TFile | TFolder | null {

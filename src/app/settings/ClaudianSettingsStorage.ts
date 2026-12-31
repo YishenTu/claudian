@@ -4,6 +4,7 @@ import {
   CLAUDIAN_SETTINGS_PATH,
 } from '../../core/bootstrap/storagePaths';
 import { normalizeLinkedContentPath } from '../../core/path/LinkedContentPath';
+import { normalizeTaskFolderLocation } from '../../core/path/taskFolderLocation';
 import {
   migrateHiddenCommands,
 } from '../../core/providers/commands/hiddenCommands';
@@ -405,6 +406,7 @@ export class ClaudianSettingsStorage {
       ...storedSharedSettings,
       colorBlindFriendlyColors: stored.colorBlindFriendlyColors === true,
       enableExperimentalChat: enableCollaborationMode === true,
+      taskFolderLocation: normalizeTaskFolderLocation(stored.taskFolderLocation) ?? '',
       sharedEnvironmentVariables: getSharedEnvironmentVariables(normalizedProviderSettings),
       envSnippets,
       hiddenCommands,

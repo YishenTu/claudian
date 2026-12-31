@@ -500,6 +500,7 @@
       "messageAgent": "Agent にメッセージを送信",
       "listProfiles": "プロファイル一覧を表示",
       "chatContext": "チャットのコンテキスト",
+      "createTaskFolder": "タスクフォルダを作成",
       "setTaskFolder": "タスクフォルダを設定",
       "listParticipants": "参加者を一覧表示",
       "listArtifacts": "成果物を一覧表示",
@@ -1419,6 +1420,11 @@
     "enableExperimentalChat": {
       "name": "実験版チャット",
       "desc": "共通の目標に向けてエージェントと協力する新しい方法です。方向性を示し、共有の成果物を通じてアイデアを交換できます。個々のセッションを追わなくても、前回の続きから作業を再開できます。"
+    },
+    "taskFolderLocation": {
+      "name": "タスクフォルダの作成場所",
+      "desc": "別の場所を指定しない限り、新しいタスクフォルダをここに作成します。空欄の場合は {path} を使用します。既存のタスクは移動しません。",
+      "invalid": "保管庫内の非表示ではないフォルダのパスを入力するか、空欄にしてください。"
     },
     "allowPluginAPIActions": {
       "name": "他のプラグインによるプラグイン API の使用を許可",

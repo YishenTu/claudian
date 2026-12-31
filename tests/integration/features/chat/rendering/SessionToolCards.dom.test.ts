@@ -80,6 +80,8 @@ it.each([false, true])('opens saved participant links and reports incomplete res
   const h = setup();
   try {
     h.renderer.renderMessages([assistant([
+      { id: 'create', name: 'claudian_context', input: { action: 'create_task', name: 'Travel' }, status: 'completed',
+        result: JSON.stringify({ folderPath: 'Claudian/Tasks/Travel' }) },
       { id: 'set', name: 'claudian_context', input: { action: 'set_folder', path: 'Trip' }, status: 'completed',
         result: JSON.stringify({ folderPath: 'Trip' }) },
       { id: 'read', name: 'claudian_context', input: { action: 'participants' }, status: 'completed',
@@ -88,6 +90,7 @@ it.each([false, true])('opens saved participant links and reports incomplete res
           { sessionId: RECIPIENT, title: 'Check prices', role: 'worker', parentSessionId: CALLER },
         ] }) },
     ])], () => '');
+    expect(within(h.messagesEl).getByRole('button', { name: /Create task folder/ }).textContent).toContain('Travel');
     expect(within(h.messagesEl).getByRole('button', { name: /Set task folder/ }).textContent).toContain('Trip');
     const card = expand(h.messagesEl, /List participants/);
     expect(Boolean(within(card).queryByText('Some participants may be missing.'))).toBe(incomplete);
