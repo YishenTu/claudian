@@ -13,6 +13,8 @@ import { createFixture as createDraftFixture } from '@test/helpers/ChatInputHarn
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 import { testDate } from '@test/helpers/testClock';
+import { Notice } from 'obsidian';
+import type { Mock } from 'vitest';
 
 import type { ConversationRecord } from '@/app/conversations/ConversationRecordFence';
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
@@ -846,6 +848,79 @@ describe('ProjectService', () => {
     expect(repository.list().filter(({ isArchived }) => isArchived).map(({ id }) => id).sort()).toEqual(['plan', 'worker']);
   });
 
+  it.each(['project', 'task'] as const)('leaves out a session moved to another project while the %s archive closes tabs', async kind => {
+    const { projects, repository, conversations } = await fixture();
+    const [source, target] = [
+      await projects.create({ name: 'Source', instructions: '', memoryPath: 'Source.md' }),
+      await projects.create({ name: 'Target', instructions: '', memoryPath: 'Target.md' }),
+    ];
+    repository.replaceAll(['open', 'moving'].map(id => ({
+      ...conversation(id, source.id), selectedModel: 'sonnet', chatRole: 'orchestrator', taskFolderPath: 'Trip',
+    })));
+    const closing = deferred<void>();
+    const closed = deferred<void>();
+    let tabs = [{ id: 'tab', conversationId: 'open' }];
+    const manager = {
+      getTabIdentities: () => tabs,
+      closeTab: async () => { closing.resolve(); await closed.promise; tabs = []; return true; },
+    };
+    const lifecycle = new ConversationLifecycle({
+      conversations, projects,
+      sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      views: { getAllViews: () => [{ getTabManager: () => manager }] as never },
+    });
+    (Notice as unknown as Mock).mockClear();
+
+    const archiving = kind === 'project' ? lifecycle.archiveProject(source.id)
+      : lifecycle.archiveTask({ taskFolderPath: 'Trip', projectId: source.id });
+    await closing.promise;
+    await lifecycle.setPlacement(['moving'], { projectId: target.id });
+    closed.resolve();
+    await archiving;
+
+    expect(repository.list().map(({ id, projectId, isArchived }) => [id, projectId, !!isArchived])).toEqual([
+      ['open', source.id, true], ['moving', target.id, false],
+    ]);
+    expect(projects.get(source.id)?.isArchived).toBe(kind === 'project');
+    // The moved session was not skipped for being open or running.
+    expect(Notice).not.toHaveBeenCalled();
+  });
+
+  it('deletes a whole archived team but keeps members being restored or moved out', async () => {
+    const { projects, repository, conversations } = await fixture();
+    const [source, target] = [
+      await projects.create({ name: 'Source', instructions: '', memoryPath: 'Source.md' }),
+      await projects.create({ name: 'Target', instructions: '', memoryPath: 'Target.md' }),
+    ];
+    const orchestrator = (id: string): ConversationRecord => ({
+      ...conversation(id, source.id), selectedModel: 'sonnet', isArchived: true, chatRole: 'orchestrator', taskFolderPath: 'Trip',
+    });
+    repository.replaceAll([
+      orchestrator('plan'),
+      {
+        ...conversation('worker'), selectedModel: 'sonnet', isArchived: true, chatRole: 'worker', orchestratorId: 'plan',
+        origin: { kind: 'session-tool', conversationId: 'plan' },
+      },
+      orchestrator('restored'), orchestrator('moved'),
+    ]);
+    const lifecycle = new ConversationLifecycle({
+      conversations, projects,
+      sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      views: { getAllViews: () => [] },
+    });
+    const group = { kind: 'task', task: { taskFolderPath: 'Trip', projectId: source.id } } as const;
+    const confirmed = await lifecycle.archivedMemberIds(group);
+    expect(confirmed).toEqual(['plan', 'worker', 'restored', 'moved']);
+
+    // Both changes are still being written when the deletion starts.
+    await Promise.all([
+      lifecycle.restore(['restored']), lifecycle.setPlacement(['moved'], { projectId: target.id }),
+      lifecycle.deleteArchived(confirmed, group),
+    ]);
+
+    expect(repository.list().map(({ id, isArchived }) => [id, !!isArchived])).toEqual([['restored', false], ['moved', true]]);
+  });
+
   it.each(['incomplete', 'failed', 'unreadable member'] as const)('keeps project state intact after an %s metadata scan and allows retry', async failure => {
     const { vault, projects, conversations, repository, sessions } = await fixture();
     const project = await projects.create({ name: 'Retry scan', instructions: '', memoryPath: 'Retry scan.md' });
@@ -890,6 +965,7 @@ describe('ProjectService', () => {
     const project = await projects.create({ name: 'Draft', instructions: '', memoryPath: 'Draft.md' });
     const draft = await createDraftFixture();
     draft.state.currentConversationId = null;
+    vi.spyOn(draft.plugin.projects, 'get').mockImplementation(id => projects.get(id));
     draft.deps.conversationController.seedDraftProject(project.id);
     vi.spyOn(draft.plugin, 'createConversation').mockImplementation(options => conversations.createConversation(options));
     vi.spyOn(draft.plugin, 'getConversationMetadata').mockImplementation(id => repository.getMetadataSync(id));

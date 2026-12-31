@@ -237,6 +237,7 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
       ensureAllConversationMetadataLoaded: unsupportedStoreOperation,
       getConversationList: () => conversations,
       deleteConversation: unsupportedStoreOperation,
+      deleteConversationsIf: unsupportedStoreOperation,
       restoreConversation: unsupportedStoreOperation,
       setConversationsPlacement: unsupportedStoreOperation,
       restoreConversations: unsupportedStoreOperation,

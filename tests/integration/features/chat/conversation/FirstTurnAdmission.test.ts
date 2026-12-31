@@ -91,11 +91,13 @@ describe('FirstTurnAdmission', () => {
 
   it('creates a project-seeded draft with its raw frozen seed, keeping the seed across failed creation', async () => {
     const fixture = (await createFixture());
-    // No live record: whether the seed still names a project is the repository's decision at creation, not admission's.
-    Object.assign(fixture.plugin, { projects: createProjectsFake([]) });
+    const projects = createProjectsFake([projectRecord({ id: 'project-1' })]);
+    Object.assign(fixture.plugin, { projects });
     fixture.state.currentConversationId = null;
     fixture.deps.conversationController.selectProfile('writer');
     fixture.deps.conversationController.seedDraftProject('project-1');
+    // Gone by the first turn: whether the seed still names a project is the repository's decision at creation, not admission's.
+    projects.remove('project-1');
     fixture.plugin.createConversation
       .mockRejectedValueOnce(new Error('storage unavailable'))
       .mockResolvedValue(conversationRecord('project-conversation'));

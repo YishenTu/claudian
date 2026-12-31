@@ -2,7 +2,7 @@ import { Menu, Notice, setIcon } from 'obsidian';
 
 import type { ConversationMeta, ProjectRecord } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import type { TaskGroup } from '@/features/chat/conversation/ConversationLifecycle';
+import type { SessionGroup } from '@/features/chat/conversation/ConversationLifecycle';
 import {
   createProject,
   deleteProject,
@@ -255,7 +255,7 @@ export interface SessionGroupActionTarget {
   group:
     | { kind: 'recency' }
     | { kind: 'linked-content'; pin?: { path: string; isPinned: boolean } }
-    | { kind: 'task'; task: TaskGroup };
+    | Extract<SessionGroup, { kind: 'task' }>;
 }
 
 export interface SessionActionsDeps {
@@ -361,7 +361,7 @@ export class SessionActions {
         .onClick(() => {
           selection.clear();
           runSessionAction(
-            () => this.deleteSessions(ids, { confirm: true, rerender: options.onRerender }),
+            () => this.deleteSessions(ids, { confirm: true, fromArchive: true, rerender: options.onRerender }),
             t('chat.sessions.errors.deleteMany'),
           );
         }));
@@ -490,7 +490,7 @@ export class SessionActions {
         });
       }
       if (isArchivedView) {
-        this.#addRestoreAndDeleteAll(menu, conversations, options);
+        this.#addRestoreAndDeleteAll(menu, conversations, options, group.kind === 'task' ? group : undefined);
       }
       return menu;
     };
@@ -510,7 +510,7 @@ export class SessionActions {
     const { plugin } = this.deps;
     const menu = new Menu().setUseNativeMenu(false);
     if (options.sessionActionMode === 'archived' && !project.isArchived) {
-      this.#addRestoreAndDeleteAll(menu, conversations, options);
+      this.#addRestoreAndDeleteAll(menu, conversations, options, { kind: 'project', projectId: project.id });
       return menu;
     }
     if (project.isArchived) {
@@ -632,15 +632,18 @@ export class SessionActions {
 
   /**
    * Deletes sessions, after one confirmation when requested. The conversation lifecycle owns the
-   * running guard.
+   * running guard and, for `fromArchive`, keeps sessions that left the archive or `group` meanwhile.
    */
   async deleteSessions(
     conversationIds: readonly string[],
-    options: { confirm: boolean; rerender: () => void },
+    options: { confirm: boolean; fromArchive: boolean; group?: SessionGroup; rerender: () => void },
   ): Promise<void> {
     const { plugin } = this.deps;
+    const remove = (): Promise<void> => options.fromArchive
+      ? plugin.conversationLifecycle.deleteArchived(conversationIds, options.group)
+      : plugin.conversationLifecycle.delete(conversationIds);
     if (!options.confirm) {
-      await plugin.conversationLifecycle.delete(conversationIds);
+      await remove();
       options.rerender();
       return;
     }
@@ -653,16 +656,18 @@ export class SessionActions {
     if (!confirmed) return;
 
     try {
-      await plugin.conversationLifecycle.delete(conversationIds);
+      await remove();
     } finally {
       options.rerender();
     }
   }
 
+  /** Without a `group`, the actions apply to the listed `conversations`, which include folded delegates. */
   #addRestoreAndDeleteAll(
     menu: Menu,
     conversations: readonly ConversationMeta[],
     options: SessionActionOptions,
+    group?: SessionGroup,
   ): void {
     const ids = conversations.map(conversation => conversation.id);
     const lifecycle = this.deps.plugin.conversationLifecycle;
@@ -671,17 +676,22 @@ export class SessionActions {
       .setIcon(ROW_ACTION_ICONS.restore)
       .setDisabled(ids.length === 0)
       .onClick(() => {
-        runSessionAction(() => lifecycle.restore(ids), t('chat.sessions.errors.restoreMany'));
+        runSessionAction(
+          () => group ? lifecycle.restoreGroup(group) : lifecycle.restore(ids),
+          t('chat.sessions.errors.restoreMany'),
+        );
       }));
     menu.addItem(menuItem => menuItem
       .setTitle(t('chat.sessions.menu.deleteAll'))
       .setIcon(ROW_ACTION_ICONS.delete)
       .setDisabled(ids.length === 0)
       .onClick(() => {
-        runSessionAction(
-          () => this.deleteSessions(ids, { confirm: true, rerender: options.onRerender }),
-          t('chat.sessions.errors.deleteMany'),
-        );
+        runSessionAction(async () => {
+          // Resolved before confirming, so the count shown is what will be deleted.
+          const memberIds = group ? await lifecycle.archivedMemberIds(group) : ids;
+          if (memberIds.length === 0) return;
+          await this.deleteSessions(memberIds, { confirm: true, fromArchive: true, group, rerender: options.onRerender });
+        }, t('chat.sessions.errors.deleteMany'));
       }));
   }
 
@@ -746,7 +756,9 @@ export class SessionActions {
         case 'restore':
           return this.#setArchivedWithFolded(row, kind === 'archive');
         case 'delete':
-          return this.deleteSessions([id], { confirm: false, rerender: options.onRerender });
+          return this.deleteSessions([id], {
+            confirm: false, fromArchive: options.sessionActionMode === 'archived', rerender: options.onRerender,
+          });
         case 'remove-from-project':
           return this.deps.plugin.conversationLifecycle.setPlacement([id], { projectId: null });
       }

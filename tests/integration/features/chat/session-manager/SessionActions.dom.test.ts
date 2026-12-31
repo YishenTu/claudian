@@ -231,7 +231,7 @@ describe('SessionActions archived bulk actions', () => {
     ];
     const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: archived });
     const onRestoreConversations = vi.spyOn(lifecycle, 'restore');
-    const deleteConversation = vi.spyOn(lifecycle, 'delete');
+    const deleteConversation = vi.spyOn(lifecycle, 'deleteArchived');
     const controller = new SessionBrowser({
       plugin,
       getCurrentConversationId: () => null,
@@ -289,7 +289,7 @@ describe('SessionActions archived bulk actions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: confirmed ? 'Delete' : 'Cancel' }));
     await waitFor(() => expect(dialog.isConnected).toBe(false));
     await deletion.mock.results.at(-1)!.value;
-    expect(deleteConversation.mock.calls).toEqual(confirmed ? [[['one', 'two']]] : []);
+    expect(deleteConversation.mock.calls.map(([ids]) => ids)).toEqual(confirmed ? [['one', 'two']] : []);
     expect(onRerender.mock.calls.length > 0).toBe(confirmed);
     expect(archived.map(record => record.id)).toEqual(confirmed ? ['three'] : ['one', 'two', 'three']);
   });
@@ -302,7 +302,7 @@ describe('SessionActions archived bulk actions', () => {
     ];
     const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: archived });
     const onRestoreConversations = vi.spyOn(lifecycle, 'restore');
-    const deleteConversation = vi.spyOn(lifecycle, 'delete');
+    const deleteConversation = vi.spyOn(lifecycle, 'deleteArchived');
     const controller = new SessionBrowser({
       plugin,
       getCurrentConversationId: () => null,
@@ -339,22 +339,20 @@ describe('SessionActions archived bulk actions', () => {
     expect(dialog.textContent).toContain('Permanently delete 2 sessions?');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteConversation).toHaveBeenCalled());
-    expect(deleteConversation.mock.calls).toEqual([[['plan-a', 'plan-b']]]);
+    expect(deleteConversation.mock.calls.map(([ids]) => ids)).toEqual([['plan-a', 'plan-b']]);
   });
 
-  it('restores or deletes a whole archived task, but not the same folder\'s task in another project', async () => {
+  it.each(['Restore', 'Delete'] as const)('%ss a whole archived task, but not the same folder\'s task in another project', async action => {
     const archived = [
       session('plan', 'Plan archived', { isArchived: true, ...inTask('plan') }),
       session('book', 'Book archived', { isArchived: true, ...inTask('book') }),
       session('launch', 'Launch archived', { isArchived: true, projectId: 'launch', ...inTask('launch') }),
       session('loose', 'Plan elsewhere', { isArchived: true }),
     ];
-    const { plugin, lifecycle } = await createSessionBrowserHost({
+    const { plugin } = await createSessionBrowserHost({
       conversations: archived,
       host: { settings: { enableExperimentalChat: true }, projects: createProjectsFake([projectRecord({ id: 'launch' })]) },
     });
-    const restore = vi.spyOn(lifecycle, 'restore').mockResolvedValue();
-    const remove = vi.spyOn(lifecycle, 'delete');
     const controller = new SessionBrowser({
       plugin, getCurrentConversationId: () => null, getTitleGenerationService: () => null, onListChanged: () => undefined,
     });
@@ -373,11 +371,13 @@ describe('SessionActions archived bulk actions', () => {
     fireEvent.contextMenu(within(container).getByText('Trip'));
     const menu = lastMenu();
     expect(menu.items.map(item => item.title)).toEqual(['Restore all sessions', 'Delete all sessions']);
-    menu.items[0].clickHandler?.();
-    expect(restore).toHaveBeenCalledWith(['plan', 'book']);
-    menu.items[1].clickHandler?.();
-    fireEvent.click(within(within(document.body).getByRole('dialog', { name: 'Confirm' })).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith(['plan', 'book']));
+    menu.items[action === 'Restore' ? 0 : 1].clickHandler?.();
+    if (action === 'Delete') {
+      const dialog = await within(document.body).findByRole('dialog', { name: 'Confirm' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    }
+    await waitFor(() => expect(archived.filter(record => record.isArchived).map(({ id }) => id)).toEqual(['launch', 'loose']));
+    expect(archived.map(({ id }) => id)).toEqual([...(action === 'Restore' ? ['plan', 'book'] : []), 'launch', 'loose']);
   });
 
   it.each(['', 'archived'])('restores or deletes only sessions under the chosen date divider with search %j', async searchQuery => {
@@ -392,7 +392,7 @@ describe('SessionActions archived bulk actions', () => {
     ];
     const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: archived });
     const onRestoreConversations = vi.spyOn(lifecycle, 'restore');
-    const deleteConversation = vi.spyOn(lifecycle, 'delete');
+    const deleteConversation = vi.spyOn(lifecycle, 'deleteArchived');
     const controller = new SessionBrowser({
       plugin,
       getCurrentConversationId: () => null,
@@ -425,6 +425,6 @@ describe('SessionActions archived bulk actions', () => {
     fireEvent.click(within(within(document.body).getByRole('dialog', { name: 'Confirm' })).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteConversation).toHaveBeenCalled());
 
-    expect(deleteConversation.mock.calls).toEqual([[expected]]);
+    expect(deleteConversation.mock.calls.map(([ids]) => ids)).toEqual([expected]);
   });
 });

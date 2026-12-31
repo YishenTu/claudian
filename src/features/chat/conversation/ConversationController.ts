@@ -300,15 +300,20 @@ export class ConversationController {
   selectProject(projectId: string | null): void {
     if (this.context.phase !== 'editable') return;
     this.seedDraftProject(projectId);
-    // The project may have been archived while the menu offering it was open.
-    this.leaveUnavailableProject();
   }
 
-  /** Seeds the project a blank draft joins when its first input creates the Conversation. */
+  /**
+   * Seeds the project a blank draft joins when its first input creates the Conversation. One archived or deleted
+   * while the menu offering it was open leaves the draft without a project.
+   */
   seedDraftProject(projectId: string | null): void {
     if (this.deps.state.currentConversationId) throw new Error('Only a blank draft can be seeded with a project');
     if (this.#draftContext.phase === 'frozen') throw new Error('The project seed cannot change while the Conversation is being created');
-    this.#setDraftContext({ ...this.#draftContext, projectId: projectId ?? undefined });
+    this.#setDraftContext({ ...this.#draftContext, projectId: this.#isLiveProject(projectId) ? projectId : undefined });
+  }
+
+  #isLiveProject(projectId: string | null | undefined): projectId is string {
+    return !!projectId && this.deps.plugin.projects.get(projectId)?.isArchived === false;
   }
 
   /**
@@ -316,8 +321,7 @@ export class ConversationController {
    * first turn already admitted keeps its captured seed, and the repository checks that when creating the session.
    */
   leaveUnavailableProject(): void {
-    const { projectId } = this.#draftContext;
-    if (!projectId || this.deps.plugin.projects.get(projectId)?.isArchived === false) return;
+    if (this.#isLiveProject(this.#draftContext.projectId)) return;
     this.#setDraftContext({ ...this.#draftContext, projectId: undefined });
   }
 

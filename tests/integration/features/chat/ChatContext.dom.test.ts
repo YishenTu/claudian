@@ -537,6 +537,19 @@ describe('where the chat context shows', () => {
     expect(projectButton(h).textContent).toBe('No project');
   });
 
+  it('starts outside a project archived while its New menu was open', async () => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), chats: [chat('one')] });
+    await h.open('one');
+    const launch = h.projects.get('launch')!;
+    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'New session in Launch' }));
+    h.projects.put({ ...launch, isArchived: true });
+    chooseProjectChat('New chat');
+    await waitFor(() => expect(h.manager.getActiveTab()!.conversationId).toBeNull());
+    expect(h.context()).toMatchObject({ phase: 'editable', chatRole: 'orchestrator' });
+    h.projects.put(launch);
+    expect(h.context().projectId).toBeUndefined();
+  });
+
   it('does not return an archived project to a draft whose first turn failed', async () => {
     const h = await openContextView();
     const { conversationController } = h.manager.getActiveTab()!.controllers;

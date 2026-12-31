@@ -404,11 +404,14 @@ it('keeps an unread result during background work and acknowledges it only when 
 
 it.each(['running', 'idle'] as const)('uses the target session runtime to guard %s deletion from history', async target => {
   const { backend, manager, plugin, pool, conversations, view } = await setup();
-  const deleteConversation = vi.fn(async () => undefined);
+  const deletedIds: string[] = [];
   const lifecycle = new ConversationLifecycle({
     sessions: pool,
     conversations: {
-      deleteConversation,
+      deleteConversation: async () => undefined,
+      deleteConversationsIf: async (ids, shouldDelete) => {
+        deletedIds.push(...[...conversations.values()].filter(item => ids.includes(item.id) && shouldDelete(item)).map(item => item.id));
+      },
       ensureAllConversationMetadataLoaded: async () => undefined,
       getConversationList: () => [...conversations.values()],
       restoreConversation: async () => undefined,
@@ -466,11 +469,11 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
     fireEvent.click(ui.getByRole('button', { name: t('chat.sessions.showArchive') }));
     const rowTitle = target === 'running' ? 'Conversation' : 'third';
     const row = ui.getByText(rowTitle, { exact: true }).closest<HTMLElement>('.claudian-history-item')!;
-    const deleting = vi.spyOn(lifecycle, 'delete');
+    const deleting = vi.spyOn(lifecycle, 'deleteArchived');
     fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
-    expect(deleting).toHaveBeenCalledWith([target === 'running' ? 'conversation' : 'third']);
+    expect(deleting.mock.calls.map(([ids]) => ids)).toEqual([[target === 'running' ? 'conversation' : 'third']]);
     await deleting.mock.results[0].value;
-    expect(deleteConversation.mock.calls).toEqual(target === 'idle' ? [['third']] : []);
+    expect(deletedIds).toEqual(target === 'idle' ? ['third'] : []);
     expect(native.cancelCalls).toBe(0);
   } finally {
     surface.dispose();

@@ -51,6 +51,7 @@ describe('session ownership across presentations', () => {
     const store = {
       getConversationList: () => [],
       deleteConversation: vi.fn(async () => undefined),
+      deleteConversationsIf: vi.fn(async () => undefined),
       restoreConversation: vi.fn(async () => undefined),
       setConversationsPlacement: vi.fn(async () => undefined),
       restoreConversations: vi.fn(async () => undefined),

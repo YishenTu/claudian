@@ -63,6 +63,24 @@ export class ConversationService {
     this.notifyConversationListChanged();
   }
 
+  /** Deletes the sessions `shouldDelete` accepts, then refreshes views once. */
+  async deleteConversationsIf(
+    ids: readonly string[],
+    shouldDelete: (conversation: ConversationMeta) => boolean,
+  ): Promise<void> {
+    const requested = new Set(ids);
+    let deleting = Promise.resolve();
+    // Restores and moves already underway commit first. All are checked before any is removed, because a worker takes
+    // its project and task from its orchestrator. Deletion runs feature callbacks, so it finishes outside this order.
+    await this.#orderMutation(async () => {
+      const eligibleIds = this.getConversationList()
+        .filter(conversation => requested.has(conversation.id) && shouldDelete(conversation))
+        .map(conversation => conversation.id);
+      deleting = this.#mutateConversations(eligibleIds, id => this.deps.repository.delete(id));
+    });
+    await deleting;
+  }
+
   async renameConversation(id: string, title: string, source?: 'user' | 'fallback'): Promise<void> {
     await this.deps.repository.rename(id, title, source);
     this.notifyConversationListChanged();

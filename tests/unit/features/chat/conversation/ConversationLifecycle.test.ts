@@ -28,18 +28,20 @@ function createManager(initialTabs: FakeTab[]) {
 type FakeManager = ReturnType<typeof createManager>;
 
 function createStore(): Mocked<ConversationLifecycleStore> {
-  return {
+  const store: Mocked<ConversationLifecycleStore> = {
     getConversationList: vi.fn(() => []),
     deleteConversation: vi.fn().mockResolvedValue(undefined),
+    deleteConversationsIf: vi.fn().mockResolvedValue(undefined),
     restoreConversation: vi.fn().mockResolvedValue(undefined),
     setConversationsPlacement: vi.fn().mockResolvedValue(undefined),
     restoreConversations: vi.fn().mockResolvedValue(undefined),
     ensureAllConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),
     archiveProjectIfEmpty: vi.fn().mockResolvedValue(undefined),
     archiveConversationsIf: vi.fn(async (ids, shouldArchive) => (
-      ids.filter(id => shouldArchive({ id } as never)).length
+      ids.filter(id => shouldArchive((store.getConversationList().find(record => record.id === id) ?? { id }) as never)).length
     )),
   };
+  return store;
 }
 
 function createProjects(records: ProjectRecord[] = []) {

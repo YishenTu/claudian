@@ -43,6 +43,8 @@ async function setup(options: {
   records?: ProjectRecord[];
   render?: Record<string, unknown>;
   settings?: Partial<ClaudianSettings>;
+  /** Sessions the startup scan lists only once an action waits for it. */
+  unscanned?: ConversationMeta[];
   /** The document showing the list, such as a popped-out window's. */
   doc?: Document;
 } = {}) {
@@ -65,14 +67,16 @@ async function setup(options: {
   };
   const fixture = await createSessionBrowserHost({ conversations, host: {
     settings: { enableAutoTitleGeneration: false, ...options.settings }, projects,
-  }, store: { archiveProjectIfEmpty: async id => {
-    if (!conversations.some(record => record.projectId === id && !record.isArchived)) await projects.setArchived(id, true);
-  } } });
+  }, store: {
+    archiveProjectIfEmpty: async id => {
+      if (!conversations.some(record => record.projectId === id && !record.isArchived)) await projects.setArchived(id, true);
+    },
+    ensureAllConversationMetadataLoaded: async () => { conversations.push(...(options.unscanned ?? []).splice(0)); },
+  } });
   const lifecycle = {
     archive: vi.spyOn(fixture.lifecycle, 'archive'),
     archiveProject: vi.spyOn(fixture.lifecycle, 'archiveProject'),
     restore: vi.spyOn(fixture.lifecycle, 'restore'),
-    delete: vi.spyOn(fixture.lifecycle, 'delete'),
     restoreProject: vi.spyOn(fixture.lifecycle, 'restoreProject'),
     setPinned: vi.spyOn(fixture.lifecycle, 'setPinned'),
     setPlacement: vi.spyOn(fixture.lifecycle, 'setPlacement'),
@@ -106,7 +110,7 @@ async function setup(options: {
   });
   render();
   return {
-    browser, collapsedGroupKeys, container, lifecycle, onGroupCollapseChange, onStartDraft, projects,
+    browser, collapsedGroupKeys, container, conversations, lifecycle, onGroupCollapseChange, onStartDraft, projects,
     render, view: within(container),
   };
 }
@@ -306,12 +310,12 @@ describe('grouping inside projects', () => {
     fireEvent.contextMenu(within(region).getByRole('button', { name }));
     return menus().at(-1)!;
   };
-  const confirmDelete = () => fireEvent.click(
-    within(within(document.body).getByRole('dialog', { name: 'Confirm' })).getByRole('button', { name: 'Delete' }),
+  const confirmDelete = async () => fireEvent.click(
+    within(await within(document.body).findByRole('dialog', { name: 'Confirm' })).getByRole('button', { name: 'Delete' }),
   );
 
   it('keeps an active project\'s archived tasks and notes under the project in the archive', async () => {
-    const { container, lifecycle, view } = await setup({
+    const { container, conversations, view } = await setup({
       settings: { enableExperimentalChat: true },
       conversations: [
         session('active', { projectId: 'launch', linkedContentPath: NOTE }),
@@ -334,8 +338,9 @@ describe('grouping inside projects', () => {
       const menu = groupMenu(place, name);
       expect(titles(menu)).toEqual(['Restore all sessions', 'Delete all sessions']);
       item(menu, 'Delete all sessions').clickHandler!();
-      confirmDelete();
-      await waitFor(() => expect(lifecycle.delete).toHaveBeenLastCalledWith([id]));
+      const before = conversations.map(record => record.id);
+      await confirmDelete();
+      await waitFor(() => expect(conversations.map(record => record.id)).toEqual(before.filter(other => other !== id)));
     }
   });
 
@@ -349,24 +354,47 @@ describe('grouping inside projects', () => {
     expect(within(view.getByRole('region', { name: 'Archived' })).getByText('loose session')).toBeTruthy();
   });
 
-  it('restores or deletes only the archived sessions of an active project from the archive', async () => {
-    const { container, lifecycle, projects } = await setup({
-      conversations: [
-        session('active', { projectId: 'launch' }),
-        session('first', { projectId: 'launch', isArchived: true }),
-        session('second', { projectId: 'launch', isArchived: true }),
-      ],
-      render: archive,
+  describe.each([
+    { kind: 'project', name: 'Launch', member: {} },
+    { kind: 'task', name: /^Trip/, member: task },
+  ])('an active project\'s archived $kind', ({ kind, name, member }) => {
+    const openGroup = async () => {
+      const archived = (id: string) => session(id, { projectId: 'launch', isArchived: true, ...member });
+      const h = await setup({
+        settings: { enableExperimentalChat: true },
+        conversations: [
+          session('active', { projectId: 'launch', ...member }), archived('first'), archived('second'),
+          session('elsewhere', { projectId: 'idle', isArchived: true, ...member }),
+        ],
+        unscanned: [archived('late')],
+        render: { ...archive, ...grouped },
+      });
+      const region = projectsRegion(h.container);
+      const launchBody = within(region).getByText('first session').closest<HTMLElement>('.claudian-session-group-body--project')!;
+      const menu = groupMenu(kind === 'project' ? region : launchBody, name);
+      expect(titles(menu)).toEqual(['Restore all sessions', 'Delete all sessions']);
+      return { ...h, menu };
+    };
+
+    it('restores every archived member, including one listed after the menu opened', async () => {
+      const { conversations, menu } = await openGroup();
+      item(menu, 'Restore all sessions').clickHandler!();
+      await waitFor(() => expect(conversations.filter(record => !record.isArchived).map(({ id }) => id))
+        .toEqual(['active', 'first', 'second', 'late']));
+      expect(conversations.find(({ id }) => id === 'elsewhere')!.isArchived).toBe(true);
     });
-    lifecycle.restore.mockResolvedValue();
-    const menu = groupMenu(projectsRegion(container), 'Launch');
-    expect(titles(menu)).toEqual(['Restore all sessions', 'Delete all sessions']);
-    item(menu, 'Restore all sessions').clickHandler!();
-    expect(lifecycle.restore).toHaveBeenCalledWith(['first', 'second']);
-    item(menu, 'Delete all sessions').clickHandler!();
-    confirmDelete();
-    await waitFor(() => expect(lifecycle.delete).toHaveBeenCalledWith(['first', 'second']));
-    expect(projects.delete).not.toHaveBeenCalled();
+
+    it('deletes the archived members it asked about, except one restored before confirming', async () => {
+      const { conversations, menu, projects } = await openGroup();
+      item(menu, 'Delete all sessions').clickHandler!();
+      const dialog = await within(document.body).findByRole('dialog', { name: 'Confirm' });
+      expect(dialog.textContent).toContain('Permanently delete 3 sessions?');
+      // Another window restores it.
+      conversations.find(({ id }) => id === 'first')!.isArchived = false;
+      await confirmDelete();
+      await waitFor(() => expect(conversations.map(({ id }) => id)).toEqual(['active', 'first', 'elsewhere']));
+      expect(projects.delete).not.toHaveBeenCalled();
+    });
   });
 
   it('archives a linked note\'s sessions in one project without offering to pin the note', async () => {
