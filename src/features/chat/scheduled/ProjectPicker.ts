@@ -1,53 +1,62 @@
+import { setIcon } from 'obsidian';
+
+import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { t } from '@/i18n/i18n';
 import { nextToolbarId, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
-/** The project a later session joins, chosen from the same kind of menu as in the composer's toolbar. */
-export class ProjectPicker {
-  private readonly menu: ToolbarMenu;
-  private readonly nameEl: HTMLElement;
+import { LETTER_PICKER } from './letterEditor';
 
-  constructor(
-    el: HTMLElement,
-    labelEl: HTMLElement,
-    private readonly projects: readonly { readonly id: string; readonly name: string }[],
-    menus: ToolbarMenuGroup,
-    private projectId: string | undefined,
-  ) {
-    this.menu = new ToolbarMenu(el, {
-      anchorCls: 'claudian-letter-project',
-      menuLabel: t('chat.scheduled.project'),
-      closeOnSelect: true,
-      group: menus,
-      onOpen: () => this.present(),
-    });
-    this.nameEl = this.menu.createChipPart('claudian-toolbar-chip-primary');
-    this.nameEl.id = nextToolbarId('project');
-    this.menu.buttonEl.setAttribute('aria-labelledby', `${labelEl.id} ${this.nameEl.id}`);
-    this.present();
+interface Placement {
+  projectId?: string;
+  taskFolderPath?: string;
+}
+
+/** Folders are optional and scoped to a project, including the no-project choice. */
+export function renderProjectPicker(
+  address: HTMLElement, host: ChatFeatureHost, menus: ToolbarMenuGroup,
+  current: () => Placement, choose: (placement: Placement) => void,
+  folders?: ReadonlyMap<string | undefined, ReadonlySet<string>>,
+): HTMLElement | undefined {
+  const projects = host.projects.list().filter(project => !project.isArchived);
+  const choices: { name: string; placement: Placement }[] = [];
+  for (const { id, name } of [{ id: undefined, name: t('chat.inbox.none') }, ...projects]) {
+    choices.push({ name, placement: { projectId: id } });
+    for (const path of folders?.get(id) ?? []) {
+      choices.push({ name: `${name} / ${path}`, placement: { projectId: id, taskFolderPath: path } });
+    }
   }
+  // A missing saved destination remains visible until the user replaces it.
+  const saved = current();
+  if (choices.length === 1 && !saved.projectId && !saved.taskFolderPath) return;
+  const el = address.createDiv({ cls: LETTER_PICKER });
+  const label = el.createSpan({ cls: 'claudian-hidden', text: t('chat.inbox.place'), attr: { id: nextToolbarId('place') } });
+  const menu = new ToolbarMenu(el, {
+    anchorCls: 'claudian-letter-project',
+    menuLabel: t('chat.scheduled.project'),
+    closeOnSelect: true,
+    group: menus,
+    onOpen: present,
+  });
+  setIcon(menu.createChipPart('claudian-mail-project-icon'), 'folder');
+  const nameEl = menu.createChipPart('claudian-toolbar-chip-primary');
+  nameEl.id = nextToolbarId('project');
+  menu.buttonEl.setAttribute('aria-labelledby', `${label.id} ${nameEl.id}`);
+  present();
+  return el;
 
-  get value(): string | undefined {
-    return this.projectId;
-  }
-
-  private present(): void {
-    const choices = [{ id: undefined, name: t('common.none') }, ...this.projects];
-    const current = choices.find(({ id }) => id === this.projectId);
-    // A project that is gone is named as such until the user picks another choice.
-    this.nameEl.setText(current?.name ?? t('chat.scheduled.unavailable'));
-    this.menu.menuEl.empty();
-    for (const choice of choices) {
-      this.menu.createItem(this.menu.menuEl, {
-        role: 'menuitemradio',
-        checked: choice === current,
-        label: choice.name,
-        key: choice.id,
-        showCheck: true,
+  function present() {
+    const { projectId, taskFolderPath } = current();
+    const selected = choices.find(({ placement }) => placement.projectId === projectId && placement.taskFolderPath === taskFolderPath);
+    nameEl.setText(selected?.name ?? t('chat.scheduled.unavailable'));
+    menu.menuEl.empty();
+    choices.forEach((choice, index) => {
+      menu.createItem(menu.menuEl, {
+        role: 'menuitemradio', checked: choice === selected, label: choice.name, key: String(index), showCheck: true,
         onSelect: () => {
-          this.projectId = choice.id;
-          this.present();
+          choose(choice.placement);
+          present();
         },
       });
-    }
+    });
   }
 }

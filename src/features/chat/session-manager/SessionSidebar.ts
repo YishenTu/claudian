@@ -3,7 +3,6 @@ import { type EventRef, setIcon } from 'obsidian';
 import { AccountUsagePanel } from '@/features/chat/account-usage/AccountUsagePanel';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ChatFilesSection } from '@/features/chat/session-manager/ChatFilesSection';
-import { renderScheduledList } from '@/features/chat/session-manager/ScheduledList';
 import {
   createFooterButton,
   createSessionHeaderAction,
@@ -57,7 +56,7 @@ export interface SessionSidebarDeps {
 }
 
 /**
- * The wide layout's persistent session column: New/Search/Scheduled/Archive navigation,
+ * The wide layout's persistent session column: New/Search/Mail/Archive navigation,
  * IME-aware search with outside dismissal, the projects section with its sorting
  * and expansion, session organization, sorting, section and group collapse, pinned
  * Linked content, inline pins, session drag and drop, and the metadata popover.
@@ -83,8 +82,7 @@ interface SidebarNavigation {
   readonly newControl: HTMLElement;
   readonly quickControl: HTMLElement;
   readonly searchControl: HTMLElement;
-  readonly scheduledIcon: HTMLElement;
-  readonly scheduledLabel: HTMLElement;
+  readonly inboxControl: HTMLElement;
 }
 
 export class SessionSidebar {
@@ -184,18 +182,21 @@ export class SessionSidebar {
       }
       this.groupToggleButtonEl = null;
       this.syncNavigation();
-      this.column.files.render(this.deps.getActiveTab()?.chatContext ?? null);
+      this.refreshFiles();
       this.renderList(this.column.listEl, signal);
     }));
   }
 
   /** Lists the shown chat's files without rendering the sessions; a hidden column catches up when it renders. */
   refreshFiles(): void {
-    if (this.deps.isShown()) this.column?.files.render(this.deps.getActiveTab()?.chatContext ?? null);
+    if (this.deps.isShown()) {
+      this.column?.files.render(this.deps.shared.getView() === 'inbox' ? null : this.deps.getActiveTab()?.chatContext ?? null);
+    }
   }
 
   focusArtifacts(): void {
-    this.refreshFiles();
+    if (this.deps.shared.getView() === 'inbox') this.deps.shared.setView('sessions');
+    else this.refreshFiles();
     this.column?.files.focusFirst();
   }
 
@@ -217,9 +218,9 @@ export class SessionSidebar {
       return;
     }
     if (this.deps.shared.browser.deferWhileSortingProjects(() => this.refresh())) return;
+    if (this.deps.shared.getView() === 'inbox') return;
     this.column?.files.follow(this.deps.getActiveTab()?.chatContext ?? null);
-    // Session status does not show among scheduled prompts.
-    if (this.deps.shared.getView() === 'scheduled' || this.deps.shared.browser.refreshStatus(listEl)) return;
+    if (this.deps.shared.browser.refreshStatus(listEl)) return;
     this.list.invalidate();
     this.render();
   }
@@ -274,8 +275,8 @@ export class SessionSidebar {
 
   private renderList(container: HTMLElement, signal: AbortSignal): void {
     const { navigation, plugin, shared } = this.deps;
-    if (shared.getView() === 'scheduled') {
-      renderScheduledList(container, { host: plugin, signal });
+    if (shared.getView() === 'inbox') {
+      shared.inbox.render(container, signal);
       return;
     }
     const isArchiveView = shared.getView() === 'archived';
@@ -368,22 +369,21 @@ export class SessionSidebar {
       t('chat.sessions.searchAction'),
       () => {
         // Search covers sessions, active or archived.
-        if (shared.getView() === 'scheduled') shared.setView('sessions');
+        if (shared.getView() === 'inbox') shared.setView('sessions');
         this.activateSearch();
       },
     );
-    const scheduledControl = createNavControl(
-      'claudian-session-scheduled-control',
-      'calendar-clock',
-      t('chat.scheduled.title'),
-      () => shared.setView(shared.getView() === 'scheduled' ? 'sessions' : 'scheduled'),
-    );
+    const inboxControl = surfaceEl.createEl('button', {
+      cls: 'claudian-session-inbox-control', attr: { type: 'button' },
+    });
+    setIcon(inboxControl.createSpan({ cls: 'claudian-session-nav-icon' }), 'mail');
+    inboxControl.addEventListener('click', () => shared.setView(shared.getView() === 'inbox' ? 'sessions' : 'inbox'));
+    shared.inbox.bind(inboxControl, true);
     return {
       newControl: newControl.control,
       quickControl,
       searchControl: searchControl.control,
-      scheduledIcon: scheduledControl.iconEl,
-      scheduledLabel: scheduledControl.labelEl,
+      inboxControl,
     };
   }
 
@@ -394,10 +394,7 @@ export class SessionSidebar {
     this.syncQuickChat(this.deps.canCreateTab() ?? true);
     const view = this.deps.shared.getView();
     const isArchiveView = view === 'archived';
-    const isScheduledView = view === 'scheduled';
-    navigation.scheduledIcon.empty();
-    setIcon(navigation.scheduledIcon, isScheduledView ? 'arrow-left' : 'calendar-clock');
-    navigation.scheduledLabel.setText(isScheduledView ? t('chat.sessions.title') : t('chat.scheduled.title'));
+    navigation.inboxControl.setAttribute('aria-pressed', String(view === 'inbox'));
     this.view?.archiveEl.setAttribute('aria-pressed', String(isArchiveView));
     const search = this.#search;
     if (search) {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Notice } from 'obsidian';
+import { Notice, TFolder } from 'obsidian';
 
 import { isScheduledTask, type TimedMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
@@ -29,10 +29,11 @@ import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, Conve
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
+import { ChatInbox, type InboxDelivery } from '@/features/chat/session-messaging/ChatInbox';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
 import { runContextTool } from '@/features/chat/session-messaging/runContextTool';
 import { isMissed, missedBefore, ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
-import { type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
+import { assertCurrentTask, type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
 import {
   assertResolvedOwner,
   assertSessionProject,
@@ -50,7 +51,7 @@ import {
 import { describeTask, draftTask } from '@/features/chat/session-messaging/sessionTaskTools';
 import { reportUndeliveredMessages, takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
 import { sessionStatusKind } from '@/features/chat/state/sessionStatus';
-import { sessionToolSeed } from '@/features/chat/utils/chatCreation';
+import { defaultChatSeed, sessionToolSeed } from '@/features/chat/utils/chatCreation';
 import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
 
@@ -79,6 +80,8 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
 type StartRequest = {
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
 } & (
+  | { readonly kind: 'inbox'; readonly chat: 'new_chat' | 'quick_chat'; readonly taskFolderPath?: string;
+      readonly sender: MessageSender; readonly savedId: string; readonly permissionMode?: string }
   | { readonly kind: 'plugin'; readonly title?: string; onCreated(id: string): void }
   | { readonly kind: 'session-tool'; readonly sender: MessageSender; readonly seed: ReturnType<typeof sessionToolSeed> }
   | { readonly kind: 'scheduled'; readonly sender: MessageSender; readonly savedId: string; readonly permissionMode?: string }
@@ -127,11 +130,16 @@ export class SessionMessagingService {
   private readonly tasks = new ScheduledTasks(
     () => this.deps.getHost().storage.repeatingTasks, this.scheduled, () => this.deps.onScheduledChanged?.(),
   );
+  readonly inbox = new ChatInbox(
+    () => this.deps.getHost().storage,
+    request => this.track(this.shutdown.signal, signal => this.deliverInbox(request, signal)),
+  );
   readonly scheduledPrompts: ScheduledPrompts = {
     list: () => this.tasks.list(),
-    save: (draft, id) => this.track(this.shutdown.signal, async signal => {
+    save: (draft, original) => this.track(this.shutdown.signal, async signal => {
       await this.checkTaskRecipient(draft, signal);
-      this.tasks.save(draft, id);
+      if (original) assertCurrentTask(this.tasks, original);
+      return this.tasks.save(draft, original?.id);
     }),
     sendNow: id => this.tasks.sendNow(id),
     setPaused: (id, paused) => this.tasks.setPaused(id, paused),
@@ -158,6 +166,10 @@ export class SessionMessagingService {
       });
     return {
       port: {
+        inbox: (args, signal) => invoke(signal, async current => {
+          const caller = await this.resolve(conversationId, current);
+          return this.inbox.forSession(caller, args, current);
+        }),
         context: (args, signal) => invoke(signal, async current => {
           const caller = await this.resolve(conversationId, current);
           return runContextTool(this.deps.getHost(), caller, args, current);
@@ -166,7 +178,7 @@ export class SessionMessagingService {
         create: (args, signal) => invoke(signal, current => this.create(conversationId, args, current)),
         list: (args, signal) => invoke(signal, current => this.list(conversationId, args, current)),
         send: (args, signal) => invoke(signal, current => this.send(conversationId, args, current)),
-        listTasks: signal => invoke(signal, async () => ({ tasks: this.tasks.list().map(task => describeTask(this.deps.getHost(), task)) })),
+        listTasks: signal => invoke(signal, async () => ({ tasks: this.tasks.publicTasks().map(task => describeTask(this.deps.getHost(), task)) })),
         manageTask: (args, signal) => invoke(signal, current => this.manageTask(conversationId, args, current)),
         read: (args, signal) => invoke(signal, current => this.read(args, current)),
       },
@@ -222,6 +234,10 @@ export class SessionMessagingService {
     });
   }
 
+  renameMailFolders(oldPath: string, newPath: string): void {
+    this.tasks.renameMailFolders(oldPath, newPath);
+  }
+
   /** Continues delivering messages saved when Claudian last closed, and starts the timer for later ones. */
   async resumeDelivery(): Promise<void> {
     try {
@@ -233,7 +249,10 @@ export class SessionMessagingService {
   private resumeWaiting(): Promise<void> {
     return this.track(this.shutdown.signal, async signal => {
       const host = this.deps.getHost();
-      const { recipientIds } = host.storage.mailbox;
+      const { recipientIds, discardedMail } = host.storage.mailbox;
+      for (const ref of discardedMail) {
+        await this.inbox.markFailed(ref).catch(() => new Notice(t('chat.inbox.changeFailed')));
+      }
       if (!recipientIds.length) return;
       await host.ensureConversationMetadataLoaded(recipientIds);
       throwIfAborted(signal, 'Session messaging is shutting down');
@@ -247,8 +266,23 @@ export class SessionMessagingService {
 
   /** Refuses a recipient that is unavailable now, whoever saves the task. */
   private async checkTaskRecipient(draft: ScheduledPromptDraft, signal: AbortSignal): Promise<void> {
-    if ('recipientId' in draft) await this.resolveRecipient(draft.recipientId, signal);
-    else resolveNewSessionOptions(this.deps.getHost(), draft.newSession);
+    const host = this.deps.getHost();
+    if (draft.mail) {
+      if (!draft.title.trim() || !draft.text.trim()) throw new Error('Enter a subject and message.');
+      await this.inbox.validateQuote(draft.mail, 'recipientId' in draft ? draft.recipientId : undefined);
+      throwIfAborted(signal, 'Scheduling cancelled');
+    }
+    if ('recipientId' in draft) {
+      if (draft.mail && !draft.repeat) {
+        await host.ensureConversationMetadataLoaded([draft.recipientId]);
+        throwIfAborted(signal, 'Scheduling cancelled');
+        if (host.getConversationSummary(draft.recipientId)?.isArchived) return;
+      }
+      await this.resolveRecipient(draft.recipientId, signal);
+    } else {
+      if (draft.mail) this.assertMailFolder(draft.newSession.chat ?? 'new_chat', draft.newSession.taskFolderPath);
+      resolveNewSessionOptions(host, draft.newSession);
+    }
   }
 
   /** The caller only helps with a task, which is the user's and carries nothing about the caller. */
@@ -258,7 +292,7 @@ export class SessionMessagingService {
     const host = this.deps.getHost();
     const caller = await this.resolve(callerId, signal);
     const find = (id: string) => {
-      const task = this.tasks.list().find(item => item.id === id);
+      const task = this.tasks.publicTasks().find(item => item.id === id);
       if (!task) throw new Error(`No task has the id "${id}". It may have run or been deleted.`);
       return task;
     };
@@ -278,7 +312,9 @@ export class SessionMessagingService {
     if (isChanged) await this.checkTaskRecipient(draft(), signal);
     // Another call may have changed the task meanwhile, so the changes apply to what it is now.
     const next = isChanged ? draft() : undefined;
-    if (state === 'paused' && !(next ?? find(taskId)).repeat) throw new Error('Only a repeating task can be paused.');
+    if (state && !(next ?? find(taskId)).repeat) {
+      throw new Error(`Only a repeating task can be ${state === 'paused' ? 'paused' : 'resumed'}.`);
+    }
     if (next) this.tasks.save(next, taskId);
     if (state && (state === 'paused') !== (find(taskId).at === null)) this.tasks.setPaused(taskId, state === 'paused');
     return describeTask(host, find(taskId));
@@ -301,19 +337,28 @@ export class SessionMessagingService {
   /** A busy session needs the same prompt only once, so runs at a short interval do not pile up in its queue. */
   private isAlreadyWaiting(timed: Extract<TimedMessage, { recipientId: string }>): boolean {
     return timed.taskId !== undefined && this.deps.getHost().storage.mailbox.load(timed.recipientId)
-      .some(({ message }) => message.sender.kind === 'user' && message.text === timed.message.text);
+      .some(({ message: { sender, text } }) => {
+        if (sender.kind !== 'user') return false;
+        if (sender.inboxThreadId) {
+          return !!timed.mail && sender.mail?.kind === 'letter' && sender.mail.seriesId === timed.taskId;
+        }
+        return !timed.mail && text === timed.message.text;
+      });
   }
 
   private async deliverTimed(timed: TimedMessage, signal: AbortSignal): Promise<void> {
     const { id: savedId, message } = timed;
     try {
-      if ('recipientId' in timed) {
-        if (this.isAlreadyWaiting(timed)) {
-          // Its queue may not have started since the launch, which would hold back every later run too.
-          const mailbox = await this.ensureRecipient(await this.resolveRecipient(timed.recipientId, signal), signal);
-          this.deps.getHost().storage.mailbox.remove([savedId]);
-          mailbox.wake();
-        } else await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
+      if ('recipientId' in timed && this.isAlreadyWaiting(timed)) {
+        // Its queue may not have started since the launch, which would hold back every later run too.
+        const mailbox = await this.ensureRecipient(await this.resolveRecipient(timed.recipientId, signal), signal);
+        this.deps.getHost().storage.mailbox.remove([savedId]);
+        mailbox.wake();
+      } else if (timed.mail) {
+        const result = await this.inbox.sendScheduled(timed);
+        if (!result.historySaved) new Notice(t('chat.inbox.historyFailed'));
+      } else if ('recipientId' in timed) {
+        await this.sendMessage({ ...message, sessionId: timed.recipientId, savedId }, signal);
       } else {
         await this.startSession({
           kind: 'scheduled', sender: message.sender, options: { ...timed.newSession, text: message.text }, savedId,
@@ -402,6 +447,7 @@ export class SessionMessagingService {
   async dispose(): Promise<void> {
     this.beginShutdown();
     while (this.pending.size) await Promise.allSettled([...this.pending]);
+    await this.inbox.settled();
   }
 
   private async resolve(id: string, signal: AbortSignal): Promise<ConversationSummary> {
@@ -509,6 +555,30 @@ export class SessionMessagingService {
     return includeReview && kind ? { status: 'idle', review: kind } : { status: 'idle' };
   }
 
+  /** Only an explicit human send can restore a destination. A recurring run never revives a chat. */
+  private async deliverInbox(request: InboxDelivery, signal: AbortSignal): Promise<ClientCreatedSession> {
+    const { destination, sender, text, messageId: savedId } = request;
+    const host = this.deps.getHost();
+    if (destination.kind !== 'existing') {
+      const { kind, taskFolderPath, permissionMode, ...options } = destination;
+      const { target, status } = await this.startSession({
+        kind: 'inbox', chat: kind, taskFolderPath, permissionMode, sender, savedId, options: { ...options, text },
+      }, signal);
+      return { sessionId: target.id, status };
+    }
+    const { sessionId } = destination;
+    if (request.restore) {
+      await host.ensureConversationMetadataLoaded([sessionId]);
+      throwIfAborted(signal, 'Inbox delivery cancelled');
+      if (host.getConversationSummary(sessionId)?.isArchived) {
+        await host.conversationLifecycle.setArchived(sessionId, false);
+      }
+    }
+    const { status } = await this.sendMessage({ sessionId, text, sender, savedId }, signal);
+    if (status !== 'started' && status !== 'queued') throw new Error('Expected queued inbox delivery.');
+    return { sessionId, status };
+  }
+
   /** A published first-turn shell may still be adopting its original runtime. */
   private async resolveRecipient(id: string, signal: AbortSignal): Promise<ConversationSummary> {
     const { sessionRuntimes } = this.deps.getHost();
@@ -546,6 +616,14 @@ export class SessionMessagingService {
     return delivery;
   }
 
+  private assertMailFolder(chat: 'new_chat' | 'quick_chat', path: string | undefined) {
+    const host = this.deps.getHost();
+    if (path !== undefined && (chat !== 'new_chat' || !host.settings.enableExperimentalChat
+      || !(host.app.vault.getAbstractFileByPath(path) instanceof TFolder))) {
+      throw new Error('The task folder is unavailable.');
+    }
+  }
+
   private async createAndDeliver(request: StartRequest, signal: AbortSignal, onIdAllocated: (id: string) => void) {
     const { options } = request;
     const { text, projectId } = options;
@@ -553,13 +631,18 @@ export class SessionMessagingService {
     const host = this.deps.getHost();
     const choice = resolveNewSessionOptions(host, options);
     throwIfAborted(signal, 'Session tool call was cancelled');
+    if (request.kind === 'inbox') this.assertMailFolder(request.chat, request.taskFolderPath);
     const created = await host.createConversation({
       onIdAllocated,
       ...choice,
       ...(request.kind === 'plugin' && request.title ? { title: request.title } : {}),
-      ...(request.kind === 'scheduled' && request.permissionMode ? { selectedPermissionMode: request.permissionMode } : {}),
+      ...('permissionMode' in request && request.permissionMode ? { selectedPermissionMode: request.permissionMode } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       ...(request.kind === 'session-tool' && request.seed),
+      ...(request.kind === 'inbox' && request.chat === 'new_chat' && {
+        ...defaultChatSeed(host.settings),
+        ...(request.taskFolderPath && { taskFolderPath: request.taskFolderPath }),
+      }),
     });
     // The session is now published. A failed first delivery must leave it addressable.
     if (request.kind === 'plugin') request.onCreated(created.id);
@@ -571,8 +654,8 @@ export class SessionMessagingService {
       throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
     const mailbox = await this.ensureRecipient(target, signal);
-    const sender = request.kind === 'plugin' ? USER : request.sender;
-    const savedId = request.kind === 'scheduled' ? request.savedId : undefined;
+    const sender = 'sender' in request ? request.sender : USER;
+    const savedId = 'savedId' in request ? request.savedId : undefined;
     return { target, status: await mailbox.deliver({ message: { sender, text }, id: savedId, signal }) };
   }
 

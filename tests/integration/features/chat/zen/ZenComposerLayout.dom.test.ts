@@ -92,3 +92,38 @@ it('aligns the history button with the controls row and inner input wrapper acro
     frameEl.remove();
   }
 });
+
+it('makes room for Mail only while mail is unread or its list is open', async () => {
+  const host = document.body.createDiv();
+  const sessionsEl = host.createDiv();
+  const composerEl = host.createDiv();
+  const mail = sessionsEl.createEl('button', { cls: 'claudian-inbox-btn', text: 'Mail', attr: { type: 'button', 'aria-expanded': 'false' } });
+  const history = sessionsEl.createEl('button', { cls: 'claudian-history-btn', text: 'Chat history', attr: { type: 'button' } });
+  const layout = new ZenComposerLayout({ composerEl, sessionsEl }, { hasInputRow: () => true, closeHistoryMenu() {} });
+  const showsMail = () => sessionsEl.hasClass('claudian-zen-sessions-slot--mail');
+  try {
+    await nextAnimationFrame();
+    expect(showsMail()).toBe(false);
+
+    mail.addClass('claudian-inbox-unread');
+    await waitFor(() => expect(showsMail()).toBe(true));
+
+    // Reading the last letter keeps the button until its list closes, then hands its focus on.
+    mail.setAttribute('aria-expanded', 'true');
+    mail.removeClass('claudian-inbox-unread');
+    await nextAnimationFrame();
+    await nextAnimationFrame();
+    expect(showsMail()).toBe(true);
+    mail.focus();
+    mail.setAttribute('aria-expanded', 'false');
+    await waitFor(() => expect(showsMail()).toBe(false));
+    expect(document.activeElement).toBe(history);
+
+    mail.addClass('claudian-inbox-unread');
+    await waitFor(() => expect(showsMail()).toBe(true));
+  } finally {
+    layout.destroy();
+    host.remove();
+  }
+  expect(showsMail()).toBe(false);
+});

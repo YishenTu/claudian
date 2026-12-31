@@ -1,5 +1,7 @@
-import { normalizePath, type TAbstractFile, TFolder, type Vault } from 'obsidian';
+import { normalizePath, TFolder, type Vault } from 'obsidian';
 import { posix, win32 } from 'path';
+
+import { findVaultEntry } from '@/utils/obsidianCompat';
 
 export interface AttachmentFolder {
   readonly relativeTo: 'vault' | 'note';
@@ -7,16 +9,14 @@ export interface AttachmentFolder {
   readonly path: string;
 }
 
-// Both methods are available in Obsidian but absent from its public type declarations.
+// Obsidian omits getConfig from the public vault type.
 type AttachmentVault = Vault & {
   getConfig?(key: 'attachmentFolderPath'): unknown;
-  getAbstractFileByPathInsensitive?(path: string): TAbstractFile | null;
 };
 
 /** Match Obsidian's folder spelling without asking its save-path API to create a folder. */
 function resolveFolder(vault: AttachmentVault, path: string): string {
-  if (/^file:/i.test(path)) return path;
-  const folder = vault.getAbstractFileByPathInsensitive?.(path);
+  const folder = findVaultEntry(vault, path);
   return folder instanceof TFolder ? folder.path : path;
 }
 

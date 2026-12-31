@@ -1,6 +1,7 @@
 import { StartupProfiler } from '@/core/performance/StartupProfiler';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { HistoryDropdown } from '@/features/chat/session-manager/HistoryDropdown';
+import { InboxPanel } from '@/features/chat/session-manager/inbox/InboxPanel';
 import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import { SessionSidebar } from '@/features/chat/session-manager/SessionSidebar';
 import type { SessionListView, SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
@@ -39,6 +40,7 @@ export interface SessionManagerSurfaceDeps {
  * the lists (sessions, tabs, settings) re-present at most once per frame.
  */
 export class SessionManagerSurface {
+  private readonly inbox: InboxPanel;
   private readonly browser: SessionBrowser;
   private readonly dropdown: HistoryDropdown;
   private readonly sidebar: SessionSidebar;
@@ -64,7 +66,11 @@ export class SessionManagerSurface {
       getTitleGenerationService: () => deps.getActiveTab()?.services.titleGenerationService ?? null,
       onListChanged: () => this.invalidate(),
     });
+    this.inbox = new InboxPanel(deps.plugin, deps.navigation, () => this.rerender(), () => {
+      if (this.view === 'inbox') this.invalidate();
+    });
     const shared = {
+      inbox: this.inbox,
       browser: this.browser,
       getView: () => this.view,
       setView: (view: SessionListView) => this.setView(view),
@@ -202,6 +208,7 @@ export class SessionManagerSurface {
   dispose(): void {
     if (this.mounted?.refreshFrame) cancelScheduledAnimationFrame(this.mounted.refreshFrame);
     this.mounted = null;
+    this.inbox.dispose();
     this.browser.dispose();
     this.sidebar.dispose();
     this.dropdown.dispose();
@@ -210,7 +217,7 @@ export class SessionManagerSurface {
   /** Switches to another list; the switch always ends search. */
   private setView(view: SessionListView): void {
     if (this.view === view) return;
-    if (view === 'scheduled') {
+    if (view === 'inbox') {
       this.browser.cancelInlineRename();
       this.browser.clearSelection();
     }

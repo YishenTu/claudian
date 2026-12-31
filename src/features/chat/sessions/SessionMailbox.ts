@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { MailboxFile, WaitingMessage } from '@/core/messaging/MailboxFile';
+import type { MailboxFile, SavedMessage, WaitingMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
 import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { SessionMessageDeferredError } from '@/features/chat/input/MainTurnExecution';
@@ -41,7 +41,7 @@ export class SessionMailbox {
     runtime: ChatSessionRuntime;
     storage: MailboxFile;
     isTargetAvailable(): boolean;
-    onDiscard(messages: readonly MailboxMessage[]): void;
+    onDiscard(entries: readonly SavedMessage[]): void;
   }) {
     const { conversationId } = deps.runtime;
     this.pending = conversationId ? deps.storage.load(conversationId) : [];
@@ -200,8 +200,8 @@ export class SessionMailbox {
 
   private discard(entries: readonly MailboxEntry[]): void {
     // Stop, archive and delete must succeed even when the file cannot be written.
-    try { this.deps.storage.remove(entries.map(entry => entry.id)); } catch { /* It may be offered again at launch. */ }
-    this.deps.onDiscard(entries.map(entry => entry.message));
+    try { this.deps.storage.discard(entries); } catch { /* It may be offered again at launch. */ }
+    this.deps.onDiscard(entries);
   }
 
   /** Also how a deferred entry returns: to its own place, not the front. */

@@ -1,7 +1,6 @@
 import type { ProviderSessionToolPort } from '@/core/execution';
 import { invokeSessionTool, type SessionToolInvocation } from '@/core/session-tools/invokeSessionTool';
-import { SESSION_TOOL_SPECS } from '@/core/session-tools/sessionToolSpecs';
-import { isSessionTool } from '@/core/tools/toolNames';
+import { isSessionTool, SESSION_TOOLS, TOOL_CLAUDIAN_LIST_TASKS, TOOL_CLAUDIAN_MANAGE_TASK } from '@/core/tools/toolNames';
 
 import type { DynamicToolCallParams, DynamicToolCallResponse } from './codexAppServerTypes';
 import type { CodexDynamicToolRegistration } from './CodexDynamicToolRegistry';
@@ -22,10 +21,10 @@ export async function invokeCodexSessionTool(
 
 /** Answers threads that started before session tools moved to MCP and still carry them as dynamic tools. */
 export function createCodexSessionTools(port: ProviderSessionToolPort): CodexDynamicToolRegistration[] {
-  return SESSION_TOOL_SPECS.map(spec => ({
+  return [...SESSION_TOOLS, TOOL_CLAUDIAN_LIST_TASKS, TOOL_CLAUDIAN_MANAGE_TASK].map(name => ({
     includeInThreadStart: false,
     namespace: CODEX_SESSION_TOOL_NAMESPACE,
-    tool: { type: 'function', ...spec },
+    tool: { name },
     handler: (params, context) => invokeCodexSessionTool(params, { ...context, port }),
   }));
 }

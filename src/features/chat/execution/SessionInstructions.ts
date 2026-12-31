@@ -7,7 +7,7 @@ import { readAttachmentFolder } from '@/utils/AttachmentFolder';
 
 import { ChatHistoryUnavailableError } from './ChatExecutionCoordinator';
 
-export type SessionInstructions = Pick<SystemPromptSettings, 'attachmentFolder' | 'profilePrompt' | 'experimentalChat' | 'sessionInstructions'>;
+export type SessionInstructions = Pick<SystemPromptSettings, 'attachmentFolder' | 'profilePrompt' | 'chatRole' | 'sessionInstructions'>;
 
 /** Only a pending worker needs I/O. Turns and forks each decide how to report a failed retry. */
 export async function reloadWorkerContext<T extends ConversationContext>(
@@ -38,13 +38,12 @@ export function resolveSessionInstructions(
   const profilePrompt = conversation?.profileId ? host.profiles.get(conversation.profileId)?.prompt : undefined;
   const project = host.projects.get(conversation?.projectId);
   const membership = conversation?.chatMembership;
-  const experimentalChat = membership?.phase === 'ready'
-    ? { role: membership.role, taskFolderPath: membership.taskFolderPath } : undefined;
+  const chatRole = membership?.phase === 'ready' ? membership.role : undefined;
   return {
     attachmentFolder: readAttachmentFolder(host.app.vault),
     profilePrompt,
-    experimentalChat,
+    chatRole,
     sessionInstructions: project
-      ? renderProjectMemberInstructions(project, experimentalChat ? 'experimental-chat' : 'chat') : undefined,
+      ? renderProjectMemberInstructions(project, chatRole ? 'experimental-chat' : 'chat') : undefined,
   };
 }

@@ -399,6 +399,7 @@ export default class ClaudianPlugin extends Plugin {
       sessions: this.sessionRuntimes,
       vault: this.app.vault,
       conversations: domains.conversations,
+      renameMailFolders: (oldPath, newPath) => this.sessionMessaging.renameMailFolders(oldPath, newPath),
       notifyConversationListChanged: () => this.chatViews.notifyConversationListChanged(),
     });
     this.accountUsage = new AccountUsageService({

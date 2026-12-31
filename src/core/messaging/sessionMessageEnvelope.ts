@@ -1,3 +1,4 @@
+import { formatInboxLetter } from '@/core/messaging/inboxPrompt';
 import { escapePromptXMLAttribute, formatPromptXMLCdata } from '@/core/prompt/promptXML';
 import { TOOL_CLAUDIAN_SEND_MESSAGE } from '@/core/tools/toolNames';
 import type { ChatMessage, SessionMessageSender } from '@/core/types/chat';
@@ -7,9 +8,17 @@ export interface SessionMessage extends SessionMessageSender {
   readonly text: string;
 }
 
+export interface InboxSender {
+  readonly kind: 'user';
+  readonly inboxThreadId: string;
+  /** Older queued letters carry only the thread id. Quotes already include the subject and routing hint. */
+  readonly mail?: { readonly kind: 'letter'; readonly subject: string; readonly seriesId?: string } | { readonly kind: 'quote' };
+}
+
 /** Who a message is from: another session, which the recipient can message back, or the user. */
 export type MessageSender =
-  | { readonly kind: 'user' }
+  | { readonly kind: 'user'; readonly inboxThreadId?: never }
+  | InboxSender
   | { readonly kind: 'session'; readonly session: SessionMessageSender };
 
 /** One-way mail for a session. Its delivery is a prompt; the recipient's reply is never routed back. */
@@ -35,7 +44,10 @@ const XML_ATTRIBUTE_ENTITIES: Record<string, string> = {
 
 /** The native prompt for a message: the user's own words as they are, a session's in an envelope. */
 export function formatMessagePrompt({ sender, text }: MailboxMessage, recipientId: string | null): string {
-  if (sender.kind === 'user') return text;
+  if (sender.kind === 'user') {
+    if (!sender.inboxThreadId || sender.mail?.kind === 'quote') return text;
+    return formatInboxLetter(text, sender.inboxThreadId, sender.mail?.subject);
+  }
   const message = { ...sender.session, text };
   // A session's own message, sent for later, needs no answer.
   return message.sessionId === recipientId ? encodeEnvelope(message) : encodeSessionMessage(message);

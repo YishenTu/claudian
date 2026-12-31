@@ -6,6 +6,7 @@ import { firePointer } from '@test/helpers/dom/pointer';
 import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { controlChangeSettled } from '@test/helpers/ObsidianHost';
 import { createObsidianPlugin, mountSettingTab } from '@test/helpers/ObsidianSettingsHost';
+import { createFile } from '@test/helpers/vaultEntries';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Notice, Setting } from 'obsidian';
 
@@ -353,6 +354,62 @@ it('keeps the choices of a profile whose model is gone when a replacement from t
   await waitFor(() => expect(host.profiles.get(profile.id)).toMatchObject({
     model: 'sonnet', permissionMode: 'manual', reasoning: 'low',
   }));
+});
+
+it('shows the task location only while Experimental Chat is enabled and preserves it across toggles', async () => {
+  const h = await createSettings({ enableExperimentalChat: false, taskFolderLocation: 'Work/Tasks' });
+  const location = () => within(h.container).queryByRole<HTMLInputElement>('textbox', { name: 'Task folder location' });
+  const toggle = async (on: boolean) => {
+    const button = choice(h.container, 'settings.enableExperimentalChat.name', on);
+    fireEvent.click(button);
+    await controlChangeSettled(button);
+  };
+  expect(location()).toBeNull();
+  await toggle(true);
+  expect(location()?.value).toBe('Work/Tasks');
+  await toggle(false);
+  expect(location()).toBeNull();
+  h.tab.update();
+  expect(location()).toBeNull();
+  await toggle(true);
+  expect(location()?.value).toBe('Work/Tasks');
+});
+
+it('saves the new task location, keeps invalid drafts out of storage and clears to the default location', async () => {
+  const h = await createSettings({ enableExperimentalChat: true });
+  const ui = within(h.container);
+  expect(ui.queryByRole('button', { name: 'Tasks' })).toBeNull();
+  const toggle = ui.getByRole('group', { name: 'Experimental Chat' });
+  const location = () => ui.getByRole<HTMLInputElement>('textbox', { name: 'Task folder location' });
+  expect(toggle.closest('.setting-item')?.nextElementSibling).toBe(location().closest('.setting-item'));
+  expect(location().placeholder).toBe('Claudian/Tasks');
+  expect(ui.getByText(/Leave blank to use Claudian\/Tasks/)).toBeTruthy();
+  expect(location().value).toBe('');
+  expect(await axe(location().closest<HTMLElement>('.setting-item')!)).toHaveNoViolations();
+
+  await h.host.app.vault.createFolder('Work');
+  fireEvent.input(location(), { target: { value: '  work\\Client tasks/  ' } });
+  fireEvent.blur(location());
+  await waitFor(() => expect(h.settings.taskFolderLocation).toBe('Work/Client tasks'));
+  expect((await h.storage.load()).taskFolderLocation).toBe('Work/Client tasks');
+  h.tab.update();
+  expect(location().value).toBe('Work/Client tasks');
+
+  h.host.app.vault.getAllLoadedFiles = () => [createFile('Report.md')];
+  for (const path of ['.claudian/tasks', 'Notes/.hidden', '../Other', '/tmp', 'Report.md', 'Report.md/Tasks', 'report.md/Tasks']) {
+    fireEvent.input(location(), { target: { value: path } });
+    expect(location().getAttribute('aria-invalid')).toBe('true');
+    fireEvent.blur(location());
+  }
+  h.tab.update();
+  expect(location().value).toBe('report.md/Tasks');
+  expect(location().getAttribute('aria-invalid')).toBe('true');
+  expect((await h.storage.load()).taskFolderLocation).toBe('Work/Client tasks');
+  fireEvent.input(location(), { target: { value: '' } });
+  expect(location().getAttribute('aria-invalid')).not.toBe('true');
+  fireEvent.blur(location());
+  await waitFor(() => expect(h.settings.taskFolderLocation).toBe(''));
+  expect((await h.storage.load()).taskFolderLocation).toBe('');
 });
 
 it('renders the declarative settings surface and loads real skills only on first activation', async () => {

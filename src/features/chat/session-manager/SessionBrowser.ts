@@ -114,8 +114,6 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
   /** Fills the Sessions section header's actions while the list is built, before its scroll is restored. */
   renderSessionsHeaderActions?: (header: HTMLElement) => void;
   allowConversationSelection?: boolean;
-  /** The list only chooses a session, so its rows, groups and headers offer no actions. */
-  isPicker?: boolean;
   /** Marks the chats outside any task on hover and focus, while another kind of chat is on offer. */
   showQuickChatMark?: boolean;
   searchQuery?: string;
@@ -390,7 +388,7 @@ export class SessionBrowser {
         }
       }
       // An empty Projects section only offers to create one, which a picker and the archive do not.
-      if (model.projectSections && (model.projectSections.length > 0 || !(options.isPicker || isArchive))) {
+      if (model.projectSections && (model.projectSections.length > 0 || !isArchive)) {
         projectsList = this.#renderProjectsSection(list, model.projectSections, listOptions, model.conversationsByProject);
       }
 
@@ -570,7 +568,7 @@ export class SessionBrowser {
     groupStatus.place();
 
     const startDraft = options.onStartDraft;
-    if (path && !missing && startDraft && options.sessionActionMode !== 'archived' && !options.isPicker) {
+    if (path && !missing && startDraft && options.sessionActionMode !== 'archived') {
       const name = section.label ?? path;
       const seed: DraftSeed = section.taskFolderPath
         ? { projectId, chatRole: 'orchestrator', taskFolderPath: path }
@@ -677,7 +675,7 @@ export class SessionBrowser {
       indicator = next;
     };
     const presentCollapsedState = (): void => {
-      const draft = options.sessionActionMode === 'active' && !options.isPicker ? this.deps.getDraft?.() : undefined;
+      const draft = options.sessionActionMode === 'active' ? this.deps.getDraft?.() : undefined;
       const current = draft && draft.projectId === section.projectId && draft.taskFolderPath === section.taskFolderPath
         && draft.linkedContentPath === section.contentPath;
       if (current) groupHeader.setAttribute('aria-current', 'true');
@@ -771,7 +769,7 @@ export class SessionBrowser {
     });
     const items = section.createDiv({ cls: 'claudian-history-section-items claudian-session-project-items' });
     this.#renderSectionToggle(section, header, label, items, sessionManagerSectionKey('projects'), options);
-    if (options.sessionScope !== 'archived' && !options.isPicker) {
+    if (options.sessionScope !== 'archived') {
       const actions = header.createDiv({ cls: 'claudian-session-header-actions' });
       createSessionHeaderAction(actions, 'plus', t('chat.projects.newProjectAction'), () => createProject(this.deps.plugin));
     }
@@ -830,7 +828,7 @@ export class SessionBrowser {
     toggle.createSpan({ cls: 'claudian-session-group-label', text: label });
 
     groupStatus.place();
-    if (!options.isPicker) this.#renderProjectActions(groupHeader, project, options, conversationsByProject);
+    this.#renderProjectActions(groupHeader, project, options, conversationsByProject);
 
     toggle.addEventListener('click', () => {
       options.onGroupCollapseChange?.(section.key, !isCollapsed);
@@ -936,7 +934,7 @@ export class SessionBrowser {
     const children = options.showLineageFolds ? options.delegatesByRoot.get(conversation.id) : undefined;
     // The disclosure overlays the row as its sibling, so it stays put when the row refreshes or shows actions.
     // The scheduled recipient drawer uses its own full-width envelope tab.
-    const line = children?.length && !options.isPicker ? list.createDiv({ cls: 'claudian-session-parent' }) : list;
+    const line = children?.length ? list.createDiv({ cls: 'claudian-session-parent' }) : list;
     this.#createConversationItem(line, conversation, options);
     if (children?.length) this.#renderDelegateFold(line, conversation, children, options);
   }
@@ -969,10 +967,6 @@ export class SessionBrowser {
     });
     item.setAttribute('data-open-state', openState);
     item.setAttribute('data-conversation-id', conversation.id);
-    if (options.isPicker) {
-      item.addClass('claudian-provider-stamp');
-      item.dataset.provider = conversation.providerId;
-    }
     item.setAttribute('data-running', isRunning ? 'true' : 'false');
     item.setAttribute('data-tab-location', conversationStatus.location ?? 'current-view');
     if (typeof conversationStatus.tabIndex === 'number') {
@@ -1034,7 +1028,7 @@ export class SessionBrowser {
       this.drag.attachSource(item, () => this.#draggedConversationIds(conversation.id));
     }
 
-    if (!options.isPicker) this.#attachRowActions(item, conversation, conversationStatus, options);
+    this.#attachRowActions(item, conversation, conversationStatus, options);
 
     if (sessionStatusKind) {
       this.#createSessionStatusIndicator(item, sessionStatusKind);
@@ -1124,7 +1118,7 @@ export class SessionBrowser {
       return {
         kind,
         // The original chat's row already shows this status, so its count stays instead of a second icon.
-        repeatsParent: !options.isPicker && kind !== null
+        repeatsParent: kind !== null
           && kind === sessionIndicatorKind(this.#renderStatus(parent, options), options),
         isCollapsed: options.isGroupCollapsed?.(key, !holdsCurrent) ?? false,
       };
@@ -1145,18 +1139,13 @@ export class SessionBrowser {
       },
     });
     const sign = toggle.createSpan({ cls: 'claudian-session-children-sign', attr: { 'aria-hidden': 'true' } });
-    setIcon(sign, options.isPicker ? 'corner-down-right' : 'chevron-right');
+    setIcon(sign, 'chevron-right');
     const label = lineageCount('agents', children.length);
-    let count: HTMLElement | null = null;
-    if (options.isPicker) {
-      toggle.createSpan({ cls: 'claudian-session-children-label', text: label });
-    } else {
-      toggle.setAttribute('aria-label', label);
-      toggle.setAttribute('data-toggle-key', key);
-      count = toggle.createSpan({
-        cls: 'claudian-session-children-count', text: String(children.length), attr: { 'aria-hidden': 'true' },
-      });
-    }
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('data-toggle-key', key);
+    const count = toggle.createSpan({
+      cls: 'claudian-session-children-count', text: String(children.length), attr: { 'aria-hidden': 'true' },
+    });
     const statusIndicator = statusKind === null || repeatsParent
       ? null
       : this.#createSessionStatusIndicator(toggle, statusKind, true, isCollapsed);
@@ -1164,15 +1153,13 @@ export class SessionBrowser {
 
     const present = (): void => {
       toggle.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
-      if (count) {
-        const showsStatus = isCollapsed && statusIndicator !== null;
-        sign.toggleClass('claudian-hidden', showsStatus);
-        count.toggleClass('claudian-hidden', showsStatus);
-        toggle.setAttribute('aria-description', [
-          parent.title,
-          isCollapsed && statusKind ? indicatorPresentation(statusKind).label : '',
-        ].filter(Boolean).join(' · '));
-      }
+      const showsStatus = isCollapsed && statusIndicator !== null;
+      sign.toggleClass('claudian-hidden', showsStatus);
+      count.toggleClass('claudian-hidden', showsStatus);
+      toggle.setAttribute('aria-description', [
+        parent.title,
+        isCollapsed && statusKind ? indicatorPresentation(statusKind).label : '',
+      ].filter(Boolean).join(' · '));
       statusIndicator?.toggleClass(
         statusKind === 'running'
           ? 'claudian-session-group-running-indicator--visible'
@@ -1186,7 +1173,7 @@ export class SessionBrowser {
       }
       if (childList) return;
       childList = (toggle.ownerDocument.win as typeof window).createDiv({ cls: 'claudian-session-children' });
-      (options.isPicker ? toggle : list).after(childList);
+      list.after(childList);
       for (const child of children) {
         this.#createConversationItem(childList, child, options);
       }

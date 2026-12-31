@@ -24,6 +24,11 @@ const noon = testDate();
 noon.setHours(12, 0, 0, 0);
 const onDay = (days: number, hours: number, minutes = 0) =>
   new Date(noon.getFullYear(), noon.getMonth(), noon.getDate() + days, hours, minutes).toISOString();
+const dayName = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' });
+const isoDay = (days: number) => {
+  const day = new Date(onDay(days, 12));
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+};
 const fromUser = (text: string): TimedMessage['message'] => ({ sender: { kind: 'user' }, text });
 
 const session = (id: string, title: string, overrides: Partial<ConversationMeta> = {}): ConversationMeta => ({
@@ -107,11 +112,17 @@ const backup: RepeatingTask = {
 };
 
 const openScheduled = async (view: Awaited<ReturnType<typeof createView>>) => {
-  fireEvent.click(view.ui.getByRole('button', { name: /^Scheduled/ }));
+  fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
+  const tab = view.ui.getByRole('button', { name: 'Scheduled' });
+  if (tab.getAttribute('aria-pressed') !== 'true') fireEvent.click(tab);
   await nextAnimationFrame();
 };
 const rowNames = (list: HTMLElement) => within(list).getAllByRole('listitem').map(row => within(row).getAllByRole('button')[0].textContent);
-const letter = () => within(screen.getByRole('dialog', { name: 'Scheduled prompt' }));
+/** Mail's own New button, which follows the sidebar's. */
+const newLetter = (ui: ReturnType<typeof within>) => ui.getAllByRole('button', { name: 'New' }).at(-1)!;
+/** The one editor, whether it writes a letter or changes what is scheduled. */
+const EDITOR = /^(Scheduled|New letter)$/;
+const letter = () => within(screen.getByRole('dialog', { name: EDITOR }));
 const saved = (view: Awaited<ReturnType<typeof createView>>) => view.mailbox.scheduled;
 
 beforeEach(() => {
@@ -125,19 +136,19 @@ afterEach(() => {
 });
 
 describe('scheduled list', () => {
-  it('lists prompts by day with their title and time, without counting them in the navigation', async () => {
+  it('lists prompts by day with their title, recipient and time, without counting them in the navigation', async () => {
     const view = await createView();
-    expect(view.ui.getByRole('button', { name: 'Scheduled' })).toBeDefined();
+    expect(view.ui.getByRole('button', { name: 'Mail' })).toBeDefined();
     await view.seed(migrate, summarize, checkBuild);
-    fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+    await openScheduled(view);
 
     const region = view.ui.getByRole('region', { name: 'Scheduled' });
-    expect(rowNames(within(region).getByRole('list', { name: 'Today' }))).toEqual(['Check the build15:30']);
+    expect(rowNames(within(region).getByRole('list', { name: 'Today' }))).toEqual(['Check the buildRelease prep15:30']);
     expect(rowNames(within(region).getByRole('list', { name: 'Tomorrow' })))
-      .toEqual(['Summarize my notes09:00', 'Continue the migration14:00']);
+      .toEqual(['Summarize my notesNew chat09:00', 'Continue the migrationStorage migration14:00']);
     expect(await axe(view.root)).toHaveNoViolations();
 
-    fireEvent.click(view.ui.getByRole('button', { name: 'Sessions' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
     expect(view.ui.queryByRole('region', { name: 'Scheduled' })).toBeNull();
     expect(view.ui.getByRole('button', { name: /^Storage migration/ })).toBeDefined();
   });
@@ -151,7 +162,7 @@ describe('scheduled list', () => {
     await port.send({ sessionId: 'migration', text: 'My own follow-up', at: onDay(0, 17) }, signal);
     await port.manageTask({ title: 'Evening summary', text: 'Go through my day', at: onDay(0, 18) }, signal);
     await nextAnimationFrame();
-    expect(rowNames(view.ui.getByRole('list', { name: 'Today' }))).toEqual(['Evening summary18:00']);
+    expect(rowNames(view.ui.getByRole('list', { name: 'Today' }))).toEqual(['Evening summaryNew chat18:00']);
   });
 
   it('moves a prompt from Tomorrow to Today when midnight passes with the list open', async () => {
@@ -160,10 +171,10 @@ describe('scheduled list', () => {
     view.mailbox.save(summarize);
     await view.messaging.resumeDelivery();
     await openScheduled(view);
-    expect(rowNames(view.ui.getByRole('list', { name: 'Tomorrow' }))).toEqual(['Summarize my notes09:00']);
+    expect(rowNames(view.ui.getByRole('list', { name: 'Tomorrow' }))).toEqual(['Summarize my notesNew chat09:00']);
     await vi.advanceTimersByTimeAsync(2 * 60_000);
     await nextAnimationFrame();
-    expect(rowNames(view.ui.getByRole('list', { name: 'Today' }))).toEqual(['Summarize my notes09:00']);
+    expect(rowNames(view.ui.getByRole('list', { name: 'Today' }))).toEqual(['Summarize my notesNew chat09:00']);
     expect(view.ui.queryByRole('list', { name: 'Tomorrow' })).toBeNull();
   });
 
@@ -182,18 +193,18 @@ describe('scheduled list', () => {
     fireEvent.click(remove());
     await nextAnimationFrame();
     expect(saved(view)).toEqual([]);
-    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Schedule a prompt' }));
+    expect(document.activeElement).toBe(newLetter(view.ui));
   });
 
   it('shows a repeating task on the day of its next run, and keeps a paused one apart until it is resumed', async () => {
     const view = await createView();
     await view.seedRepeating(backup);
     await view.seed(summarize);
-    fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+    await openScheduled(view);
     await nextAnimationFrame();
     const list = (name: string) => view.ui.getByRole('list', { name });
     const schedule = `Every ${new Date(onDay(1, 12)).toLocaleDateString('en', { weekday: 'long' })} at 10:00`;
-    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notes09:00', 'Check the backup10:00']);
+    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notesNew chat09:00', 'Check the backupRelease prep10:00']);
     expect(within(list('Tomorrow')).getAllByRole('img').map(icon => icon.getAttribute('aria-label'))).toEqual([schedule]);
     expect(await axe(view.root)).toHaveNoViolations();
 
@@ -202,21 +213,21 @@ describe('scheduled list', () => {
     pause.focus();
     fireEvent.click(pause);
     await nextAnimationFrame();
-    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notes09:00']);
+    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notesNew chat09:00']);
     expect(rowNames(list('Paused'))).toEqual([`Check the backup${schedule}`]);
     expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Resume' }));
     expect(await axe(view.root)).toHaveNoViolations();
 
     // It stays paused when the list is opened again.
-    fireEvent.click(view.ui.getByRole('button', { name: 'Sessions' }));
-    fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
+    await openScheduled(view);
     fireEvent.click(view.ui.getByRole('button', { name: 'Resume' }));
     await nextAnimationFrame();
     expect(view.ui.queryByRole('list', { name: 'Paused' })).toBeNull();
     expect(saved(view)).toMatchObject([{ id: 'summary' }, { taskId: 'backup', at: onDay(1, 10) }]);
     fireEvent.click(within(list('Tomorrow')).getAllByRole('button', { name: 'Delete' })[1]);
     await nextAnimationFrame();
-    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notes09:00']);
+    expect(rowNames(list('Tomorrow'))).toEqual(['Summarize my notesNew chat09:00']);
     expect(saved(view)).toEqual([summarize]);
   });
 
@@ -249,7 +260,7 @@ describe('scheduled list', () => {
     const stale = view.ui.getByRole('button', { name: 'Delete' });
     view.mailbox.save({ id: migrate.id, recipientId: 'migration', rank: 1, message: migrate.message });
     fireEvent.click(stale);
-    expect(Notice).toHaveBeenCalledWith('This prompt was already sent or deleted.');
+    expect(Notice).toHaveBeenCalledWith('This was already sent or deleted.');
     expect(view.mailbox.load('migration')).toHaveLength(1);
   });
 
@@ -259,7 +270,7 @@ describe('scheduled list', () => {
     await view.seed(migrate);
     view.conversations.splice(1, 1);
     fireEvent.click(view.ui.getByRole('button', { name: 'Send now' }));
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Continue the migration” could not be sent.')));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('“Continue the migration” could not be sent.')));
     await nextAnimationFrame();
     expect(view.ui.getByText('Nothing scheduled')).toBeDefined();
   });
@@ -279,7 +290,7 @@ describe('scheduled list', () => {
     expect(document.activeElement).toBe(view.ui.getByRole('searchbox', { name: 'Search sessions' }));
     expect(view.ui.queryByRole('region', { name: 'Scheduled' })).toBeNull();
     await openScheduled(view);
-    fireEvent.click(view.ui.getByRole('button', { name: 'New' }));
+    fireEvent.click(view.ui.getAllByRole('button', { name: 'New' })[0]);
     expect(view.requestNew).toHaveBeenCalledTimes(1);
     expect(view.ui.queryByRole('region', { name: 'Scheduled' })).toBeNull();
   });
@@ -288,12 +299,12 @@ describe('scheduled list', () => {
     const view = await createView({ isWide: false });
     await view.seed(summarize);
     const history = view.ui.getByRole('button', { name: 'Chat history' });
-    const scheduled = view.ui.getByRole('button', { name: 'Scheduled' });
+    const scheduled = view.ui.getByRole('button', { name: 'Mail' });
     const expanded = () => [history, scheduled].map(button => button.getAttribute('aria-expanded'));
-    fireEvent.click(scheduled);
+    await openScheduled(view);
     expect(view.ui.getByRole('button', { name: /^Summarize my notes/ })).toBeDefined();
     expect(view.ui.queryByRole('combobox')).toBeNull();
-    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Schedule a prompt' }));
+    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Scheduled' }));
     expect(expanded()).toEqual(['false', 'true']);
     expect(await axe(view.root)).toHaveNoViolations();
 
@@ -310,63 +321,141 @@ describe('scheduled list', () => {
   });
 });
 
-describe('scheduled prompt letter', () => {
-  const write = (text: string) => fireEvent.input(letter().getByRole('textbox', { name: 'Scheduled prompt' }), { target: { value: text } });
-  const name = (title: string) => fireEvent.input(letter().getByRole('textbox', { name: 'Title' }), { target: { value: title } });
+describe('letter for later', () => {
+  const write = (text: string) => fireEvent.input(letter().getByRole('textbox', { name: 'Message' }), { target: { value: text } });
+  const name = (title: string) => fireEvent.input(letter().getByRole('textbox', { name: 'Subject' }), { target: { value: title } });
   const project = () => letter().getByRole('button', { name: /^Project/ });
   const chooseProject = (choice: string) => {
     fireEvent.click(project());
     fireEvent.click(within(screen.getByRole('menu', { name: 'Project' })).getByRole('menuitemradio', { name: choice }));
   };
-  const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'Scheduled prompt' })).toBeNull());
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: EDITOR })).toBeNull());
   const compose = async (view: Awaited<ReturnType<typeof createView>>) => {
     await openScheduled(view);
-    fireEvent.click(view.ui.getByRole('button', { name: 'Schedule a prompt' }));
+    fireEvent.click(newLetter(view.ui));
+    await letter().findByRole('textbox', { name: 'Message' });
+  };
+  const openTask = async (view: Awaited<ReturnType<typeof createView>>) => {
+    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    await letter().findByRole('textbox', { name: 'Message' });
   };
   const edit = async (view: Awaited<ReturnType<typeof createView>>, message: TimedMessage) => {
     await openScheduled(view);
     await view.seed(message);
-    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    await openTask(view);
   };
 
-  it('schedules a prompt for tomorrow morning in a new session by default', async () => {
+  it.each([true, false])('applies the same Send now policy to archived recipients in list and editor (mail %s)', async isMail => {
+    const view = await createView();
+    await view.seedRepeating({ ...backup, recipientId: 'old', ...(isMail && { mail: { kind: 'compose' as const } }) });
+    await openScheduled(view);
+    expect(view.ui.getByRole('button', { name: 'Send now' })).toHaveProperty('disabled', !isMail);
+    await openTask(view);
+    expect(letter().getByRole('button', { name: 'Send now' })).toHaveProperty('disabled', !isMail);
+    expect(letter().getByText(isMail ? 'Sending will restore this archived chat.' : 'Choose an active chat for this schedule.')).toBeTruthy();
+    write('Revised schedule');
+    expect(letter().getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+    expect(letter().getByText('Choose an active chat for this schedule.')).toBeTruthy();
+  });
+
+  it('distinguishes an agent-managed prompt from private mail in the shared editor', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    expect(letter().getByRole('textbox', { name: 'Title' })).toHaveProperty('value', summarize.title);
+    expect(letter().getByText('Agents can read and edit this task. Only the message is sent.')).toBeTruthy();
+  });
+
+  it('refuses to send a schedule that changed while its editor was open', async () => {
+    const view = await createView();
+    await edit(view, migrate);
+    const changed = { ...migrate, message: fromUser('Changed behind the editor') };
+    view.mailbox.save(changed);
+    fireEvent.click(letter().getByRole('button', { name: 'Send now' }));
+    expect(saved(view)).toEqual([changed]);
+    expect(Notice).toHaveBeenCalledWith('This schedule changed. Reopen it to review the changes.');
+  });
+
+  it('orders the address, subject, time, message and model, and sends at once only when asked to', async () => {
+    const view = await createView();
+    await compose(view);
+    const fields = [
+      letter().getByRole('button', { name: 'To New chat' }),
+      letter().getByRole('textbox', { name: 'Subject' }),
+      letter().getByRole('button', { name: /^Send time Tomorrow/ }),
+      letter().getByRole('textbox', { name: 'Message' }),
+      letter().getByRole('button', { name: /^Model/ }),
+    ];
+    for (const [index, field] of fields.slice(1).entries()) {
+      expect(fields[index].compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    fireEvent.click(fields[2]);
+    const time = within(screen.getByRole('dialog', { name: 'Send time' }));
+    expect(['Now', 'Later', 'Interval', 'Daily'].map(mode => time.getByRole('button', { name: mode }).getAttribute('aria-pressed')))
+      .toEqual(['false', 'true', 'false', 'false']);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(fields[2]);
+  });
+
+  it('writes a letter for tomorrow morning to a new chat when it starts from Scheduled', async () => {
     const view = await createView();
     await compose(view);
     const schedule = letter().getByRole<HTMLButtonElement>('button', { name: 'Schedule' });
     expect(schedule.disabled).toBe(true);
-    expect(letter().getByRole('button', { name: 'To New session' })).toBeDefined();
-    expect(letter().getByRole('button', { name: /^Send Tomorrow, .* at 09:00$/ })).toBeDefined();
+    expect(letter().getByRole('button', { name: 'To New chat' })).toBeDefined();
+    expect(letter().getByRole('button', { name: /^Send time Tomorrow, .* at 09:00$/ })).toBeDefined();
     expect(await axe(screen.getByRole('dialog'))).toHaveNoViolations();
 
-    expect(document.activeElement).toBe(letter().getByRole('textbox', { name: 'Title' }));
+    expect(document.activeElement).toBe(letter().getByRole('textbox', { name: 'Subject' }));
     write('  Look at my calendar ');
     expect(schedule.disabled).toBe(true);
     name(' Plan the day ');
-    expect(project().textContent).toBe('None');
+    expect(project().textContent).toBe('No project');
     chooseProject('Research');
     expect(document.activeElement).toBe(letter().getByRole('button', { name: 'Project Research' }));
     fireEvent.click(schedule);
     // A second press while the first is being checked must not schedule it twice.
     fireEvent.click(schedule);
-    await closed();
+    await screen.findByRole('dialog', { name: 'Scheduled' });
     expect(saved(view)).toEqual([
       {
         id: expect.any(String), title: 'Plan the day', at: onDay(1, 9),
-        newSession: { ...sonnet, projectId: 'research' }, message: fromUser('Look at my calendar'),
+        newSession: { ...sonnet, projectId: 'research', chat: 'new_chat' }, message: fromUser('Look at my calendar'),
+        mail: { kind: 'compose' },
       },
     ]);
     await nextAnimationFrame();
-    expect(rowNames(view.ui.getByRole('list', { name: 'Tomorrow' }))).toEqual(['Plan the day09:00']);
+    expect(rowNames(view.ui.getByRole('list', { name: 'Tomorrow' }))).toEqual(['Plan the dayNew chat09:00']);
+  });
+
+  it.each([
+    [false, 'New chat'],
+    [true, 'Quick Chat'],
+  ])('edits an agent\'s task without taking it from the agent (Experimental Chat %s)', async (enableExperimentalChat, start) => {
+    const view = await createView();
+    Object.assign(view.plugin.settings, { enableExperimentalChat });
+    const { port } = view.messaging.bindSessionTools('release');
+    const { signal } = new AbortController();
+    await port.manageTask({ title: 'Evening summary', text: 'Go through my day', at: onDay(1, 18) }, signal);
+    await openScheduled(view);
+    expect(rowNames(view.ui.getByRole('list', { name: 'Tomorrow' }))).toEqual([`Evening summary${start}18:00`]);
+    await openTask(view);
+    expect(letter().getByRole('button', { name: `To ${start}` })).toBeDefined();
+    write('Go through my week');
+    const task = await save(view);
+    expect(task).toMatchObject({ title: 'Evening summary', message: fromUser('Go through my week') });
+    expect(task).not.toHaveProperty('mail');
+    expect(task).not.toHaveProperty('newSession.chat');
+    expect((await port.listTasks(signal)).tasks).toMatchObject([{ title: 'Evening summary', text: 'Go through my week' }]);
   });
 
   it('names its panels without a label, which Obsidian would show as a tooltip over them', async () => {
     const view = await createView();
     await edit(view, summarize);
     fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
-    for (const name of ['Scheduled prompt', 'Send time']) {
+    for (const name of [EDITOR, 'Send time']) {
       expect(screen.getByRole('dialog', { name }).hasAttribute('aria-label')).toBe(false);
     }
-    expect(letter().getByRole('textbox', { name: 'Scheduled prompt' }).hasAttribute('aria-label')).toBe(false);
+    expect(letter().getByRole('textbox', { name: 'Message' }).hasAttribute('aria-label')).toBe(false);
   });
 
   const recipient = () => letter().getByRole('button', { name: /^To / });
@@ -374,63 +463,64 @@ describe('scheduled prompt letter', () => {
     fireEvent.click(recipient());
     return within(screen.getByRole('dialog', { name: 'To' }));
   };
-  const showExisting = (recipients: ReturnType<typeof openRecipients>) =>
-    fireEvent.click(recipients.getByRole('button', { name: 'Existing session' }));
-
   it('addresses an active session found by title', async () => {
     const view = await createView();
     await compose(view);
     name('Follow up');
     write('Continue');
     const recipients = openRecipients();
-    expect(document.activeElement).toBe(recipients.getByRole('button', { name: 'New session', pressed: true }));
-    expect(recipients.queryByRole('combobox')).toBeNull();
-    expect(recipients.queryByText('Release prep')).toBeNull();
-    showExisting(recipients);
-    expect(recipients.getByRole('button', { name: 'New session', pressed: false })).toBeDefined();
-    const search = recipients.getByRole('combobox', { name: 'Search sessions' });
+    expect(recipients.queryByRole('button', { name: 'Existing session' })).toBeNull();
+    const search = recipients.getByRole('combobox', { name: 'Search chats, projects or tasks' });
     expect(document.activeElement).toBe(search);
     expect(recipients.getByText('Release prep')).toBeDefined();
-    expect(recipients.queryByText('Old work')).toBeNull();
+    // A letter restores an archived chat.
+    expect(recipients.getByRole('button', { name: /Old work\s*Archived/ })).toBeDefined();
     fireEvent.input(search, { target: { value: 'storage' } });
     expect(recipients.queryByText('Release prep')).toBeNull();
     expect(recipients.queryByRole('region', { name: 'Projects' })).toBeNull();
     fireEvent.click(recipients.getByRole('button', { name: /^Storage migration/ }));
     expect(document.activeElement).toBe(letter().getByRole('button', { name: 'To Storage migration' }));
-    expect(letter().getByRole('button', { name: 'Project None', hidden: true }).closest('.claudian-hidden')).not.toBeNull();
+    expect(letter().queryByRole('button', { name: /^Project/ })).toBeNull();
     fireEvent.click(letter().getByRole('button', { name: 'Schedule' }));
-    await closed();
+    await screen.findByRole('dialog', { name: 'Scheduled' });
     expect(saved(view)).toMatchObject([{ title: 'Follow up', recipientId: 'migration', message: fromUser('Continue') }]);
   });
 
-  it('lists recipients in the session panel\'s sections, only to choose from', async () => {
+  it('shows active chats in a flat list and searches their projects and tasks without management actions', async () => {
     const view = await createView();
     view.conversations.push(
-      session('grant', 'Grant application', { projectId: 'research' }), session('daily', 'Daily notes', { isPinned: true }),
+      session('grant', 'Grant application', { projectId: 'research',
+        chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: 'grant', taskFolderPath: 'Trip' } }),
+      session('daily', 'Daily notes', { isPinned: true }),
     );
     await edit(view, migrate);
     const recipients = openRecipients();
-    const section = (label: string) => within(recipients.getByRole('region', { name: label }));
-    expect(section('Pinned').getByRole('button', { name: /^Daily notes/ })).toBeDefined();
-    expect(section('Sessions').getByRole('button', { name: /^Release prep/ })).toBeDefined();
-    expect(recipients.queryByText('Grant application')).toBeNull();
-    fireEvent.click(section('Projects').getByRole('button', { name: /^Research/ }));
-    expect(section('Projects').getByRole('button', { name: /^Grant application/ })).toBeDefined();
-    for (const action of [/rename/i, /delete/i, /archive/i, /^pin/i, /new session in/i]) {
+    // An agent's task cannot go to an archived chat.
+    expect(recipients.queryByText('Old work')).toBeNull();
+    expect(recipients.queryByRole('region')).toBeNull();
+    expect(recipients.getByRole('button', { name: /^Daily notes/ })).toBeDefined();
+    expect(recipients.getByRole('button', { name: /^Release prep/ })).toBeDefined();
+    const search = recipients.getByRole('combobox');
+    for (const value of ['research', 'trip']) {
+      fireEvent.input(search, { target: { value } });
+      expect(recipients.getByRole('button', { name: /Grant application\s*Research\s*Trip/ })).toBeDefined();
+      expect(recipients.queryByText('Daily notes')).toBeNull();
+    }
+    fireEvent.input(search, { target: { value: '' } });
+    for (const action of [/rename/i, /delete/i, /archive/i, /^pin/i, /new chat in/i]) {
       expect(recipients.queryByRole('button', { name: action })).toBeNull();
     }
-    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
-    fireEvent.click(recipients.getByRole('button', { name: 'New session' }));
-    expect(letter().getByRole('button', { name: 'To New session' })).toBeDefined();
-    expect(project().closest('.claudian-hidden')).toBeNull();
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
+    fireEvent.click(recipients.getByRole('button', { name: 'New chat' }));
+    expect(letter().getByRole('button', { name: 'To New chat' })).toBeDefined();
+    expect(project()).toBeDefined();
   });
 
   it('chooses a recipient with the keyboard, and Escape clears the search before it closes the menu', async () => {
     const view = await createView();
     await edit(view, summarize);
     const recipients = openRecipients();
-    showExisting(recipients);
-    const search = recipients.getByRole<HTMLInputElement>('combobox', { name: 'Search sessions' });
+    const search = recipients.getByRole<HTMLInputElement>('combobox', { name: 'Search chats, projects or tasks' });
     fireEvent.input(search, { target: { value: 'release' } });
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(search.value).toBe('');
@@ -439,7 +529,7 @@ describe('scheduled prompt letter', () => {
     expect(document.activeElement).toBe(recipient());
 
     const active = () => document.getElementById(search.getAttribute('aria-activedescendant') ?? '')?.textContent;
-    showExisting(openRecipients());
+    openRecipients();
     expect(active()).toBeUndefined();
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     expect(active()).toMatch(/^Release prep/);
@@ -458,7 +548,9 @@ describe('scheduled prompt letter', () => {
     fireEvent.click(chip());
     return within(screen.getByRole('dialog', { name: 'Model options' }));
   };
+  /** A prompt offers Save once it is edited; typing the same text again counts. */
   const save = async (view: Awaited<ReturnType<typeof createView>>) => {
+    fireEvent.input(letter().getByRole('textbox', { name: 'Message' }));
     fireEvent.click(letter().getByRole('button', { name: 'Save' }));
     await closed();
     return saved(view)[0];
@@ -479,11 +571,11 @@ describe('scheduled prompt letter', () => {
     await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/^Model: .*low$/i));
     expect(chip().textContent).not.toContain('Reviewer');
     expect(picker.getByRole('button', { name: /^Profile.*Reviewer/ })).toBeDefined();
-    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
     expect((await save(view) as { newSession: unknown }).newSession).toEqual({ profileId: reviewer.id });
     await nextAnimationFrame();
 
-    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    await openTask(view);
     picker = openPicker();
     const effort = picker.getByRole('slider');
     fireEvent.input(effort, { target: { value: '1' } });
@@ -521,7 +613,7 @@ describe('scheduled prompt letter', () => {
     expect((await save(view) as { newSession: unknown }).newSession).toEqual({ ...sonnet, reasoning: 'low', permissionMode: 'yolo' });
     await nextAnimationFrame();
 
-    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    await openTask(view);
     const picker = openPicker();
     fireEvent.click(picker.getByRole('button', { name: /^Profile/ }));
     fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
@@ -539,19 +631,19 @@ describe('scheduled prompt letter', () => {
     expect(screen.queryByRole('dialog', { name: 'Model options' })).toBeNull();
     expect(document.activeElement).toBe(chip());
     pressEscape();
-    expect(screen.queryByRole('dialog', { name: 'Scheduled prompt' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: EDITOR })).toBeNull();
   });
 
   it('changes the time in a popover that Escape closes without closing the letter', async () => {
     const view = await createView();
     await edit(view, summarize);
-    const when = letter().getByRole('button', { name: /^Send Tomorrow/ });
+    const when = letter().getByRole('button', { name: /^Send time Tomorrow/ });
     fireEvent.click(when);
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
     const days = popover.getAllByRole('button', { name: /, / });
     expect(document.activeElement).toBe(days[1]);
-    expect(days[1].getAttribute('aria-label')).toMatch(/has scheduled prompts$/);
-    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    expect(days[1].getAttribute('aria-label')).toMatch(/has something scheduled$/);
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
     fireEvent.click(days[3]);
     fireEvent.input(popover.getByRole('slider', { name: 'Time of day' }), { target: { value: '1080' } });
     fireEvent.change(popover.getByLabelText('Time'), { target: { value: '18:20' } });
@@ -566,6 +658,39 @@ describe('scheduled prompt letter', () => {
     expect(saved(view)).toEqual([{ ...summarize, at: onDay(3, 18, 20) }]);
   });
 
+  it('sends beyond the week shown on a day from the calendar', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    const calendar = popover.getByRole('button', { name: 'Date' });
+    expect(calendar.getAttribute('aria-pressed')).toBe('false');
+    // Only a browser has the calendar itself, which reports the day through its input.
+    const showPicker = vi.fn(function (this: HTMLInputElement) {
+      fireEvent.change(this, { target: { value: isoDay(20) } });
+    });
+    Object.assign(HTMLInputElement.prototype, { showPicker });
+    onTestFinished(() => { Reflect.deleteProperty(HTMLInputElement.prototype, 'showPicker'); });
+    fireEvent.click(calendar);
+    expect(showPicker).toHaveBeenCalledOnce();
+    expect(calendar.getAttribute('aria-pressed')).toBe('true');
+    expect(popover.queryByRole('button', { name: /, /, pressed: true })).toBeNull();
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
+    expect(await save(view)).toMatchObject({ at: onDay(20, 9) });
+  });
+
+  it('closes the time on a press elsewhere in the letter, keeping what was chosen', async () => {
+    const view = await createView();
+    await edit(view, summarize);
+    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
+    const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
+    fireEvent.pointerDown(popover.getByRole('button', { name: 'Daily' }));
+    fireEvent.click(popover.getByRole('button', { name: 'Daily' }));
+    fireEvent.pointerDown(letter().getByRole('textbox', { name: 'Title' }));
+    expect(screen.queryByRole('dialog', { name: 'Send time' })).toBeNull();
+    expect(letter().getByRole('button', { name: 'Send time Every day at 09:00' })).toBeDefined();
+  });
+
   it('repeats on the weekdays chosen, and once again when switched back', async () => {
     const view = await createView();
     await edit(view, summarize);
@@ -573,7 +698,7 @@ describe('scheduled prompt letter', () => {
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
     const weekday = (days: number) => new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long' });
     const day = (name: string) => popover.getByRole('button', { name });
-    const when = () => letter().getByRole('button', { name: /^Send / }).textContent;
+    const when = () => letter().getByRole('button', { name: /^Send time / }).textContent;
     const all = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     fireEvent.click(day('Daily'));
     expect(day('Daily').getAttribute('aria-pressed')).toBe('true');
@@ -582,7 +707,7 @@ describe('scheduled prompt letter', () => {
     expect(when()).toBe('Every day at 09:00');
     for (const name of all) if (name !== weekday(1)) fireEvent.click(day(name));
     expect(when()).toBe(`Every ${weekday(1)} at 09:00`);
-    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
     // Its only day stays chosen.
     fireEvent.click(day(weekday(1)));
     expect(day(weekday(1)).getAttribute('aria-pressed')).toBe('true');
@@ -603,7 +728,7 @@ describe('scheduled prompt letter', () => {
     choose([weekday(0)]);
     fireEvent.change(popover.getByLabelText('Time'), { target: { value: '08:15' } });
     expect(when()).toBe(`Every ${weekday(0)} at 08:15`);
-    expect(popover.getByText(new Date(onDay(7, 12)).toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' }))).toBeDefined();
+    expect(letter().getByText(`Next run ${dayName(7)}`)).toBeDefined();
     expect(letter().getByRole('alert').textContent).toBe('');
     await save(view);
     expect(view.plugin.storage.repeatingTasks.read()).toMatchObject([
@@ -612,9 +737,9 @@ describe('scheduled prompt letter', () => {
     expect(saved(view)).toMatchObject([{ at: onDay(7, 8, 15) }]);
 
     await nextAnimationFrame();
-    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    await openTask(view);
     fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Send time' })).getByRole('button', { name: 'Once' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Send time' })).getByRole('button', { name: 'Later' }));
     expect(await save(view)).toEqual({ ...summarize, at: onDay(7, 8, 15) });
     expect(view.plugin.storage.repeatingTasks.read()).toEqual([]);
   });
@@ -635,7 +760,7 @@ describe('scheduled prompt letter', () => {
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
     const button = (name: string) => popover.getByRole<HTMLButtonElement>('button', { name });
     const press = (...names: string[]) => { for (const name of names) fireEvent.click(button(name)); };
-    const when = () => letter().getByRole('button', { name: /^Send / }).textContent;
+    const when = () => letter().getByRole('button', { name: /^Send time / }).textContent;
     press('Interval');
     expect(when()).toBe('Every hour');
     expect(popover.queryByRole('button', { name: 'Monday' })).toBeNull();
@@ -645,7 +770,7 @@ describe('scheduled prompt letter', () => {
     press('Shorter interval');
     expect(when()).toBe('Every hour');
     expect(button('Shorter interval').disabled).toBe(true);
-    expect(await axe(screen.getByRole('dialog', { name: 'Scheduled prompt' }))).toHaveNoViolations();
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
 
     press('hour, change unit');
     expect(when()).toBe('Every 30 minutes');
@@ -686,7 +811,7 @@ describe('scheduled prompt letter', () => {
     const popover = within(screen.getByRole('dialog', { name: 'Send time' }));
     fireEvent.click(popover.getByRole('button', { name: mode }));
     const slider = popover.getByRole('slider', { name: 'Time of day' });
-    const expectNext = (days: number) => expect(popover.getByText(new Date(onDay(days, 12)).toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' }))).toBeDefined();
+    const expectNext = (days: number) => expect(letter().getByText(`Next run ${dayName(days)}`)).toBeDefined();
     fireEvent.input(slider, { target: { value: String(10 * 60) } });
     fireEvent.change(slider);
     expectNext(afterMorning);
@@ -697,13 +822,10 @@ describe('scheduled prompt letter', () => {
 
   it('keeps the first day of a task that has not started when its text changes', async () => {
     const view = await createView();
-    const start = new Date(onDay(20, 12));
-    const from = [start.getFullYear(), start.getMonth() + 1, start.getDate()].map(part => String(part).padStart(2, '0')).join('-');
-    await view.seedRepeating({ ...backup, repeat: { days: WEEKDAYS, time: '10:00', from } });
+    await view.seedRepeating({ ...backup, repeat: { days: WEEKDAYS, time: '10:00', from: isoDay(20) } });
     await openScheduled(view);
-    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
-    fireEvent.click(letter().getByRole('button', { name: 'Change send time' }));
-    expect(screen.getByText(start.toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' }))).toBeDefined();
+    await openTask(view);
+    expect(letter().getByText(`Next run ${dayName(20)}`)).toBeDefined();
     write('Did it finish?');
     expect(await save(view)).toMatchObject({ taskId: 'backup', at: onDay(20, 10), message: fromUser('Did it finish?') });
   });
@@ -712,12 +834,38 @@ describe('scheduled prompt letter', () => {
     const view = await createView();
     await view.seedRepeating({ ...backup, paused: true });
     await openScheduled(view);
-    fireEvent.click(within(view.ui.getByRole('listitem')).getAllByRole('button')[0]);
+    await openTask(view);
     expect(letter().getByText('Paused')).toBeDefined();
     write('Did it finish?');
     await save(view);
     expect(view.plugin.storage.repeatingTasks.read()).toEqual([{ ...backup, message: fromUser('Did it finish?'), paused: true }]);
     expect(saved(view)).toEqual([]);
+  });
+
+  it('sends, pauses or deletes a saved prompt from its letter, until an edit offers Save instead', async () => {
+    const view = await createView();
+    await view.seedRepeating(backup);
+    await openScheduled(view);
+    await openTask(view);
+    expect(letter().queryByRole('button', { name: 'Save' })).toBeNull();
+    fireEvent.click(letter().getByRole('button', { name: 'Pause' }));
+    await closed();
+    await nextAnimationFrame();
+    expect(view.plugin.storage.repeatingTasks.read()).toMatchObject([{ paused: true }]);
+
+    await openTask(view);
+    expect(letter().getByRole('button', { name: 'Resume' })).toBeDefined();
+    expect(letter().getByRole('button', { name: 'Send now' })).toBeDefined();
+    write('Did it finish?');
+    expect(letter().queryByRole('button', { name: 'Send now' })).toBeNull();
+    expect(letter().queryByRole('button', { name: 'Delete' })).toBeNull();
+    await save(view);
+    await nextAnimationFrame();
+
+    await openTask(view);
+    fireEvent.click(letter().getByRole('button', { name: 'Delete' }));
+    await closed();
+    expect(view.plugin.storage.repeatingTasks.read()).toEqual([]);
   });
 
   it('refuses a time that has passed', async () => {
@@ -730,7 +878,7 @@ describe('scheduled prompt letter', () => {
     expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
     fireEvent.change(popover.getByLabelText('Time'), { target: { value: '12:30' } });
     expect(letter().getByRole('alert').textContent).toBe('');
-    expect(letter().getByText('Sends in 30 minutes, if Obsidian is open.')).toBeDefined();
+    expect(letter().getByText('Sends in 30 minutes')).toBeDefined();
     expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
   });
 
@@ -750,13 +898,13 @@ describe('scheduled prompt letter', () => {
     const newSession = { ...sonnet, projectId: 'gone' };
     await edit(view, { ...summarize, newSession });
     expect(project().textContent).toBe('No longer available');
-    name('Notes');
+    fireEvent.input(letter().getByRole('textbox', { name: 'Title' }), { target: { value: 'Notes' } });
     write('Do it anyway');
     fireEvent.click(letter().getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('could not be scheduled')));
-    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Scheduled prompt' }).value).toBe('Do it anyway');
+    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Do it anyway');
     expect(saved(view)).toEqual([{ ...summarize, newSession }]);
-    chooseProject('None');
+    chooseProject('No project');
     expect(await save(view)).toEqual({ ...summarize, title: 'Notes', message: fromUser('Do it anyway') });
   });
 
@@ -767,6 +915,7 @@ describe('scheduled prompt letter', () => {
     await edit(view, { ...summarize, newSession: { profileId: reviewer.id } });
     expect(chip().textContent).toContain('Model unavailable');
     expect(openPicker().getByRole('button', { name: /^Profile.*No longer available/ })).toBeDefined();
+    write('Do it anyway');
     fireEvent.click(letter().getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('could not be scheduled')));
     expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
@@ -798,13 +947,12 @@ describe('scheduled prompt letter', () => {
     view.plugin.ensureConversationMetadataLoaded = () => loading.promise;
     write('Changed');
     fireEvent.click(letter().getByRole('button', { name: 'Save' }));
-    fireEvent.click(letter().getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(letter()).toBeDefined();
     loading.reject(new Error('unreadable'));
     await waitFor(() => expect(Notice).toHaveBeenCalled());
-    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Scheduled prompt' }).value).toBe('Changed');
-    fireEvent.click(letter().getByRole('button', { name: 'Cancel' }));
+    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Changed');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await closed();
     expect(saved(view)).toEqual([migrate]);
   });
@@ -816,19 +964,6 @@ describe('scheduled prompt letter', () => {
     write('Too slow');
     expect(letter().getByRole('alert').textContent).toBe('This time has already passed.');
     expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
-  });
-
-  it('keeps keyboard focus on a project when it opens in the recipient list', async () => {
-    const view = await createView();
-    await edit(view, summarize);
-    fireEvent.click(letter().getByRole('button', { name: 'To New session' }));
-    const recipients = within(screen.getByRole('dialog', { name: 'To' }));
-    fireEvent.click(recipients.getByRole('button', { name: 'Existing session' }));
-    const toggle = () => recipients.getByRole('button', { name: 'Research' });
-    toggle().focus();
-    fireEvent.click(toggle());
-    expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(toggle());
   });
 
   it('does not overwrite a prompt that was sent while its letter was open', async () => {
@@ -843,21 +978,54 @@ describe('scheduled prompt letter', () => {
     await reached.promise;
     view.mailbox.save({ id: migrate.id, recipientId: 'migration', rank: 1, message: migrate.message });
     loading.resolve();
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith('This prompt was already sent or deleted.'));
+    await waitFor(() => expect(Notice).toHaveBeenCalledWith('This was already sent or deleted.'));
     expect(view.mailbox.load('migration')).toMatchObject([{ message: { text: 'Continue the migration' } }]);
-    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Scheduled prompt' }).value).toBe('Changed too late');
+    expect(letter().getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Changed too late');
   });
 
   it('writes dates in the plugin\'s language', async () => {
     setLocale('de');
     const view = await createView();
     await view.seed(summarize);
+    fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
     fireEvent.click(view.ui.getByRole('button', { name: 'Geplant' }));
     fireEvent.click(view.ui.getByRole('button', { name: /^Summarize my notes/ }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Geplanter Prompt' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Geplant' }));
+    await dialog.findByRole('textbox', { name: 'Nachricht' });
     // A clock change overnight makes it an hour more or less than 21.
     const hours = Math.round((Date.parse(summarize.at) - noon.getTime()) / 3_600_000);
-    expect(dialog.getByText(`Wird in ${hours} Stunden gesendet, wenn Obsidian geöffnet ist.`)).toBeDefined();
-    expect(dialog.getByRole('button', { name: /^Senden Morgen, .* um 09:00$/ })).toBeDefined();
+    expect(dialog.getByText(`Wird in ${hours} Stunden gesendet`)).toBeDefined();
+    expect(dialog.getByRole('button', { name: /^Sendezeit Morgen, .* um 09:00$/ })).toBeDefined();
   });
+});
+
+it('schedules a repeating private letter and reopens the same series from Mail', async () => {
+  const view = await createView();
+  fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
+  fireEvent.click(newLetter(view.ui));
+  const sheet = within(await screen.findByRole('dialog', { name: 'New letter' }));
+  fireEvent.input(await sheet.findByRole('textbox', { name: 'Subject' }), { target: { value: 'Morning' } });
+  fireEvent.input(sheet.getByRole('textbox', { name: 'Message' }), { target: { value: 'Check my plans' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Change send time' }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Daily' }));
+  expect(sheet.getByText(`Next run ${dayName(1)}`)).toBeDefined();
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  fireEvent.click(sheet.getByRole('button', { name: 'Schedule' }));
+  await waitFor(() => expect(view.plugin.scheduledPrompts.list()).toMatchObject([{
+    title: 'Morning', mail: { kind: 'compose' }, repeat: { time: '09:00' }, newSession: { chat: 'new_chat' },
+  }]));
+  const editor = within(await screen.findByRole('dialog', { name: 'Scheduled' }));
+  expect(await editor.findByRole('textbox', { name: 'Message' })).toHaveProperty('value', 'Check my plans');
+  fireEvent.click(editor.getByRole('button', { name: 'Pause' }));
+  expect(view.plugin.scheduledPrompts.list()[0].at).toBeNull();
+});
+
+it('keeps Mail navigation working after a schedule refresh', async () => {
+  const view = await createView();
+  await openScheduled(view);
+  await view.seed(summarize);
+  fireEvent.click(view.ui.getByRole('button', { name: 'Inbox' }));
+  fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+  fireEvent.click(view.ui.getByRole('button', { name: /^Summarize my notes/ }));
+  expect(await letter().findByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Summarize my notes');
 });

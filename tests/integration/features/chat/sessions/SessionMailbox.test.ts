@@ -52,7 +52,7 @@ function setup(vaultPath = createVault()) {
     return model;
   });
   const discarded = vi.fn();
-  const mailbox = new SessionMailbox({ runtime, storage: new MailboxFile(vaultPath, getInstallationKey()), isTargetAvailable: () => available, onDiscard: discarded });
+  const mailbox = new SessionMailbox({ runtime, storage: new MailboxFile(vaultPath, getInstallationKey()), isTargetAvailable: () => available, onDiscard: entries => discarded(entries.map(entry => entry.message)) });
   runtime.installMailbox(mailbox);
   const send = (text: string, mode?: 'interrupt') => mailbox.deliver({ message: message(text), mode, signal });
   return { vaultPath, runtime, mailbox, send, stops, hydrate, sent, completions, callbacks, discarded,

@@ -100,12 +100,12 @@ it('waits for readable worker context before taking a side chat snapshot', async
   h.backend.latest.complete();
   await started;
   const prompt = (await submitted).configuration.systemInstructions.instructions;
-  expect(prompt).toContain('Event/Task.md');
-  expect(prompt).toContain('## Worker');
+  expect(prompt).not.toContain('Event/Task.md');
+  expect(prompt).toContain('a worker on a shared task');
   expect(prompt).not.toContain('set_folder');
 });
 
-it('retains the chat role and both memory paths for an in-memory side chat', async () => {
+it('inherits the role and project instructions without freezing live paths for an in-memory side chat', async () => {
   const harness = await createHarness();
   const project = projectRecord({ id: 'shared' });
   Object.assign(harness.plugin, {
@@ -120,14 +120,14 @@ it('retains the chat role and both memory paths for an in-memory side chat', asy
   harness.backend.latest.complete();
   await started;
   const prompt = harness.backend.latest.requests[0].configuration.systemInstructions.instructions;
-  expect(prompt).toContain('## Orchestrator');
+  expect(prompt).toContain('the orchestrator for this conversation');
   expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
-  expect(prompt).toContain(project.memoryPath);
+  expect(prompt).not.toContain(project.memoryPath);
   expect(prompt).toContain(project.instructions);
-  expect(prompt).toContain('Shared notes/Task.md');
+  expect(prompt).not.toContain('Shared notes/Task.md');
   expect(prompt).toContain('claudian_context');
-  expect(prompt).toMatch(/different task.*claudian_context.*set_folder/);
-  expect(prompt).not.toContain('create one at the vault root');
+  expect(prompt).toContain('A title or folder change in a side chat affects its parent');
+  expect(prompt).toContain('When switching tasks');
 });
 
 it('admits only one child per main conversation while startup is pending', async () => {

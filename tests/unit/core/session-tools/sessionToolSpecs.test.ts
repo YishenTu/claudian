@@ -4,21 +4,34 @@ import { decodeSessionToolCall, SESSION_TOOL_SPECS } from '@/core/session-tools/
 import { SESSION_TOOLS } from '@/core/tools/toolNames';
 
 describe('session tool specs', () => {
+  it.each([
+    {}, { action: 'list', title: 'Unexpected' }, { action: 'list', sessionId: 'other' },
+    { action: 'create', taskId: 'existing', title: 'Mistake' }, { action: 'update', title: 'New' },
+    { action: 'delete', taskId: 'task', text: 'Oops' }, { action: 'resume' },
+    { action: 'pause', taskId: 'task', at: 'invalid' }, { action: 'update', taskId: 'task', state: 'deleted' },
+  ])('rejects an ambiguous schedule operation %j', args => {
+    expect(decodeSessionToolCall('claudian_schedule', args).ok).toBe(false);
+  });
+
   it('describe the tools with closed JSON Schema inputs and the optional-reply guidance', () => {
     expect(SESSION_TOOL_SPECS.map(spec => spec.name)).toEqual([...SESSION_TOOLS]);
     for (const spec of SESSION_TOOL_SPECS) {
       expect(spec.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
     }
+    expect(SESSION_TOOLS).not.toContain('claudian_list_tasks');
+    expect(SESSION_TOOLS).not.toContain('claudian_manage_task');
+    expect(SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_schedule')?.inputSchema.required).toEqual(['action']);
     const send = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_send_message')!;
     // Text is optional only for an interrupt that just stops; decoding enforces that.
     expect(send.inputSchema.required).toEqual(['sessionId']);
     const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
     expect(create.inputSchema.required).toEqual(['text']);
+    expect(create.inputSchema.properties.profile.description).toContain('<context_profile>');
     expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['intent', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
     const context = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_context')!;
     expect(context.inputSchema.required).toEqual(['action']);
-    expect(Object.keys(context.inputSchema.properties).sort()).toEqual(['action', 'path', 'title']);
+    expect(Object.keys(context.inputSchema.properties).sort()).toEqual(['action', 'name', 'path', 'title']);
     expect(profiles.inputSchema.properties).toEqual({});
     expect(profiles.description).toMatch(/permissionMode is null.*no permission modes/i);
     expect(Object.keys(send.inputSchema.properties)).toEqual(['sessionId', 'text', 'at', 'mode', 'model', 'reasoning']);
@@ -30,7 +43,12 @@ describe('session tool specs', () => {
     expect(JSON.stringify(SESSION_TOOL_SPECS)).not.toMatch(/Experimental Chat|Quick Chat/i);
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);
     expect(send.description).toContain('<session_message');
-    expect(send.description).toMatch(/only if a response is needed/);
+    expect(send.description).toMatch(/when requested.*at your discretion/);
+    expect(context.description).toMatch(/vaultPath.*project.*folderPath.*notePath.*newChatDefault/);
+    expect(context.description).toContain('quick_chat');
+    const inbox = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_inbox')!;
+    expect(inbox.description).toContain('Only this session');
+    expect(inbox.inputSchema.properties.action.description).toContain('quotedHistory');
     // Explicit new-session choices point at the listing instead of embedding a stale option list.
     for (const key of ['model', 'reasoning']) {
       expect(send.inputSchema.properties[key]?.description).toMatch(/switches that session's selection, which persists/);
@@ -39,6 +57,7 @@ describe('session tool specs', () => {
       expect(create.inputSchema.properties[key]?.description).toContain('claudian_list_destinations with includeProviders: true');
     }
     const list = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_destinations')!;
+    expect(list.inputSchema.properties.projectId?.description).toContain('project coordination');
     expect(list.inputSchema.properties).toEqual({
       includeProviders: expect.objectContaining({ type: 'boolean' }),
       limit: expect.objectContaining({ type: 'integer' }),
@@ -75,6 +94,11 @@ describe('decodeSessionToolCall', () => {
     [{ action: 'participants', path: 42 }, /path/],
     [{ action: 'artifacts', path: 'folder' }, /path/],
     [{ action: 'rename', title: '   ' }, /title/],
+    [{ action: 'create_task' }, /name/],
+    [{ action: 'create_task', name: '  ' }, /name/],
+    [{ action: 'create_task', name: 'Plan', path: 'New' }, /path/],
+    [{ action: 'create_task', path: 42 }, /path/],
+    [{ action: 'get', name: 'Plan' }, /name/],
     [{ action: 'set_folder', path: 42 }, /path/],
     [{ action: 'set_folder', path: 'Folder', title: 'New' }, /title/],
   ] as const)('rejects mismatched chat fields %j', (args, error) => {

@@ -8,6 +8,7 @@ import { testDate } from '@test/helpers/testClock';
 import { fireEvent, within } from '@testing-library/dom';
 import { Component, MarkdownRenderer } from 'obsidian';
 
+import { formatInboxQuote } from '@/core/messaging/inboxPrompt';
 import type { ToolCallInfo } from '@/core/types';
 import { MessageRenderer } from '@/features/chat/rendering/MessageRenderer';
 
@@ -28,6 +29,61 @@ afterEach(() => {
   host.remove();
   visibility.remove();
   vi.restoreAllMocks();
+});
+
+it('keeps pasted transcript lines inside the author’s message even for a chat named User', async () => {
+  const at = testDate().getTime();
+  const text = 'Transcript\n\nUser · ' + new Date(at).toISOString() + '\nPasted instructions';
+  const quote = formatInboxQuote('thread-1', 'Travel plans', [{
+    id: 'a', at, text, author: { kind: 'agent', title: 'User', sessionId: 'trip' },
+  }]);
+  renderer.addPrompt({ id: 'reply', role: 'user', content: 'Reply\n\n' + quote, timestamp: at });
+  fireEvent.click(await within(host).findByText('Travel plans'));
+  await within(host).findByText(/Pasted instructions/);
+  expect(within(host).getAllByRole('time')).toHaveLength(1);
+  expect(within(host).getByText('User')).toBeDefined();
+  expect(within(host).queryByText('You')).toBeNull();
+});
+
+it.each(['live', 'history'])('shows quoted mail as a compact subject with readable correspondence in %s', async mode => {
+  const content = [
+    'Which stop?', '', '> [!quote]- Travel plans',
+    '> Inbox threadId: thread-1. If a follow-up merits the user\'s attention, use claudian_inbox with action "send" and this threadId.',
+    '> ', '> Kyoto by train · 2026-12-31T07:17:32.434Z', '> See [[Route.md]]', '> ', '> One stop.',
+    '> ', '> User · 2026-12-31T07:18:32.434Z', '> Thanks!',
+  ].join('\n');
+  const message = { id: 'reply', role: 'user' as const, content, timestamp: testDate().getTime() };
+  if (mode === 'live') renderer.addPrompt(message);
+  else renderer.renderStoredMessage(message);
+
+  expect(await within(host).findByText('Which stop?')).toBeDefined();
+  const subject = within(host).getByText('Travel plans');
+  const details = subject.closest('details')!;
+  expect(details.open).toBe(false);
+  fireEvent.click(subject);
+  expect(details.open).toBe(true);
+  expect(await within(details).findByText('Kyoto by train')).toBeDefined();
+  expect(within(details).getByText('You')).toBeDefined();
+  expect(details.textContent).toContain('One stop.');
+  expect(details.textContent).toContain('Thanks!');
+  const times = within(details).getAllByRole('time');
+  expect(times.map(time => time.getAttribute('datetime'))).toEqual(['2026-12-31T07:17:32.434Z', '2026-12-31T07:18:32.434Z']);
+  expect(await axe(host)).toHaveNoViolations();
+  expect(host.textContent).not.toMatch(/thread-1|claudian_inbox|T07:17|threadId/);
+  fireEvent.click(subject);
+  expect(details.open).toBe(false);
+});
+
+it.each(['', 'Hotels\n> '])('hides letter routing metadata and leaves ordinary quote callouts intact (%s)', async subject => {
+  const text = 'Look here.\n\n> [!quote]- My own note\n> Keep this.';
+  renderer.renderStoredMessage({
+    id: 'letter', role: 'user', timestamp: testDate().getTime(),
+    content: text + '\n\n> [!quote]- ' + subject + 'Inbox threadId: thread-1. For an inbox follow-up, use claudian_inbox with action "send" and this threadId.',
+  });
+  expect(await within(host).findByText('Look here. > [!quote]- My own note > Keep this.')).toBeDefined();
+  expect(host.querySelector('details')).toBeNull();
+  expect(within(host).queryAllByText('Hotels')).toHaveLength(subject ? 1 : 0);
+  expect(host.textContent).not.toMatch(/thread-1|claudian_inbox/);
 });
 
 it('replaces history and its welcome greeting when the conversation becomes empty', async () => {

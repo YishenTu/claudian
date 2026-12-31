@@ -47,7 +47,13 @@ export interface ChatParticipants {
 }
 
 /** Only the orchestrator can change these fields through the chat context tool. */
-export type ChatContextUpdate = { readonly taskFolderPath: string } | { readonly title: string };
+export type ChatContextUpdate =
+  | { readonly title: string }
+  | {
+    readonly taskFolderPath: string;
+    /** Create the folder and note only after the owner and project memory checks, before publishing the registration. */
+    readonly createTask?: { readonly signal: AbortSignal };
+  };
 
 /**
  * The conversation that started this one, written once at creation: a fork records its source, and a session

@@ -85,6 +85,62 @@ body.theme-light .claudian-message-user > .claudian-message-content {
   background: rgb(0 0 0 / 6%);
 }
 
+.claudian-mail-quote {
+  margin-block-start: 4px;
+  font-size: calc(14 * var(--claudian-font-px));
+}
+
+.claudian-mail-quote > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+  cursor: pointer;
+  user-select: none;
+}
+
+.claudian-mail-quote > summary:is(:hover, :focus-visible) {
+  color: var(--text-normal);
+}
+
+.claudian-mail-quote > summary svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+
+.claudian-mail-quote:not([open]) .claudian-mail-quote-subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.claudian-mail-quote[open] > summary > :last-child {
+  transform: rotate(90deg);
+}
+
+.claudian-mail-quote-entry {
+  margin-block-start: 8px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--background-modifier-border);
+  overflow-wrap: anywhere;
+}
+
+.claudian-mail-quote-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-mail-quote-header > span {
+  font-weight: var(--font-semibold);
+}
+
 .claudian-message-user ol {
   list-style-position: inside;
 }

@@ -206,7 +206,7 @@ export class MainTurnExecution {
       id: this.deps.generateId(),
       role: 'user',
       ...(turn.sender ? { sessionMessage: turn.sender } : {}),
-      content: displayContent,
+      content: turn.origin === 'mailbox' ? turnRequest.text : displayContent,
       displayContent,                // Original user input (for UI display)
       timestamp: Date.now(),
       images: imagesForMessage,

@@ -54,8 +54,11 @@ export const TOOL_CLAUDIAN_LIST_PROFILES = 'claudian_list_profiles' as const;
 export const TOOL_CLAUDIAN_LIST_DESTINATIONS = 'claudian_list_destinations' as const;
 export const TOOL_CLAUDIAN_SEND_MESSAGE = 'claudian_send_message' as const;
 export const TOOL_CLAUDIAN_READ_SESSION = 'claudian_read_session' as const;
+export const TOOL_CLAUDIAN_SCHEDULE = 'claudian_schedule' as const;
+// Cached provider schemas and historical calls can still carry these two names.
 export const TOOL_CLAUDIAN_LIST_TASKS = 'claudian_list_tasks' as const;
 export const TOOL_CLAUDIAN_MANAGE_TASK = 'claudian_manage_task' as const;
+export const TOOL_CLAUDIAN_INBOX = 'claudian_inbox' as const;
 export const TOOL_CLAUDIAN_CONTEXT = 'claudian_context' as const;
 
 const SCRIPT_TOOLS: readonly string[] = [TOOL_EXEC, 'js', 'mcp__cua_repl__js', TOOL_WORKFLOW];
@@ -83,13 +86,13 @@ export function isAgentLifecycleTool(name: string): boolean {
 
 export const SESSION_TOOLS = [
   TOOL_CLAUDIAN_LIST_DESTINATIONS, TOOL_CLAUDIAN_SEND_MESSAGE, TOOL_CLAUDIAN_READ_SESSION,
-  TOOL_CLAUDIAN_LIST_PROFILES, TOOL_CLAUDIAN_CREATE_SESSION, TOOL_CLAUDIAN_LIST_TASKS, TOOL_CLAUDIAN_MANAGE_TASK,
-  TOOL_CLAUDIAN_CONTEXT,
+  TOOL_CLAUDIAN_LIST_PROFILES, TOOL_CLAUDIAN_CREATE_SESSION, TOOL_CLAUDIAN_SCHEDULE,
+  TOOL_CLAUDIAN_CONTEXT, TOOL_CLAUDIAN_INBOX,
 ] as const;
-export type SessionToolName = (typeof SESSION_TOOLS)[number];
+export type SessionToolName = (typeof SESSION_TOOLS)[number] | typeof TOOL_CLAUDIAN_LIST_TASKS | typeof TOOL_CLAUDIAN_MANAGE_TASK;
 
 export function isSessionTool(name: string): name is SessionToolName {
-  return (SESSION_TOOLS as readonly string[]).includes(name);
+  return name === TOOL_CLAUDIAN_LIST_TASKS || name === TOOL_CLAUDIAN_MANAGE_TASK || (SESSION_TOOLS as readonly string[]).includes(name);
 }
 
 export const EDIT_TOOLS = [TOOL_WRITE, TOOL_EDIT, TOOL_NOTEBOOK_EDIT] as const;

@@ -147,14 +147,6 @@ describe('SessionActions recency divider groups', () => {
     expect(view.getByText('Trip')).toBeTruthy();
   });
 
-  it('groups the scheduled recipient picker by task without chat creation actions', async () => {
-    const container = await render(false, [recent('plan', 1, inTask('plan'))], {
-      organization: 'linked-content', isPicker: true, sessionScope: 'active',
-    }, true);
-    expect(within(container).getByText('Trip')).toBeTruthy();
-    expect(within(container).queryByRole('button', { name: 'New chat in Trip' })).toBeNull();
-  });
-
   it('labels the unpinned list by last activity without dividing pinned sessions', async () => {
     const container = await render(true, [
       recent('fresh', 2), recent('week', 10), recent('month', 20), recent('stale', 60),

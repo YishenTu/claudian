@@ -225,6 +225,7 @@ it.each(['editable', 'frozen'] as const)('follows folder renames in the %s task 
   const tab = await manager.viewerSlot.startDraft({ chatRole: 'orchestrator', taskFolderPath: folder.path });
   const events = new VaultContentEvents({
     sessions: { getAll: () => [tab!.session.runtime] }, vault: plugin.app.vault,
+    renameMailFolders: vi.fn(),
     conversations: { applyVaultRename: vi.fn(), applyVaultDeletion: vi.fn() },
     notifyConversationListChanged: vi.fn(),
   });

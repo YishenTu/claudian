@@ -1,7 +1,6 @@
 import { setIcon } from 'obsidian';
 
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { renderScheduledList } from '@/features/chat/session-manager/ScheduledList';
 import { createSessionHeaderAction } from '@/features/chat/session-manager/sessionControls';
 import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
 import { SessionListSearch } from '@/features/chat/session-manager/SessionListSearch';
@@ -32,7 +31,7 @@ export interface HistoryDropdownDeps {
 }
 
 /**
- * The compact layout's scheduled and history buttons and the drop-up menu they share. History has a search field
+ * The compact layout's Mail and history buttons and the drop-up menu they share. History has a search field
  * over the list, tab-aware open states, open-in-new-tab, close-on-select, archive navigation, and the same projects
  * section as the sidebar.
  * Zen mode can borrow the whole control; it keeps dismissing on outside presses and focus moves in whichever
@@ -42,7 +41,7 @@ export class HistoryDropdown {
   private view: {
     containerEl: HTMLElement;
     historyButton: HTMLElement;
-    scheduledButton: HTMLElement;
+    inboxButton: HTMLElement;
     menuEl: HTMLElement;
     /** Each opening of the menu starts a fresh search. */
     search: SessionListSearch;
@@ -72,18 +71,19 @@ export class HistoryDropdown {
       cls: 'claudian-history-container claudian-nav-dropup-container',
     });
     const menuId = `claudian-history-menu-${nextMenuId++}`;
-    const createButton = (cls: string, icon: string, label: string, isScheduled: boolean): HTMLElement => {
+    const createButton = (cls: string, icon: string, label: string, list: 'inbox' | 'history'): HTMLElement => {
       const button = historyContainer.createEl('button', {
         cls: `claudian-input-nav-btn ${cls}`,
         attr: { type: 'button', 'aria-expanded': 'false', 'aria-controls': menuId, 'aria-label': label },
       });
       setIcon(button, icon);
       // The click still reaches the document, so other popups close.
-      button.addEventListener('click', () => this.press(isScheduled));
+      button.addEventListener('click', () => this.press(list));
       return button;
     };
-    const scheduledButton = createButton('claudian-scheduled-btn', 'calendar-clock', t('chat.scheduled.title'), true);
-    const historyButton = createButton('claudian-history-btn', 'history', 'Chat history', false);
+    const inboxButton = createButton('claudian-inbox-btn', 'mail', t('chat.inbox.mail'), 'inbox');
+    this.deps.shared.inbox.bind(inboxButton);
+    const historyButton = createButton('claudian-history-btn', 'history', 'Chat history', 'history');
 
     const menuEl = historyContainer.createDiv({
       cls: 'claudian-history-menu claudian-nav-dropup-menu',
@@ -114,7 +114,7 @@ export class HistoryDropdown {
     });
     historyContainer.addEventListener('focusout', event => this.dismissForFocusMove(event));
     this.view = {
-      containerEl: historyContainer, historyButton, scheduledButton, menuEl, search, archiveButton, unbindOutsidePress,
+      containerEl: historyContainer, historyButton, inboxButton, menuEl, search, archiveButton, unbindOutsidePress,
     };
   }
 
@@ -176,9 +176,9 @@ export class HistoryDropdown {
       this.list.invalidate();
       return;
     }
-    // Session status does not show among scheduled prompts.
+    // Only History shows session status.
     const { shared } = this.deps;
-    if (this.list.dirty || (!this.isScheduled && !shared.browser.refreshStatus(search.listEl))) {
+    if (this.list.dirty || (this.currentList === 'history' && !shared.browser.refreshStatus(search.listEl))) {
       this.list.invalidate();
       this.render();
       return;
@@ -188,9 +188,9 @@ export class HistoryDropdown {
   }
 
   /** Opens a button's list, or closes the menu when it already shows that list. */
-  private press(isScheduled: boolean): void {
+  private press(list: 'inbox' | 'history'): void {
     if (!this.view) return;
-    if (this.isScheduled !== isScheduled) this.deps.shared.setView(isScheduled ? 'scheduled' : 'sessions');
+    if (this.currentList !== list) this.deps.shared.setView(list === 'history' ? 'sessions' : list);
     else if (this.isVisible()) {
       this.close();
       return;
@@ -203,25 +203,26 @@ export class HistoryDropdown {
     // A list kept from an outside dismissal skips the render, so clear its keyboard choice here.
     search.presentActiveRow();
     // Focus starts at the list's search, or its first action where the search bar is hidden.
-    if (isScheduled) search.listEl.querySelector<HTMLElement>('[data-focus-key="add"]')?.focus();
+    if (list !== 'history') search.listEl.querySelector<HTMLElement>('[data-focus-key="compose"]')?.focus();
     else search.inputEl.focus();
   }
 
-  private get isScheduled(): boolean {
-    return this.deps.shared.getView() === 'scheduled';
+  private get currentList() {
+    const view = this.deps.shared.getView();
+    return view === 'sessions' || view === 'archived' ? 'history' : view;
   }
 
   /** Clears a query, else closes the open menu; returns whether Escape was consumed. */
   handleEscape(): boolean {
     if (!this.view || !this.isVisible()) return false;
-    const { search, historyButton, scheduledButton } = this.view;
+    const { search, historyButton, inboxButton } = this.view;
     if (search.query) {
       search.setQuery('');
       search.inputEl.focus();
       return true;
     }
     this.close();
-    (this.isScheduled ? scheduledButton : historyButton).focus();
+    ({ history: historyButton, inbox: inboxButton })[this.currentList].focus();
     return true;
   }
 
@@ -233,7 +234,7 @@ export class HistoryDropdown {
   }
 
   private get compact(): boolean {
-    return this.deps.plugin.settings.enableExperimentalChat && this.deps.shared.getView() === 'sessions';
+    return this.currentList === 'inbox' || this.deps.plugin.settings.enableExperimentalChat && this.deps.shared.getView() === 'sessions';
   }
 
   /**
@@ -308,11 +309,11 @@ export class HistoryDropdown {
   private syncButtons(): void {
     if (!this.view) return;
     const visible = this.isVisible();
-    this.view.historyButton.setAttribute('aria-expanded', String(visible && !this.isScheduled));
-    this.view.scheduledButton.setAttribute('aria-expanded', String(visible && this.isScheduled));
+    this.view.historyButton.setAttribute('aria-expanded', String(visible && this.currentList === 'history'));
+    this.view.inboxButton.setAttribute('aria-expanded', String(visible && this.currentList === 'inbox'));
   }
 
-  /** Shows the search bar for the current list; scheduled prompts have none. */
+  /** Shows the search bar for the current list; Mail has none. */
   private syncSearchBar(): void {
     if (!this.view) return;
     const { search, archiveButton, menuEl } = this.view;
@@ -320,7 +321,7 @@ export class HistoryDropdown {
       menuEl.toggleClass('claudian-history-menu--compact', this.compact);
       this.fitToView(menuEl);
     }
-    search.barEl.hidden = this.isScheduled;
+    search.barEl.hidden = this.currentList !== 'history';
     const isArchiveView = this.deps.shared.getView() === 'archived';
     search.setPlaceholder(t(isArchiveView ? 'chat.sessions.searchArchived' : 'chat.sessions.search'));
     archiveButton.setAttribute('aria-label', t(isArchiveView ? 'chat.sessions.showSessions' : 'chat.sessions.showArchive'));
@@ -343,8 +344,8 @@ export class HistoryDropdown {
   private renderList(search: SessionListSearch, signal: AbortSignal): void {
     const container = search.listEl;
     const { navigation, plugin, shared } = this.deps;
-    if (this.isScheduled) {
-      renderScheduledList(container, { host: plugin, signal });
+    if (this.currentList === 'inbox') {
+      shared.inbox.render(container, signal);
       return;
     }
     const isArchiveView = shared.getView() === 'archived';

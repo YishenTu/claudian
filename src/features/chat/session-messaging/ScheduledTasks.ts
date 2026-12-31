@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import type { DeviceListFile } from '@/core/messaging/DeviceListFile';
-import { isScheduledTask, type LaterRecipient, type SavedMessage } from '@/core/messaging/MailboxFile';
+import { isScheduledTask, type LaterRecipient, type NewSessionRecipient, type SavedMessage, type ScheduledMail } from '@/core/messaging/MailboxFile';
 import type { RepeatingTask } from '@/core/messaging/RepeatingTask';
 import { nextRun, type RepeatRule } from '@/core/messaging/RepeatRule';
 import { ScheduledMessageGoneError, type ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
+import { rewriteVaultPathAfterRename } from '@/utils/path';
+import { equalPlainData } from '@/utils/plainData';
 
 /** A task as the user sees it. `at` is when it runs next; a paused one has no next run. */
-export type ListedTask = SavedMessage & LaterRecipient & { readonly title: string } & (
+export type ListedTask = SavedMessage & LaterRecipient & { readonly title: string; readonly mail?: ScheduledMail } & (
   | { readonly at: string; readonly repeat?: RepeatRule }
   | { readonly at: null; readonly repeat: RepeatRule }
 );
@@ -16,6 +18,7 @@ export type ListedTask = SavedMessage & LaterRecipient & { readonly title: strin
 export type ScheduledPromptDraft = LaterRecipient & {
   readonly title: string;
   readonly text: string;
+  readonly mail?: ScheduledMail;
 } & ({ readonly at: string; readonly repeat?: undefined } | { readonly repeat: RepeatRule });
 
 /**
@@ -26,12 +29,22 @@ export interface ScheduledPrompts {
   /** The first due first, then the paused ones. Throws while a file cannot be read. */
   list(): ListedTask[];
   /** Adds a prompt, or changes one. Rejects when its recipient is unavailable. */
-  save(draft: ScheduledPromptDraft, id?: string): Promise<void>;
+  save(draft: ScheduledPromptDraft, original?: ListedTask): Promise<string>;
   /** A repeating task runs once more and keeps its schedule. */
   sendNow(id: string): void;
   /** Applies to repeating tasks. */
   setPaused(id: string, paused: boolean): void;
   remove(id: string): void;
+}
+
+export class ScheduledMessageChangedError extends Error {
+  constructor() { super('The schedule changed since it was opened'); }
+}
+
+export function assertCurrentTask(tasks: Pick<ScheduledPrompts, 'list'>, original: ListedTask): void {
+  const current = tasks.list().find(item => item.id === original.id);
+  if (!current) throw new ScheduledMessageGoneError();
+  if (!equalPlainData(original, current)) throw new ScheduledMessageChangedError();
 }
 
 /**
@@ -55,22 +68,44 @@ export class ScheduledTasks {
     return [...once, ...repeating].sort((a, b) => (order(a) === order(b) ? 0 : order(a) - order(b)));
   }
 
+  /** Preserve the plan and the exact time of any already scheduled run, including one-off letters. */
+  renameMailFolders(oldPath: string, newPath: string): void {
+    const destination = (task: LaterRecipient): NewSessionRecipient | undefined => {
+      if (!('newSession' in task) || !task.newSession.taskFolderPath) return;
+      const path = rewriteVaultPathAfterRename(task.newSession.taskFolderPath, oldPath, newPath, true);
+      if (path) return { ...task.newSession, taskFolderPath: path };
+    };
+    const plans = this.getPlans();
+    for (const plan of plans.read()) {
+      const newSession = plan.mail && destination(plan);
+      if (newSession) plans.save({ ...plan, newSession });
+    }
+    this.runs.updateDestinations(run => run.mail ? destination(run) : undefined);
+  }
+
+  /** Agent scheduling tools manage ordinary prompts only, including for lookup by id. */
+  publicTasks(): ListedTask[] {
+    return this.list().filter(task => !task.mail);
+  }
+
   /** Adds a task, or changes one, and returns its id. */
   save(draft: ScheduledPromptDraft, id?: string): string {
-    const { title, text } = draft;
+    const { title, text, mail } = draft;
     const to = 'recipientId' in draft ? { recipientId: draft.recipientId } : { newSession: draft.newSession };
     const plan = id === undefined ? undefined : this.findPlan(id);
     const taskId = id ?? randomUUID();
     const content = { title, message: { sender: { kind: 'user' as const }, text }, ...to };
     const wasOnce = id !== undefined && !plan;
     // Refuses one that was sent or removed meanwhile.
-    if (wasOnce) this.runs.get(taskId);
+    const previous = wasOnce ? this.runs.get(taskId) : plan;
+    if (previous && (!!previous.mail !== !!mail || previous.title === undefined)) throw new Error('Cannot change the kind of scheduled message.');
     if (!draft.repeat) {
       if (plan) this.remove(taskId);
-      this.runs.add({ id: taskId, at: draft.at, ...content });
+      this.runs.add({ id: taskId, at: draft.at, ...content, ...(mail && { mail }) });
       return taskId;
     }
-    const task: RepeatingTask = { id: taskId, ...content, repeat: draft.repeat, ...(plan?.paused ? { paused: true } : {}) };
+    if (mail && mail.kind !== 'compose') throw new Error('Only a new letter can repeat.');
+    const task: RepeatingTask = { id: taskId, ...content, ...(mail && { mail }), repeat: draft.repeat, ...(plan?.paused ? { paused: true } : {}) };
     this.getPlans().save(task);
     if (wasOnce) this.runs.remove(taskId);
     this.planRun(task);
@@ -81,7 +116,7 @@ export class ScheduledTasks {
     const plan = this.findPlan(id);
     if (!plan) return this.runs.sendNow(id);
     const { id: _id, repeat: _repeat, paused: _paused, ...content } = plan;
-    this.runs.add({ ...content, id: randomUUID(), at: new Date().toISOString() });
+    this.runs.add({ ...content, ...(plan.mail && { manualRunOf: id }), id: randomUUID(), at: new Date().toISOString() });
   }
 
   setPaused(id: string, paused: boolean): void {

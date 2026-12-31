@@ -1,6 +1,7 @@
 import type { App, Plugin, SettingDefinitionItem } from 'obsidian';
-import { Notice, PluginSettingTab } from 'obsidian';
+import { normalizePath, Notice, PluginSettingTab } from 'obsidian';
 
+import { DEFAULT_TASK_FOLDER_LOCATION, normalizeTaskFolderLocation } from '@/core/path/taskFolderLocation';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
@@ -25,6 +26,7 @@ import { CommittedControls } from '@/shared/settings/CommittedControls';
 import { DebouncedSettingsWriter } from '@/shared/settings/DebouncedSettingsWriter';
 import { renderEnvironmentSettingsSection } from '@/shared/settings/EnvironmentSettingsSection';
 import { frameSettingsGroups } from '@/shared/settings/SettingsGroups';
+import { resolveVaultFolderPath } from '@/utils/obsidianCompat';
 
 type SettingsTabId = 'general' | 'providers' | 'profiles' | 'skills';
 
@@ -55,6 +57,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
   private activePaneLayout: PaneLayout = 'single';
   private panel: SettingsPanel | null = null;
   // Tab selection and edits survive Obsidian disposing and rebuilding the settings panel.
+  private invalidTaskFolderLocation?: string;
   private invalidNavigation?: { value: string; error: string };
   private readonly textEdits: DebouncedSettingsWriter<ClaudianSettings>;
   private readonly controls = new CommittedControls();
@@ -666,7 +669,14 @@ export class ClaudianSettingTab extends PluginSettingTab {
       .setDesc(t('settings.enableExperimentalChat.desc'));
     addOffOn(this.controls, experimentalChatSetting, () => this.host.settings.enableExperimentalChat, async value => {
       await this.host.mutateSettings(settings => { settings.enableExperimentalChat = value; });
-    });
+    }, () => syncTaskLocation());
+
+    const taskLocation = this.renderTaskFolderLocation(container);
+    const syncTaskLocation = (): void => {
+      if (this.host.settings.enableExperimentalChat) experimentalChatSetting.settingEl.after(taskLocation);
+      else taskLocation.remove();
+    };
+    syncTaskLocation();
 
     const pluginAPISetting = new AccessibleSetting(container)
       .setName(t('settings.allowPluginAPIActions.name'))
@@ -675,6 +685,43 @@ export class ClaudianSettingTab extends PluginSettingTab {
       await this.host.mutateSettings(settings => { settings.allowPluginAPIActions = value; });
     });
     return stopEnvironment;
+  }
+
+  private renderTaskFolderLocation(container: HTMLElement): HTMLElement {
+    const setting = new AccessibleSetting(container).setName(t('settings.taskFolderLocation.name'));
+    const description = t('settings.taskFolderLocation.desc', { path: DEFAULT_TASK_FOLDER_LOCATION });
+    setting.descEl.setAttribute('aria-live', 'polite');
+    setting.addText(text => {
+      const showValidation = (invalid: boolean) => {
+        if (text.inputEl.getAttribute('aria-invalid') === String(invalid)) return;
+        text.inputEl.setAttribute('aria-invalid', String(invalid));
+        setting.setDesc(invalid ? t('settings.taskFolderLocation.invalid') : description);
+      };
+      const initial = this.invalidTaskFolderLocation ?? this.textEdits.projectDraft(this.host.settings).taskFolderLocation;
+      text.setPlaceholder(DEFAULT_TASK_FOLDER_LOCATION).setValue(initial);
+      showValidation(this.invalidTaskFolderLocation !== undefined);
+      text.onChange(value => {
+        const input = normalizeTaskFolderLocation(value);
+        const path = input ? resolveVaultFolderPath(this.app.vault, normalizePath(input)) : input;
+        showValidation(path === null);
+        if (path === null) {
+          this.invalidTaskFolderLocation = value;
+          this.textEdits.discard('taskFolderLocation');
+          return;
+        }
+        this.invalidTaskFolderLocation = undefined;
+        this.textEdits.schedule('taskFolderLocation', settings => { settings.taskFolderLocation = path; });
+      });
+      text.inputEl.addEventListener('blur', () => {
+        const submitted = text.inputEl.value;
+        void this.textEdits.flush().then(saved => {
+          if (saved && this.invalidTaskFolderLocation === undefined && text.inputEl.value === submitted) {
+            text.setValue(this.host.settings.taskFolderLocation);
+          }
+        });
+      });
+    });
+    return setting.settingEl;
   }
 
   private disposePanel(): void {

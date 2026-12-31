@@ -1,5 +1,6 @@
 import { testDate } from '@test/helpers/testClock';
 
+import { formatInboxLetter } from '@/core/messaging/inboxPrompt';
 import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import {
   createOpencodeHydrationDiagnosticMessage,
@@ -25,6 +26,12 @@ it('preserves Windows paths as literal code in hydration diagnostics', () => {
 });
 
 describe('mapOpencodeNativeMessages', () => {
+  it('retains the letter subject for rendering while keeping mail metadata out of recall', () => {
+    const text = formatInboxLetter('Compare rooms', 'thread', 'Kyoto');
+    const messages = mapOpencodeNativeMessages([{ id: 'letter', type: 'user', text, time: { created: 1000 } }]);
+    expect(messages[0]).toMatchObject({ content: text, displayContent: 'Compare rooms' });
+  });
+
   it('keeps native control entries as turn boundaries and file tool content as raw output', () => {
     const fileContent = [{ type: 'text', text: '/vault' }, { type: 'file', uri: 'file:///vault/report.txt', mime: 'text/plain' }];
     const messages = mapOpencodeNativeMessages([

@@ -1,5 +1,5 @@
 import type { EditorView } from '@codemirror/view';
-import type { App, Editor, Menu, MenuItem, TFile } from 'obsidian';
+import type { App, Editor, Menu, MenuItem, TAbstractFile, TFile, Vault } from 'obsidian';
 
 /**
  * Gets the CodeMirror EditorView from an Obsidian Editor.
@@ -46,6 +46,26 @@ function placeSubmenu(submenuEl: HTMLElement, parent: DOMRect): void {
   }
   submenuEl.style.left = `${Math.max(0, Math.min(left, maxLeft))}px`;
   submenuEl.style.top = `${Math.max(0, Math.min(top, maxTop))}px`;
+}
+
+// The case-insensitive lookup is available in Obsidian but absent from its public types.
+type VaultLookup = Vault & { getAbstractFileByPathInsensitive?(path: string): TAbstractFile | null };
+
+export function findVaultEntry(vault: VaultLookup, path: string): TAbstractFile | null {
+  if (/^file:/i.test(path)) return null;
+  return vault.getAbstractFileByPath(path) ?? vault.getAbstractFileByPathInsensitive?.(path) ?? null;
+}
+
+/** Preserve existing folders' spelling, allow a new suffix and reject a file anywhere in the path. */
+export function resolveVaultFolderPath(vault: Vault, path: string): string | null {
+  let prefix = '';
+  for (const segment of path.split('/')) {
+    const candidate = prefix ? `${prefix}/${segment}` : segment;
+    const entry = findVaultEntry(vault, candidate);
+    if (isVaultFile(entry)) return null;
+    prefix = entry?.path ?? candidate;
+  }
+  return prefix;
 }
 
 export function getVaultFileByPath(app: App, filePath: string): TFile | null {

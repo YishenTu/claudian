@@ -1,3 +1,6 @@
+import type { Vault } from 'obsidian';
+
+import { createTaskFiles } from '@/app/conversations/createTaskFiles';
 import { asError, settleFailures } from '@/utils/error';
 import { equalPlainData, trimmedString } from '@/utils/plainData';
 
@@ -66,6 +69,7 @@ export interface ConversationRepositoryDeps {
   ensureProviderWorkspace?: (providerId: ProviderId) => Promise<void>;
   getSettings: () => Record<string, unknown>;
   getVaultPath: () => string | null;
+  taskVault?: Vault;
   onConversationDeleted: (conversationId: string) => Promise<void>;
   onTaskFolderConflict?: (memoryPath: string) => void;
   persistence: ConversationPersistence;
@@ -677,7 +681,10 @@ export class ConversationRepository {
       }
       if ('taskFolderPath' in change) {
         const taskFolderPath = this.#validateTaskFolder(change.taskFolderPath);
-        return conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
+        const patch = conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
+        if (!change.createTask) return patch;
+        if (!this.deps.taskVault) throw new Error('Task folder creation is unavailable.');
+        return createTaskFiles(this.deps.taskVault, taskFolderPath, change.createTask.signal).then(() => patch);
       }
       const title = change.title.trim();
       if (!title) throw new Error('Provide a non-empty chat title.');
@@ -844,7 +851,7 @@ export class ConversationRepository {
    */
   #mutateMetadata(
     id: string,
-    createPatch: (conversation: ConversationRecord) => ConversationMetadataPatch | null,
+    createPatch: (conversation: ConversationRecord) => ConversationMetadataPatch | null | Promise<ConversationMetadataPatch | null>,
     transcript?: readonly ChatMessage[],
   ): Promise<void> {
     const conversation = this.#getRecord(id);
@@ -852,7 +859,8 @@ export class ConversationRepository {
     const generation = this.#getConversationGeneration(id);
     return this.#enqueuePersistence(id, async () => {
       if (!this.#canWriteConversation(conversation)) return;
-      const patch = createPatch(conversation);
+      const pending = createPatch(conversation);
+      const patch = pending instanceof Promise ? await pending : pending;
       if (!patch) return;
       const isSuperseded = (): boolean => {
         const deletion = this.#deletionState(id);

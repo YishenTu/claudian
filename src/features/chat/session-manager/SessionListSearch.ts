@@ -7,7 +7,7 @@ import {
 } from '@/features/chat/session-manager/SessionSurfaceShared';
 import { t } from '@/i18n/i18n';
 
-const CHOICE_SELECTOR = '.claudian-history-item-content[role="button"]';
+const CHOICE_SELECTOR = '.claudian-history-item-content[role="button"], button[data-conversation-id]';
 const ACTIVE_ROW_CLASS = 'claudian-history-item--keyboard-active';
 
 /** Unique ids for `aria-controls` and `aria-activedescendant`, across every list with a search. */

@@ -7,11 +7,13 @@ import {
   TOOL_BASH_OUTPUT,
   TOOL_CLAUDIAN_CONTEXT,
   TOOL_CLAUDIAN_CREATE_SESSION,
+  TOOL_CLAUDIAN_INBOX,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
   TOOL_CLAUDIAN_LIST_TASKS,
   TOOL_CLAUDIAN_MANAGE_TASK,
   TOOL_CLAUDIAN_READ_SESSION,
+  TOOL_CLAUDIAN_SCHEDULE,
   TOOL_CLAUDIAN_SEND_MESSAGE,
   TOOL_CLOSE_AGENT,
   TOOL_EDIT,
@@ -48,6 +50,7 @@ import { renderAskUserQuestionContent } from '@/features/chat/rendering/tools/as
 import { getScriptLanguage, getScriptSummary, renderScriptContent } from '@/features/chat/rendering/tools/scriptContent';
 import {
   renderContextContent,
+  renderInboxContent,
   renderListDestinationsContent,
   renderListProfilesContent,
   renderListTasksContent,
@@ -273,6 +276,7 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
   [TOOL_CLAUDIAN_CONTEXT, {
     name: input => {
       switch (input.action) {
+        case 'create_task': return t('chat.tools.createTaskFolder');
         case 'set_folder': return t('chat.tools.setTaskFolder');
         case 'participants': return t('chat.tools.listParticipants');
         case 'artifacts': return t('chat.tools.listArtifacts');
@@ -280,7 +284,9 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
         default: return t('chat.tools.chatContext');
       }
     },
-    summary: input => getInputText(input, input.action === 'set_folder' ? 'path' : 'title'),
+    summary: input => input.action === 'create_task'
+      ? getInputText(input, 'name') || getInputText(input, 'path')
+      : getInputText(input, input.action === 'set_folder' ? 'path' : 'title'),
     body: renderContextContent,
   }],
   [TOOL_CLAUDIAN_LIST_PROFILES, {
@@ -290,6 +296,28 @@ const TOOL_PRESENTATIONS: ReadonlyMap<string, ToolPresentation> = new Map<string
   [TOOL_CLAUDIAN_CREATE_SESSION, {
     name: () => t('chat.tools.createSession'),
     body: renderSendMessageContent,
+  }],
+  [TOOL_CLAUDIAN_SCHEDULE, {
+    name: input => {
+      switch (getInputText(input, 'action')) {
+        case 'list': return t('chat.tools.listTasks');
+        case 'create': return t('chat.tools.scheduleTask');
+        case 'delete': return t('chat.tools.deleteTask');
+        default: return t('chat.tools.updateTask');
+      }
+    },
+    body: (container, tool) => getInputText(tool.input, 'action') === 'list'
+      ? renderListTasksContent(container, tool) : renderManageTaskContent(container, tool),
+  }],
+  [TOOL_CLAUDIAN_INBOX, {
+    name: input => {
+      switch (getInputText(input, 'action')) {
+        case 'list': return t('chat.tools.listInbox');
+        case 'read': return t('chat.tools.readInbox');
+        default: return t('chat.tools.sendInbox');
+      }
+    },
+    body: renderInboxContent,
   }],
   [TOOL_CLAUDIAN_LIST_TASKS, {
     name: () => t('chat.tools.listTasks'),

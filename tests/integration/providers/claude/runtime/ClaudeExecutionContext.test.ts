@@ -63,7 +63,6 @@ it.each([
       expect(options?.cwd).toBe(executionPath);
       const text = (options?.systemPrompt as { prompt: string }).prompt;
       expect(text).toContain(`Vault absolute path: ${executionPath}`);
-      expect(text).toContain('Resolve Vault-relative context paths against the Vault absolute path');
       expect(text).toContain(instructions.trim());
     };
 
@@ -73,6 +72,7 @@ it.each([
       systemPrompt: customText, userName: '', enableExperimentalChat: false,
     }, workspace);
     expect(systemInstructions.instructions).toContain(customText);
+    expect(systemInstructions.instructions).toContain('resolving relative paths against the vault root');
     expect(systemInstructions.instructions).toContain(method === 'native-windows' ? '`Get-Date -Format o` in PowerShell' : '`date`');
     const session = new ClaudeExecutionBackend(host.getRuntimeHost('claude')).createSession({
       lifecycle: 'persistent', nativePersistence: 'disabled-if-supported', workingDirectory: hostPath,
@@ -98,7 +98,7 @@ it.each([
     try {
       await expect(inlineEdit.send({ instruction: 'Tighten', mode: 'selection', notePath: 'note.md', selectedText: 'Draft' }))
         .resolves.toMatchObject({ success: true });
-      expectPrompt(`Vault absolute path: ${executionPath}`);
+      expectPrompt('Resolve Vault-relative context paths against the Vault absolute path');
       expect((sdkMock.getLastOptions()?.systemPrompt as { prompt: string }).prompt).not.toContain(customText);
     } finally { inlineEdit.end(); }
   } finally { Object.defineProperty(process, 'platform', { value: originalPlatform }); }

@@ -12,6 +12,7 @@
 @import url("./components/scheduled-list.css");
 @import url("./components/live-sort.css");
 @import url("./components/messages.css");
+@import url("./components/inbox.css");
 @import url("./components/nav-sidebar.css");
 @import url("./components/code.css");
 @import url("./components/widgets.css");
@@ -53,7 +54,6 @@
 @import url("./modals/pi-extension.css");
 @import url("./modals/projects.css");
 @import url("./modals/scheduled-letter.css");
-@import url("./modals/letter-drawer.css");
 
 /* Settings */
 @import url("./settings/base.css");

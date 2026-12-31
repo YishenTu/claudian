@@ -3,6 +3,7 @@ import { Notice, type Plugin } from 'obsidian';
 import type { SharedAppStorage } from '@/core/bootstrap/storage';
 import { getInstallationKey, type InstallationKey } from '@/core/device/InstallationKey';
 import type { DeviceListFile } from '@/core/messaging/DeviceListFile';
+import { InboxFiles } from '@/core/messaging/InboxFiles';
 import { MailboxFile } from '@/core/messaging/MailboxFile';
 import { openRepeatingTasks, type RepeatingTask } from '@/core/messaging/RepeatingTask';
 import { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
@@ -25,6 +26,7 @@ export class SharedStorageService implements SharedAppStorage {
   readonly profiles: ProfileStore;
   readonly projects: ProjectStore;
   readonly widgetGuide: WidgetGuideStore;
+  readonly inbox: InboxFiles;
   readonly mailbox: MailboxFile;
   readonly repeatingTasks: DeviceListFile<RepeatingTask>;
 
@@ -40,6 +42,7 @@ export class SharedStorageService implements SharedAppStorage {
     this.profiles = new ProfileStore(this.adapter);
     this.projects = new ProjectStore(this.adapter);
     this.widgetGuide = new WidgetGuideStore(this.adapter);
+    this.inbox = new InboxFiles(this.adapter, deviceKey);
     this.mailbox = new MailboxFile(getVaultPath(plugin.app), deviceKey);
     this.repeatingTasks = openRepeatingTasks(getVaultPath(plugin.app), deviceKey);
   }

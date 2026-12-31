@@ -59,6 +59,14 @@ test('loads and saves canonical settings without reading or deleting retired sto
   expect(remove).not.toHaveBeenCalled();
 });
 
+test.each([undefined, null, 42, '.claudian/tasks', 'Folder/../Tasks', 'C:\\Tasks', 'Tasks:'])(
+  'ignores missing or invalid task folder preferences (%s)', async value => {
+    const { storage } = fixture();
+    await vault.write(CLAUDIAN_SETTINGS_PATH, JSON.stringify({ taskFolderLocation: value }));
+    expect((await storage.load()).taskFolderLocation).toBe('');
+  },
+);
+
 test('Experimental Chat keeps the saved opt-in and only accepts a boolean', async () => {
   const { storage } = fixture();
   await vault.write(CLAUDIAN_SETTINGS_PATH, JSON.stringify({ enableCollaborationMode: 'true' }));

@@ -64,6 +64,7 @@ describe('Zen mode styles', () => {
     // Before side chat here: its plain chip-slot display would otherwise beat side chat's `:empty` rule.
     'src/style/components/background-tasks.css',
     'src/style/components/side-chat.css',
+    'src/style/components/inbox.css',
     'src/style/components/zen-mode.css',
     'src/style/base/visibility.css',
   ]
@@ -103,7 +104,7 @@ describe('Zen mode styles', () => {
           <div class="claudian-zen-composer-frame">
           <div class="claudian-zen-sessions-slot">
             <div class="claudian-history-container claudian-nav-dropup-container">
-              <button type="button" class="claudian-input-nav-btn claudian-scheduled-btn" aria-label="Scheduled"></button>
+              <button type="button" class="claudian-input-nav-btn claudian-inbox-btn" aria-label="Mail"></button>
               <button type="button" class="claudian-input-nav-btn claudian-history-btn" aria-label="Chat history"></button>
               <div class="claudian-history-menu claudian-nav-dropup-menu"></div>
             </div>
@@ -137,7 +138,7 @@ describe('Zen mode styles', () => {
     return document.querySelector('.claudian-zen') as HTMLElement;
   }
 
-  it('shows only the lent history glyph, muted until the menu opens', () => {
+  it('shows Mail before history, with room for it, only while the layout asks for it', () => {
     const panel = renderPanel();
     const button = panel.querySelector<HTMLElement>('.claudian-history-btn')!;
     const look = () => {
@@ -145,7 +146,20 @@ describe('Zen mode styles', () => {
       return { color: style.color, background: style.backgroundColor };
     };
     expect(look()).toEqual({ color: 'var(--text-muted)', background: 'rgba(0, 0, 0, 0)' });
-    expect(window.getComputedStyle(panel.querySelector('.claudian-scheduled-btn')!).display).toBe('none');
+    const mail = panel.querySelector('.claudian-inbox-btn')!;
+    const leadOf = (selector: string) => parseFloat(window.getComputedStyle(document.querySelector(selector)!)
+      .getPropertyValue('--claudian-zen-composer-lead'));
+    expect(window.getComputedStyle(mail).display).toBe('none');
+    panel.querySelector('.claudian-zen-sessions-slot')!.classList.add('claudian-zen-sessions-slot--mail');
+    mail.classList.add('claudian-inbox-unread');
+    const style = window.getComputedStyle(mail);
+    expect(style.display).not.toBe('none');
+    expect(style.pointerEvents).toBe('auto');
+    expect(style.position).toBe('absolute');
+    expect(style.bottom).toBe(window.getComputedStyle(button).bottom);
+    const start = (el: Element) => parseFloat(window.getComputedStyle(el).getPropertyValue('inset-inline-start').replace('calc(', ''));
+    expect(start(button)).toBeGreaterThanOrEqual(start(mail) + parseFloat(style.width));
+    expect(leadOf('.claudian-zen-composer')).toBeGreaterThanOrEqual(leadOf('.claudian-zen-host') + parseFloat(style.width));
 
     button.setAttribute('aria-expanded', 'true');
     expect(look()).toEqual({ color: 'var(--text-normal)', background: 'rgba(0, 0, 0, 0)' });

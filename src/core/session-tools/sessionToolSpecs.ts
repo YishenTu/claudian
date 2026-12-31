@@ -1,14 +1,17 @@
+import type { InboxMessageRef } from '@/core/messaging/InboxFiles';
 import type { MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
 import { isRepeatMinutes, isWeekday, MAX_REPEAT_MINUTES, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
 import {
   type SessionToolName,
   TOOL_CLAUDIAN_CONTEXT,
   TOOL_CLAUDIAN_CREATE_SESSION,
+  TOOL_CLAUDIAN_INBOX,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
   TOOL_CLAUDIAN_LIST_TASKS,
   TOOL_CLAUDIAN_MANAGE_TASK,
   TOOL_CLAUDIAN_READ_SESSION,
+  TOOL_CLAUDIAN_SCHEDULE,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
 import type { ChatParticipants, ChatRole } from '@/core/types';
@@ -179,18 +182,31 @@ export interface SessionToolSendMessageResult {
 export type SessionToolContextArgs =
   | { readonly action: 'get' | 'artifacts' }
   | { readonly action: 'participants'; readonly path?: string }
+  | { readonly action: 'create_task'; readonly name: string }
+  | { readonly action: 'create_task'; readonly path: string }
   | { readonly action: 'set_folder'; readonly path: string }
   | { readonly action: 'rename'; readonly title: string };
 
+interface SessionContext {
+  readonly sessionId: string;
+  readonly parentSessionId?: string;
+  readonly title: string;
+  readonly vaultPath: string | null;
+  readonly project: { readonly id: string; readonly name: string; readonly memoryPath: string } | null;
+  readonly newChatDefault: 'orchestrator' | 'quick_chat';
+}
+
 export type SessionToolContextResult =
-  | {
-    readonly sessionId: string;
-    readonly role: ChatRole;
-    readonly orchestratorId: string;
-    readonly parentSessionId?: string;
-    readonly title: string;
-    readonly folderPath: string | null;
-  }
+  | (SessionContext & (
+    | { readonly role: 'quick_chat'; readonly orchestratorId: null; readonly folderPath: null; readonly notePath: null }
+    | {
+      readonly role: ChatRole;
+      readonly orchestratorId: string;
+      readonly folderPath: string | null;
+      readonly notePath: string | null;
+      readonly taskFolderLocation?: string;
+    }
+  ))
   | ChatParticipants
   | { readonly folderPath: string | null; readonly files: readonly string[]; readonly backlinks: readonly string[] };
 
@@ -214,7 +230,45 @@ export interface SessionToolReadSessionResult {
   readonly totalTurns: number;
 }
 
+export type SessionToolInboxArgs =
+  | { readonly action: 'list' }
+  | { readonly action: 'read'; readonly threadId: string }
+  | ({ readonly action: 'send' } & InboxPost);
+
+type InboxPost = {
+  readonly text: string;
+} & (
+  | { readonly threadId?: never; readonly subject?: string }
+  | { readonly threadId: string; readonly subject?: never }
+);
+
+interface InboxThreadSummary {
+  readonly threadId: string;
+  readonly subject: string;
+  readonly messageCount: number;
+  readonly lastMessageAt: number;
+  readonly lastAuthor: 'user' | 'agent';
+  readonly preview: string;
+}
+
+interface InboxEntry {
+  readonly author: 'user' | 'agent';
+  readonly at: number;
+  readonly text: string;
+}
+
+export type SessionToolInboxResult =
+  | InboxMessageRef
+  | { readonly threads: readonly InboxThreadSummary[] }
+  | {
+    readonly threadId: string;
+    readonly subject: string;
+    readonly messages: readonly (InboxEntry & { readonly messageId: string; readonly replyTo?: string })[];
+    readonly quotedHistory?: readonly (InboxEntry & { readonly title?: string })[];
+  };
+
 export type SessionToolCall =
+  | { readonly tool: typeof TOOL_CLAUDIAN_INBOX; readonly args: SessionToolInboxArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_CONTEXT; readonly args: SessionToolContextArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_LIST_PROFILES }
   | { readonly tool: typeof TOOL_CLAUDIAN_CREATE_SESSION; readonly args: SessionToolCreateSessionArgs }
@@ -279,7 +333,7 @@ const LIST_DESTINATIONS_PROPERTIES = {
     type: 'integer',
     description: `Maximum number of sessions to return (positive integer). Defaults to ${LIST_LIMIT_DEFAULT}.`,
   },
-  projectId: { type: 'string', description: 'Filter by Claudian project id.' },
+  projectId: { type: 'string', description: 'Filter by Claudian project id. For project coordination, use the current project’s id unless the work spans projects.' },
   query: { type: 'string', description: 'Match a substring of the session title, ignoring case.' },
   includeArchived: { type: 'boolean', description: 'Include archived sessions. They can be read but cannot receive messages.' },
   includeProjects: {
@@ -322,7 +376,7 @@ const CREATE_SESSION_PROPERTIES = {
       + '"new_chat" starts an independent conversation for a goal the user may want to revisit and steer separately. The current default determines whether it gets its own orchestrator for task tracking and artifacts. '
       + '"quick_chat" starts an independent conversation for a self-contained request without dedicated task tracking or artifact organization.',
   },
-  text: { type: 'string', description: 'Self-contained task for the new session. It cannot see this conversation.' },
+  text: { type: 'string', description: 'Self-contained assignment or opening request. The new session cannot see this transcript. Include relevant paths and edit boundaries. If you need a reply, request it explicitly.' },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
   model: { type: 'string', description: `Model id for the specified or new-tab provider. ${LIST_OPTIONS_HINT}` },
@@ -331,20 +385,19 @@ const CREATE_SESSION_PROPERTIES = {
 } as const satisfies Record<string, SessionToolProperty>;
 
 const MANAGE_TASK_PROPERTIES = {
-  taskId: { type: 'string', description: `Task to change, from ${TOOL_CLAUDIAN_LIST_TASKS}. Omit to create one, which needs title, text and at.` },
+  taskId: { type: 'string', description: 'Task id returned by list. Required for update, pause, resume and delete.' },
   title: { type: 'string', description: 'Short description for the user\'s Scheduled list. It is never sent.' },
-  text: { type: 'string', description: 'Self-contained prompt to send. It arrives as the user\'s own, and its recipient cannot see this conversation.' },
+  text: { type: 'string', description: 'Self-contained prompt delivered as a user message. Include any required paths, constraints, outcome and reporting request. Only an existing recipient retains its own conversation history.' },
   at: { type: 'string', description: `When to run. For a task that repeats on weekdays, its time of day, to the minute, and the first day it may run; for one that repeats at an interval, its next run: ${SEND_TIME_HINT}` },
   repeatDays: { type: 'string', description: `Weekdays to repeat on, comma-separated, such as "mon,wed,fri", or "${WEEKDAYS.join(',')}" for every day. "none" makes a repeating task run once. Cannot be combined with repeatMinutes.` },
   repeatMinutes: { type: 'integer', description: `Repeat every this many minutes, such as 120 for every 2 hours, day and night, counted from at: a whole number from 1 to ${MAX_REPEAT_MINUTES}. A task repeats either by weekday or at an interval, so this replaces its weekdays and repeatDays replaces this.` },
-  sessionId: { type: 'string', description: `Existing session to continue, from ${TOOL_CLAUDIAN_LIST_DESTINATIONS}; self marks this one. A new task without it starts a new session for every run, which the options below describe. Cannot be combined with them.` },
+  sessionId: { type: 'string', description: `Existing session to continue. Find its ID with ${TOOL_CLAUDIAN_LIST_DESTINATIONS}, where self marks this session. A new task without sessionId starts a fresh ordinary session on every run. Omit new-session options when specifying a sessionId.` },
   profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model, reasoning or permissionMode.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
   model: { type: 'string', description: `Model id for the specified, current or default provider. ${LIST_OPTIONS_HINT}` },
   reasoning: { type: 'string', description: `Reasoning level for the model. ${LIST_OPTIONS_HINT}` },
   permissionMode: { type: 'string', description: 'Permission mode id of the provider. Defaults to the user\'s own. In a mode that asks, a run can wait for the user\'s approval. An unknown id is rejected with the available ones.' },
   projectId: { type: 'string', description: `Project a new session joins, or "none". A new task defaults to the caller's project, if any. ${LIST_PROJECTS_HINT}` },
-  state: { type: 'string', description: 'Needs taskId. "paused" stops a repeating task until it is "active" again. "deleted" ends the task for good.' },
 } as const satisfies Record<string, SessionToolProperty>;
 
 const READ_SESSION_PROPERTIES = {
@@ -375,17 +428,21 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
   {
     name: TOOL_CLAUDIAN_SEND_MESSAGE,
     description: [
-      'Send a message to an existing, non-archived Claudian chat session, now or at a set time.',
-      'The message starts a turn or waits for the current turn, queued user input and pending interactions. Background tasks can continue.',
-      'Returns {sessionId, title, provider, status} immediately, naming the recipient; it does not wait for the turn or a reply.',
-      'status is "started" or "queued" for mailbox admission (delivery is not confirmed), "steered" when it joined the running turn, "uncertain" when a steer may or may not have arrived (do not resend),',
-      '"interrupted" when running work was stopped (the message, if any, is next), or "idle" when an interrupt without text found nothing running.',
-      'If messages are discarded before delivery, your next successful session tool result includes undeliveredMessages: [{sessionId, count}] by recipient.',
-      'With at, it returns {sessionId, title, provider, status: "scheduled", at} and the message is sent then.',
-      'A session can message itself only with at.',
-      `Use at only when you decide yourself to wait, for example until new notes have finished syncing. If the user asked for a time or a repetition, use ${TOOL_CLAUDIAN_MANAGE_TASK}, even when it is for this session or for telling another one something, so that they can see, change and cancel it. If unsure, create a task.`,
-      'Messages from other sessions arrive wrapped in <session_message from="…" session_id="…">.',
-      `Replying is optional: call ${TOOL_CLAUDIAN_SEND_MESSAGE} with that session_id only if a response is needed.`,
+      'Message an existing, non-archived session.',
+      'Returns {sessionId, title, provider, status} immediately.',
+      'started and queued indicate admission only.',
+      'steered joined a running turn.',
+      'uncertain means a steer may have arrived (do not resend).',
+      'interrupted stopped work and put any supplied text next.',
+      'idle means an interrupt without text found no running turn.',
+      'Background tasks can continue.',
+      'Discards appear as undeliveredMessages with sessionId and count on the next successful session tool result.',
+      'With at, returns scheduled and the delivery time.',
+      'Self-messaging requires at.',
+      'Use at for a wait you initiate.',
+      `Use ${TOOL_CLAUDIAN_SCHEDULE} for a time or recurrence requested by the user.`,
+      'For a received <session_message>, use its session_id to reply when requested.',
+      'Otherwise, reply at your discretion.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -430,44 +487,99 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     inputSchema: { type: 'object', properties: CREATE_SESSION_PROPERTIES, required: ['text'], additionalProperties: false },
   },
   {
-    name: TOOL_CLAUDIAN_LIST_TASKS,
+    name: TOOL_CLAUDIAN_SCHEDULE,
     description: [
-      'List the tasks in the user\'s Scheduled list on this device, whoever set them up. Messages sessions send at a set time are not tasks.',
-      `Returns {tasks: [{taskId, title, text, state, at, repeatDays? or repeatMinutes?, …}]} in the fields of ${TOOL_CLAUDIAN_MANAGE_TASK}.`,
-      'at is the next run in UTC; for a paused task, when it would run next. A task has sessionId when it continues a session, and otherwise profile (null when it was deleted) or provider and model options.',
+      'Manage the user’s scheduled prompts on this device. Private mail and messages between sessions are excluded.',
+      `Use this when the user asks for a time or repetition. For a wait you decide on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
+      'List returns each task’s taskId, title, text, state, next run in UTC, repetition and recipient settings.',
+      'Each run sends a prompt as the user. The recipient does not automatically report back to you.',
+      'Updating replaces only the supplied fields. New-session options switch an existing recipient to new sessions. Explicit model settings replace a profile.',
     ].join(' '),
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  },
-  {
-    name: TOOL_CLAUDIAN_MANAGE_TASK,
-    description: [
-      'Create, change, pause, resume or delete a task in the user\'s Scheduled list: a prompt sent for the user at a set time, once, on chosen weekdays or at an interval.',
-      `Use it whenever the user asks for something at a set time or repeatedly, such as "summarize yesterday's notes every morning" or "in an hour, sort my inbox note". For a wait you decided on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
-      'With taskId, only the given fields change, with three exceptions: options for a new session make a task that continues a session start new ones instead; another provider brings the user\'s own reasoning and permission mode for it, unless given; and provider, model, reasoning or permissionMode take a task off its profile, whose prompt no longer applies.',
-      'The result is the task as it is now, or {taskId, title, state: "deleted"}.',
-      'The task belongs to the user: the session that runs it is not told who set it up and does not report back.',
-    ].join(' '),
-    inputSchema: { type: 'object', properties: MANAGE_TASK_PROPERTIES, additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          description: 'list takes no other arguments. create needs title, text and at. update needs taskId and changes. pause and resume apply to repeats. delete removes a task. Use only taskId for these last three.',
+        },
+        ...MANAGE_TASK_PROPERTIES,
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
   },
   {
     name: TOOL_CLAUDIAN_CONTEXT,
-    description: 'Available to the orchestrator and workers of a shared task. Read or update this task’s context. There is no target session argument.',
+    description: [
+      'Read live context for the calling session.',
+      'No target session is needed.',
+      'get returns sessionId, role, orchestratorId, optional parentSessionId, title, vaultPath, project, folderPath, notePath and newChatDefault.',
+      'Workers see the orchestrator’s title.',
+      'For role quick_chat only get is available and orchestratorId is null.',
+      'Project is null or an object with id, name and memoryPath.',
+      'Without a registered task folder, folderPath and notePath are null.',
+      'The task note is Task.md.',
+      'For orchestrators, taskFolderLocation is the default parent for new tasks. Changing it leaves folderPath unchanged.',
+      'vaultPath is absolute or null without a local root. Other paths are vault-relative.',
+      'newChatDefault is orchestrator or quick_chat for an independent new_chat.',
+      'Project membership and folder registration are independent.',
+      'Reading context creates nothing.',
+    ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           description: [
-            'get returns your role, session and parent IDs, orchestratorId, chat title and folderPath.',
-            'participants returns your own members and relatedChats for other orchestrators sharing the exact folder across projects. Use their session IDs to read or message them. Archived sessions are read-only.',
-            'folderPath is the folder checked, or null if none. Retry if incomplete is true.',
-            'For each related chat, lastActivityAt is the latest activity across its orchestrator and workers. running means any of them has work in progress on this device.',
-            'artifacts lists task folder files, files referenced directly by Task.md and notes linking to task folder files.',
-            'Only the orchestrator may use set_folder or rename. Both return the updated context.',
+            'get reads live context.',
+            'participants lists your team and relatedChats sharing the exact folder across projects.',
+            'A null folderPath means no folder was checked.',
+            'Retry if incomplete.',
+            'For a related chat, lastActivityAt and running include workers.',
+            'running indicates work in progress on this device.',
+            'Use session IDs to read or message participants.',
+            'Archived chats are read-only.',
+            'artifacts lists task-folder files, direct references from Task.md and backlinks.',
+            'Read Task.md for display order and aliases.',
+            'create_task creates a new folder and Task.md and registers it in one call. Supply a name unless the user requests a specific path.',
+            'For an existing task, inspect it first and use set_folder to register its folder without changing any files.',
+            'Only the orchestrator may use create_task, set_folder or rename. Each returns updated context.',
           ].join(' '),
         },
-        path: { type: 'string', description: 'Existing vault-relative folder, usually the one containing Task.md. Required for set_folder. Optional for participants to check another folder or look before registration. Lookup defaults to the registered folder and never changes it.' },
+        name: { type: 'string', description: 'For create_task only. A single folder name under taskFolderLocation. Omit path.' },
+        path: { type: 'string', description: 'Vault-relative task folder. For create_task, use instead of name only for a user-requested location. Give the full new folder path. For set_folder, give an existing folder, usually the one containing Task.md. Optional for participants to inspect another folder without registering it.' },
         title: { type: 'string', description: 'Required only for rename. New display name for the chat. User-chosen names are protected.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: TOOL_CLAUDIAN_INBOX,
+    description: [
+      'Exchange Mail with the user.',
+      'Only this session’s correspondence on this device is available, including archived threads.',
+      'Listing and reading leave the user’s read and archive state private and unchanged.',
+      'Queued or discarded letters stay out of the recipient’s history.',
+      'A reply continues its thread.',
+      'A forward starts a separate exchange with a snapshot through the selected message.',
+      'Later messages in the original thread stay there.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          description: [
+            'send returns threadId and messageId.',
+            'list takes no other arguments and returns thread summaries newest first, including IDs, subjects, previews, authors, counts and activity times.',
+            'Use it to recover a thread after losing context.',
+            'read returns the exchange in chronological order and any forwarded snapshot in quotedHistory.',
+          ].join(' '),
+        },
+        text: { type: 'string', description: 'Message body. Required for send only.' },
+        subject: { type: 'string', description: 'Optional for a new thread. Defaults to the session title. Omit for a follow-up.' },
+        threadId: { type: 'string', description: 'Required for read. For send, use the ID from a received letter, list or a previous send to follow up. Omit to start a new thread.' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -518,17 +630,17 @@ function decodeSendTime(value: unknown): { at: string } | { error: string } {
 }
 
 export function decodeSessionToolCall(rawName: string, args: unknown): SessionToolCallDecodeResult {
+  // Older native sessions retain their initial tool names and schemas.
   const spec = SESSION_TOOL_SPECS.find(item => item.name === rawName);
-  if (!spec) {
-    return { ok: false, error: `Unknown session tool "${rawName}".` };
-  }
-  const { name } = spec;
+  const name = rawName === TOOL_CLAUDIAN_LIST_TASKS || rawName === TOOL_CLAUDIAN_MANAGE_TASK ? rawName : spec?.name;
+  if (!name) return { ok: false, error: `Unknown session tool "${rawName}".` };
   const input = args ?? {};
   if (typeof input !== 'object' || Array.isArray(input)) {
     return { ok: false, error: 'Tool arguments must be an object.' };
   }
   const record = input as Record<string, unknown>;
-  const properties = spec.inputSchema.properties;
+  const properties = name === TOOL_CLAUDIAN_MANAGE_TASK ? { ...MANAGE_TASK_PROPERTIES, state: true }
+    : spec?.inputSchema.properties ?? {};
   // Codex threads retain their original schemas. Accept legacy keys only at the decoding boundary.
   const legacy = name === TOOL_CLAUDIAN_SEND_MESSAGE ? ['provider', 'projectId']
     : name === TOOL_CLAUDIAN_LIST_DESTINATIONS ? ['project'] : [];
@@ -539,16 +651,54 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   // Null is accepted as omitted: some native harnesses send null for absent optionals.
   if (name === TOOL_CLAUDIAN_LIST_PROFILES || name === TOOL_CLAUDIAN_LIST_TASKS) return { ok: true, call: { tool: name } };
   if (name === TOOL_CLAUDIAN_MANAGE_TASK) return decodeManageTask(record);
+  if (name === TOOL_CLAUDIAN_SCHEDULE) return decodeSchedule(record);
+  if (name === TOOL_CLAUDIAN_INBOX) {
+    const { action, text, subject, threadId } = record;
+    if (action === 'list') {
+      if (text != null || subject != null || threadId != null) return { ok: false, error: 'list takes no other arguments.' };
+      return { ok: true, call: { tool: name, args: { action } } };
+    }
+    if (action === 'read') {
+      if (text != null || subject != null || typeof threadId !== 'string' || !threadId.trim()) {
+        return { ok: false, error: 'For read, provide only a non-empty threadId.' };
+      }
+      return { ok: true, call: { tool: name, args: { action, threadId } } };
+    }
+    if (action !== 'send') return { ok: false, error: 'Choose an inbox action: send, list or read.' };
+    if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'Provide non-empty inbox text.' };
+    if (threadId != null) {
+      if (subject != null || typeof threadId !== 'string' || !threadId.trim()) {
+        return { ok: false, error: 'To follow up, provide a threadId without a subject.' };
+      }
+      return { ok: true, call: { tool: name, args: { action, text, threadId } } };
+    }
+    if (subject != null && (typeof subject !== 'string' || !subject.trim())) {
+      return { ok: false, error: 'Provide a non-empty subject or omit it.' };
+    }
+    return { ok: true, call: { tool: name, args: { action, text, subject: subject?.trim() } } };
+  }
   if (name === TOOL_CLAUDIAN_CONTEXT) {
-    const { action, path, title } = record;
-    if (path != null && action !== 'set_folder' && action !== 'participants') {
-      return { ok: false, error: '"path" is only for set_folder or participants.' };
+    const { action, path, title, name: folderName } = record;
+    if (folderName != null && action !== 'create_task') return { ok: false, error: '"name" is only for create_task.' };
+    if (path != null && action !== 'set_folder' && action !== 'participants' && action !== 'create_task') {
+      return { ok: false, error: '"path" is only for create_task, set_folder or participants.' };
     }
     if (title != null && action !== 'rename') return { ok: false, error: '"title" is only for rename.' };
     switch (action) {
       case 'get':
       case 'artifacts':
         return { ok: true, call: { tool: name, args: { action } } };
+      case 'create_task':
+        if (path != null) {
+          if (folderName != null || typeof path !== 'string' || !path.trim()) {
+            return { ok: false, error: 'Provide a task "name" or a user-requested folder "path", never both.' };
+          }
+          return { ok: true, call: { tool: name, args: { action, path } } };
+        }
+        if (typeof folderName !== 'string' || !folderName.trim()) {
+          return { ok: false, error: 'create_task needs a folder "name".' };
+        }
+        return { ok: true, call: { tool: name, args: { action, name: folderName.trim() } } };
       case 'participants':
       case 'set_folder':
         if (action === 'participants' && path == null) return { ok: true, call: { tool: name, args: { action } } };
@@ -558,7 +708,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
         if (typeof title !== 'string' || !title.trim()) return { ok: false, error: 'rename needs a non-empty "title".' };
         return { ok: true, call: { tool: name, args: { action, title } } };
       default:
-        return { ok: false, error: '"action" must be get, artifacts, participants, set_folder or rename.' };
+        return { ok: false, error: '"action" must be get, artifacts, participants, create_task, set_folder or rename.' };
     }
   }
   if (name === TOOL_CLAUDIAN_LIST_DESTINATIONS) {
@@ -651,6 +801,27 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
 }
 
 const TASK_STATES = ['active', 'paused', 'deleted'] as const;
+
+// Normalize both generations of the tool to the existing list and mutation operations.
+function decodeSchedule({ action, ...fields }: Record<string, unknown>): SessionToolCallDecodeResult {
+  const given = Object.keys(fields).filter(key => fields[key] != null);
+  if (action === 'list') {
+    if (given.length) return { ok: false, error: 'list takes no other arguments.' };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_LIST_TASKS } };
+  }
+  if (action === 'create') {
+    if (fields.taskId != null) return { ok: false, error: 'Omit taskId when creating a task.' };
+    return decodeManageTask(fields);
+  }
+  if (action !== 'update' && action !== 'pause' && action !== 'resume' && action !== 'delete') {
+    return { ok: false, error: 'Choose list, create, update, pause, resume or delete.' };
+  }
+  if (fields.taskId == null) return { ok: false, error: `${action} needs taskId.` };
+  if (action === 'update') return decodeManageTask(fields);
+  if (given.length !== 1) return { ok: false, error: `${action} takes only taskId.` };
+  const state = { pause: 'paused', resume: 'active', delete: 'deleted' }[action];
+  return decodeManageTask({ taskId: fields.taskId, state });
+}
 
 function decodeManageTask(record: Record<string, unknown>): SessionToolCallDecodeResult {
   const fields: { -readonly [K in Exclude<keyof SessionToolManageTaskArgs, 'at' | 'repeat' | 'state'>]?: string } = {};

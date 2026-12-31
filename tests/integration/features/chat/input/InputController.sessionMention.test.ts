@@ -669,7 +669,8 @@ it('resolves a renamed profile picked from @ and retains the draft if the profil
     const request = requests()[0];
     expect(request.input).toEqual([{ type: 'text', text: 'Use @"Reviewer" on [[note.md]]' }]);
     expect(request.context?.profileReferences).toEqual([{ name: 'Reviewer', description: 'Review notes' }]);
-    expect(request.configuration.systemInstructions?.instructions).toContain('claudian_create_session');
+    expect(request.configuration.systemInstructions?.instructions).toContain('profiles and session references');
+    expect(request.configuration.systemInstructions?.instructions).not.toContain('claudian_create_session');
     expect(request.configuration.systemInstructions?.instructions).not.toMatch(/Private rules|Reviewer|Review notes/);
 
     await profiles.remove(profile.id);

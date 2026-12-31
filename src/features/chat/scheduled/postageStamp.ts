@@ -24,6 +24,12 @@ function skyAt(hour: number): keyof typeof SKIES {
   return 'night';
 }
 
+/** Gives a letter's heading the sky on its stamp. */
+export function tintSky(letterEl: HTMLElement, date: Date): void {
+  const [sky, horizon] = SKIES[skyAt(minutesOf(date) / 60)];
+  letterEl.setCssProps({ '--claudian-mail-sky': sky, '--claudian-mail-horizon': horizon });
+}
+
 const paperRect = (attributes: string, { x, y, width, height } = PAPER) =>
   `<rect x="${x}" y="${y}" width="${width}" height="${height}" ${attributes}/>`;
 
@@ -88,7 +94,7 @@ function drawPaper(id: string, date: Date, paper: typeof PAPER): { defs: string;
   };
 }
 
-export function mountStamp(container: HTMLElement, viewBox: string, content: string): SVGElement {
+function mountStamp(container: HTMLElement, viewBox: string, content: string): SVGElement {
   return mountDrawing(container, viewBox, content, 'claudian-stamp');
 }
 

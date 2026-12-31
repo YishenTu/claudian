@@ -6,13 +6,9 @@ A project has a name, an optional icon and color, instructions and a memory file
 
 ## What members get
 
-From its next turn, each member session gets a Project section in its system prompt with:
+Each member receives the project’s instructions on its next turn. Quick Chat also gets the project’s name, ID and memory path in its prompt. Experimental Chat agents look up those details through [`claudian_context`](cross-session-messaging.md#experimental-chat) when the work needs them.
 
-- the project's name and instructions;
-- the vault path of the project's memory file, and how to keep it;
-- how to work with the other sessions in the project.
-
-A side chat opened from a member gets the same section, taken from its parent when the side chat starts.
+A side chat captures its parent’s instructions when it starts. Its context tool reads the parent’s current project and task folder.
 
 ## The memory file
 
