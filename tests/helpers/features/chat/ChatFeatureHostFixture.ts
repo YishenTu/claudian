@@ -31,6 +31,12 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     openSettings: unconfiguredCapability,
     accountUsage: new AccountUsageFake(),
     get projects() { return unconfiguredCapability(); },
+    inbox: {
+      list: async () => ({ threads: [], unreadCount: 0, unavailableCount: 0 }),
+      subscribe: () => () => undefined,
+      markRead: unconfiguredCapability, markUnread: unconfiguredCapability,
+      setArchived: unconfiguredCapability, reply: unconfiguredCapability, forward: unconfiguredCapability,
+    },
     get scheduledPrompts() { return unconfiguredCapability(); },
     bindSessionTools: unconfiguredCapability,
     refreshModelControls: () => undefined,

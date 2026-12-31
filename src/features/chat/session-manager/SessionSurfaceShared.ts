@@ -1,3 +1,4 @@
+import type { InboxPanel } from '@/features/chat/session-manager/inbox/InboxPanel';
 import type { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
 import type { HistoryConversationStatus } from '@/features/chat/session-manager/SessionStatusPresentation';
 import type { DraftSeed } from '@/features/chat/tabs/types';
@@ -16,7 +17,7 @@ export interface SessionSurfaceNavigation {
 }
 
 /** What both presentations list: active sessions, archived ones, or prompts waiting for their time. */
-export type SessionListView = 'sessions' | 'archived' | 'scheduled';
+export type SessionListView = 'sessions' | 'archived' | 'scheduled' | 'inbox';
 
 /**
  * What the history dropdown and the session sidebar share: one session browser
@@ -25,6 +26,7 @@ export type SessionListView = 'sessions' | 'archived' | 'scheduled';
  */
 export interface SessionSurfaceShared {
   readonly browser: SessionBrowser;
+  readonly inbox: InboxPanel;
   getView(): SessionListView;
   /** Switches both presentations to another list. */
   setView(view: SessionListView): void;

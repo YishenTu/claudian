@@ -1,0 +1,364 @@
+/* Inbox entry points, shared thread list and reader. */
+button.claudian-session-inbox-control:is(button, :hover, :focus, :active),
+button.claudian-inbox-action:is(button, :hover, :focus, :active, :disabled) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 7px;
+  border: none;
+  border-radius: var(--claudian-row-radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 500;
+  cursor: pointer;
+}
+button.claudian-inbox-action:hover:not(:disabled) {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+button.claudian-inbox-action:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+button.claudian-session-inbox-control:focus-visible,
+button.claudian-inbox-action:focus-visible,
+.claudian-inbox-modal summary:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+button.claudian-session-inbox-control:is(button, :hover, :focus, :active) {
+  flex: none;
+  justify-content: flex-start;
+  margin: 1px 0;
+  gap: 8px;
+  padding: 8px var(--claudian-session-inline-inset);
+}
+button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  color: var(--text-normal);
+}
+.claudian-inbox-unread { position: relative; }
+.claudian-inbox-unread::after,
+.claudian-inbox-mark-unread::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+}
+.claudian-inbox-btn.claudian-inbox-unread::after {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 1px;
+}
+.claudian-inbox-list {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+.claudian-inbox-heading,
+.claudian-inbox-forward,
+.claudian-inbox-from,
+.claudian-inbox-tools,
+.claudian-inbox-foot,
+.claudian-inbox-to,
+.claudian-inbox-context {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.claudian-inbox-heading {
+  justify-content: space-between;
+  padding: 6px var(--claudian-session-inline-inset, 12px);
+  font-size: calc(13 * var(--claudian-font-px));
+  font-weight: 600;
+}
+.claudian-inbox-rows {
+  overflow-y: auto;
+  min-height: 0;
+}
+.claudian-inbox-day {
+  padding: 10px 14px 3px;
+  font-size: calc(12 * var(--claudian-font-px));
+  color: var(--text-muted);
+}
+button.claudian-inbox-action.claudian-inbox-row:is(button, :hover, :focus, :active) {
+  display: block;
+  width: 100%;
+  padding: 10px 10px 10px 16px;
+  white-space: normal;
+  text-align: start;
+}
+.claudian-inbox-row.claudian-inbox-unread::after {
+  position: absolute;
+  top: 15px;
+  inset-inline-start: 4px;
+}
+.claudian-inbox-from {
+  min-width: 0;
+  font-size: calc(12 * var(--claudian-font-px));
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.claudian-inbox-from > span,
+.claudian-inbox-context span:last-child,
+.claudian-inbox-picker summary > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.claudian-inbox-row .claudian-inbox-from {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  row-gap: 3px;
+}
+.claudian-inbox-row .claudian-inbox-from time {
+  grid-area: 1 / 2;
+  white-space: nowrap;
+}
+.claudian-inbox-row .claudian-inbox-metadata {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 7px;
+}
+.claudian-inbox-row .claudian-inbox-context > span:first-child { flex: none; }
+.claudian-inbox-row .claudian-inbox-context > span:last-child { min-width: 0; }
+
+.claudian-inbox-context {
+  min-width: 0;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+  font-weight: 400;
+}
+.claudian-inbox-context svg { width: 12px; height: 12px; vertical-align: middle; }
+.claudian-inbox-subject,
+.claudian-inbox-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+  font-size: calc(12 * var(--claudian-font-px));
+  font-weight: 400;
+  line-height: 1.4;
+}
+.claudian-inbox-subject,
+.claudian-inbox-modal .modal-title h2 {
+  font-family: Copernicus, 'Tiempos Headline', Tiempos, Georgia, serif;
+  font-size: calc(16 * var(--claudian-font-px));
+  color: var(--text-normal);
+  line-height: 1.2;
+}
+.claudian-inbox-unread .claudian-inbox-subject { font-weight: 650; }
+
+.modal.claudian-inbox-modal,
+.claudian-inbox-options,
+.claudian-inbox-foot .claudian-inbox-quote ol {
+  background-color: #1e1e1e;
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
+}
+.theme-light :is(.modal.claudian-inbox-modal, .claudian-inbox-options, .claudian-inbox-foot .claudian-inbox-quote ol) {
+  background-color: #fff;
+}
+.modal.claudian-inbox-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(686px, 96vw);
+  height: min(700px, 92vh);
+  max-width: 96vw;
+  padding: 0;
+  overflow: hidden;
+  container: claudian-inbox / inline-size;
+}
+.claudian-inbox-modal .modal-header { flex: none; margin: 0; padding: 0; }
+.claudian-inbox-modal .modal-title {
+  position: relative;
+  width: 100%;
+  padding: 20px 28px 16px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  white-space: normal;
+  text-align: start;
+}
+.claudian-inbox-modal .modal-title h2 {
+  margin: 10px 0 0;
+  font-size: calc(26 * var(--claudian-font-px));
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.claudian-inbox-modal .claudian-inbox-from { flex-wrap: wrap; padding-inline-end: 78px; }
+.claudian-inbox-from button.claudian-inbox-action:is(button, :hover, :focus, :disabled) {
+  padding: 0;
+  font-size: calc(14 * var(--claudian-font-px));
+  color: var(--text-normal);
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.claudian-inbox-tools { position: absolute; inset-inline-end: 44px; top: 12px; gap: 2px; }
+.claudian-inbox-tools button.claudian-inbox-action:is(button, :hover, :focus, :active) {
+  width: 30px;
+  height: 30px;
+}
+.claudian-inbox-tools svg { width: 16px; height: 16px; }
+.claudian-inbox-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.claudian-inbox-thread {
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 16px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.claudian-inbox-message.claudian-message {
+  padding: 0;
+  margin: 0 0 12px;
+  box-sizing: border-box;
+}
+.claudian-inbox-message.claudian-message-user { margin-inline-start: auto; max-width: 88%; }
+.claudian-inbox-message .claudian-message-content { font-size: calc(15 * var(--claudian-font-px)); }
+.claudian-inbox-message .claudian-message-content > :first-child { margin-top: 0; }
+.claudian-inbox-message .claudian-message-content > :last-child { margin-bottom: 0; }
+.claudian-inbox-message .claudian-message-actions { color: var(--text-muted); font-size: calc(12 * var(--claudian-font-px)); }
+.claudian-inbox-message .claudian-message-actions button { padding: 4px; }
+.claudian-inbox-message .claudian-message-actions button svg { width: 16px; height: 16px; }
+.claudian-inbox-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+}
+.claudian-inbox-divider:not(.claudian-inbox-time-only)::before,
+.claudian-inbox-divider:not(.claudian-inbox-time-only)::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--background-modifier-border-hover);
+}
+@media (hover: none) {
+  .claudian-inbox-message .claudian-message-actions { opacity: 1; pointer-events: auto; }
+}
+.claudian-inbox-compose {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  padding: 10px;
+  margin: 6px 22px 18px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--claudian-surface-radius);
+}
+.claudian-inbox-compose:focus-within { border-color: var(--background-modifier-border-focus); }
+.claudian-inbox-to, .claudian-inbox-foot { flex-wrap: wrap; }
+.claudian-inbox-toggle {
+  display: flex;
+  padding: 2px;
+  background: var(--background-modifier-hover);
+  border-radius: var(--claudian-row-radius);
+}
+.claudian-inbox-toggle button[aria-pressed="true"]:is(button, :hover, :focus, :active) {
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+.claudian-inbox-compose textarea:is(textarea, :hover, :active, :focus, :disabled) {
+  display: block;
+  width: 100%;
+  resize: none;
+  min-height: 42px;
+  max-height: min(18vh, 148px);
+  padding: 9px 3px;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  font: inherit;
+  font-size: calc(15 * var(--claudian-font-px));
+}
+.claudian-inbox-foot { justify-content: flex-end; }
+.claudian-inbox-send-group { display: flex; align-items: center; gap: 6px; }
+.claudian-inbox-foot button.claudian-inbox-action:is(button, :hover, :focus, :active, :disabled) {
+  padding: 8px 12px;
+  font-weight: 550;
+}
+.claudian-inbox-foot button.claudian-inbox-secondary:is(button, :hover, :focus, :active, :disabled) {
+  color: var(--text-normal);
+  background: var(--background-secondary);
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+}
+.claudian-inbox-foot button.claudian-inbox-secondary:hover:not(:disabled) { background: var(--background-modifier-hover); }
+.claudian-inbox-foot button.claudian-inbox-send:is(button, :hover, :focus, :active, :disabled) {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.claudian-inbox-foot button.claudian-inbox-send:hover:not(:disabled) { background: var(--interactive-accent-hover); }
+.claudian-inbox-quote, .claudian-inbox-note {
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
+  margin-inline-end: auto;
+}
+.claudian-inbox-note { padding: 4px; }
+.claudian-inbox-modal summary { cursor: pointer; padding: 5px; }
+.claudian-inbox-picker { max-width: 100%; }
+.claudian-inbox-picker summary { display: flex; gap: 6px; border-radius: var(--claudian-row-radius); background: var(--background-modifier-hover); font-size: calc(13 * var(--claudian-font-px)); }
+.claudian-inbox-options,
+.claudian-inbox-foot .claudian-inbox-quote ol {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  inset-inline: 0;
+  max-height: min(40vh, 320px);
+  padding: 8px;
+  margin: 0;
+  overflow: auto;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--claudian-surface-radius);
+  z-index: 1;
+}
+.claudian-inbox-quote li {
+  margin-left: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: calc(13 * var(--claudian-font-px));
+}
+.claudian-inbox-options input { width: 100%; margin-bottom: 6px; }
+.claudian-inbox-options button.claudian-inbox-action:is(button, :hover, :focus, :active) {
+  flex-wrap: wrap;
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.claudian-inbox-options button > span:first-child { color: var(--text-normal); }
+@container claudian-inbox (max-width: 520px) {
+  .claudian-inbox-modal .modal-title { padding: 14px 16px; }
+  .claudian-inbox-modal .modal-title h2 { font-size: calc(21 * var(--claudian-font-px)); }
+  .claudian-inbox-thread { padding: 14px 16px; }
+  .claudian-inbox-compose { margin: 4px 10px 10px; }
+  .claudian-inbox-from .claudian-inbox-context { max-width: 100%; }
+  .claudian-inbox-to select { max-width: 100%; }
+  .claudian-inbox-foot .claudian-inbox-quote { flex-basis: 100%; }
+  .claudian-inbox-foot { gap: 4px; }
+}
+
+.claudian-inbox-to select { max-width: 100%; min-width: 0; }
+.claudian-inbox-send-group button { white-space: normal; }
+.claudian-inbox-modal .claudian-inbox-to .claudian-inbox-picker summary::after { content: "⌄"; }

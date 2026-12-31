@@ -25,6 +25,7 @@ import { ProfileStore } from '@/app/profiles/ProfileStore';
 import { PinnedLinkedContentPathCoordinator } from '@/app/settings/PinnedLinkedContentPathCoordinator';
 import type { ConversationPersistence } from '@/app/storage/ConversationPersistenceStore';
 import { type ProviderExecutionRequest } from '@/core/execution';
+import type { ProviderSessionToolPort } from '@/core/execution/ProviderSessionToolPort';
 import { WEEKDAYS } from '@/core/messaging/RepeatRule';
 import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 import { resolveHostPlatformFamily } from '@/core/process/execution-target/ExecutionTargetResolver';
@@ -36,6 +37,7 @@ import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceReg
 import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
 import type { Profile } from '@/core/types/Profile';
+import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
 import { createClaudianAPI, type OpenSessionOptions } from '@/features/chat/session-messaging/ClaudianAPI';
 import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -131,6 +133,9 @@ async function setup(options: {
     onConversationListChanged: () => undefined,
   });
   const host = await createChatFeatureHost({
+    conversationLifecycle: new ConversationLifecycle({
+      conversations, sessions: pool, projects: options.projects ?? createProjectsFake(), views: { getAllViews: () => [] },
+    }),
     sessionRuntimes: pool, bindSessionTools: id => service.bindSessionTools(id),
     fixture,
     profiles: options.syncedProfiles
@@ -287,6 +292,12 @@ describe('project scope', () => {
     const prompt = request.configuration.systemInstructions.instructions;
     expect(prompt).toContain(project.memoryPath);
     expect(prompt.includes('## Working Model')).toBe(expected !== undefined);
+    expect(prompt.includes('### Inbox')).toBe(expected !== undefined);
+    expect(prompt.includes('claudian_inbox')).toBe(expected !== undefined);
+    expect(prompt.includes('another inbox message')).toBe(expected !== undefined);
+    expect(prompt.includes('Consolidate worker updates')).toBe(expected === 'orchestrator');
+    expect(prompt.includes('contact the user directly')).toBe(expected === 'worker');
+    expect(prompt.includes('reflect the change in')).toBe(expected !== undefined);
     expect(prompt).not.toMatch(/Experimental Chat|Quick Chat/i);
     expect(prompt).toMatch(/new_chat.*own orchestrator.*artifacts/);
     expect(prompt).toMatch(/quick_chat.*self-contained/);
@@ -3135,5 +3146,228 @@ describe('tasks an agent manages', () => {
     // From a new session to an existing one and back.
     expect(await manage({ taskId, sessionId: 'recipient' })).toEqual({ taskId, ...digest, state: 'active', sessionId: 'recipient' });
     expect(await manage({ taskId, model: 'claude-haiku-4-5' })).toMatchObject({ provider: 'claude', model: 'claude-code/claude-haiku-4-5' });
+  });
+});
+
+describe('human inbox', () => {
+  function invokeInbox(port: ProviderSessionToolPort, args: unknown) {
+    return invokeSessionTool('claudian_inbox', args, {
+      port, signal: signal(), toolPolicy: { kind: 'provider-default' },
+    });
+  }
+
+  async function sendPost(port: ProviderSessionToolPort, args: { text: string; threadId?: string }) {
+    const result = await port.inbox({ action: 'send', ...args }, signal());
+    if (!('messageId' in result)) throw new Error('Missing inbox message reference');
+    return result;
+  }
+
+  it('recovers only the calling session’s correspondence, even when workers and chats share the folder', async () => {
+    const h = await setup({ experimental: true });
+    const root = await h.repository.create({ chatRole: 'orchestrator' });
+    const other = await h.repository.create({ chatRole: 'orchestrator' });
+    for (const chat of [root, other]) await h.conversations.updateChatContext(chat.id, { taskFolderPath: 'Launch' });
+    const worker = await h.repository.create({
+      chatRole: 'worker', origin: { kind: 'session-tool', conversationId: root.id },
+    });
+    const port = h.service.bindSessionTools(root.id).port;
+    const sent = await invokeInbox(port, { action: 'send', subject: 'Route', text: 'A or B?' });
+    expect(sent.isError).toBe(false);
+    const { threadId, messageId } = JSON.parse(sent.text);
+    await h.service.inbox.setArchived(threadId, true);
+    for (const chat of [worker, other]) {
+      const peer = h.service.bindSessionTools(chat.id).port;
+      expect(await peer.inbox({ action: 'list' }, signal())).toEqual({ threads: [] });
+      const read = await invokeInbox(peer, { action: 'read', threadId });
+      expect(read.isError).toBe(true);
+      expect(read).toEqual(await invokeInbox(peer, { action: 'read', threadId: 'missing' }));
+      await sendPost(peer, { text: 'Separate' });
+    }
+    const reopened = new SessionMessagingService({ getHost: () => h.host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
+    onTestFinished(() => reopened.dispose());
+    const resume = reopened.bindSessionTools(root.id).port;
+    const before = await reopened.inbox.list();
+    const changed = vi.fn();
+    const unsubscribe = reopened.inbox.subscribe(changed);
+    expect(JSON.parse((await invokeInbox(resume, { action: 'list' })).text)).toEqual({ threads: [{
+      threadId, subject: 'Route', lastAuthor: 'agent', preview: 'A or B?', messageCount: 1, lastMessageAt: expect.any(Number),
+    }] });
+    expect(JSON.parse((await invokeInbox(resume, { action: 'read', threadId })).text)).toEqual({
+      threadId, subject: 'Route', messages: [{ messageId, author: 'agent', text: 'A or B?', at: expect.any(Number) }],
+    });
+    expect(await reopened.inbox.list()).toEqual(before);
+    expect(changed).not.toHaveBeenCalled();
+    unsubscribe();
+    expect(h.pool.getAll()).toHaveLength(0);
+  });
+
+  it('persists explicit posts per device and only lets the originating session follow up', async () => {
+    const h = await setup();
+    const inbox = h.service.inbox;
+    const invoke = (args: object, port = h.binding.port) => invokeInbox(port, { action: 'send', ...args });
+    for (const args of [{ text: 'Hi' }, { action: 'list', text: 'Hi' }, { action: 'list', threadId: 'id' },
+      { action: 'read' }, { action: 'read', threadId: ' ' }, { action: 'read', threadId: 'id', subject: 'Hi' }]) {
+      expect((await invokeInbox(h.binding.port, args)).isError).toBe(true);
+    }
+    expect((await invoke({ text: ' ' })).isError).toBe(true);
+    expect((await invoke({ text: 'Hi', sessionId: 'recipient' })).isError).toBe(true);
+    const result = await invoke({ text: 'Compare [[Budget.md]]', subject: 'Costs' });
+    expect(result.isError).toBe(false);
+    const { threadId, messageId } = JSON.parse(result.text);
+    expect((await invoke({ threadId, subject: 'Renamed', text: 'Invalid' })).isError).toBe(true);
+    const files = h.host.storage.getAdapter();
+    const path = `.claudian/inbox/${h.host.storage.installationKey}/${threadId}.json`;
+    expect(JSON.parse(await files.read(path))).toMatchObject({
+      id: threadId, sessionId: 'sender', subject: 'Costs', unread: true,
+      messages: [{ id: messageId, author: { kind: 'agent', title: 'Research', sessionId: 'sender' }, text: 'Compare [[Budget.md]]' }],
+    });
+    expect((await invoke({ threadId, text: 'intrusion' }, h.service.bindSessionTools('recipient').port)).isError).toBe(true);
+    expect((await invoke({ threadId: '../elsewhere', text: 'invalid' })).isError).toBe(true);
+    const changed = vi.fn();
+    const unsubscribe = inbox.subscribe(changed);
+    await inbox.setArchived(threadId, true);
+    expect((await inbox.list()).unreadCount).toBe(0);
+    await Promise.all(['First', 'Second'].map(text => invoke({ threadId, text })));
+    expect(changed).toHaveBeenCalledTimes(3);
+    unsubscribe();
+    const reopened = new SessionMessagingService({ getHost: () => h.host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
+    onTestFinished(() => reopened.dispose());
+    const { threads, unreadCount } = await reopened.inbox.list();
+    expect(unreadCount).toBe(1);
+    expect(threads).toHaveLength(1);
+    expect(threads[0].archived).toBe(false);
+    expect(threads[0].messages.map(message => message.text)).toEqual(['Compare [[Budget.md]]', 'First', 'Second']);
+    await inbox.markRead(threadId, messageId);
+    expect((await inbox.list()).unreadCount).toBe(1);
+    await inbox.markRead(threadId, threads[0].messages.at(-1)!.id);
+    expect((await inbox.list()).unreadCount).toBe(0);
+    expect(changed).toHaveBeenCalledTimes(3);
+    await inbox.markUnread(threadId);
+    expect((await inbox.list()).unreadCount).toBe(1);
+    expect(h.pool.getAll()).toHaveLength(0);
+  });
+
+  it('queues quoted replies as human messages and snapshots only the chosen history when forwarding', async () => {
+    const h = await setup();
+    const inbox = h.service.inbox;
+    const original = await sendPost(h.binding.port, { text: 'Option A' });
+    const first = await inbox.reply(original, 'Compare B');
+    expect(first).toMatchObject({ sessionId: 'sender', threadId: original.threadId, status: 'started' });
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    const answer = await sendPost(h.binding.port, { text: 'B is cheaper', threadId: original.threadId });
+    const second = await inbox.reply(answer, 'Choose B');
+    expect(second.status).toBe('queued');
+    const native = h.backend.latest;
+    native.complete();
+    await waitFor(() => expect(native.requests).toHaveLength(2));
+    const prompt = requestText(native.requests[1]);
+    expect(decodeSessionMessage(prompt)).toBeNull();
+    expect(prompt).toContain(original.threadId);
+    expect(prompt).toContain('Choose B');
+    expect(prompt.match(/Option A/g)).toHaveLength(1);
+    expect(prompt).toMatch(/Option A[\s\S]*Compare B[\s\S]*B is cheaper/);
+    native.complete();
+    await h.pool.get('sender')!.turns.drain();
+    const forward = await inbox.forward(answer, 'Check this', { kind: 'existing', sessionId: 'archived' });
+    expect(forward.threadId).not.toBe(original.threadId);
+    expect(h.repository.getSummary('archived')?.isArchived).toBeFalsy();
+    await waitFor(() => expect(h.backend.latest.requests[0] && requestText(h.backend.latest.requests[0])).toContain('Check this'));
+    const sent = requestText(h.backend.latest.requests[0]);
+    expect(sent).toContain(forward.threadId);
+    expect(sent).not.toContain('Choose B');
+    expect(sent).toContain('B is cheaper');
+    expect(sent).toContain('claudian_inbox');
+    const recipient = h.service.bindSessionTools('archived').port;
+    expect(await recipient.inbox({ action: 'list' }, signal())).toMatchObject({
+      threads: [{ threadId: forward.threadId, lastAuthor: 'user', messageCount: 1, preview: 'Check this' }],
+    });
+    const snapshot = await recipient.inbox({ action: 'read', threadId: forward.threadId }, signal());
+    expect(snapshot).toEqual({
+      threadId: forward.threadId, subject: 'Research',
+      quotedHistory: [
+        { author: 'agent', title: 'Research', at: expect.any(Number), text: 'Option A' },
+        { author: 'user', at: expect.any(Number), text: 'Compare B' },
+        { author: 'agent', title: 'Research', at: expect.any(Number), text: 'B is cheaper' },
+      ],
+      messages: [{ author: 'user', messageId: forward.messageId, at: expect.any(Number), text: 'Check this' }],
+    });
+    await expect(recipient.inbox({ action: 'read', threadId: original.threadId }, signal())).rejects.toThrow(/unavailable/);
+    expect(await h.binding.port.inbox({ action: 'read', threadId: original.threadId }, signal())).toMatchObject({
+      messages: [{ text: 'Option A' }, { author: 'user', text: 'Compare B', replyTo: original.messageId },
+        { text: 'B is cheaper' }, { author: 'user', text: 'Choose B', replyTo: answer.messageId }],
+    });
+    await sendPost(recipient, { text: 'Verified', threadId: forward.threadId });
+    const { threads } = await inbox.list();
+    expect(threads.find(t => t.id === forward.threadId)).toMatchObject({
+      source: { ...answer, history: [{ text: 'Option A' }, { text: 'Compare B' }, { text: 'B is cheaper' }] },
+      messages: [{ text: 'Check this' }, { text: 'Verified' }],
+    });
+    expect(threads.find(t => t.id === original.threadId)?.messages).toHaveLength(4);
+    h.backend.latest.complete();
+    await h.pool.get('archived')!.turns.drain();
+  });
+
+  it('restores an archived sender only for human delivery and follows the selected thread across multiple forwards', async () => {
+    const h = await setup();
+    const inbox = h.service.inbox;
+    const initial = await sendPost(h.binding.port, { text: 'See [[Route.md]]\n\nOne stop' });
+    await h.repository.setArchived('sender', true);
+    const peer = h.service.bindSessionTools('recipient').port;
+    await expect(peer.send({ sessionId: 'sender', text: 'Do not restore' }, signal())).rejects.toThrow(/archived/);
+    expect(await inbox.reply(initial, 'Which stop?')).toMatchObject({ historySaved: true, sessionId: 'sender' });
+    expect(h.repository.getSummary('sender')?.isArchived).toBeFalsy();
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    h.backend.latest.complete();
+    await h.pool.get('sender')!.turns.drain();
+    const first = await inbox.forward(initial, 'Review the plan', { kind: 'existing', sessionId: 'recipient' });
+    await waitFor(() => expect(h.backend.latest.requests[0] && requestText(h.backend.latest.requests[0])).toContain('Review the plan'));
+    const reply = await sendPost(peer, { threadId: first.threadId, text: 'Route looks good' });
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+    const second = await inbox.forward(reply, 'Book tickets', { kind: 'existing', sessionId: 'archived' });
+    await waitFor(() => expect(h.backend.latest.requests[0] && requestText(h.backend.latest.requests[0])).toContain('Book tickets'));
+    const prompt = requestText(h.backend.latest.requests[0]);
+    expect(prompt).toContain('> [!quote]-');
+    expect(prompt).toContain('> See [[Route.md]]\n> \n> One stop');
+    expect(prompt).not.toContain('Which stop?');
+    expect(prompt).not.toContain(first.threadId);
+    expect(prompt.match(/Route\.md/g)).toHaveLength(1);
+    expect(prompt.match(/Review the plan/g)).toHaveLength(1);
+    expect(prompt).toContain(second.threadId);
+    expect(prompt).toContain('Route looks good');
+    h.backend.latest.complete();
+    await h.pool.get('archived')!.turns.drain();
+  });
+
+  it('isolates invalid records and never replaces a damaged thread with a follow-up', async () => {
+    const h = await setup();
+    const post = await sendPost(h.binding.port, { text: 'First' });
+    const files = h.host.storage.getAdapter();
+    const path = `.claudian/inbox/${h.host.storage.installationKey}/${post.threadId}.json`;
+    await files.write(path, '{"messages":[]}');
+    await expect(sendPost(h.binding.port, { threadId: post.threadId, text: 'Update' })).rejects.toThrow(/unavailable/);
+    const valid = await sendPost(h.binding.port, { text: 'Another' });
+    expect(await h.service.inbox.list()).toMatchObject({
+      unavailableCount: 1, unreadCount: 1, threads: [{ id: valid.threadId }],
+    });
+    expect(await files.read(path)).toBe('{"messages":[]}');
+  });
+
+  it.each(['new_chat', 'quick_chat'] as const)('keeps deleted senders forwardable to %s', async kind => {
+    const h = await setup({ experimental: true });
+    const post = await sendPost(h.binding.port, { text: 'Remember this' });
+    h.records.delete('sender');
+    await h.conversations.deleteConversation('sender');
+    await expect(h.service.inbox.reply(post, 'Hi')).rejects.toThrow(/exist/);
+    h.host.app.vault.getAllLoadedFiles = () => [createFolder('Trip')];
+    const result = await h.service.inbox.forward(post, 'Continue', kind === 'new_chat'
+      ? { kind, taskFolderPath: 'Trip' } : { kind });
+    expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.taskFolderPath).toBe(kind === 'new_chat' ? 'Trip' : undefined);
+    expect(result.sessionId).toBe('created');
+    expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.chatRole).toBe(kind === 'new_chat' ? 'orchestrator' : undefined);
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    expect(requestText(h.backend.latest.requests[0])).toContain('Remember this');
+    h.backend.latest.complete();
+    await h.pool.get('created')!.turns.drain();
   });
 });

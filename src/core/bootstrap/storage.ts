@@ -1,5 +1,6 @@
 import type { InstallationKey } from '../device/InstallationKey';
 import type { DeviceListFile } from '../messaging/DeviceListFile';
+import type { InboxFiles } from '../messaging/InboxFiles';
 import type { MailboxFile } from '../messaging/MailboxFile';
 import type { RepeatingTask } from '../messaging/RepeatingTask';
 import type { VaultFileAdapter } from '../storage/VaultFileAdapter';
@@ -16,6 +17,7 @@ export interface ProviderHostStorage {
 /** Storage capabilities available to user-facing features. */
 export interface SharedAppStorage extends ProviderHostStorage {
   getAdapter(): VaultFileAdapter;
+  readonly inbox: InboxFiles;
   readonly mailbox: MailboxFile;
   readonly repeatingTasks: DeviceListFile<RepeatingTask>;
 }

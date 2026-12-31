@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Notice } from 'obsidian';
+import { Notice, TFolder } from 'obsidian';
 
 import { isScheduledTask, type TimedMessage } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus, MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
@@ -29,6 +29,7 @@ import type { AskUserAnswers, ChatMessage, Conversation, ConversationMeta, Conve
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { PendingInteractionSnapshot } from '@/features/chat/interactions/SessionInteractions';
+import { ChatInbox, type InboxDestination } from '@/features/chat/session-messaging/ChatInbox';
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
 import { runContextTool } from '@/features/chat/session-messaging/runContextTool';
 import { isMissed, missedBefore, ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
@@ -50,7 +51,7 @@ import {
 import { describeTask, draftTask } from '@/features/chat/session-messaging/sessionTaskTools';
 import { reportUndeliveredMessages, takeUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
 import { sessionStatusKind } from '@/features/chat/state/sessionStatus';
-import { sessionToolSeed } from '@/features/chat/utils/chatCreation';
+import { defaultChatSeed, sessionToolSeed } from '@/features/chat/utils/chatCreation';
 import { t } from '@/i18n/i18n';
 import { throwIfAborted } from '@/utils/abort';
 
@@ -79,6 +80,7 @@ interface SendRequest extends Pick<SessionOptions, 'model' | 'reasoning'> {
 type StartRequest = {
   readonly options: NewSessionOptions & Pick<ClientCreateSessionOptions, 'text'>;
 } & (
+  | { readonly kind: 'inbox'; readonly chat: 'new_chat' | 'quick_chat'; readonly taskFolderPath?: string }
   | { readonly kind: 'plugin'; readonly title?: string; onCreated(id: string): void }
   | { readonly kind: 'session-tool'; readonly sender: MessageSender; readonly seed: ReturnType<typeof sessionToolSeed> }
   | { readonly kind: 'scheduled'; readonly sender: MessageSender; readonly savedId: string; readonly permissionMode?: string }
@@ -127,6 +129,10 @@ export class SessionMessagingService {
   private readonly tasks = new ScheduledTasks(
     () => this.deps.getHost().storage.repeatingTasks, this.scheduled, () => this.deps.onScheduledChanged?.(),
   );
+  readonly inbox = new ChatInbox(
+    () => this.deps.getHost().storage.inbox,
+    (destination, text) => this.track(this.shutdown.signal, signal => this.deliverInbox(destination, text, signal)),
+  );
   readonly scheduledPrompts: ScheduledPrompts = {
     list: () => this.tasks.list(),
     save: (draft, id) => this.track(this.shutdown.signal, async signal => {
@@ -158,6 +164,10 @@ export class SessionMessagingService {
       });
     return {
       port: {
+        inbox: (args, signal) => invoke(signal, async current => {
+          const caller = await this.resolve(conversationId, current);
+          return this.inbox.forSession(caller, args, current);
+        }),
         context: (args, signal) => invoke(signal, async current => {
           const caller = await this.resolve(conversationId, current);
           return runContextTool(this.deps.getHost(), caller, args, current);
@@ -402,6 +412,7 @@ export class SessionMessagingService {
   async dispose(): Promise<void> {
     this.beginShutdown();
     while (this.pending.size) await Promise.allSettled([...this.pending]);
+    await this.inbox.settled();
   }
 
   private async resolve(id: string, signal: AbortSignal): Promise<ConversationSummary> {
@@ -509,6 +520,25 @@ export class SessionMessagingService {
     return includeReview && kind ? { status: 'idle', review: kind } : { status: 'idle' };
   }
 
+  /** Only a human inbox action can restore an archived recipient during delivery. */
+  private async deliverInbox(destination: InboxDestination, text: string, signal: AbortSignal): Promise<ClientCreatedSession> {
+    const host = this.deps.getHost();
+    if (destination.kind !== 'existing') {
+      const { kind, taskFolderPath, ...options } = destination;
+      const { target, status } = await this.startSession({ kind: 'inbox', chat: kind, taskFolderPath, options: { ...options, text } }, signal);
+      return { sessionId: target.id, status };
+    }
+    const { sessionId } = destination;
+    await host.ensureConversationMetadataLoaded([sessionId]);
+    throwIfAborted(signal, 'Inbox delivery cancelled');
+    if (host.getConversationSummary(sessionId)?.isArchived) {
+      await host.conversationLifecycle.setArchived(sessionId, false);
+    }
+    const { status } = await this.sendMessage({ sessionId, text, sender: USER }, signal);
+    if (status !== 'started' && status !== 'queued') throw new Error('Expected queued inbox delivery.');
+    return { sessionId, status };
+  }
+
   /** A published first-turn shell may still be adopting its original runtime. */
   private async resolveRecipient(id: string, signal: AbortSignal): Promise<ConversationSummary> {
     const { sessionRuntimes } = this.deps.getHost();
@@ -553,6 +583,11 @@ export class SessionMessagingService {
     const host = this.deps.getHost();
     const choice = resolveNewSessionOptions(host, options);
     throwIfAborted(signal, 'Session tool call was cancelled');
+    if (request.kind === 'inbox' && request.taskFolderPath !== undefined
+      && (request.chat !== 'new_chat' || !host.settings.enableExperimentalChat
+        || !(host.app.vault.getAbstractFileByPath(request.taskFolderPath) instanceof TFolder))) {
+      throw new Error('The task folder is unavailable.');
+    }
     const created = await host.createConversation({
       onIdAllocated,
       ...choice,
@@ -560,6 +595,10 @@ export class SessionMessagingService {
       ...(request.kind === 'scheduled' && request.permissionMode ? { selectedPermissionMode: request.permissionMode } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       ...(request.kind === 'session-tool' && request.seed),
+      ...(request.kind === 'inbox' && request.chat === 'new_chat' && {
+        ...defaultChatSeed(host.settings),
+        ...(request.taskFolderPath && { taskFolderPath: request.taskFolderPath }),
+      }),
     });
     // The session is now published. A failed first delivery must leave it addressable.
     if (request.kind === 'plugin') request.onCreated(created.id);
@@ -571,7 +610,7 @@ export class SessionMessagingService {
       throw new Error(`Project "${projectId}" became unavailable during session creation`);
     }
     const mailbox = await this.ensureRecipient(target, signal);
-    const sender = request.kind === 'plugin' ? USER : request.sender;
+    const sender = 'sender' in request ? request.sender : USER;
     const savedId = request.kind === 'scheduled' ? request.savedId : undefined;
     return { target, status: await mailbox.deliver({ message: { sender, text }, id: savedId, signal }) };
   }

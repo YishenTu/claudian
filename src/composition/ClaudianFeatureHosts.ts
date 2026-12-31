@@ -29,6 +29,7 @@ import type { ChatFeatureHost, ChatProjects, ChatSessionRuntimes } from '@/featu
 import type { SessionToolBinding } from '@/features/chat/ChatSessionHost';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
 import type { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
+import type { HumanInbox } from '@/features/chat/session-messaging/ChatInbox';
 import type { ScheduledPrompts } from '@/features/chat/session-messaging/ScheduledTasks';
 import type { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
@@ -122,6 +123,7 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
   readonly executionPersistence: ConversationRepository;
   readonly conversationLifecycle: ConversationLifecycle;
   readonly projects: ChatProjects;
+  readonly inbox: HumanInbox;
   readonly scheduledPrompts: ScheduledPrompts;
   readonly accountUsage: AccountUsage;
 
@@ -133,6 +135,7 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
     this.conversationLifecycle = domains.conversationLifecycle;
     this.projects = domains.projects;
     this.accountUsage = domains.accountUsage;
+    this.inbox = domains.sessionMessaging.inbox;
     this.scheduledPrompts = domains.sessionMessaging.scheduledPrompts;
   }
 

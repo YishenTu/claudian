@@ -14,6 +14,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, provider ids, models, effort and permission modes, with a reason for unavailable profiles. `permissionMode` is `null` for providers without permission modes. Profile prompts stay private. |
 | `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
+| `claudian_inbox` | Sends you an [inbox message](inbox.md) and lets the calling session list and read its own threads. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
 | `claudian_context` | Reads or updates the chat context in [Experimental Chat](#experimental-chat). |
 

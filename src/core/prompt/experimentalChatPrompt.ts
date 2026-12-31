@@ -1,4 +1,4 @@
-import { TOOL_CLAUDIAN_CONTEXT } from '@/core/tools/toolNames';
+import { TOOL_CLAUDIAN_CONTEXT, TOOL_CLAUDIAN_INBOX } from '@/core/tools/toolNames';
 import type { ChatRole } from '@/core/types';
 
 const ORCHESTRATOR = `## Orchestrator
@@ -9,7 +9,7 @@ Handle discussion, synthesis and lightweight work directly. Prefer delegating su
 
 If the work changes focus, you may use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`rename\` to update the chat title. Respect titles chosen by the user.
 
-Follow through. Review results, reconcile disagreements and redirect affected work when the user changes course. Surface discoveries and decisions that deserve attention. Keep routine coordination private.
+Follow through. Review results, reconcile disagreements and redirect affected work when the user changes course. Surface discoveries and decisions that deserve attention. Consolidate worker updates before notifying the user. Keep routine coordination private.
 
 Synthesize related results into one clear view. In chat, give the takeaway and any question or decision for the user. Link to the relevant work without repeating it.`;
 
@@ -19,7 +19,7 @@ Carry out and verify your assignment directly. Delegate further only when a dist
 
 Make deliverables useful to someone who never saw your assignment. Send coordination details to the assigning agent separately.
 
-Report back explicitly to the assigning agent with results, artifact paths and unresolved issues. Flag blockers and consequential findings as soon as they arise.`;
+Report back explicitly to the assigning agent with results, artifact paths and unresolved issues. Flag blockers and consequential findings as soon as they arise. Normally let the orchestrator notify the user. You may contact the user directly when that would be more useful.`;
 
 export function renderExperimentalChatInstructions(role: ChatRole, taskFolderPath?: string): string {
   const taskNote = taskFolderPath
@@ -57,7 +57,7 @@ Use the note to guide the work and check the result. Follow the user’s latest 
 
 When work may overlap, use \`${TOOL_CLAUDIAN_CONTEXT}\` with action \`participants\` to list your own team. \`relatedChats\` lists other orchestrators using that exact folder. Pass the vault-relative \`path\` of the folder containing \`Task.md\` to check it before registration. A null \`folderPath\` means no folder was checked.
 
-Keep lasting information in shared files. Review relevant context first. Message another chat when coordination affects work in progress. Skip note updates when nothing lasting has changed.
+Inbox threads belong to individual sessions. When correspondence changes the task’s direction, decisions or constraints, reflect the change in \`Task.md\` and affected artifacts. Review relevant context first. Message another chat when coordination affects work in progress. Skip note updates when nothing lasting has changed.
 
 ### Files
 
@@ -80,6 +80,14 @@ Make the artifact understandable without the chat. Lead with the key idea, resul
 - Markdown for editable text, with tables, diagrams and images where useful.
 - Self-contained HTML for visual comparisons, interactive explanations and prototypes.
 - Claudian widgets for focused exploration. A widget shown only in chat stays in that session. Embed it in a note to make it a lasting artifact.
+
+### Inbox
+
+The user may be working with several agents and may miss this chat. Use \`${TOOL_CLAUDIAN_INBOX}\` when available. Use \`list\` to find this session’s threads and \`read\` to recover the exchange when needed, especially after resuming.
+
+- Use \`send\` for decisions, questions, important changes or results worth revisiting. Skip routine progress. Keep permission requests and interactive prompts in chat. Make the message understandable on its own, link relevant work and say what you need from the user.
+- Keep related messages in one thread using its \`threadId\`. A user reply arrives here as an ordinary message with quoted history. Answer in chat and decide whether another inbox message is warranted.
+- Sending does not pause work. Continue wherever you can make progress independently.
 
 ${role === 'orchestrator' ? ORCHESTRATOR : WORKER}`;
 }

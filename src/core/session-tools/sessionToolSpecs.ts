@@ -1,9 +1,11 @@
+import type { InboxMessageRef } from '@/core/messaging/InboxFiles';
 import type { MessageSendMode, MessageSendStatus } from '@/core/messaging/messageDelivery';
 import { isRepeatMinutes, isWeekday, MAX_REPEAT_MINUTES, type Weekday, WEEKDAYS } from '@/core/messaging/RepeatRule';
 import {
   type SessionToolName,
   TOOL_CLAUDIAN_CONTEXT,
   TOOL_CLAUDIAN_CREATE_SESSION,
+  TOOL_CLAUDIAN_INBOX,
   TOOL_CLAUDIAN_LIST_DESTINATIONS,
   TOOL_CLAUDIAN_LIST_PROFILES,
   TOOL_CLAUDIAN_LIST_TASKS,
@@ -214,7 +216,45 @@ export interface SessionToolReadSessionResult {
   readonly totalTurns: number;
 }
 
+export type SessionToolInboxArgs =
+  | { readonly action: 'list' }
+  | { readonly action: 'read'; readonly threadId: string }
+  | ({ readonly action: 'send' } & InboxPost);
+
+type InboxPost = {
+  readonly text: string;
+} & (
+  | { readonly threadId?: never; readonly subject?: string }
+  | { readonly threadId: string; readonly subject?: never }
+);
+
+interface InboxThreadSummary {
+  readonly threadId: string;
+  readonly subject: string;
+  readonly messageCount: number;
+  readonly lastMessageAt: number;
+  readonly lastAuthor: 'user' | 'agent';
+  readonly preview: string;
+}
+
+interface InboxEntry {
+  readonly author: 'user' | 'agent';
+  readonly at: number;
+  readonly text: string;
+}
+
+export type SessionToolInboxResult =
+  | InboxMessageRef
+  | { readonly threads: readonly InboxThreadSummary[] }
+  | {
+    readonly threadId: string;
+    readonly subject: string;
+    readonly messages: readonly (InboxEntry & { readonly messageId: string; readonly replyTo?: string })[];
+    readonly quotedHistory?: readonly (InboxEntry & { readonly title?: string })[];
+  };
+
 export type SessionToolCall =
+  | { readonly tool: typeof TOOL_CLAUDIAN_INBOX; readonly args: SessionToolInboxArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_CONTEXT; readonly args: SessionToolContextArgs }
   | { readonly tool: typeof TOOL_CLAUDIAN_LIST_PROFILES }
   | { readonly tool: typeof TOOL_CLAUDIAN_CREATE_SESSION; readonly args: SessionToolCreateSessionArgs }
@@ -473,6 +513,27 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: TOOL_CLAUDIAN_INBOX,
+    description: [
+      'Exchange asynchronous messages with the user. Only this session’s correspondence on this device is available.',
+      'Reading leaves the user’s inbox unchanged.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          description: 'send returns threadId and messageId. list returns thread summaries newest first. read returns the full exchange in order and any forwarded quote.',
+        },
+        text: { type: 'string', description: 'Message body. Required for send only.' },
+        subject: { type: 'string', description: 'Optional for a new thread. Defaults to the session title.' },
+        threadId: { type: 'string', description: 'Required for read. For send, include it for a follow-up or omit it to start a thread.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export type SessionListFilters = Pick<SessionToolListDestinationsArgs, 'limit' | 'projectId' | 'query' | 'includeArchived'>;
@@ -539,6 +600,31 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   // Null is accepted as omitted: some native harnesses send null for absent optionals.
   if (name === TOOL_CLAUDIAN_LIST_PROFILES || name === TOOL_CLAUDIAN_LIST_TASKS) return { ok: true, call: { tool: name } };
   if (name === TOOL_CLAUDIAN_MANAGE_TASK) return decodeManageTask(record);
+  if (name === TOOL_CLAUDIAN_INBOX) {
+    const { action, text, subject, threadId } = record;
+    if (action === 'list') {
+      if (text != null || subject != null || threadId != null) return { ok: false, error: 'list takes no other arguments.' };
+      return { ok: true, call: { tool: name, args: { action } } };
+    }
+    if (action === 'read') {
+      if (text != null || subject != null || typeof threadId !== 'string' || !threadId.trim()) {
+        return { ok: false, error: 'For read, provide only a non-empty threadId.' };
+      }
+      return { ok: true, call: { tool: name, args: { action, threadId } } };
+    }
+    if (action !== 'send') return { ok: false, error: 'Choose an inbox action: send, list or read.' };
+    if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'Provide non-empty inbox text.' };
+    if (threadId != null) {
+      if (subject != null || typeof threadId !== 'string' || !threadId.trim()) {
+        return { ok: false, error: 'To follow up, provide a threadId without a subject.' };
+      }
+      return { ok: true, call: { tool: name, args: { action, text, threadId } } };
+    }
+    if (subject != null && (typeof subject !== 'string' || !subject.trim())) {
+      return { ok: false, error: 'Provide a non-empty subject or omit it.' };
+    }
+    return { ok: true, call: { tool: name, args: { action, text, subject: subject?.trim() } } };
+  }
   if (name === TOOL_CLAUDIAN_CONTEXT) {
     const { action, path, title } = record;
     if (path != null && action !== 'set_folder' && action !== 'participants') {

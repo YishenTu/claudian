@@ -5,6 +5,8 @@ import type {
   SessionToolCreateSessionArgs,
   SessionToolDeletedTask,
   SessionToolDestinations,
+  SessionToolInboxArgs,
+  SessionToolInboxResult,
   SessionToolListDestinationsArgs,
   SessionToolManageTaskArgs,
   SessionToolProfile,
@@ -28,6 +30,7 @@ type SessionToolResponse<T> = Promise<T & { readonly undeliveredMessages?: reado
  * model-facing messages.
  */
 export interface ProviderSessionToolPort {
+  inbox(args: SessionToolInboxArgs, signal: AbortSignal): SessionToolResponse<SessionToolInboxResult>;
   context(args: SessionToolContextArgs, signal: AbortSignal): SessionToolResponse<SessionToolContextResult>;
   listProfiles(signal: AbortSignal): SessionToolResponse<{ profiles: SessionToolProfile[] }>;
   create(args: SessionToolCreateSessionArgs, signal: AbortSignal): SessionToolResponse<SessionToolSendMessageResult>;

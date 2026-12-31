@@ -103,6 +103,7 @@ Bug reports and feature requests are welcome in [GitHub issues](https://github.c
 - [Profiles](docs/profiles.md)
 - [Projects](docs/projects.md)
 - [Cross-session messaging](docs/cross-session-messaging.md)
+- [Inbox](docs/inbox.md)
 - [Scheduled tasks](docs/scheduled-tasks.md)
 - [Plugin API](docs/plugin-api.md)
 - [Troubleshooting](docs/troubleshooting.md)
