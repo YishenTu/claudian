@@ -2930,16 +2930,19 @@ describe('repeating tasks', () => {
     const { inbox, scheduledPrompts } = h.service;
     await scheduledPrompts.save({ ...daily, mail: { kind: 'compose' } });
     const planId = scheduledPrompts.list()[0].id;
-    await until(onDay(0, 13));
-    await until(onDay(1, 13));
-    await until(onDay(2, 13));
+    for (const day of [0, 1, 2]) {
+      await until(onDay(day, 13));
+      // The next run is planned once this one is sent. Moving on sooner would skip it.
+      await vi.waitFor(() => expect(runs(h)).toEqual([onDay(day + 1, 13)]));
+    }
     const sent = await inbox.sent();
     expect(sent).toHaveLength(2);
     expect(sent[0].thread.id).not.toBe(sent[1].thread.id);
     expect(sent.map(row => row.message.scheduleId)).toEqual([planId, planId]);
+    await vi.waitFor(() => expect(prompts(h)).toHaveLength(1));
     expect(prompts(h)[0]).toContain(sent[1].thread.id);
     h.backend.latest.complete();
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(prompts(h)).toHaveLength(2));
     expect(prompts(h)[1]).toContain(sent[0].thread.id);
     h.backend.latest.complete();
     await h.pool.get('recipient')!.turns.drain();
