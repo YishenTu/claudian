@@ -131,6 +131,37 @@ describe('CachedProviderCLIResolver', () => {
       .toBe('/resolved/provider');
     expect(resolution).toHaveBeenCalledTimes(1);
   });
+
+  it('reads case-insensitive Path from environmentText on Windows only', () => {
+    const findBinaryPath = vi.fn(() => '/win/provider');
+    const resolver = new CachedProviderCLIResolver({
+      binaryName: 'provider',
+      getSettingsProjection: settings => settings as unknown as ProviderCLISettingsProjection,
+      hostnameKey: 'current',
+      providerId: 'test-provider',
+      findBinaryPath,
+    });
+
+    const platformSpy = vi.spyOn(process, 'platform', 'get');
+    try {
+      platformSpy.mockReturnValue('win32');
+      expect(resolver.resolveFromSettings({
+        cliPathsByHost: {},
+        environmentText: 'Path=C:\\custom\\bin',
+      })).toBe('/win/provider');
+      expect(findBinaryPath).toHaveBeenLastCalledWith('C:\\custom\\bin');
+
+      resolver.reset();
+      platformSpy.mockReturnValue('linux');
+      expect(resolver.resolveFromSettings({
+        cliPathsByHost: {},
+        environmentText: 'Path=/custom/bin',
+      })).toBe('/win/provider');
+      expect(findBinaryPath).toHaveBeenLastCalledWith(undefined);
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
 });
 
 function createResolver(

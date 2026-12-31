@@ -56,12 +56,13 @@ export class CachedProviderCLIResolver {
       return this.cache.resolution;
     }
 
-    const resolveDefault = (): string | null => (
-      resolveConfiguredCLIPath(context.hostnamePath)
-      ?? (this.options.findBinaryPath
-        ? this.options.findBinaryPath(context.environmentVariables.PATH)
-        : findCLIBinaryPath(this.options.binaryName, context.environmentVariables.PATH))
-    );
+    const resolveDefault = (): string | null => {
+      const runtimePath = resolveEnvironmentPath(context.environmentVariables);
+      return resolveConfiguredCLIPath(context.hostnamePath)
+        ?? (this.options.findBinaryPath
+          ? this.options.findBinaryPath(runtimePath)
+          : findCLIBinaryPath(this.options.binaryName, runtimePath));
+    };
 
     const resolution = this.options.resolve
       ? this.options.resolve(context, resolveDefault)
@@ -105,4 +106,22 @@ export class CachedProviderCLIResolver {
       environmentText: context.environmentText,
     });
   }
+}
+
+function resolveEnvironmentPath(
+  environmentVariables: Readonly<Record<string, string>>,
+): string | undefined {
+  if (environmentVariables.PATH !== undefined) {
+    return environmentVariables.PATH;
+  }
+  if (process.platform !== 'win32') {
+    return undefined;
+  }
+  const entries = Object.entries(environmentVariables);
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i][0].toLowerCase() === 'path') {
+      return entries[i][1];
+    }
+  }
+  return undefined;
 }
