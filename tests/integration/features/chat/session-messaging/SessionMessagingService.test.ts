@@ -249,7 +249,7 @@ describe('project scope', () => {
     await h.pool.get(sessionId)!.turns.drain();
     expect(h.repository.getSummary(sessionId)?.projectId).toBe(project.id);
     expect(prompt).toContain(project.instructions);
-    expect(prompt).not.toContain('## Working Model');
+    expect(prompt).not.toContain('## Role & Working Model');
   });
 
   it.each([
@@ -291,20 +291,17 @@ describe('project scope', () => {
     const owner = expected === 'worker' ? root.id : expected === 'orchestrator' ? sessionId : undefined;
     expect(session.chatMembership?.orchestratorId).toBe(owner);
     const prompt = request.configuration.systemInstructions.instructions;
-    expect(prompt).toContain(project.memoryPath);
-    expect(prompt.includes('## Working Model')).toBe(expected !== undefined);
-    expect(prompt.includes('### Inbox')).toBe(expected !== undefined);
-    expect(prompt.includes('claudian_inbox')).toBe(expected !== undefined);
-    expect(prompt.includes('another inbox message')).toBe(expected !== undefined);
-    expect(prompt.includes('Consolidate worker updates')).toBe(expected === 'orchestrator');
-    expect(prompt.includes('contact the user directly')).toBe(expected === 'worker');
-    expect(prompt.includes('reflect the change in')).toBe(expected !== undefined);
-    expect(prompt).not.toMatch(/Experimental Chat|Quick Chat/i);
-    expect(prompt).toMatch(/new_chat.*own orchestrator.*artifacts/);
-    expect(prompt).toMatch(/quick_chat.*self-contained/);
-    expect(prompt.includes('## Orchestrator')).toBe(expected === 'orchestrator');
-    expect(prompt.includes('## Worker')).toBe(expected === 'worker');
-    expect(prompt.includes('Launch/Task.md')).toBe(expected === 'worker');
+    expect(prompt.includes(project.memoryPath)).toBe(expected === undefined);
+    expect(prompt.includes('## Role & Working Model')).toBe(expected !== undefined);
+    expect(prompt.includes('## Communication & Scheduling')).toBe(expected !== undefined);
+    expect(prompt.includes('the orchestrator for this conversation')).toBe(expected === 'orchestrator');
+    expect(prompt.includes('a worker on a shared task')).toBe(expected === 'worker');
+    expect(prompt).not.toContain('Launch/Task.md');
+    expect(await contextTool(h, sessionId)({ action: 'get' })).toMatchObject({
+      role: expected ?? 'quick_chat', newChatDefault: 'orchestrator',
+      project: { id: project.id, memoryPath: project.memoryPath },
+      notePath: expected === 'worker' ? 'Launch/Task.md' : null,
+    });
     expect(requestText(request)).toContain(`session_id="${sender}"`);
     expect(requestText(request)).toContain('Plan the launch');
   });
@@ -322,7 +319,7 @@ describe('project scope', () => {
     await h.pool.get(sessionId)!.turns.drain();
     expect(h.repository.getMetadataSync(sessionId)?.origin).toBeUndefined();
     const prompt = request.configuration.systemInstructions.instructions;
-    expect(prompt).not.toContain('## Working Model');
+    expect(prompt).not.toContain('## Role & Working Model');
     expect(prompt).toMatch(/new_chat.*quick_chat.*equivalent/);
     expect(prompt).not.toContain('own orchestrator');
   });
@@ -385,8 +382,8 @@ describe('project scope', () => {
     await h.pool.get(sessionId)!.turns.drain();
     expect(h.repository.getSummary(sessionId)?.projectId).toBe(expected);
     expect(prompt).toContain(projects.get(expected)!.instructions);
-    expect(prompt.includes('## Worker')).toBe(worker);
-    expect(prompt.includes('Research/Task.md')).toBe(worker);
+    expect(prompt.includes('a worker on a shared task')).toBe(worker);
+    expect(await contextTool(h, sessionId)({ action: 'get' })).toMatchObject({ notePath: worker ? 'Research/Task.md' : null });
   });
 
   it('lists live projects on request, marking the caller\'s and omitting archived ones', async () => {
@@ -425,8 +422,8 @@ describe('project scope', () => {
     expect(h.repository.getSummary(sessionId)?.projectId).toBe(target.id);
     expect(h.repository.getMetadataSync(sessionId)?.origin).toBeUndefined();
     expect(prompt).toContain(target.instructions);
-    expect(prompt.includes('## Orchestrator')).toBe(intent === 'new_chat');
-    expect(prompt).not.toContain('## Worker');
+    expect(prompt.includes('the orchestrator for this conversation')).toBe(intent === 'new_chat');
+    expect(prompt).not.toContain('a worker on a shared task');
   });
 
   it('withholds an independent chat when the explicit project is archived during creation', async () => {
@@ -950,6 +947,33 @@ function contextTool(h: Awaited<ReturnType<typeof setup>>, caller: string) {
   };
 }
 
+it('does not report a relative working directory as a vault path when the vault has no local root', async () => {
+  const h = await setup();
+  vi.spyOn(h.host.providerHost, 'workingDirectory', 'get').mockReturnValue(null);
+  expect(await contextTool(h, 'sender')({ action: 'get' })).toMatchObject({ vaultPath: null });
+});
+
+it('reads live context from an ordinary session without granting task actions', async () => {
+  const project = projectRecord({ id: 'planning' });
+  const h = await setup({ projects: createProjectsFake([project]), members: { sender: project.id } });
+  const read = contextTool(h, 'sender');
+  vi.spyOn(ProviderRegistry, 'resolveExecutionWorkspace').mockResolvedValue({
+    workingDirectory: '/mnt/c/Notes', platformFamily: 'unix',
+  });
+  expect(await read({ action: 'get' })).toEqual({
+    sessionId: 'sender', role: 'quick_chat', title: 'Research', orchestratorId: null,
+    vaultPath: '/mnt/c/Notes', folderPath: null, notePath: null, newChatDefault: 'quick_chat',
+    project: { id: project.id, name: project.name, memoryPath: project.memoryPath },
+  });
+  h.host.settings.enableExperimentalChat = true;
+  await h.repository.setPlacement('sender', { projectId: null });
+  expect(await read({ action: 'get' })).toMatchObject({ project: null, newChatDefault: 'orchestrator' });
+  for (const args of [{ action: 'set_folder', path: 'Notes' }, { action: 'rename', title: 'Changed' },
+    { action: 'artifacts' }, { action: 'participants' }]) {
+    await expect(read(args)).rejects.toThrow(/orchestrator or worker/i);
+  }
+});
+
 it('scopes context and participants to the calling chat, even through nested delegation', async () => {
   const h = await setup();
   const root = await h.repository.create({ chatRole: 'orchestrator' });
@@ -968,7 +992,7 @@ it('scopes context and participants to the calling chat, even through nested del
   await expect(orchestrator({ action: 'rename', title: '  Kyoto itinerary  ' })).resolves.toMatchObject({ title: 'Kyoto itinerary' });
   expect(await member({ action: 'get' })).toMatchObject({
     sessionId: nested.id, role: 'worker', parentSessionId: worker.id, orchestratorId: root.id,
-    title: 'Kyoto itinerary', folderPath: null,
+    title: 'Kyoto itinerary', folderPath: null, notePath: null, project: null,
   });
   const { participants, relatedChats, folderPath } = await member({ action: 'participants' });
   expect(folderPath).toBeNull();
@@ -981,7 +1005,7 @@ it('scopes context and participants to the calling chat, even through nested del
     expect.objectContaining({ sessionId: sibling.id, parentSessionId: root.id }),
   ]));
   expect(h.repository.getSummary(worker.id)?.title).toBe(worker.title);
-  await expect(contextTool(h, ordinary.id)({ action: 'get' })).rejects.toThrow(/orchestrator or worker/i);
+  expect(await contextTool(h, ordinary.id)({ action: 'get' })).toMatchObject({ role: 'quick_chat', project: null });
   await expect(h.binding.port.context({ action: 'participants' }, signal())).rejects.toThrow(/orchestrator or worker/i);
   await h.repository.delete(worker.id);
   expect(await member({ action: 'get' })).toMatchObject({ orchestratorId: root.id, role: 'worker' });
@@ -1096,7 +1120,8 @@ it('keeps mail queued while a worker cannot read its owner and retries once it r
     await vi.advanceTimersByTimeAsync(999);
     expect(h.backend.sessions.flatMap(session => session.requests)).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
-    expect(h.backend.latest.requests[0].configuration.systemInstructions.instructions).toContain('Event/Task.md');
+    expect(h.backend.latest.requests[0].configuration.systemInstructions.instructions).toContain('a worker on a shared task');
+    expect(await contextTool(h, 'recipient')({ action: 'get' })).toMatchObject({ notePath: 'Event/Task.md' });
     h.backend.latest.complete();
     await h.pool.get('recipient')!.turns.drain();
     await vi.advanceTimersByTimeAsync(30_000);
@@ -1156,8 +1181,8 @@ it('checks an unreadable owner before delegating to an explicit project', async 
   const prompt = (await next).configuration.systemInstructions.instructions;
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
-  expect(prompt).toContain('## Worker');
-  expect(prompt).toContain(project.memoryPath);
+  expect(prompt).toContain('a worker on a shared task');
+  expect(await contextTool(h, sessionId)({ action: 'get' })).toMatchObject({ project: { memoryPath: project.memoryPath } });
 });
 
 it('keeps a nested worker connected until the orchestrator is deleted, then delegates as an ordinary chat', async () => {
@@ -1177,10 +1202,12 @@ it('keeps a nested worker connected until the orchestrator is deleted, then dele
   const prompt = (await first).configuration.systemInstructions.instructions;
   h.backend.latest.complete();
   await h.pool.get(child.id)!.turns.drain();
-  expect(prompt).toContain('Launch notes/Task.md');
-  expect(prompt).toContain(project.memoryPath);
+  expect(prompt).toContain('a worker on a shared task');
+  expect(await contextTool(h, child.id)({ action: 'get' })).toMatchObject({
+    notePath: 'Launch notes/Task.md', project: { memoryPath: project.memoryPath },
+  });
   await h.repository.delete(owner.id);
-  await expect(contextTool(h, child.id)({ action: 'get' })).rejects.toThrow(/orchestrator or worker/i);
+  expect(await contextTool(h, child.id)({ action: 'get' })).toMatchObject({ role: 'quick_chat', project: null });
   const binding = h.service.bindSessionTools(child.id);
   onTestFinished(() => binding.dispose());
   const next = h.backend.nextRequest(() => true);
@@ -1188,7 +1215,7 @@ it('keeps a nested worker connected until the orchestrator is deleted, then dele
   const delegated = (await next).configuration.systemInstructions.instructions;
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
-  expect(delegated).not.toContain('## Working Model');
+  expect(delegated).not.toContain('## Role & Working Model');
   expect(delegated).not.toContain(project.memoryPath);
   expect(h.repository.getMetadataSync(sessionId)?.origin?.conversationId).toBe(child.id);
 });
@@ -1225,7 +1252,7 @@ it('allows only the orchestrator to choose an existing vault folder and rename t
   h.saveMetadata.mockRejectedValueOnce(new Error('Disk full'));
   await expect(orchestrator(register)).rejects.toThrow('Disk full');
   expect(await member({ action: 'get' })).toMatchObject({ folderPath: null });
-  await expect(orchestrator(register)).resolves.toMatchObject({ folderPath: 'Trip' });
+  await expect(orchestrator(register)).resolves.toMatchObject({ folderPath: 'Trip', notePath: 'Trip/Task.md' });
   h.saveMetadata.mockClear();
   await orchestrator(register);
   expect(h.saveMetadata).not.toHaveBeenCalled();
@@ -1314,37 +1341,31 @@ it.each([false, true])('delegates from an orchestrator and a worker with shared 
     const prompt = request.configuration.systemInstructions.instructions;
     prompts.push(prompt);
     expect(prompt).toContain(profile.prompt);
-    expect(prompt).toContain('## Working Model');
+    expect(prompt).toContain('## Role & Working Model');
     expect(prompt).toContain('Task.md');
-    expect(prompt).toContain('## Worker');
+    expect(prompt).toContain('a worker on a shared task');
     expect(prompt.includes(project.instructions)).toBe(inProject);
-    expect(prompt.includes(project.memoryPath)).toBe(inProject);
-    expect(prompt.includes('record it once in project memory')).toBe(inProject);
+    expect(prompt).not.toContain(project.memoryPath);
     expect(prompt).toContain('claudian_context');
-    expect(prompt).toContain('participants');
-    expect(prompt).toContain('relatedChats');
-    expect(prompt).toContain('Re-read it when resuming');
-    expect(prompt).toMatch(/When work may overlap.*participants/);
-    expect(prompt).toContain('a named section or a linked note');
-    expect(prompt).not.toContain('work specific to this chat');
-    expect(prompt).not.toContain('A fork starts without');
+    expect(prompt).toContain('Check folder participants when work may overlap');
+    expect(prompt).toContain('named sections or linked notes');
     expect(prompt).not.toContain('set_folder');
-    expect(prompt).toContain('Report back explicitly');
-    expect(prompt).not.toContain('Prefer delegating');
+    expect(prompt).toContain('If the assigning agent requests a report');
     expect(prompt).toContain('Delegate further only');
-    expect(prompt).toContain('Claudian widgets');
-    expect(prompt).not.toContain('## Orchestrator');
+    expect(prompt).toContain('Claudian widget');
     expect(requestText(request)).toContain(caller);
     if (caller === root.id) {
       await contextTool(h, root.id)({ action: 'set_folder', path: 'Research notes' });
     }
-    expect(await contextTool(h, sessionId)({ action: 'get' })).toMatchObject({ folderPath: 'Research notes' });
+    expect(await contextTool(h, sessionId)({ action: 'get' })).toMatchObject({
+      folderPath: 'Research notes', notePath: task.path, project: inProject ? { id: project.id } : null,
+    });
     caller = sessionId;
   }
   expect(prompts[0]).not.toContain(task.path);
   expect(prompts[0]).toContain('ask the orchestrator');
   for (const prompt of prompts) expect(prompt).not.toContain('create one at the vault root');
-  expect(prompts[1]).toContain(task.path);
+  expect(prompts[1]).not.toContain(task.path);
 });
 
 it('keeps the same workers and task notes when a chat changes project between turns', async () => {
@@ -1369,25 +1390,29 @@ it('keeps the same workers and task notes when a chat changes project between tu
     await h.pool.get(sessionId)!.turns.drain();
     return prompt;
   };
+  const lookup = contextTool(h, first.worker.id);
   const before = await promptFor(first.worker.id);
-  expect(before).toContain(launch.memoryPath);
-  expect(before).toContain('Release notes/Task.md');
-  expect(before).not.toContain('Event plan/Task.md');
+  expect(before).toContain(launch.instructions);
+  expect(await lookup({ action: 'get' })).toMatchObject({
+    project: { memoryPath: launch.memoryPath }, notePath: 'Release notes/Task.md',
+  });
   await h.repository.setPlacement(first.root.id, { projectId: writing.id });
   const moved = await promptFor(first.worker.id);
-  expect(moved).toContain(writing.memoryPath);
+  expect(moved).toContain(writing.instructions);
   expect(moved).not.toContain(launch.instructions);
-  expect(moved).toContain('Release notes/Task.md');
+  expect(await lookup({ action: 'get' })).toMatchObject({
+    project: { memoryPath: writing.memoryPath }, notePath: 'Release notes/Task.md',
+  });
   const binding = h.service.bindSessionTools(first.worker.id);
   const peers = await binding.port.list({ ...listArgs(), project: true }, signal());
   binding.dispose();
   expect(peers.sessions.map(peer => peer.sessionId).sort()).toEqual([first.root.id, first.worker.id].sort());
   await h.repository.setPlacement(first.root.id, { projectId: null });
   const after = await promptFor(first.worker.id);
-  expect(after).toContain('Release notes/Task.md');
+  expect(await lookup({ action: 'get' })).toMatchObject({ project: null, notePath: 'Release notes/Task.md' });
   expect(after).not.toContain('## Project');
   const sibling = await promptFor(second.worker.id);
-  expect(sibling).toContain('Event plan/Task.md');
+  expect(await contextTool(h, second.worker.id)({ action: 'get' })).toMatchObject({ notePath: 'Event plan/Task.md' });
   expect(sibling).toContain(launch.instructions);
   expect(sibling).not.toContain('Release notes/Task.md');
 });
@@ -1419,7 +1444,7 @@ it.each(['tool', 'plugin'])('applies the profile in the first write and turn thr
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
   expect(request.configuration).toMatchObject({ ...setupOptions, systemInstructions: { instructions: expect.stringContaining(profile.prompt) } });
-  expect(request.configuration.systemInstructions.instructions).not.toContain('## Working Model');
+  expect(request.configuration.systemInstructions.instructions).not.toContain('## Role & Working Model');
   expect(h.backend.sessions[0].requests).toHaveLength(1);
   expect(requestText(request)).toMatch(route === 'plugin' ? /^Check$/ : /Check/);
   expect(h.host.settings).toEqual(defaults);

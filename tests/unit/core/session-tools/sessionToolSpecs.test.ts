@@ -26,6 +26,7 @@ describe('session tool specs', () => {
     expect(send.inputSchema.required).toEqual(['sessionId']);
     const create = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_create_session')!;
     expect(create.inputSchema.required).toEqual(['text']);
+    expect(create.inputSchema.properties.profile.description).toContain('<context_profile>');
     expect(Object.keys(create.inputSchema.properties).sort()).toEqual(['intent', 'model', 'profile', 'projectId', 'provider', 'reasoning', 'text']);
     const profiles = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_profiles')!;
     const context = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_context')!;
@@ -42,7 +43,12 @@ describe('session tool specs', () => {
     expect(JSON.stringify(SESSION_TOOL_SPECS)).not.toMatch(/Experimental Chat|Quick Chat/i);
     for (const mode of ['"queue"', '"steer"', '"interrupt"']) expect(send.inputSchema.properties.mode?.description).toContain(mode);
     expect(send.description).toContain('<session_message');
-    expect(send.description).toMatch(/only if a response is needed/);
+    expect(send.description).toMatch(/when requested.*at your discretion/);
+    expect(context.description).toMatch(/vaultPath.*project.*folderPath.*notePath.*newChatDefault/);
+    expect(context.description).toContain('quick_chat');
+    const inbox = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_inbox')!;
+    expect(inbox.description).toContain('Only this session');
+    expect(inbox.inputSchema.properties.action.description).toContain('quotedHistory');
     // Explicit new-session choices point at the listing instead of embedding a stale option list.
     for (const key of ['model', 'reasoning']) {
       expect(send.inputSchema.properties[key]?.description).toMatch(/switches that session's selection, which persists/);

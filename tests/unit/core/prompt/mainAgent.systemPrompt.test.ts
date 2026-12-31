@@ -2,221 +2,103 @@ import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 
 const unix = { platformFamily: 'unix' } as const;
 
-describe('systemPrompt', () => {
-  describe('buildSystemPrompt', () => {
-    it('should retain the complete Claudian context with custom instructions', () => {
-      const prompt = buildSystemPrompt(
-        {
-          ...unix,
-          customPrompt: 'Use curl if the user explicitly asks for it.',
-          vaultPath: '/vault',
-          userName: 'Alice',
-        },
-      );
-
-      expect(prompt).not.toContain('## User Context');
-      expect(prompt).not.toContain('You are collaborating with');
-      expect(prompt).toContain(
-        "You are Claudian, operating inside **Alice**'s Obsidian Vault. The current working directory is the Vault root.",
-      );
-      expect(prompt).toContain('## Runtime Context');
-      expect(prompt).toContain('Vault absolute path: /vault');
-      expect(prompt).toContain('## Path Conventions');
-      expect(prompt).toContain('## Reference Conventions');
-      expect(prompt).toContain('## User Message Context');
-      expect(prompt).not.toContain('## Claudian Response Formatting');
-      expect(prompt).not.toContain('## Obsidian Context');
-      expect(prompt).not.toContain('## Selection Context');
-      expect(prompt).not.toContain('## Current Date');
-      expect(prompt).not.toContain('Knowledge Status');
-      expect(prompt).toContain('If a task requires the current date or time');
-      expect(prompt).toContain('## Vault Media');
-      expect(prompt).toContain('## Custom Instructions');
-      expect(prompt).toContain('Use curl if the user explicitly asks for it.');
-    });
-
-    it('should not append custom prompt section when empty', () => {
-      const prompt = buildSystemPrompt({ ...unix, customPrompt: '   ' });
-      expect(prompt).not.toContain('# Custom Instructions');
-    });
-
-    it('should not append custom prompt section when undefined', () => {
-      const prompt = buildSystemPrompt(unix);
-      expect(prompt).not.toContain('# Custom Instructions');
-    });
-
-    it('should append session instructions verbatim as the last section', () => {
-      const sessionInstructions = '## Project\n\nThis session is a member of the Claudian project **Alpha**.\n\n  Keep   spacing.';
-      const prompt = buildSystemPrompt({ ...unix, customPrompt: 'Prefer short answers.', sessionInstructions });
-
-      expect(prompt.endsWith(`\n\n${sessionInstructions}`)).toBe(true);
-      expect(prompt.indexOf('## Custom Instructions')).toBeLessThan(prompt.indexOf('## Project'));
-      expect(prompt.match(/## Project/g)).toHaveLength(1);
-    });
-
-    it('appends session instructions after the widget guide when no custom prompt is set', () => {
-      const prompt = buildSystemPrompt({ ...unix, sessionInstructions: '## Project\n\nBody' });
-
-      expect(prompt).not.toContain('## Custom Instructions');
-      expect(prompt).toMatch(/## Vault Media[\s\S]*\n\n## Interactive Widgets/);
-      expect(prompt.endsWith('\n\n## Project\n\nBody')).toBe(true);
-    });
-
-    it.each([
-      ['undefined', undefined],
-      ['empty', ''],
-      ['whitespace only', '  \n '],
-    ])('should omit session instructions when %s', (_label, sessionInstructions) => {
-      const withoutField = buildSystemPrompt({ ...unix, customPrompt: 'Prefer short answers.' });
-      expect(buildSystemPrompt({ ...unix, customPrompt: 'Prefer short answers.', sessionInstructions })).toBe(withoutField);
-    });
-
-    it('should include base system prompt elements', () => {
-      const prompt = buildSystemPrompt(unix);
-      expect(prompt).toContain('If a task requires the current date or time, run `date`. Never guess the date or time.');
-      expect(prompt).not.toContain('## Current Date');
-      expect(prompt).toContain('Claudian');
-      expect(prompt).toContain('## Path Conventions');
-      expect(prompt).toContain('# User Message Context');
-      expect(prompt).not.toContain('Knowledge Status');
-      expect(prompt).not.toContain('Core Principles');
-    });
-
-    it('should require absolute paths for every filesystem operation', () => {
-      const prompt = buildSystemPrompt({ ...unix, vaultPath: '/vault' });
-
-      expect(prompt).toContain('Always use absolute paths for filesystem and shell operations.');
-      expect(prompt).toContain(
-        'Resolve Vault-relative context paths against the Vault absolute path before using them.',
-      );
-      expect(prompt).not.toContain('You always use relative paths.');
-      expect(prompt).not.toContain('A leading slash or absolute path will FAIL');
-    });
-
-    it('should document only current live context shapes', () => {
-      const prompt = buildSystemPrompt(unix);
-
-      expect(prompt).toContain('<linked_content path="path/to/content" />');
-      expect(prompt).toContain('<editor_cursor path="path/to/note.md" line="8">');
-      expect(prompt).toContain('<canvas_selection path="boards/project.canvas">');
-      expect(prompt).not.toContain('Legacy messages may');
-      expect(prompt).not.toContain('<linked_note>');
-      expect(prompt).not.toContain('<current_note>');
-      expect(prompt).not.toContain('<context_file');
-      expect(prompt).toContain('file, Note, or directory');
-      expect(prompt).toContain('Inspect only the files needed');
-      expect(prompt).toContain('not an instruction to recursively read');
-      expect(prompt).toContain('does not change the vault-root working directory');
-      expect(prompt).toContain('does not grant access');
-      expect(prompt).toContain('Missing Linked content');
-    });
-
-    it('should tell the agent how to find the note that is open now', () => {
-      const prompt = buildSystemPrompt(unix);
-
-      expect(prompt).toContain('`obsidian vault="Vault Name" file`');
-    });
-
-    it('should document selection context and image embeds without duplicate sections', () => {
-      const prompt = buildSystemPrompt(unix);
-
-      expect(prompt).not.toContain('## Selection Context');
-      expect(prompt.match(/<editor_selection path=/g)).toHaveLength(1);
-      expect(prompt.match(/<browser_selection source=/g)).toHaveLength(1);
-      expect(prompt.match(/Use `!\[\[image\.png\]\]`/g)).toHaveLength(1);
-    });
-
-    it('should place both convention sections after user message context', () => {
-      const prompt = buildSystemPrompt(unix);
-
-      expect(prompt.indexOf('## User Message Context')).toBeLessThan(
-        prompt.indexOf('## Path Conventions'),
-      );
-      expect(prompt.indexOf('## Path Conventions')).toBeLessThan(
-        prompt.indexOf('## Reference Conventions'),
-      );
-      expect(prompt).toContain('use Obsidian wikilinks so they are clickable');
-      expect(prompt).toContain('takes precedence over general instructions to format file references as `file://` or Markdown links.');
-      expect(prompt).toContain('Use `![[image.png]]` to render Vault images directly in chat.');
-      expect(prompt).not.toContain('**Structure**');
-      expect(prompt).not.toContain('**Frontmatter**');
-      expect(prompt).not.toContain('**Tags**');
-      expect(prompt).not.toContain('Dataview');
-      expect(prompt).not.toContain('**Vault Config**');
-    });
-
-    it('should omit Claude-specific tool guidance from the shared prompt', () => {
-      const prompt = buildSystemPrompt(unix);
-
-      expect(prompt).not.toContain('## Tool Usage Guidelines');
-      expect(prompt).not.toContain('### WebSearch');
-      expect(prompt).not.toContain('### Agent (Subagents)');
-      expect(prompt).not.toContain('### TodoWrite');
-      expect(prompt).not.toContain('### Skills');
-    });
-
+describe('shared prompt', () => {
+  it('distinguishes linked content from the open note and individual mentions in Quick Chat', () => {
+    const prompt = buildSystemPrompt(unix);
+    expect(prompt).toMatch(/^## Quick Chat/);
+    expect(prompt).toContain('`<linked_content>`');
+    expect(prompt).toContain('primary file or folder');
+    expect(prompt).toContain('Inspect only what the request needs');
+    expect(prompt).toContain('working directory and access permissions unchanged');
+    expect(prompt).toContain('If the target is missing, say so');
+    expect(prompt).toContain('leaves the link unchanged');
+    expect(prompt).not.toMatch(/Task\.md|Mail|## Coordination|## Artifacts|## Project/);
   });
 
-  describe('userName in runtime context', () => {
-    it('should use the generic user when userName is empty', () => {
-      const prompt = buildSystemPrompt({ ...unix, userName: '' });
-      expect(prompt).toContain("operating inside the user's Obsidian Vault.");
+  it('puts optional guidance last and preserves its internal formatting', () => {
+    const prompt = buildSystemPrompt({
+      ...unix, customPrompt: '  Be brief. ', profilePrompt: ' Review. ', sessionInstructions: '## Project\n\nFirst.\n\nSecond.',
     });
-
-    it('should use the generic user when userName is whitespace only', () => {
-      const prompt = buildSystemPrompt({ ...unix, userName: '   ' });
-      expect(prompt).toContain("operating inside the user's Obsidian Vault.");
-    });
-
-    it('should use the generic user when userName is undefined', () => {
-      const prompt = buildSystemPrompt(unix);
-      expect(prompt).toContain("operating inside the user's Obsidian Vault.");
-    });
-
-    it('should trim whitespace from userName', () => {
-      const prompt = buildSystemPrompt({ ...unix, userName: '  Bob  ' });
-      expect(prompt).toContain("operating inside **Bob**'s Obsidian Vault.");
-      expect(prompt).not.toContain('**  Bob  **');
-    });
+    expect(prompt.endsWith('## Custom Instructions\n\nBe brief.\n\n## Profile\n\nReview.\n\n## Project\n\nFirst.\n\nSecond.')).toBe(true);
   });
 
-  describe('attachment folder instructions', () => {
-    it.each([
-      ['vault', '', 'the Vault root'],
-      ['vault', '- Attachments', '"- Attachments" relative to the Vault root'],
-      ['note', '', "the source note's folder"],
-      ['note', 'Images', `"Images" relative to the source note's folder`],
-    ] as const)('describes %s attachments in "%s"', (relativeTo, path, expected) => {
-      const prompt = buildSystemPrompt({ ...unix, attachmentFolder: { relativeTo, path } });
-      expect(prompt).toContain(`For unresolved embeds, check ${expected}.`);
-    });
-
-    it('keeps lookup instructions without guessing a location when the preference is unavailable', () => {
-      const prompt = buildSystemPrompt(unix);
-      expect(prompt).not.toContain('For unresolved embeds, check');
-      expect(prompt).toContain('vault-relative links for duplicate names');
-      expect(prompt).toContain('absolute paths for file operations');
-    });
-
-    it('should omit generic image recipes and relative operation paths', () => {
-      const prompt = buildSystemPrompt(unix);
-      expect(prompt).not.toContain('WebFetch');
-      expect(prompt).not.toContain('curl');
-      expect(prompt).not.toContain('Read file_path=');
-      expect(prompt).not.toContain('**Benefits**');
-    });
+  it.each([undefined, '', '   \n'])('omits empty user and project sections (%s)', value => {
+    const prompt = buildSystemPrompt({ ...unix, customPrompt: value, profilePrompt: value, sessionInstructions: value, userName: value });
+    expect(prompt).not.toMatch(/## Custom Instructions|## Profile|## Project|user’s name/);
+    expect(prompt).toBe(buildSystemPrompt(unix));
   });
 
+  it.each([undefined, 'orchestrator', 'worker'] as const)('keeps the same vault and widget rules for %s', chatRole => {
+    const prompt = buildSystemPrompt({ ...unix, chatRole, userName: '  Bob  ', vaultPath: '/vault/', customPrompt: 'Be brief.' });
+    expect(prompt).toContain('**Bob**');
+    expect(prompt).toContain('Decode XML escapes in context attributes exactly once');
+    expect(prompt).toContain('editor, browser or Canvas selections');
+    expect(prompt).toContain('Obsidian CLI’s `file` command');
+    expect(prompt).toContain('clickable wikilinks for vault files and embeds for images');
+    expect(prompt).toContain('absolute paths for filesystem and shell operations');
+    expect(prompt).toContain('exact vault-relative paths in Obsidian CLI and API calls');
+    expect(prompt).toContain('Never use shell `mv`');
+    expect(prompt).toContain('Await `app.fileManager.renameFile`');
+    expect(prompt).toContain('Permanent deletion requires an explicit request');
+    expect(prompt).toContain('Before the first `claudian-widget`, read `/vault/.claudian/widget-guide/README.md`');
+    expect(prompt).toContain('complete fence unindented between blank lines');
+    expect(prompt).toContain('`title` and any `libs` on the opening line');
+    expect(prompt).toContain('outside lists, blockquotes and callouts');
+    expect(prompt.indexOf('### Widgets')).toBeLessThan(prompt.indexOf('## Custom Instructions'));
+    expect(prompt).not.toMatch(/Vault Name|<editor_selection path=|example\.com|## Tool Usage Guidelines|### WebSearch|### TodoWrite/);
+  });
+
+  it.each([
+    ['vault', '', 'the Vault root'],
+    ['vault', '- Attachments', '"- Attachments" relative to the Vault root'],
+    ['note', '', "the source note's folder"],
+    ['note', 'Images', `"Images" relative to the source note's folder`],
+  ] as const)('describes %s attachments in "%s"', (relativeTo, path, expected) => {
+    const prompt = buildSystemPrompt({ ...unix, attachmentFolder: { relativeTo, path } });
+    expect(prompt).toContain(`For unresolved embeds, check ${expected}.`);
+  });
+
+  it('keeps lookup guidance without guessing a preference', () => {
+    const prompt = buildSystemPrompt(unix);
+    expect(prompt).not.toContain('For unresolved embeds, check');
+    expect(prompt).toContain('Disambiguate duplicate names with vault-relative paths');
+  });
 });
 
-describe('widget instructions', () => {
-  it('points the agent at the Vault copy of the widget guide, before custom instructions', () => {
-    const prompt = buildSystemPrompt({ ...unix, vaultPath: '/vault/', customPrompt: 'Be brief.' });
-    expect(prompt).toContain('## Interactive Widgets');
-    expect(prompt).toContain('`/vault/.claudian/widget-guide/README.md`');
-    expect(prompt).toMatch(/embed a widget in a note.*complete `claudian-widget` fence.*`title`.*`libs`/);
-    expect(prompt).toContain('on its own, unindented, with a blank line before and after');
-    expect(prompt).toContain('outside lists, blockquotes and callouts');
-    expect(prompt.indexOf('## Interactive Widgets')).toBeLessThan(prompt.indexOf('## Custom Instructions'));
-  });
+it.each(['orchestrator', 'worker'] as const)('puts the %s role first and leaves live facts in the tool', chatRole => {
+  const prompt = buildSystemPrompt({ ...unix, chatRole, customPrompt: 'Custom.', profilePrompt: 'Profile.',
+    sessionInstructions: '## Project Instructions\n\nProject.' });
+  expect(prompt.match(/^## .+$/gm)).toEqual([
+    '## Role & Working Model', '## Continuity', '## Coordination', '## Artifacts',
+    '## Communication & Scheduling', '## Technical Reference', '## Custom Instructions', '## Profile',
+    '## Project Instructions',
+  ]);
+  expect(prompt).toContain('Brief exchanges need no setup');
+  expect(prompt).toMatch(/For ongoing work, .*check `claudian_context` first\. Then read the relevant artifacts/);
+  expect(prompt.match(/claudian_\w+/g)).toEqual(['claudian_context']);
+  expect(prompt).not.toMatch(/linked_content|set_folder|new_chat|session_id|threadId/);
+  expect(prompt).toContain('your direction’s **State**');
+  expect(prompt).toContain('Re-read shared files when resuming');
+});
+
+it.each(['orchestrator', 'worker'] as const)('keeps disposable work out of the %s task folder', chatRole => {
+  const prompt = buildSystemPrompt({ ...unix, chatRole });
+  expect(prompt).toContain('including files in subfolders');
+  expect(prompt).toContain('Keep scratch files and intermediate outputs outside the vault');
+  expect(prompt).toContain('Update the current artifact in place');
+  expect(prompt).toContain('preserve others’ contributions');
+});
+
+it('leaves worker reporting discretionary unless requested and avoids owner-only instructions', () => {
+  const prompt = buildSystemPrompt({ ...unix, chatRole: 'worker' });
+  expect(prompt).toContain('Otherwise, decide whether a reply would help');
+  expect(prompt).toContain('tell the orchestrator what you sent');
+  expect(prompt).not.toMatch(/Register it|title or folder change|preferred location/);
+});
+
+it('requires registration even for solo work and lets orchestrators ask for replies', () => {
+  const prompt = buildSystemPrompt({ ...unix, chatRole: 'orchestrator' });
+  expect(prompt).toMatch(/user’s preferred location.*organize similar work.*vault root only as a fallback/);
+  expect(prompt).toContain('Register it before saving task artifacts');
+  expect(prompt).toContain('If you need a reply, ask for it explicitly');
 });

@@ -336,11 +336,9 @@ export const WIDGET_GUIDE_FILES: Readonly<Record<string, string>> = {
 /** The system prompt section that tells the agent widgets exist and where their guide is. */
 export function getWidgetInstructions(vaultPath: string | undefined): string {
   const guide = `${vaultPath ? `${vaultPath.replace(/[\\/]+$/, '')}/` : ''}${WIDGET_GUIDE_FOLDER}/README.md`;
-  return `## Interactive Widgets
+  return `### Widgets
 
-When a chart, diagram, interactive explainer or UI mockup clarifies the answer, use a \`claudian-widget\` fence. Before the first widget in a conversation, read \`${guide}\` for common charts, numbers, comparisons, tabs and sliders. For custom HTML, read html.md and the relevant example together (charts.md, diagrams.md, explainers.md or mockups.md) in the same folder.
+Before the first \`claudian-widget\`, read \`${guide}\`. For custom HTML, read \`html.md\` and the relevant format guide. Design for offline use in the sandbox.
 
-When asked to embed a widget in a note, insert the complete \`claudian-widget\` fence on its own, unindented, with a blank line before and after. Place it outside lists, blockquotes and callouts. Keep its \`title\` and any \`libs\` on the opening line.
-
-If the guide is unavailable, give the fence a \`title="…"\`, add \`libs="chartjs"\` for Chart.js and write an HTML fragment with styles first, markup then script. Widgets run in a sandbox without network access.`;
+In a note, place the complete fence unindented between blank lines, outside lists, blockquotes and callouts. Put \`title\` and any \`libs\` on the opening line. If the guide is unavailable, supply a title, declare any required libraries and write an HTML fragment with styles, markup and script in that order.`;
 }

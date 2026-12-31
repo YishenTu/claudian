@@ -197,7 +197,7 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'What time is it?' });
       const prompt = fixture.native.requests[0].configuration.systemInstructions.instructions;
       expect(prompt).toContain(`Vault absolute path: ${vaultPath}`);
-      expect(prompt).toContain(`If a task requires the current date or time, run ${command}. Never guess the date or time.`);
+      expect(prompt).toContain(`For the current date or time, run ${command}.`);
       expect(prompt).not.toContain(otherCommand);
       expect(prompt).not.toContain('bash: date');
     } finally {
@@ -209,8 +209,8 @@ describe('MainTurnExecution', () => {
     const fixture = await createFixture();
     await fixture.controller.sendMessage({ content: 'chart this' });
     const prompt = fixture.native.requests[0].configuration.systemInstructions.instructions;
-    expect(prompt).toContain('## Interactive Widgets');
-    expect(prompt).not.toContain('## Working Model');
+    expect(prompt).toContain('### Widgets');
+    expect(prompt).not.toContain('## Role & Working Model');
   });
 
   it('names the working directory the session runs in, not a later host value', async () => {
@@ -242,15 +242,13 @@ describe('MainTurnExecution', () => {
     function expectArtifactGuidance(prompt: string) {
       expect(prompt).toContain('directly from `Task.md`');
       expect(prompt).toContain('`## Artifacts`');
-      expect(prompt).toContain('[[Japan trip planning/Itinerary.html|Interactive itinerary]]');
+      expect(prompt).not.toContain('[[Japan');
       expect(prompt).toContain('Agents can produce more than the user can absorb');
-      expect(prompt).toContain('Share drafts while feedback can still change the direction');
-      expect(prompt).toContain('preserve contributions from the user and other agents');
-      expect(prompt).toContain('Make the artifact understandable without the chat');
-      expect(prompt).toContain('A widget shown only in chat stays in that session');
-      expect(prompt).toContain('Embed it in a note to make it a lasting artifact');
-      expect(prompt).toContain('All other files follow');
-      expect(prompt).not.toContain('Other files');
+      expect(prompt).toContain('Share work early enough for feedback');
+      expect(prompt).toContain('preserve others’ contributions');
+      expect(prompt).toContain('understandable without the chat');
+      expect(prompt).toContain('A widget shown only in chat stays there. Embed it in a note to keep it');
+      expect(prompt).toContain('Other files follow in their usual order');
     }
 
     async function memberFixture() {
@@ -286,18 +284,17 @@ describe('MainTurnExecution', () => {
       fixture.plugin.ensureConversationMetadataLoaded.mockImplementationOnce(async () => { ownerAvailable = true; });
       await fixture.controller.sendMessage();
       const prompt = systemInstructions(fixture, 0).instructions;
-      expect(prompt).toContain('## Worker');
-      expect(prompt).toContain('Make deliverables useful to someone who never saw your assignment');
-      expect(prompt).toContain('Report back explicitly');
-      expect(prompt).not.toContain('Synthesize related results');
+      expect(prompt).toContain('a worker on a shared task');
+      expect(prompt).toContain('If the assigning agent requests a report');
+      expect(prompt).toContain('Otherwise, decide whether a reply would help');
       expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
-      expect(prompt).toContain('[[vault-relative-path|display-name]]');
       expectArtifactGuidance(prompt);
-      expect(prompt).toContain('Event/Task.md');
-      expect(prompt).toContain(record.memoryPath);
+      expect(prompt).toContain(record.instructions);
+      expect(prompt).not.toContain('Event/Task.md');
+      expect(prompt).not.toContain(record.memoryPath);
     });
 
-    it('uses the current creation default even when the existing chat keeps its role', async () => {
+    it('keeps the role prompt stable when the independent chat default changes', async () => {
       const { fixture } = await memberFixture();
       Object.assign(fixture.plugin, {
         getConversationSummary: (id: string) => ({
@@ -310,16 +307,10 @@ describe('MainTurnExecution', () => {
       await fixture.controller.sendMessage({ content: 'Continue' });
       const before = systemInstructions(fixture, 0).instructions;
       const after = systemInstructions(fixture, 1).instructions;
-      expect(before).toMatch(/new_chat.*own orchestrator/);
-      expect(after).toMatch(/new_chat.*quick_chat.*equivalent/);
-      expect(after).not.toContain('own orchestrator');
-      for (const prompt of [before, after]) {
-        expect(prompt).toContain('## Orchestrator');
-        expect(prompt).toContain('Synthesize related results into one clear view');
-        expect(prompt).toContain('Link to the relevant work without repeating it');
-        expect(prompt).not.toContain('Make deliverables useful to someone who never saw your assignment');
-        expect(prompt).not.toMatch(/Experimental Chat|Quick Chat/i);
-      }
+      expect(after).toBe(before);
+      expect(after).toContain('the orchestrator for this conversation');
+      expect(after).toContain('Link to the work without repeating it');
+      expect(after).not.toContain('new_chat');
     });
 
     it('combines project and chat context and keeps the task when the project goes away', async () => {
@@ -338,58 +329,37 @@ describe('MainTurnExecution', () => {
       });
       await fixture.controller.sendMessage({ content: 'Plan the launch' });
       const prompt = systemInstructions(fixture, 0).instructions;
-      expect(prompt).toMatch(/Custom voice\.[\s\S]*Use plain English\.[\s\S]*## Working Model/);
-      expect(prompt).toContain('<context_profile');
-      expect(prompt).toContain('<context_session');
+      expect(prompt).toMatch(/## Role & Working Model[\s\S]*Custom voice\.[\s\S]*Use plain English\.[\s\S]*Ship the beta\./);
       expect(prompt).not.toMatch(/linked[ _]content|primary file/i);
-      expect(prompt).toContain('<editor_selection');
-      expect(prompt).toContain('[[vault-relative-path|display-name]]');
       expectArtifactGuidance(prompt);
-      expect(prompt).toMatch(/### Continuity[\s\S]*Task\.md[\s\S]*### Files[\s\S]*### Artifacts/);
-      expect(prompt).toContain('## Orchestrator');
+      expect(prompt).toContain('the orchestrator for this conversation');
       expect(prompt).toContain('claudian_context');
-      expect(prompt).toContain('set_folder');
-      expect(prompt).toContain('create one at the vault root');
-      expect(prompt).toContain('relatedChats');
-      expect(prompt).toContain('rename');
-      expect(prompt).toContain('Prefer delegating');
-      expect(prompt).not.toContain('## Worker');
-      expect(prompt).toContain('## Project');
+      expect(prompt).toContain('## Project Instructions');
       expect(prompt).toContain(record.instructions);
-      expect(prompt).toContain(record.memoryPath);
-      expect(prompt).toMatch(/main record for project-wide .*progress/);
-      expect(prompt).toContain('Use `Task.md` only for work specific to this task');
-      expect(prompt).not.toContain('A fork starts without');
-      expect(prompt).not.toContain('Before switching');
-      expect(prompt).toContain('Mark superseded decisions within your own direction');
-      expect(prompt).toMatch(/superseded.*only when the user explicitly/i);
-      expect(prompt).not.toContain('work specific to this chat');
-      expect(prompt).toContain('record it once in project memory');
-      expect(prompt).toContain('Link to that entry from `Task.md` when useful');
-      expect(prompt).not.toContain('Keep a State section on progress toward the goal');
-      expect(prompt).toContain('## Interactive Widgets');
+      expect(prompt).not.toContain(record.memoryPath);
+      expect(prompt).toContain('Record an overlapping update once, in project memory');
+      expect(prompt).toContain('A choice in a fork applies to that fork alone');
+      expect(prompt).toContain('### Widgets');
 
       projects.put({ ...record, instructions: 'New shared goal.', memoryPath: 'Revised memory.md' });
       task.taskFolderPath = 'Launch';
       await fixture.controller.sendMessage({ content: 'Continue' });
       const updated = systemInstructions(fixture, 1).instructions;
-      expect(updated).toContain('Launch/Task.md');
-      expect(updated).toMatch(/different task.*claudian_context.*set_folder/);
-      expect(updated).toContain('same task usually belongs in the existing folder');
-      expect(updated).toMatch(/Before switching.*Task\.md.*check the destination.*coordinate with affected workers/);
+      expect(updated).not.toContain('Launch/Task.md');
+      expect(updated).toContain('Keep alternative directions in the same folder');
+      expect(updated).toContain('coordinate with affected workers');
       expect(updated).toContain('Leave existing files in place');
       expect(updated).toContain('New shared goal.');
-      expect(updated).toContain('Revised memory.md');
+      expect(updated).not.toContain('Revised memory.md');
       expect(updated).not.toContain(record.memoryPath);
       projects.remove(record.id);
       await fixture.controller.sendMessage({ content: 'Continue outside the project' });
       const standalone = systemInstructions(fixture, 2).instructions;
-      expect(standalone).toContain('## Orchestrator');
-      expect(standalone).toMatch(/claudian_create_session.*new_chat.*quick_chat/);
+      expect(standalone).toContain('the orchestrator for this conversation');
       expect(standalone).not.toMatch(/linked[ _]content|primary file/i);
       expect(standalone).toContain('Task.md');
       expect(standalone).not.toContain('## Project');
-      expect(standalone).not.toContain('record it once in project memory');
+      expect(standalone).not.toContain('New shared goal.');
       expect(standalone).not.toContain('Revised memory.md');
     });
 
@@ -410,7 +380,7 @@ describe('MainTurnExecution', () => {
       await fixture.plugin.profiles.remove(profile.id);
       await fixture.controller.sendMessage({ content: 'after deletion' });
       const prompts = [0, 1, 2].map(index => systemInstructions(fixture, index).instructions);
-      expect(prompts[0]).not.toContain('## Working Model');
+      expect(prompts[0]).not.toContain('## Role & Working Model');
       expect(prompts[0]).toContain('<linked_content');
       expect(prompts[0]).not.toContain('Task.md');
       expect(prompts[0]).toMatch(/Custom voice\.[\s\S]*Write clearly\.[\s\S]*Ship the beta\./);

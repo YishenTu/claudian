@@ -17,7 +17,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `claudian_inbox` | Sends you an [inbox message](mail.md#the-inbox-tool) and lets the calling session list and read its own threads. |
 | `claudian_schedule` | Lists, creates, updates, pauses, resumes and deletes [scheduled tasks](mail.md#the-schedule-tool) on this device. It cannot access private mail. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
-| `claudian_context` | Reads or updates the chat context in [Experimental Chat](#experimental-chat). |
+| `claudian_context` | Reads the current session’s context. In [Experimental Chat](#experimental-chat), it also manages task context. |
 
 ### Listing sessions
 
@@ -128,11 +128,15 @@ The **Experimental Chat** setting applies to new drafts. Existing sessions and p
 
 If Claudian temporarily cannot read the orchestrator, workers stay attached. Your unsent message stays in the composer. Try again when the orchestrator is available. Queued messages retry automatically.
 
-Only the orchestrator and its workers can use `claudian_context`. Each call takes an `action` and applies to the caller's chat, even if you switch tabs.
+Each `claudian_context` call takes an `action` and applies to the caller's chat, even if you switch tabs. An agent can look up live details when it needs them. A brief exchange needs no lookup or folder setup.
+
+`get` returns the vault root as the agent sees it in `vaultPath`, or `null` if there is no local root. The `project` field contains the project’s ID, name and vault-relative memory path, or `null` outside a project. The `folderPath` and `notePath` fields give the registered task folder and its expected `Task.md` path. Both are `null` without a registration. Reading context creates no files.
+
+`newChatDefault` tells the agent whether an independent `new_chat` would start an `orchestrator` or a `quick_chat`. Changing that default leaves the caller’s role intact.
 
 | Action | Who can use it | Result |
 |---|---|---|
-| `get` | Orchestrator and workers | The caller's role and session ID, its parent if any, the orchestrator's ID, the chat title and the registered folder path. |
+| `get` | All chats | The caller’s role, session ID, parent ID if present, chat title and live details above. Workers see their orchestrator’s ID and title. Quick Chat has no orchestrator and can only use `get`. |
 | `participants` | Orchestrator and workers | Your chat's members in `participants` and other orchestrators sharing the exact task folder in `relatedChats`. Pass an optional folder `path` to look elsewhere. Retry if `incomplete` is true. |
 | `artifacts` | Orchestrator and workers | Files in the task folder and its subfolders, files referenced directly by its `Task.md`, and external Markdown notes linking to files inside the folder. Each file appears once. |
 | `set_folder` | Orchestrator | Registers an existing folder using its vault-relative `path`, such as `Japan trip`. Files stay in place. |
@@ -146,7 +150,11 @@ Each related chat lists its orchestrator's session ID, title, provider and, when
 
 Discovery sends no messages. Agents can read a related session by ID, including archived sessions. Messaging a non-archived peer can start a turn there, so agents use shared files for lasting updates and message peers when work in progress needs coordination.
 
-Brief exchanges need no folder. For ongoing work the orchestrator chooses or creates a folder and registers it. Claudian saves the path in the orchestrator's session metadata and follows folder renames in Obsidian. Writing a `Task.md` note alone doesn't register a folder. If a project already uses that note for memory, choose another folder or change the project's memory path.
+Brief exchanges need no folder. For ongoing work the orchestrator reuses or creates a task folder and registers it. It follows your preferred location, then the way you organize similar work in the vault, and uses the vault root as a fallback.
+
+Agents are instructed to keep temporary files and intermediate outputs outside the vault, since even files in subfolders appear in Artifacts. Drafts you can review and files needed to continue the work belong in the task folder.
+
+Claudian saves the path in the orchestrator's session metadata and follows folder renames in Obsidian. Writing a `Task.md` note alone doesn't register a folder. If a project already uses that note for memory, choose another folder or change the project's memory path.
 
 Experimental Chat starts without a primary file, even when you have a note open. A file mentioned with `@` supplies context for that request. To keep an external file in Artifacts, you or an agent can link to it directly from the registered folder's `Task.md`. Claudian follows only those direct links.
 

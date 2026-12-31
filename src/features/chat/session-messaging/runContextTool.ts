@@ -1,13 +1,17 @@
 import { TFolder } from 'obsidian';
 
 import { normalizeLinkedContentPath } from '@/core/path/LinkedContentPath';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { SessionToolContextArgs, SessionToolContextResult } from '@/core/session-tools/sessionToolSpecs';
 import type { ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { readChatArtifacts } from '@/features/chat/conversation/ChatArtifacts';
+import { defaultChatSeed } from '@/features/chat/utils/chatCreation';
 import { throwIfAborted } from '@/utils/abort';
 
-type ContextHost = Pick<ChatFeatureHost, 'app' | 'getConversationSummary' | 'loadChatParticipants' | 'updateChatContext'>;
+type ContextHost = Pick<ChatFeatureHost,
+  'app' | 'getConversationSummary' | 'loadChatParticipants' | 'updateChatContext' | 'projects' | 'settings' | 'providerHost'
+>;
 
 function resolveTaskFolderPath(host: ContextHost, input: string): string {
   const path = normalizeLinkedContentPath(input);
@@ -23,7 +27,8 @@ export async function runContextTool(
   args: SessionToolContextArgs,
   signal: AbortSignal,
 ): Promise<SessionToolContextResult> {
-  if (!caller.chatMembership) throw new Error('This tool requires an orchestrator or worker session.');
+  const { chatMembership, parentSessionId } = caller;
+  if (!chatMembership && args.action !== 'get') throw new Error('This action requires an orchestrator or worker session.');
 
   throwIfAborted(signal, 'Session tool call was cancelled');
   if (args.action === 'participants') {
@@ -33,26 +38,42 @@ export async function runContextTool(
     return result;
   }
 
-  const { chatMembership, parentSessionId } = caller;
-  if (chatMembership.phase !== 'ready') throw new Error('The chat’s orchestrator is unavailable.');
-  const { orchestratorId } = chatMembership;
+  if (chatMembership?.phase === 'pending') throw new Error('The chat’s orchestrator is unavailable.');
+  if (args.action === 'artifacts') {
+    const folderPath = chatMembership?.taskFolderPath ?? null;
+    if (!folderPath) return { folderPath, files: [], backlinks: [] };
+    const artifacts = readChatArtifacts(host.app, folderPath);
+    if (!artifacts) throw new Error(`The registered task folder "${folderPath}" is missing from the vault.`);
+    return artifacts;
+  }
+
+  // Match the provider's filesystem view, including Windows vaults accessed through WSL.
+  const root = host.providerHost.workingDirectory;
+  const workspace = root ? await ProviderRegistry.resolveExecutionWorkspace(host.providerHost, caller.providerId, root) : null;
+  throwIfAborted(signal, 'Session tool call was cancelled');
   if (args.action === 'set_folder') {
     await host.updateChatContext(caller.id, { taskFolderPath: resolveTaskFolderPath(host, args.path) });
   } else if (args.action === 'rename') {
     await host.updateChatContext(caller.id, { title: args.title });
   }
 
-  const owner = host.getConversationSummary(orchestratorId);
-  if (!owner) throw new Error('The chat’s orchestrator is unavailable.');
-  const folderPath = owner.chatMembership?.taskFolderPath ?? null;
-  if (args.action === 'artifacts') {
-    if (!folderPath) return { folderPath, files: [], backlinks: [] };
-    const artifacts = readChatArtifacts(host.app, folderPath);
-    if (!artifacts) throw new Error(`The registered task folder "${folderPath}" is missing from the vault.`);
-    return artifacts;
-  }
-  return {
-    sessionId: caller.id, role: chatMembership.role, orchestratorId, title: owner.title, folderPath,
+  const owner = host.getConversationSummary(chatMembership?.orchestratorId ?? caller.id);
+  if (!owner) throw new Error('The chat is unavailable.');
+  const project = host.projects.get(owner.projectId);
+  const context = {
+    sessionId: caller.id,
+    title: owner.title,
+    vaultPath: workspace?.workingDirectory ?? null,
+    project: project ? { id: project.id, name: project.name, memoryPath: project.memoryPath } : null,
+    newChatDefault: defaultChatSeed(host.settings).chatRole ?? 'quick_chat' as const,
     ...(parentSessionId && { parentSessionId }),
+  };
+  if (!chatMembership) {
+    return { ...context, role: 'quick_chat', orchestratorId: null, folderPath: null, notePath: null };
+  }
+  const folderPath = owner.chatMembership?.taskFolderPath ?? null;
+  return {
+    ...context, role: chatMembership.role, orchestratorId: chatMembership.orchestratorId,
+    folderPath, notePath: folderPath ? `${folderPath}/Task.md` : null,
   };
 }
