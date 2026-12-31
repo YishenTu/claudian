@@ -1,151 +1,74 @@
+import type { ConversationMeta, ConversationSummary } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
-import { drawRecipientArt } from '@/features/chat/scheduled/recipientArt';
-import type { RecipientPicker, RecipientPickerOptions } from '@/features/chat/scheduled/ScheduledRecipient';
-import { SessionBrowser } from '@/features/chat/session-manager/SessionBrowser';
-import { SessionGroupCollapse } from '@/features/chat/session-manager/SessionGroupCollapse';
+import { LETTER_PICKER } from '@/features/chat/scheduled/letterEditor';
+import { button, renderRecipientRows, showContext } from '@/features/chat/session-manager/inbox/inboxControls';
 import { SessionListSearch } from '@/features/chat/session-manager/SessionListSearch';
-import { sessionPanelOptions } from '@/features/chat/session-manager/sessionPanelOptions';
-import { SessionListRender } from '@/features/chat/session-manager/SessionSurfaceShared';
-import { linkedContentExists } from '@/features/chat/tabs/draftSeed';
 import { t } from '@/i18n/i18n';
-import { nextToolbarId, ToolbarMenu } from '@/shared/toolbar/ToolbarMenu';
+import { nextToolbarId, ToolbarMenu, type ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
-/**
- * Chooses a new session or an active one. The active ones stay out of sight until the user asks for them, in a
- * drawer of envelopes: the session panel's own list, with its sections and projects as dividers. It has its own
- * browser, so it leaves the panel's selection and scroll position alone.
- */
-export class SessionRecipientPicker implements RecipientPicker {
-  private readonly menu: ToolbarMenu;
-  private readonly nameEl: HTMLElement;
-  private readonly tabsEl: HTMLElement;
-  private readonly newButton: HTMLButtonElement;
-  private readonly existingButton: HTMLButtonElement;
-  private readonly drawerEl: HTMLElement;
-  private readonly search: SessionListSearch;
-  private readonly browser: SessionBrowser;
-  private readonly list = new SessionListRender();
-  /** Projects start collapsed as in a new panel; what the user opens here is not saved. */
-  private readonly collapse = new SessionGroupCollapse();
-  private recipientId: string | null;
-
-  constructor(private readonly host: ChatFeatureHost, private readonly options: RecipientPickerOptions) {
-    const { el, labelEl, menus } = options;
-    this.recipientId = options.recipientId;
-    this.menu = new ToolbarMenu(el, {
-      anchorCls: 'claudian-letter-recipient',
-      popupRole: 'dialog',
-      menuLabel: t('chat.scheduled.to'),
-      closeOnSelect: true,
-      group: menus,
-      onOpen: () => this.showDrawer(this.recipientId !== null),
-      onEscape: () => this.leaveSearch(),
-    });
-    this.nameEl = this.menu.createChipPart('claudian-toolbar-chip-primary');
-    this.nameEl.id = nextToolbarId('recipient');
-    this.menu.buttonEl.setAttribute('aria-labelledby', `${labelEl.id} ${this.nameEl.id}`);
-    this.browser = new SessionBrowser({
-      plugin: host,
-      getCurrentConversationId: () => null,
-      getTitleGenerationService: () => null,
-      onListChanged: () => undefined,
-    });
-    this.tabsEl = this.menu.menuEl.createDiv({ cls: 'claudian-recipient-tabs' });
-    this.newButton = createTab(this.tabsEl, 'new', t('chat.scheduled.newSession'), () => this.choose(null));
-    this.existingButton = createTab(this.tabsEl, 'existing', t('chat.scheduled.existingSession'), () => {
-      this.showDrawer(true);
-      this.search.inputEl.focus();
-    });
-    this.drawerEl = this.menu.menuEl.createDiv({ cls: 'claudian-session-drawer', attr: { id: nextToolbarId('drawer') } });
-    this.existingButton.setAttribute('aria-controls', this.drawerEl.id);
-    this.search = new SessionListSearch(this.drawerEl, () => this.render());
-    this.search.setPlaceholder(t('chat.sessions.search'));
-    // The menu focuses this field when it opens on the drawer.
-    this.search.inputEl.dataset.menuKey = 'search';
-    this.search.inputEl.dataset.menuDefault = '';
-    this.presentName();
-  }
-
-  get value(): string | null {
-    return this.recipientId;
-  }
-
-  dispose(): void {
-    this.list.cancel();
-    this.browser.dispose();
-  }
-
-  private showDrawer(shown: boolean): void {
-    this.drawerEl.hidden = !shown;
-    // The pictures shrink into their tabs, to give their room to the drawer.
-    this.tabsEl.toggleClass('claudian-recipient-tabs--compact', shown);
-    this.newButton.setAttribute('aria-pressed', String(!shown));
-    this.existingButton.setAttribute('aria-expanded', String(shown));
-    if (!shown) return;
-    this.search.reset(this.recipientId);
-    this.render();
-    // Sessions whose details were not needed until now join the open list.
-    void this.host.loadConversationList().then(() => {
-      if (this.menu.isOpen && !this.drawerEl.hidden) this.render();
-    }, () => undefined);
-  }
-
-  private leaveSearch(): boolean {
-    if (this.drawerEl.hidden) return false;
-    if (this.search.isComposing) return true;
-    if (!this.search.query) return false;
-    this.search.setQuery('');
-    this.search.inputEl.focus();
-    return true;
-  }
-
-  private choose(recipientId: string | null): void {
-    this.recipientId = recipientId;
-    this.presentName();
-    this.menu.close(true);
-    this.options.onChange();
-  }
-
-  private presentName(): void {
-    this.nameEl.setText(this.recipientId === null ? t('chat.scheduled.newSession') : describeSession(this.host, this.recipientId));
-  }
-
-  private render(): void {
-    this.list.render(signal => this.renderList(signal));
-    this.search.presentActiveRow();
-  }
-
-  private renderList(signal: AbortSignal): void {
-    const { host, search } = this;
-    const collapse = search.collapseOver(this.collapse);
-    this.browser.renderHistoryDropdown(search.listEl, {
-      ...sessionPanelOptions(host),
-      isPicker: true,
-      contentExists: path => linkedContentExists(host.app, path),
-      sessionScope: 'active',
-      showPinnedSection: true,
-      preserveListState: true,
-      searchQuery: search.query,
-      getConversationStatus: id => ({ openState: 'closed', isRunning: host.sessionRuntimes.get(id)?.isWorking ?? false }),
-      onSelectConversation: async id => this.choose(id),
-      onRerender: () => this.render(),
-      isGroupCollapsed: (key, defaultCollapsed) => collapse.isCollapsed(key, defaultCollapsed),
-      onGroupCollapseChange: (key, collapsed) => collapse.setCollapsed(key, collapsed),
-      signal,
-    });
-  }
+interface RecipientChoices {
+  current(): { name: string; chat?: ConversationMeta | ConversationSummary };
+  chats(): Iterable<ConversationMeta>;
+  starts: { label: string; choose: () => void }[];
+  chooseChat(id: string): void;
 }
 
-/** An archived session cannot receive the prompt, as one that no longer exists. */
-function describeSession(host: ChatFeatureHost, id: string): string {
-  const session = host.getConversationSummary(id);
-  return session && !session.isArchived ? session.title : t('chat.scheduled.unavailable');
-}
+/** The caller supplies eligible recipients. The same menu handles search, navigation and focus. */
+export function renderRecipientPicker(
+  address: HTMLElement, host: ChatFeatureHost, menus: ToolbarMenuGroup, choices: RecipientChoices,
+): void {
+  const label = address.createSpan({
+    cls: 'claudian-mail-to', text: t('chat.scheduled.to'), attr: { id: nextToolbarId('to') },
+  });
+  const menu = new ToolbarMenu(address.createDiv({ cls: LETTER_PICKER }), {
+    anchorCls: 'claudian-letter-recipient',
+    popupRole: 'dialog',
+    menuLabel: t('chat.scheduled.to'),
+    closeOnSelect: true,
+    group: menus,
+    onOpen: () => {
+      search.reset(choices.current().chat?.id);
+      render();
+    },
+    onEscape: () => {
+      if (search.isComposing) return true;
+      if (!search.query) return false;
+      search.setQuery('');
+      search.inputEl.focus();
+      return true;
+    },
+  });
+  const nameEl = menu.createChipPart('claudian-toolbar-chip-primary');
+  menu.buttonEl.id = nextToolbarId('recipient');
+  menu.buttonEl.setAttribute('aria-labelledby', `${label.id} ${menu.buttonEl.id}`);
+  menu.menuEl.addClass('claudian-inbox-options', 'claudian-prompt-recipients');
+  const search = new SessionListSearch(menu.menuEl, render);
+  search.setPlaceholder(t('chat.inbox.search'));
+  search.inputEl.dataset.menuKey = 'search';
+  search.inputEl.dataset.menuDefault = '';
+  present();
 
-function createTab(parent: HTMLElement, key: 'new' | 'existing', text: string, onClick: () => void): HTMLButtonElement {
-  const button = parent.createEl('button', { cls: 'claudian-recipient-tab', attr: { type: 'button', 'data-menu-key': key } });
-  drawRecipientArt(button.createSpan({ cls: 'claudian-recipient-art' }), key);
-  button.createSpan({ cls: 'claudian-recipient-tab-label', text });
-  button.addEventListener('click', onClick);
-  return button;
+  function present() {
+    const { name, chat } = choices.current();
+    nameEl.setText(name);
+    menu.buttonEl.querySelectorAll('.claudian-inbox-context').forEach(el => el.remove());
+    if (chat) showContext(menu.buttonEl, host, chat);
+  }
+
+  function select(choose: () => void) {
+    menu.close(true);
+    choose();
+    present();
+  }
+
+  function render() {
+    const rows = search.listEl;
+    rows.empty();
+    const query = search.query.trim().toLocaleLowerCase();
+    if (!query) {
+      for (const start of choices.starts) button(rows, start.label, () => select(start.choose));
+    }
+    renderRecipientRows(rows, host, choices.chats(), query, id => select(() => choices.chooseChat(id)));
+    search.presentActiveRow();
+  }
 }

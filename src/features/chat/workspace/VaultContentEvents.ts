@@ -14,6 +14,7 @@ export interface VaultContentEventsDeps {
     applyVaultRename(oldPath: string, newPath: string, includeDescendants: boolean): Promise<void>;
     applyVaultDeletion(path: string, includeDescendants: boolean): Promise<void>;
   };
+  renameMailFolders(oldPath: string, newPath: string): void;
   notifyConversationListChanged(): void;
 }
 
@@ -52,6 +53,10 @@ export class VaultContentEvents {
       const model = session.peekModel;
       if (includeDescendants) model?.conversationController.renameDraftFolder(oldPath, file.path);
       model?.linkedContentController.handleRenamed(oldPath, file.path, includeDescendants);
+    }
+    if (includeDescendants) {
+      try { this.deps.renameMailFolders(oldPath, file.path); }
+      catch { new Notice(t('chat.inbox.changeFailed')); }
     }
     try {
       await this.deps.conversations.applyVaultRename(oldPath, file.path, includeDescendants);

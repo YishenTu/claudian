@@ -2,90 +2,69 @@ import { TFolder } from 'obsidian';
 
 import type { ConversationMeta } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { renderProjectPicker } from '@/features/chat/scheduled/ProjectPicker';
+import { renderRecipientPicker } from '@/features/chat/session-manager/SessionRecipientPicker';
 import type { InboxDestination } from '@/features/chat/session-messaging/ChatInbox';
 import { t } from '@/i18n/i18n';
+import type { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
-import { button, contextLabels, showContext } from './inboxControls';
+export function startLabel(kind: 'new_chat' | 'quick_chat') {
+  return t(kind === 'quick_chat' ? 'chat.context.quickChat' : 'chat.inbox.newChat');
+}
 
 export function renderForwardPicker(
-  parent: HTMLElement,
+  address: HTMLElement,
   host: ChatFeatureHost,
+  menus: ToolbarMenuGroup,
   chats: ReadonlyMap<string, ConversationMeta>,
-  destination: InboxDestination,
+  current: () => InboxDestination,
   choose: (next: InboxDestination) => void,
+  /** A task that agents manage starts one kind of chat, and cannot restore an archived one. */
+  only?: 'new_chat' | 'quick_chat',
 ) {
-  const current = destination.kind === 'existing' ? chats.get(destination.sessionId) : undefined;
-  const label = current?.title ?? t(destination.kind === 'quick_chat' ? 'chat.context.quickChat' : 'chat.inbox.newChat');
-  const picker = parent.createEl('details', { cls: 'claudian-inbox-picker' });
-  const summary = picker.createEl('summary', { attr: { 'aria-label': t('chat.inbox.recipient') + ' · ' + label } });
-  summary.createSpan({ text: label });
-  if (current) showContext(summary, host, current);
-  const panel = picker.createDiv({ cls: 'claudian-inbox-options' });
-  const search = panel.createEl('input', {
-    attr: { type: 'search', 'aria-label': t('chat.inbox.search'), placeholder: t('chat.inbox.search') },
-  });
-  const rows = panel.createDiv();
-  const render = () => {
-    rows.empty();
-    const query = search.value.trim().toLocaleLowerCase();
-    if (!query) {
-      const projectId = destination.kind !== 'existing' ? destination.projectId : undefined;
-      button(rows, t('chat.inbox.newChat'), () => choose({ kind: 'new_chat', projectId }));
-      if (host.settings.enableExperimentalChat) {
-        button(rows, t('chat.context.quickChat'), () => choose({ kind: 'quick_chat', projectId }));
-      }
-    }
-    for (const chat of chats.values()) {
-      const { project, task } = contextLabels(host, chat);
-      if (![chat.title, project, task].join(' ').toLocaleLowerCase().includes(query)) continue;
-      const state = chat.isArchived ? t('chat.inbox.archived') : '';
-      const row = button(rows, [chat.title, project, task, state].filter(Boolean).join(', '),
-        () => choose({ kind: 'existing', sessionId: chat.id }));
-      row.empty();
-      row.createSpan({ text: chat.title });
-      showContext(row, host, chat);
-      if (state) row.createSpan({ text: state });
-    }
+  let project: HTMLElement | undefined;
+  const start = (kind: 'new_chat' | 'quick_chat') => {
+    const destination = current();
+    if (destination.kind === kind) return;
+    choose({ kind, projectId: destination.kind === 'existing' ? undefined : destination.projectId });
+    showProject();
   };
-  picker.addEventListener('toggle', () => {
-    if (picker.open) {
-      render();
-      search.focus();
-    }
+  const kinds = only ? [only] : host.settings.enableExperimentalChat ? ['new_chat', 'quick_chat'] as const : ['new_chat'] as const;
+  renderRecipientPicker(address, host, menus, {
+    current: () => {
+      const destination = current();
+      if (destination.kind === 'existing') {
+        const chat = chats.get(destination.sessionId);
+        return { name: chat?.title ?? t('chat.inbox.deleted'), chat };
+      }
+      return { name: startLabel(destination.kind) };
+    },
+    chats: () => [...chats.values()].filter(chat => !only || !chat.isArchived),
+    starts: kinds.map(kind => ({ label: startLabel(kind), choose: () => start(kind) })),
+    chooseChat: sessionId => {
+      project?.remove();
+      choose({ kind: 'existing', sessionId });
+    },
   });
-  picker.addEventListener('focusout', event => {
-    if (event.relatedTarget && !picker.contains(event.relatedTarget as Node)) picker.open = false;
-  });
-  search.addEventListener('input', render);
-  search.addEventListener('keydown', event => {
-    if (!event.isComposing && event.key === 'Enter') {
-      event.preventDefault();
-      rows.querySelector('button')?.click();
-    }
-  });
-  if (destination.kind === 'existing') return;
-  const projects = host.projects.list().filter(p => !p.isArchived);
-  const options = [{ id: '', name: t('chat.inbox.none') }, ...projects];
-  const choices: InboxDestination[] = [];
-  const place = parent.createEl('select', { attr: { 'aria-label': t('chat.inbox.place') } });
-  for (const project of options) {
-    const projectId = project.id || undefined;
-    const folders = new Set<string>();
+  showProject();
+
+  function showProject() {
+    project?.remove();
+    const destination = current();
+    if (destination.kind === 'existing') return;
+    const folders = new Map<string | undefined, Set<string>>();
     if (destination.kind === 'new_chat' && host.settings.enableExperimentalChat) {
       for (const chat of chats.values()) {
         const folder = chat.chatMembership?.taskFolderPath;
-        if (folder && chat.projectId === projectId && host.app.vault.getAbstractFileByPath(folder) instanceof TFolder) {
-          folders.add(folder);
-        }
+        if (!folder || !(host.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) continue;
+        const paths = folders.get(chat.projectId) ?? new Set<string>();
+        paths.add(folder);
+        folders.set(chat.projectId, paths);
       }
     }
-    for (const taskFolderPath of [undefined, ...folders]) {
-      const text = taskFolderPath ? [project.name, taskFolderPath].join(' / ') : project.name;
-      const option = place.createEl('option', { text, value: String(choices.length) });
-      option.selected = destination.projectId === projectId && destination.taskFolderPath === taskFolderPath;
-      choices.push({ kind: destination.kind, projectId, taskFolderPath });
-    }
+    project = renderProjectPicker(address, host, menus, () => {
+      const target = current();
+      return target.kind === 'existing' ? {} : target;
+    }, placement => choose({ kind: destination.kind, ...placement }), folders);
   }
-  if (choices.length === 1) place.remove();
-  else place.addEventListener('change', () => choose(choices[place.selectedIndex]));
 }

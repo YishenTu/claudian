@@ -4,11 +4,23 @@ import { decodeSessionToolCall, SESSION_TOOL_SPECS } from '@/core/session-tools/
 import { SESSION_TOOLS } from '@/core/tools/toolNames';
 
 describe('session tool specs', () => {
+  it.each([
+    {}, { action: 'list', title: 'Unexpected' }, { action: 'list', sessionId: 'other' },
+    { action: 'create', taskId: 'existing', title: 'Mistake' }, { action: 'update', title: 'New' },
+    { action: 'delete', taskId: 'task', text: 'Oops' }, { action: 'resume' },
+    { action: 'pause', taskId: 'task', at: 'invalid' }, { action: 'update', taskId: 'task', state: 'deleted' },
+  ])('rejects an ambiguous schedule operation %j', args => {
+    expect(decodeSessionToolCall('claudian_schedule', args).ok).toBe(false);
+  });
+
   it('describe the tools with closed JSON Schema inputs and the optional-reply guidance', () => {
     expect(SESSION_TOOL_SPECS.map(spec => spec.name)).toEqual([...SESSION_TOOLS]);
     for (const spec of SESSION_TOOL_SPECS) {
       expect(spec.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
     }
+    expect(SESSION_TOOLS).not.toContain('claudian_list_tasks');
+    expect(SESSION_TOOLS).not.toContain('claudian_manage_task');
+    expect(SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_schedule')?.inputSchema.required).toEqual(['action']);
     const send = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_send_message')!;
     // Text is optional only for an interrupt that just stops; decoding enforces that.
     expect(send.inputSchema.required).toEqual(['sessionId']);

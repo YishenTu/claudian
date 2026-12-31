@@ -11,6 +11,7 @@ import { SessionMailbox } from '@/features/chat/sessions/SessionMailbox';
 import { createSessionMessageId, createSessionSideChat, SessionModel } from '@/features/chat/sessions/SessionModel';
 import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import { reportUndeliveredMessages } from '@/features/chat/sessions/undeliveredMessages';
+import { t } from '@/i18n/i18n';
 
 /** Assembles a session without any tab, component, document, or window. */
 export function createChatSessionRuntime(
@@ -73,7 +74,15 @@ export function createChatSessionRuntime(
       const target = runtime.conversationId && plugin.getConversationSummary(runtime.conversationId);
       return !!target && !target.isArchived;
     },
-    onDiscard: messages => reportUndeliveredMessages(plugin.app, runtime.conversationId, messages),
+    onDiscard: entries => {
+      for (const { id, message: { sender } } of entries) {
+        if (sender.kind === 'user' && sender.inboxThreadId) {
+          void plugin.inbox.markFailed({ threadId: sender.inboxThreadId, messageId: id })
+            .catch(() => new Notice(t('chat.inbox.changeFailed')));
+        }
+      }
+      reportUndeliveredMessages(plugin.app, runtime.conversationId, entries.map(entry => entry.message));
+    },
   }));
   runtime.installSideChat(createSessionSideChat(runtime, plugin));
   return runtime;

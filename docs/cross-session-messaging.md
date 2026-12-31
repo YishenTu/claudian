@@ -4,7 +4,7 @@ Agents in one Claudian session can find other sessions, read them, send them mes
 
 You can ask the agent to use these tools. For example, try "ask the Review session what it found" or "start a Codex session to write the tests".
 
-For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md). To have prompts sent for you at a set time, see [Scheduled tasks](scheduled-tasks.md).
+For other Obsidian plugins that want to send prompts to sessions, see the [Plugin API guide](plugin-api.md). To have prompts sent for you at a set time, see [Scheduled tasks](mail.md#ask-an-agent-to-schedule-a-task).
 
 ## The tools
 
@@ -14,7 +14,8 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 | `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, provider ids, models, effort and permission modes, with a reason for unavailable profiles. `permissionMode` is `null` for providers without permission modes. Profile prompts stay private. |
 | `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
 | `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
-| `claudian_inbox` | Sends you an [inbox message](inbox.md) and lets the calling session list and read its own threads. |
+| `claudian_inbox` | Sends you an [inbox message](mail.md#the-inbox-tool) and lets the calling session list and read its own threads. |
+| `claudian_schedule` | Lists, creates, updates, pauses, resumes and deletes [scheduled tasks](mail.md#the-schedule-tool) on this device. It cannot access private mail. |
 | `claudian_read_session` | Reads another session's prompts and final replies. |
 | `claudian_context` | Reads or updates the chat context in [Experimental Chat](#experimental-chat). |
 
@@ -58,7 +59,7 @@ With `at`, the message is saved and sent at that time, for example when an agent
 - It is sent only while Obsidian is open, from the device that scheduled it. If the time passes while Obsidian is closed or the computer sleeps, it is skipped and reported like other undelivered messages. It may still go out up to 10 minutes late, for example after a restart.
 - If the recipient is archived or deleted by then, the message is dropped and reported like other undelivered messages.
 - `at` cannot be combined with `steer`, `interrupt`, `model` or `reasoning`.
-- It is part of the sending agent's own work, so it is not one of your [scheduled tasks](scheduled-tasks.md). Agents are told to use it only for a wait they decide on themselves, and to create a task when you ask for a time or a repetition. To cancel one, close Obsidian and remove its entry from `.claudian/mailbox/<device>.json`.
+- It is part of the sending agent's own work, so it is not one of your [scheduled tasks](mail.md#ask-an-agent-to-schedule-a-task). Agents are told to use it only for a wait they decide on themselves, and to create a task when you ask for a time or a repetition. To cancel one, close Obsidian and remove its entry from `.claudian/mailbox/<device>.json`.
 
 #### Starting a new session
 

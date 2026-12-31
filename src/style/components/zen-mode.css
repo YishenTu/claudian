@@ -10,7 +10,7 @@
   --claudian-zen-composer-radius: 18px;
   --claudian-zen-padding: 8px;
 
-  /* Room at the input row's leading edge for the session history control; ZenComposerLayout measures with it. */
+  /* Room at the input row's leading edge for History; ZenComposerLayout measures with it. */
   --claudian-zen-composer-lead: 30px;
 
   position: relative;
@@ -506,11 +506,11 @@
 }
 
 /*
- * The view lends its session history control to the composer's leading corner: beside the single
- * input row, or at the start of the controls row once stacked. Prompts that replace the input row hide it.
+ * The view lends its History and Mail controls to the composer's leading corner: beside the single
+ * input row, or at the start of the controls row once stacked. Prompts that replace the input row hide them.
  */
-.claudian-zen-sessions-slot button.claudian-history-btn,
-.claudian-zen-sessions-slot button.claudian-history-btn:is(:hover, :focus, :focus-visible, :active) {
+.claudian-zen-sessions-slot button.claudian-input-nav-btn,
+.claudian-zen-sessions-slot button.claudian-input-nav-btn:is(:hover, :focus, :focus-visible, :active) {
   position: absolute;
 
   /* Aligns the 16px glyph inside its 24px button with the 17px input inset and mirrors the right-side gauge. */
@@ -523,13 +523,22 @@
   transform: translateY(50%);
 }
 
-/* Zen keeps to the current work; scheduled prompts stay with the full chat view. */
-.claudian-zen-sessions-slot button.claudian-scheduled-btn {
+/* Leave a 4px gap after the 24px History button. */
+.claudian-zen-sessions-slot button.claudian-input-nav-btn.claudian-inbox-btn {
+  inset-inline-start: calc(41px + var(--claudian-zen-sessions-start, 0px));
+}
+
+/* Zen keeps to the current work, so Mail appears only for unread mail. ZenComposerLayout tells when. */
+.claudian-zen-sessions-slot:not(.claudian-zen-sessions-slot--mail) button.claudian-input-nav-btn.claudian-inbox-btn {
   display: none;
 }
 
+.claudian-zen-sessions-slot--mail ~ .claudian-zen-composer {
+  --claudian-zen-composer-lead: 58px;
+}
+
 /* Only the glyph shows: muted at rest, normal while hovered or open. */
-.claudian-zen-sessions-slot button.claudian-history-btn[aria-expanded="true"] {
+.claudian-zen-sessions-slot button.claudian-input-nav-btn[aria-expanded="true"] {
   color: var(--text-normal);
 }
 

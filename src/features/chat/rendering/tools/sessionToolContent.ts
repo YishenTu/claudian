@@ -235,7 +235,7 @@ export function renderSendMessageContent(container: HTMLElement, tool: ToolSnaps
 // claudian_list_tasks and claudian_manage_task
 // ============================================
 
-function formatRunTime(at: string): string {
+function formatRunTime(at: string | number): string {
   return new Date(at).toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
@@ -285,6 +285,41 @@ export function renderManageTaskContent(container: HTMLElement, tool: ToolSnapsh
   const permissionMode = optionalString(task.permissionMode);
   if (permissionMode) addField(t('chat.permissionMode.label')).setText(permissionMode);
   const text = optionalString(task.text);
+  if (!text) return;
+  root.createDiv({ cls: 'claudian-session-tool-heading', text: t('chat.sessionTools.message') });
+  root.createDiv({ cls: 'claudian-session-tool-message', text });
+}
+
+// ============================================
+// claudian_inbox
+// ============================================
+
+export function renderInboxContent(container: HTMLElement, tool: ToolSnapshot): void {
+  const result = parseResult(tool);
+  if (!result) return renderRawResult(container, tool);
+  const root = container.createDiv({ cls: 'claudian-session-tool' });
+  if (Array.isArray(result.threads)) {
+    if (!result.threads.length) {
+      root.createDiv({ cls: 'claudian-tool-empty', text: t('common.none') });
+      return;
+    }
+    const list = root.createEl('ul', { cls: 'claudian-session-tool-list' });
+    for (const value of result.threads) {
+      const thread = asRecord(value);
+      const subject = optionalString(thread?.subject);
+      if (!thread || !subject) continue;
+      const row = list.createEl('li', { cls: 'claudian-session-tool-row' });
+      row.createSpan({ cls: 'claudian-session-tool-title', text: subject });
+      if (typeof thread.lastMessageAt === 'number') {
+        row.createSpan({ cls: 'claudian-session-tool-note', text: formatRunTime(thread.lastMessageAt) });
+      }
+    }
+    return;
+  }
+  const subject = optionalString(result.subject) ?? optionalString(getInputText(tool.input, 'subject'));
+  if (subject) createFields(root)(t('chat.inbox.subject')).setText(subject);
+  // Mail holds the whole exchange, so a thread that was read shows its latest message only.
+  const text = Array.isArray(result.messages) ? optionalString(asRecord(result.messages.at(-1))?.text) : getInputText(tool.input, 'text');
   if (!text) return;
   root.createDiv({ cls: 'claudian-session-tool-heading', text: t('chat.sessionTools.message') });
   root.createDiv({ cls: 'claudian-session-tool-message', text });

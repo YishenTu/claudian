@@ -30,6 +30,7 @@ export class NewSessionPicker {
     private readonly host: ChatFeatureHost,
     menus: ToolbarMenuGroup,
     private setup: NewSessionSetup = readDefaultSetup(host),
+    private readonly onChange?: () => void,
   ) {
     const callbacks = {
       getProfileRow: () => this.readProfileRow(),
@@ -64,6 +65,7 @@ export class NewSessionPicker {
 
   private select(setup: NewSessionSetup): void {
     this.setup = setup;
+    this.onChange?.();
     this.present();
   }
 
@@ -129,7 +131,7 @@ function readDefaults(host: ChatFeatureHost, providerId: string, model: string):
 }
 
 /** What a new chat would start with. */
-function readDefaultSetup(host: ChatFeatureHost): NewSessionSetup {
+export function readDefaultSetup(host: ChatFeatureHost): NewSessionSetup {
   const selection = resolveNewConversationModel(host.settings);
   if (!selection) return { provider: ProviderRegistry.getRegisteredProviderIds()[0], model: '' };
   return newSessionSetup(readDefaults(host, selection.providerId, selection.model));

@@ -699,6 +699,8 @@ describe('files', () => {
   async function checkWideArtifacts(h: View) {
     await waitFor(() => expect(section(h, 'Artifacts')?.textContent).toContain('Run of show'));
     const shortcut = within(h.manager.getActiveTab()!.dom.inputComposerEl).getByRole('button', { name: 'Artifacts · Swap' });
+    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'Mail' }));
+    expect(section(h, 'Artifacts')).toBeNull();
     fireEvent.click(shortcut);
     expect(section(h, 'Artifacts')!.contains(document.activeElement)).toBe(true);
   }
@@ -942,11 +944,15 @@ describe('files', () => {
     await h.open('owner');
     await waitFor(() => expect(section(h, 'Artifacts')).not.toBeNull());
     const sidebar = within(h.sidebar());
-    const scheduled = sidebar.getByRole('button', { name: 'Scheduled' });
+    const mail = sidebar.getByRole('button', { name: 'Mail' });
     const artifacts = section(h, 'Artifacts')!;
-    expect(scheduled.nextElementSibling).toBe(artifacts);
+    expect(mail.compareDocumentPosition(artifacts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(artifacts.compareDocumentPosition(sidebar.getByRole('region', { name: 'Projects' }))
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(mail);
+    h.publisher.notifySessionStatusChanged();
+    await nextAnimationFrame();
+    expect(section(h, 'Artifacts')).toBeNull();
   });
 
   it('closes the project picker in the old window when its chat moves to a popout', async () => {

@@ -216,20 +216,44 @@ it('shows when a scheduled message will be sent', () => {
   } finally { h.renderer.dispose(); }
 });
 
+it('shows mail an agent sends, lists and reads without raw JSON', async () => {
+  const h = setup();
+  const call = (id: string, input: Record<string, unknown>, result: object): ToolCallInfo =>
+    ({ id, name: 'claudian_inbox', status: 'completed', input, result: JSON.stringify(result) });
+  const thread = { threadId: 'thread', subject: 'Hotel choice' };
+  const at = testDate().getTime();
+  try {
+    h.renderer.renderMessages([assistant([
+      call('send', { action: 'send', subject: 'Hotel choice', text: 'Both have rooms.' }, { threadId: 'thread', messageId: 'a' }),
+      call('list', { action: 'list' }, { threads: [{ ...thread, messageCount: 2, lastMessageAt: at, lastAuthor: 'user', preview: 'Closer' }] }),
+      call('read', { action: 'read', threadId: 'thread' }, { ...thread, messages: [
+        { messageId: 'a', author: 'agent', at, text: 'Both have rooms.' }, { messageId: 'b', author: 'user', at, text: 'Closer, please.' },
+      ] }),
+    ])], () => '');
+    const sent = expand(h.messagesEl, /Send to inbox/);
+    expect(within(sent).getByText('Hotel choice')).toBeTruthy();
+    expect(within(sent).getByText('Both have rooms.')).toBeTruthy();
+    expect(within(expand(h.messagesEl, /Check inbox/)).getByText('Hotel choice')).toBeTruthy();
+    expect(within(expand(h.messagesEl, /Read inbox thread/)).getByText('Closer, please.')).toBeTruthy();
+    expect(h.messagesEl.textContent).not.toContain('"threadId"');
+    expect((await axe(h.messagesEl)).violations).toEqual([]);
+  } finally { h.renderer.dispose(); }
+});
+
 it('shows a managed task as it is now, whether it starts or continues a session', async () => {
   const h = setup();
   h.records.set(RECIPIENT, { id: RECIPIENT, providerId: 'deepseek', title: 'hi' } as Conversation);
   const at = testDate({ days: 1 });
   const task = { taskId: 'task', title: 'Morning digest', text: MESSAGE, at: at.toISOString() };
   const call = (id: string, input: Record<string, unknown>, result: object): ToolCallInfo =>
-    ({ id, name: 'claudian_manage_task', status: 'completed', input, result: JSON.stringify(result) });
+    ({ id, name: 'claudian_schedule', status: 'completed', input: { action: input.taskId ? 'update' : 'create', ...input }, result: JSON.stringify(result) });
   try {
     h.renderer.renderMessages([assistant([
       call('new', { title: 'Morning digest', text: MESSAGE, at: 'as the agent wrote it', profile: 'reviewer' }, { ...task, state: 'active', profile: 'Reviewer' }),
       call('repeat', { taskId: 'task', repeatDays: 'mon,wed', permissionMode: 'yolo' }, { ...task, state: 'active', repeatDays: 'mon,wed', model: 'sonnet', permissionMode: 'yolo' }),
       call('interval', { taskId: 'task', repeatMinutes: 360 }, { ...task, state: 'active', repeatMinutes: 360, sessionId: RECIPIENT }),
       call('change', { taskId: 'task', state: 'paused' }, { ...task, state: 'paused', repeatDays: 'mon', sessionId: RECIPIENT }),
-      call('delete', { taskId: 'task', state: 'deleted' }, { taskId: 'task', title: 'Morning digest', state: 'deleted' }),
+      call('delete', { taskId: 'task', action: 'delete' }, { taskId: 'task', title: 'Morning digest', state: 'deleted' }),
     ])], () => '');
     const value = (card: HTMLElement, label: string) => within(card).getByText(label).nextElementSibling?.textContent;
     const created = expand(h.messagesEl, /Schedule task/);
@@ -259,7 +283,7 @@ it('writes when a task runs in the language of the card', () => {
   setLocale('de');
   try {
     h.renderer.renderMessages([assistant([{
-      id: 'list', name: 'claudian_list_tasks', status: 'completed', input: {},
+      id: 'list', name: 'claudian_schedule', status: 'completed', input: { action: 'list' },
       result: JSON.stringify({ tasks: [{ taskId: 'a', title: 'Digest', state: 'active', at: at.toISOString() }] }),
     }])], () => '');
     fireEvent.click(h.messagesEl.querySelector('.claudian-tool-header')!);

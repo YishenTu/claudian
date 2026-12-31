@@ -46,7 +46,7 @@ Grok Build 1.x support ends on March 6, 2027; use the [unified release](https://
 - **Commands, skills and mentions**: type `/` or `$` for commands and skills, `@` for files, folders, sessions and profiles.
 - **Inline edit**: rewrite a selection or insert at the cursor, with a word-level diff preview.
 - **Projects**: group sessions around one goal, with a shared working environment and memory.
-- **Scheduled tasks**: have agents work at a set time, once or on a set interval rhythm, in new or ongoing sessions.
+- **Mail** lets you receive agent updates, reply or forward a thread, and schedule one-time or repeating work in new or existing chats.
 - **Cross-session messaging**: let agents read, message and start other sessions.
 - **Profiles**: custom agent setups you can switch between quickly, each with its own model, effort, permission mode and instructions.
 - **Side chat**: use `/side` or `/btw` to explore a tangent without touching the main chat.
@@ -103,8 +103,7 @@ Bug reports and feature requests are welcome in [GitHub issues](https://github.c
 - [Profiles](docs/profiles.md)
 - [Projects](docs/projects.md)
 - [Cross-session messaging](docs/cross-session-messaging.md)
-- [Inbox](docs/inbox.md)
-- [Scheduled tasks](docs/scheduled-tasks.md)
+- [Mail and scheduled tasks](docs/mail.md)
 - [Plugin API](docs/plugin-api.md)
 - [Troubleshooting](docs/troubleshooting.md)
 

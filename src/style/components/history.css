@@ -239,8 +239,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
 }
 
 .claudian-session-new-control,
-.claudian-session-search-control,
-.claudian-session-scheduled-control {
+.claudian-session-search-control {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -255,11 +254,11 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   transition: color var(--claudian-motion-quick) ease;
 }
 
-:is(.claudian-session-new-control, .claudian-session-search-control, .claudian-session-scheduled-control):is(:hover, :focus-visible) {
+:is(.claudian-session-new-control, .claudian-session-search-control):is(:hover, :focus-visible) {
   color: var(--text-normal);
 }
 
-:is(.claudian-session-new-control, .claudian-session-search-control, .claudian-session-scheduled-control):focus-visible {
+:is(.claudian-session-new-control, .claudian-session-search-control):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -276,10 +275,6 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   padding: 6px var(--claudian-session-inline-inset);
   border-radius: 6px;
   color: var(--text-muted);
-}
-
-.claudian-session-scheduled-control {
-  margin-bottom: 12px;
 }
 
 .claudian-session-search-input {
@@ -1030,15 +1025,6 @@ body:not(.is-mobile) .claudian-session-parent > .claudian-session-children-toggl
 .claudian-session-children-sign svg {
   width: 12px;
   height: 12px;
-}
-
-.claudian-session-children-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-align: start;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The guide line marks all delegates of the same chat. */

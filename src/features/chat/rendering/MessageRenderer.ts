@@ -1,5 +1,6 @@
 import { type Component, Notice } from 'obsidian';
 
+import { readInboxPrompt } from '@/core/messaging/inboxPrompt';
 import { getUserDisplayText } from '@/core/prompt/promptContext';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
@@ -7,6 +8,7 @@ import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { renderCitationGroup } from '@/features/chat/rendering/CitationRenderer';
 import { playEntrance } from '@/features/chat/rendering/contentMotion';
+import { renderMailQuote } from '@/features/chat/rendering/MailQuote';
 import { MarkdownContentRenderer, type RenderContentOptions } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
 import { registerMathCopyHandler } from '@/features/chat/rendering/markdown/renderedMath';
@@ -584,7 +586,9 @@ export class MessageRenderer {
     msg: ChatMessage,
     context: { live: true } | { live: false; allMessages?: ChatMessage[]; index?: number },
   ): { start: HTMLElement; end: HTMLElement } | null {
-    const text = getUserDisplayText(msg);
+    const display = getUserDisplayText(msg);
+    const mail = msg.sessionMessage ? null : readInboxPrompt(display);
+    const text = mail?.text ?? display;
     const imagesEl = msg.images?.length ? this.#renderMessageImages(msg.images) : null;
     if (imagesEl) {
       imagesEl.dataset.userMessageId = msg.id;
@@ -603,6 +607,7 @@ export class MessageRenderer {
       createSessionLink(senderEl, { sessionId, text: from });
     }
     if (text) void this.renderContent(createResponseTextBlock(contentEl), text);
+    if (mail?.quote) renderMailQuote(contentEl, mail.quote, (el, body) => void this.renderContent(el, body));
     this.#actions.decorateUserMessage(msgEl, msg, text, context.live ? undefined : context);
     // The bubble moves inside its message, whose position the follow logic is about to measure.
     if (context.live) playEntrance(contentEl, 8);

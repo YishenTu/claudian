@@ -1,4 +1,4 @@
-import type { MailboxFile, TimedMessage } from '@/core/messaging/MailboxFile';
+import type { MailboxFile, NewSessionRecipient, TimedMessage } from '@/core/messaging/MailboxFile';
 
 /** The message was sent or removed since the user last saw it. */
 export class ScheduledMessageGoneError extends Error {
@@ -41,6 +41,15 @@ export class ScheduledMessages {
   list(): TimedMessage[] {
     const sending = this.schedule.phase === 'sending' ? this.schedule.id : undefined;
     return this.deps.getMailbox().scheduled.filter(message => message.id !== sending);
+  }
+
+  /** Rewrite pending destinations together without restarting the timer or sending a due run mid-update. */
+  updateDestinations(rewrite: (run: TimedMessage) => NewSessionRecipient | undefined): void {
+    for (const run of this.list()) {
+      if (!('newSession' in run)) continue;
+      const newSession = rewrite(run);
+      if (newSession) this.deps.getMailbox().save({ ...run, newSession });
+    }
   }
 
   /** Throws once its sending has started, when it already belongs to its recipient's queue under this id, or it was removed. */

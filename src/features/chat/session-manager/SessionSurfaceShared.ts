@@ -17,7 +17,7 @@ export interface SessionSurfaceNavigation {
 }
 
 /** What both presentations list: active sessions, archived ones, or prompts waiting for their time. */
-export type SessionListView = 'sessions' | 'archived' | 'scheduled' | 'inbox';
+export type SessionListView = 'sessions' | 'archived' | 'inbox';
 
 /**
  * What the history dropdown and the session sidebar share: one session browser

@@ -43,6 +43,7 @@ import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/Sch
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
 import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
+import { VaultContentEvents } from '@/features/chat/workspace/VaultContentEvents';
 import { setLocale } from '@/i18n/i18n';
 
 interface SignalEntry { readonly sessionId: string; readonly signal: SessionSignal }
@@ -136,7 +137,7 @@ async function setup(options: {
     conversationLifecycle: new ConversationLifecycle({
       conversations, sessions: pool, projects: options.projects ?? createProjectsFake(), views: { getAllViews: () => [] },
     }),
-    sessionRuntimes: pool, bindSessionTools: id => service.bindSessionTools(id),
+    sessionRuntimes: pool, inbox: service.inbox, bindSessionTools: id => service.bindSessionTools(id),
     fixture,
     profiles: options.syncedProfiles
       ? new ProfileService(options.syncedProfiles, new ProfileStore(fixture.vault.files), fixture.coordinator)
@@ -2445,6 +2446,19 @@ describe('messages sent at a set time', () => {
   const texts = (h: Awaited<ReturnType<typeof setup>>) => h.backend.sessions.flatMap(session => session.requests)
     .map(request => decodeSessionMessage(requestText(request))?.text);
 
+  it('reports lost scheduled mail history without retrying an accepted delivery', async () => {
+    const h = await setup();
+    const { scheduledPrompts } = h.service;
+    await scheduledPrompts.save({ title: 'Check', recipientId: 'recipient', text: 'Current rates', mail: { kind: 'compose' }, at });
+    vi.spyOn(h.host.storage.inbox, 'save').mockRejectedValueOnce(new Error('Disk full'));
+    await vi.advanceTimersByTimeAsync(90 * 60_000);
+    expect(h.backend.latest.requests).toHaveLength(1);
+    expect(scheduledPrompts.list()).toEqual([]);
+    expect(vi.mocked(Notice).mock.calls).toEqual([['Message submitted, but the inbox history could not be saved.']]);
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
+
   it('starts a turn at that time and not before, whatever Stop does meanwhile', async () => {
     const h = await setup();
     expect(await h.binding.port.send({ sessionId: 'recipient', text: 'Check the build', at }, signal()))
@@ -2535,7 +2549,7 @@ describe('messages sent at a set time', () => {
     expect(h.backend.sessions).toHaveLength(0);
     expect(mailbox.scheduled.map(({ id }) => id)).toEqual(['next']);
     expect(vi.mocked(Notice).mock.calls).toEqual([
-      ['Your scheduled prompt “Missed task” was skipped because Obsidian was not running at its time.'],
+      ['“Missed task” was skipped because Obsidian was not running at its time.'],
       ['Messages from Research could not be delivered.'],
     ]);
     expect(await h.binding.port.listProfiles(signal())).toMatchObject({ undeliveredMessages: [{ sessionId: 'recipient', count: 1 }] });
@@ -2639,7 +2653,7 @@ describe('messages sent at a set time', () => {
     projects.put(projectRecord({ id: 'project-1', isArchived: true }));
     await vi.advanceTimersByTimeAsync(90 * 60_000);
     expect(h.host.storage.mailbox.scheduled).toEqual([]);
-    expect(vi.mocked(Notice).mock.calls).toEqual([[expect.stringContaining('Your scheduled prompt “Weekly review” could not be sent.')]]);
+    expect(vi.mocked(Notice).mock.calls).toEqual([[expect.stringContaining('“Weekly review” could not be sent.')]]);
   });
 
   it('keeps a due message for the next launch when shutdown interrupts it', async () => {
@@ -2760,7 +2774,7 @@ describe('messages sent at a set time', () => {
       expect(created(h)).toEqual([]);
       expect(h.host.storage.mailbox.scheduled).toEqual([]);
       expect(Notice).toHaveBeenCalledTimes(1);
-      expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Task” could not be sent.'));
+      expect(Notice).toHaveBeenCalledWith(expect.stringContaining('“Task” could not be sent.'));
     });
 
     it('keeps the message for the next launch when shutdown comes before the new session has it', async () => {
@@ -2811,6 +2825,125 @@ describe('repeating tasks', () => {
   const prompts = (h: Harness) => h.backend.sessions.flatMap(session => session.requests).map(requestText);
   const runs = (h: Harness) => h.host.storage.mailbox.scheduled.map(({ at }) => at);
   const listed = (h: Harness) => h.service.scheduledPrompts.list().map(({ title, at }) => [title, at]);
+
+  it.each(['once', 'active', 'paused'])('follows a parent rename even if the old task path is reused (%s)', async state => {
+    const repeat = state !== 'once';
+    const h = await setup({ experimental: true });
+    const vault = h.host.app.vault;
+    const files = [createFolder('Work/Trip')];
+    vault.getAllLoadedFiles = () => files;
+    const { scheduledPrompts } = h.service;
+    const id = await scheduledPrompts.save({
+      title: 'Route', text: 'Check the plan', mail: { kind: 'compose' },
+      newSession: { provider: 'claude', model: 'claude-sonnet-4-5', chat: 'new_chat', taskFolderPath: 'Work/Trip' },
+      ...(repeat ? { repeat: everyDay } : { at: onDay(0, 13) }),
+    });
+    if (state === 'paused') scheduledPrompts.setPaused(id, true);
+    const events = new VaultContentEvents({
+      sessions: h.pool, vault, conversations: h.conversations, notifyConversationListChanged: vi.fn(),
+      renameMailFolders: (oldPath, newPath) => h.service.renameMailFolders(oldPath, newPath),
+    });
+    onTestFinished(() => events.dispose());
+    files[0].path = 'Travel/Trip';
+    await events.handleRename(createFolder('Travel'), 'Work');
+    files.push(createFolder('Work/Trip'));
+    if (state === 'paused') scheduledPrompts.setPaused(id, false);
+    await sendUntil(h, onDay(0, 13), 'created');
+    expect(h.host.createConversation).toHaveBeenCalledWith(expect.objectContaining({ taskFolderPath: 'Travel/Trip' }));
+    const expected = repeat ? [{ at: onDay(1, 13), newSession: { taskFolderPath: 'Travel/Trip' } }] : [];
+    await vi.waitFor(() => expect(h.host.storage.mailbox.scheduled).toMatchObject(expected));
+    expect(scheduledPrompts.list()).toMatchObject(expected);
+  });
+
+  it('keeps independent recurring letters and plain prompts with the same body behind a busy chat', async () => {
+    const h = await setup();
+    const { scheduledPrompts, inbox } = h.service;
+    await inbox.compose({ kind: 'existing', sessionId: 'recipient' }, 'Busy', 'Keep working');
+    await vi.advanceTimersByTimeAsync(1);
+    for (const title of ['Hotels', 'Trains']) await scheduledPrompts.save({ ...daily, title, mail: { kind: 'compose' } });
+    await scheduledPrompts.save(daily);
+    for (const day of [0, 1]) {
+      await until(onDay(day, 13));
+      await vi.waitFor(() => expect(runs(h)).toEqual(Array(3).fill(onDay(day + 1, 13))));
+    }
+    const queue = h.host.storage.mailbox.load('recipient');
+    const sent = await inbox.sent();
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    expect(sent.map(row => row.thread.subject).sort()).toEqual(['Busy', 'Hotels', 'Trains']);
+    expect(queue).toHaveLength(3);
+  });
+
+  it('keeps a manual send linked to the repeating letter without advancing the plan', async () => {
+    const h = await setup();
+    const { inbox, scheduledPrompts } = h.service;
+    await scheduledPrompts.save({ ...daily, mail: { kind: 'compose' } });
+    const [plan] = scheduledPrompts.list();
+    await h.repository.setArchived('recipient', true);
+    const next = h.backend.nextRequest(() => true);
+    scheduledPrompts.sendNow(plan.id);
+    await next;
+    expect(h.repository.getSummary('recipient')?.isArchived).toBeFalsy();
+    const [row] = await inbox.sent();
+    expect(row.message.id).not.toBe(plan.id);
+    expect(row.message.scheduleId).toBe(plan.id);
+    expect(scheduledPrompts.list()).toEqual([plan]);
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it('leaves archived recipients alone on a recurring run and plans the next one', async () => {
+    const h = await setup();
+    await h.service.scheduledPrompts.save({ ...daily, mail: { kind: 'compose' } });
+    await h.repository.setArchived('recipient', true);
+    await until(onDay(0, 13));
+    expect(h.repository.getSummary('recipient')?.isArchived).toBe(true);
+    expect(await h.service.inbox.sent()).toEqual([]);
+    expect(runs(h)).toEqual([onDay(1, 13)]);
+  });
+
+  it('counts a waiting manual run toward its own series while keeping the next automatic run', async () => {
+    const h = await setup();
+    const { inbox, scheduledPrompts } = h.service;
+    const id = await scheduledPrompts.save({ ...daily, mail: { kind: 'compose' } });
+    const started = h.backend.nextRequest(() => true);
+    await until(onDay(0, 13));
+    await started;
+    await inbox.settled();
+    const queued = deferred<void>();
+    const unsubscribe = inbox.subscribe(() => queued.resolve());
+    scheduledPrompts.sendNow(id);
+    await queued.promise;
+    unsubscribe();
+    expect(await inbox.sent()).toHaveLength(2);
+    await until(onDay(1, 13));
+    expect(await inbox.sent()).toHaveLength(2);
+    expect(runs(h)).toEqual([onDay(2, 13)]);
+    h.backend.latest.complete();
+    await vi.advanceTimersByTimeAsync(1);
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it('gives each recurring letter a separate thread and skips duplicates behind a busy recipient', async () => {
+    const h = await setup();
+    const { inbox, scheduledPrompts } = h.service;
+    await scheduledPrompts.save({ ...daily, mail: { kind: 'compose' } });
+    const planId = scheduledPrompts.list()[0].id;
+    await until(onDay(0, 13));
+    await until(onDay(1, 13));
+    await until(onDay(2, 13));
+    const sent = await inbox.sent();
+    expect(sent).toHaveLength(2);
+    expect(sent[0].thread.id).not.toBe(sent[1].thread.id);
+    expect(sent.map(row => row.message.scheduleId)).toEqual([planId, planId]);
+    expect(prompts(h)[0]).toContain(sent[1].thread.id);
+    h.backend.latest.complete();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(prompts(h)[1]).toContain(sent[0].thread.id);
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
 
   it('continues the same session each time, keeping exactly one next run', async () => {
     const h = await setup();
@@ -2877,7 +3010,7 @@ describe('repeating tasks', () => {
     await h.service.resumeDelivery();
     await until(onDay(0, 13));
     expect(Notice).toHaveBeenCalledTimes(1);
-    expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Daily review” could not be sent.'));
+    expect(Notice).toHaveBeenCalledWith(expect.stringContaining('“Daily review” could not be sent.'));
 
     lookup.mockRestore();
     await sendUntil(h, onDay(1, 13));
@@ -2922,7 +3055,7 @@ describe('repeating tasks', () => {
     await h.repository.setArchived('recipient', true);
     await until(onDay(0, 13));
     expect(Notice).toHaveBeenCalledTimes(1);
-    expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Your scheduled prompt “Daily review” could not be sent.'));
+    expect(Notice).toHaveBeenCalledWith(expect.stringContaining('“Daily review” could not be sent.'));
     expect(runs(h)).toEqual([onDay(1, 13)]);
     await h.repository.setArchived('recipient', false);
     await sendUntil(h, onDay(1, 13));
@@ -3033,12 +3166,27 @@ describe('tasks an agent manages', () => {
       return isError ? { error: text } : JSON.parse(text);
     };
     return {
-      h, manage: (args: object) => invoke('claudian_manage_task', args),
+      h, schedule: (args: object) => invoke('claudian_schedule', args),
+      manage: (args: object) => invoke('claudian_manage_task', args),
       list: async () => (await invoke('claudian_list_tasks')).tasks,
     };
   };
   const sonnet = { provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual' };
   const digest = { title: 'Digest', text: 'Sum up my notes', at: onDay(1, 9) };
+
+  it('manages a schedule through one tool and keeps cached clients on the same records', async () => {
+    const { schedule, list } = await setupTools();
+    const created = await schedule({ action: 'create', ...digest, repeatMinutes: 60 });
+    expect(created).toMatchObject({ taskId: expect.any(String), title: 'Digest', repeatMinutes: 60 });
+    const { taskId } = created;
+    expect(await schedule({ action: 'list' })).toEqual({ tasks: [created] });
+    expect(await list()).toEqual([created]);
+    expect(await schedule({ action: 'update', taskId, title: 'Summary' })).toMatchObject({ taskId, title: 'Summary' });
+    expect(await schedule({ action: 'pause', taskId })).toMatchObject({ state: 'paused' });
+    expect(await schedule({ action: 'resume', taskId })).toMatchObject({ state: 'active' });
+    expect(await schedule({ action: 'delete', taskId })).toMatchObject({ taskId, state: 'deleted' });
+    expect(await list()).toEqual([]);
+  });
 
   it('lists the user\'s tasks in the fields that change them, without messages between sessions', async () => {
     const { h, manage, list } = await setupTools();
@@ -3086,9 +3234,10 @@ describe('tasks an agent manages', () => {
     expect(await list()).toEqual([once]);
   });
 
-  it('pauses, resumes and deletes, but pauses only what repeats', async () => {
-    const { h, manage, list } = await setupTools();
+  it('pauses and resumes only repeats, and deletes tasks', async () => {
+    const { h, manage, schedule, list } = await setupTools();
     const { taskId } = await manage(digest);
+    expect(await schedule({ action: 'resume', taskId })).toEqual({ error: 'Only a repeating task can be resumed.' });
     expect(await manage({ taskId, state: 'paused', title: 'Lost' })).toEqual({ error: 'Only a repeating task can be paused.' });
     expect(await list()).toMatchObject([{ title: 'Digest', state: 'active' }]);
     expect(await manage({ taskId, repeatDays: weekday(1), state: 'paused' })).toMatchObject({ state: 'paused', repeatDays: weekday(1) });
@@ -3247,6 +3396,193 @@ describe('human inbox', () => {
     expect(h.pool.getAll()).toHaveLength(0);
   });
 
+  it('shares one initial scan and publishes changed threads to both subscribers without rescanning', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const ref = await sendPost(h.binding.port, { text: 'First' });
+    await sendPost(h.binding.port, { text: 'Second' });
+    const reads = vi.spyOn(h.host.storage.inbox, 'read');
+    const refreshes: ReturnType<typeof inbox.list>[] = [];
+    for (let i = 0; i < 2; i++) onTestFinished(inbox.subscribe(() => { refreshes.push(inbox.list()); }));
+    await Promise.all([inbox.list(), inbox.list()]);
+    expect(reads).toHaveBeenCalledTimes(2);
+    reads.mockClear();
+    await inbox.markRead(ref.threadId, ref.messageId);
+    expect((await Promise.all(refreshes)).map(snapshot => snapshot.unreadCount)).toEqual([1, 1]);
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(1);
+    await sendPost(h.binding.port, { threadId: ref.threadId, text: 'Another question' });
+    expect((await inbox.list()).threads[0].messages.at(-1)?.text).toBe('Another question');
+  });
+
+  it('keeps a follow-up visible when it lands between sending a reply and archiving', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const ref = await sendPost(h.binding.port, { text: 'Initial' });
+    await inbox.markRead(ref.threadId, ref.messageId);
+    await inbox.reply(ref, 'Proceed');
+    await sendPost(h.binding.port, { text: 'Hold on', threadId: ref.threadId });
+    await inbox.setArchived(ref.threadId, true, ref.messageId);
+    expect(await inbox.list()).toMatchObject({ unreadCount: 1, threads: [{ archived: false, unread: true }] });
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    h.backend.latest.complete();
+    await h.pool.get('sender')!.turns.drain();
+  });
+
+  it('persists definite drops in Sent for letters, replies and forwards when a busy session stops', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const dest = { kind: 'existing', sessionId: 'recipient' } as const;
+    const first = await inbox.compose(dest, 'First', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const source = await sendPost(h.binding.port, { text: 'Review' });
+    const question = await sendPost(h.service.bindSessionTools('recipient').port, { text: 'Ready?' });
+    const pending = [
+      await inbox.compose(dest, 'Second', 'Waiting'), await inbox.reply(question, 'Yes'), await inbox.forward(source, 'Check', dest),
+    ];
+    expect(pending.map(item => item.status)).toEqual(['queued', 'queued', 'queued']);
+    const checkRecipient = async (port: ProviderSessionToolPort) => {
+      const result = await port.inbox({ action: 'list' }, signal());
+      if (!('threads' in result)) throw new Error('Expected inbox list');
+      expect(result.threads.map(thread => thread.preview).sort()).toEqual(['Keep working', 'Ready?']);
+      expect(await port.inbox({ action: 'read', threadId: question.threadId }, signal()))
+        .toMatchObject({ messages: [{ text: 'Ready?' }] });
+      for (const { threadId } of [pending[0], pending[2]]) {
+        await expect(port.inbox({ action: 'read', threadId }, signal())).rejects.toThrow(/unavailable/);
+        await expect(sendPost(port, { threadId, text: 'Too early' })).rejects.toThrow(/unavailable/);
+      }
+    };
+    await checkRecipient(h.service.bindSessionTools('recipient').port);
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    await inbox.settled();
+    const reopened = new SessionMessagingService({ getHost: () => h.host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
+    onTestFinished(() => reopened.dispose());
+    await checkRecipient(reopened.bindSessionTools('recipient').port);
+    const sent = await reopened.inbox.sent();
+    expect(h.backend.latest.requests).toHaveLength(1);
+    expect(sent.find(row => row.message.id === first.messageId)?.message.failed).toBeUndefined();
+    for (const item of pending) {
+      expect(sent.find(row => row.message.id === item.messageId)?.message.failed).toBe(true);
+    }
+  });
+
+  it('keeps a discarded letter private while a failed history write is recovered on restart', async () => {
+    const h = await setup();
+    const dest = { kind: 'existing', sessionId: 'recipient' } as const;
+    await h.service.inbox.compose(dest, 'Start', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const stopped = await h.service.inbox.compose(dest, 'Stop', 'Never deliver');
+    const save = vi.spyOn(h.host.storage.inbox, 'save').mockRejectedValueOnce(new Error('write failed'));
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    await h.service.inbox.settled();
+    expect(save).toHaveBeenCalled();
+    const reopened = new SessionMessagingService({ getHost: () => h.host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
+    onTestFinished(() => reopened.dispose());
+    const port = reopened.bindSessionTools('recipient').port;
+    await expect(port.inbox({ action: 'read', threadId: stopped.threadId }, signal())).rejects.toThrow(/unavailable/);
+    await reopened.resumeDelivery();
+    expect((await reopened.inbox.sent()).find(row => row.thread.id === stopped.threadId)?.message.failed).toBe(true);
+    expect(h.backend.latest.requests).toHaveLength(1);
+  });
+
+  it('starts mail in Sent, links an agent follow-up and recovers the exchange after restart', async () => {
+    const h = await setup();
+    const inbox = h.service.inbox;
+    const target = { kind: 'existing', sessionId: 'recipient' } as const;
+    const letter = await inbox.compose(target, 'Hotels', 'Check availability');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    expect(requestText(h.backend.latest.requests[0])).toContain(letter.threadId);
+    expect(requestText(h.backend.latest.requests[0])).toContain('Hotels');
+    expect(requestText(h.backend.latest.requests[0])).toContain('Check availability');
+    const waiting = await inbox.compose(target, 'Tickets', 'Check trains');
+    expect(waiting.status).toBe('queued');
+    expect((await inbox.list()).unreadCount).toBe(0);
+    const recipient = h.service.bindSessionTools('recipient').port;
+    await sendPost(recipient, { threadId: letter.threadId, text: 'Three rooms' });
+    const reopened = new SessionMessagingService({ getHost: () => h.host, getActiveConversationId: () => null, refreshModelControls: () => undefined });
+    onTestFinished(() => reopened.dispose());
+    expect((await reopened.inbox.sent()).map(row => [row.thread.subject, row.message.text])).toEqual([
+      ['Tickets', 'Check trains'], ['Hotels', 'Check availability'],
+    ]);
+    expect((await inbox.list()).unreadCount).toBe(1);
+    h.backend.latest.complete();
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(2));
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it('lets the human follow up on a sent-only letter before an agent replies', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const first = await inbox.compose({ kind: 'existing', sessionId: 'recipient' }, 'Hotels', 'Check availability');
+    await inbox.reply(first, 'For two nights');
+    expect((await inbox.sent())[0].thread.messages.map(m => m.text)).toEqual(['Check availability', 'For two nights']);
+    h.backend.latest.complete();
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(2));
+    h.backend.latest.complete();
+    await h.pool.get('recipient')!.turns.drain();
+  });
+
+  it('schedules a private reply through the selected message, even after archive, without exposing it to task tools', async () => {
+    const h = await setup();
+    const { inbox, scheduledPrompts } = h.service;
+    const ref = await sendPost(h.binding.port, { text: 'Initial question' });
+    const draft = {
+      title: 'Private', text: 'Book it', recipientId: 'sender', at: testTime({ days: 1 }),
+      mail: { kind: 'reply', ref },
+    } as const;
+    await expect(scheduledPrompts.save({ ...draft, recipientId: 'recipient' })).rejects.toThrow(/reply/i);
+    await scheduledPrompts.save(draft);
+    const taskId = scheduledPrompts.list()[0].id;
+    await sendPost(h.binding.port, { threadId: ref.threadId, text: 'Later message' });
+    const peer = h.service.bindSessionTools('recipient').port;
+    expect(await peer.listTasks(signal())).toEqual({ tasks: [] });
+    for (const args of [{ sessionId: 'recipient' }, { state: 'deleted' as const }]) {
+      await expect(peer.manageTask({ taskId, ...args }, signal())).rejects.toThrow(/No task/);
+    }
+    await h.repository.setArchived('sender', true);
+    expect(await inbox.sent()).toEqual([]);
+    const next = h.backend.nextRequest(() => true);
+    scheduledPrompts.sendNow(taskId);
+    const request = await next;
+    expect(h.repository.getSummary('sender')?.isArchived).toBeFalsy();
+    expect(requestText(request)).toContain('Initial question');
+    expect(requestText(request)).not.toContain('Later message');
+    expect((await inbox.sent())[0]).toMatchObject({
+      thread: { id: ref.threadId }, message: { text: 'Book it', id: taskId, replyTo: ref.messageId },
+    });
+    h.backend.latest.complete();
+    await h.pool.get('sender')!.turns.drain();
+  });
+
+  it.each(['new_chat', 'quick_chat'] as const)('holds a forwarded letter for a fresh %s until due', async kind => {
+    const h = await setup({ experimental: true });
+    h.host.app.vault.getAllLoadedFiles = () => [createFolder('Trip')];
+    const { inbox, scheduledPrompts } = h.service;
+    const ref = await sendPost(h.binding.port, { text: 'Room rate' });
+    await scheduledPrompts.save({
+      title: 'Review', text: 'Check rates', at: testTime({ days: 1 }), mail: { kind: 'forward', ref },
+      newSession: {
+        provider: 'claude', model: 'claude-sonnet-4-5',
+        ...(kind === 'new_chat' ? { chat: kind, taskFolderPath: 'Trip' } : { chat: kind }),
+      },
+    });
+    expect(h.host.createConversation).not.toHaveBeenCalled();
+    const next = h.backend.nextRequest(() => true);
+    scheduledPrompts.sendNow(scheduledPrompts.list()[0].id);
+    const request = await next;
+    expect(requestText(request)).toContain('Room rate');
+    const options = vi.mocked(h.host.createConversation).mock.calls[0][0];
+    expect(options?.chatRole).toBe(kind === 'new_chat' ? 'orchestrator' : undefined);
+    expect(options?.taskFolderPath).toBe(kind === 'new_chat' ? 'Trip' : undefined);
+    const [sent] = await inbox.sent();
+    expect(sent.thread.id).not.toBe(ref.threadId);
+    expect(sent.thread.source).toMatchObject(ref);
+    h.backend.latest.complete();
+    await h.pool.get('created')!.turns.drain();
+  });
+
   it('queues quoted replies as human messages and snapshots only the chosen history when forwarding', async () => {
     const h = await setup();
     const inbox = h.service.inbox;
@@ -3257,6 +3593,10 @@ describe('human inbox', () => {
     const answer = await sendPost(h.binding.port, { text: 'B is cheaper', threadId: original.threadId });
     const second = await inbox.reply(answer, 'Choose B');
     expect(second.status).toBe('queued');
+    await sendPost(h.binding.port, { text: 'Still working', threadId: original.threadId });
+    expect(await h.binding.port.inbox({ action: 'read', threadId: original.threadId }, signal())).toMatchObject({
+      messages: [{ text: 'Option A' }, { text: 'Compare B' }, { text: 'B is cheaper' }, { text: 'Still working' }],
+    });
     const native = h.backend.latest;
     native.complete();
     await waitFor(() => expect(native.requests).toHaveLength(2));
@@ -3294,7 +3634,7 @@ describe('human inbox', () => {
     await expect(recipient.inbox({ action: 'read', threadId: original.threadId }, signal())).rejects.toThrow(/unavailable/);
     expect(await h.binding.port.inbox({ action: 'read', threadId: original.threadId }, signal())).toMatchObject({
       messages: [{ text: 'Option A' }, { author: 'user', text: 'Compare B', replyTo: original.messageId },
-        { text: 'B is cheaper' }, { author: 'user', text: 'Choose B', replyTo: answer.messageId }],
+        { text: 'B is cheaper' }, { author: 'user', text: 'Choose B', replyTo: answer.messageId }, { text: 'Still working' }],
     });
     await sendPost(recipient, { text: 'Verified', threadId: forward.threadId });
     const { threads } = await inbox.list();
@@ -3302,7 +3642,7 @@ describe('human inbox', () => {
       source: { ...answer, history: [{ text: 'Option A' }, { text: 'Compare B' }, { text: 'B is cheaper' }] },
       messages: [{ text: 'Check this' }, { text: 'Verified' }],
     });
-    expect(threads.find(t => t.id === original.threadId)?.messages).toHaveLength(4);
+    expect(threads.find(t => t.id === original.threadId)?.messages).toHaveLength(5);
     h.backend.latest.complete();
     await h.pool.get('archived')!.turns.drain();
   });
@@ -3328,7 +3668,7 @@ describe('human inbox', () => {
     await waitFor(() => expect(h.backend.latest.requests[0] && requestText(h.backend.latest.requests[0])).toContain('Book tickets'));
     const prompt = requestText(h.backend.latest.requests[0]);
     expect(prompt).toContain('> [!quote]-');
-    expect(prompt).toContain('> See [[Route.md]]\n> \n> One stop');
+    expect(prompt).toContain('> > See [[Route.md]]\n> > \n> > One stop');
     expect(prompt).not.toContain('Which stop?');
     expect(prompt).not.toContain(first.threadId);
     expect(prompt.match(/Route\.md/g)).toHaveLength(1);

@@ -6,7 +6,9 @@ import {
 import type { ZenModeSlots } from '@/features/chat/zen/types';
 
 const STACKED_CLASS = 'claudian-zen-composer--stacked';
-// Room the stylesheet keeps at the input row's leading edge for the session history control.
+// Shows the Mail button and keeps room for it beside history.
+const MAIL_CLASS = 'claudian-zen-sessions-slot--mail';
+// Room the stylesheet keeps at the input row's leading edge for the session controls.
 const LEAD_PROPERTY = '--claudian-zen-composer-lead';
 // Distance from the frame's bottom edge to the controls row's vertical center.
 const SESSIONS_CENTER_PROPERTY = '--claudian-zen-sessions-center';
@@ -27,6 +29,7 @@ interface MeasuredLine {
  * reach them, then gives the text the whole row and the controls a row below.
  * ClaudianView owns this layout while zen hosts the composer. The view reports
  * when a prompt replaces the input row so the layout can hide history and close its menu.
+ * Mail shows beside history only while some is unread or its list is open.
  */
 export class ZenComposerLayout {
   #state:
@@ -61,6 +64,8 @@ export class ZenComposerLayout {
         childList: true,
         subtree: true,
       });
+      const mailEl = this.#mailEl;
+      if (mailEl) this.#mutationObserver.observe(mailEl, { attributes: true, attributeFilter: ['class', 'aria-expanded'] });
     }
     this.#schedule();
   }
@@ -75,6 +80,7 @@ export class ZenComposerLayout {
     this.#mutationObserver = null;
     this.slots.composerEl.removeClass(STACKED_CLASS);
     this.slots.sessionsEl.hidden = false;
+    this.slots.sessionsEl.removeClass(MAIL_CLASS);
     this.slots.sessionsEl.style.removeProperty(SESSIONS_CENTER_PROPERTY);
     this.slots.sessionsEl.style.removeProperty(SESSIONS_START_PROPERTY);
   }
@@ -94,12 +100,29 @@ export class ZenComposerLayout {
       if (hideHistory) this.controls.closeHistoryMenu();
       sessionsEl.hidden = hideHistory;
     }
+    // Before measuring, since Mail takes room from the text.
+    this.#presentMail();
     const stacked = this.#shouldStack();
     if (stacked !== null) this.slots.composerEl.toggleClass(STACKED_CLASS, stacked);
     this.#alignSessions();
   }
 
-  /** Aligns the lent history button with the controls row's vertical center and the input wrapper's leading edge. */
+  get #mailEl(): HTMLElement | null {
+    return this.slots.sessionsEl.querySelector<HTMLElement>('.claudian-inbox-btn');
+  }
+
+  #presentMail(): void {
+    const { sessionsEl } = this.slots;
+    const mailEl = this.#mailEl;
+    const shown = !!mailEl && (mailEl.hasClass('claudian-inbox-unread') || mailEl.getAttribute('aria-expanded') === 'true');
+    // Closing the list returns focus to its button, which must not vanish with it.
+    if (!shown && mailEl && mailEl === mailEl.ownerDocument.activeElement) {
+      sessionsEl.querySelector<HTMLElement>('.claudian-history-btn')?.focus();
+    }
+    sessionsEl.toggleClass(MAIL_CLASS, shown);
+  }
+
+  /** Aligns the lent buttons with the controls row's vertical center and the input wrapper's leading edge. */
   #alignSessions(): void {
     const { composerEl, sessionsEl } = this.slots;
     if (sessionsEl.hidden) return;

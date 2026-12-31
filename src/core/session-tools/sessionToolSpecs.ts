@@ -11,6 +11,7 @@ import {
   TOOL_CLAUDIAN_LIST_TASKS,
   TOOL_CLAUDIAN_MANAGE_TASK,
   TOOL_CLAUDIAN_READ_SESSION,
+  TOOL_CLAUDIAN_SCHEDULE,
   TOOL_CLAUDIAN_SEND_MESSAGE,
 } from '@/core/tools/toolNames';
 import type { ChatParticipants, ChatRole } from '@/core/types';
@@ -371,7 +372,7 @@ const CREATE_SESSION_PROPERTIES = {
 } as const satisfies Record<string, SessionToolProperty>;
 
 const MANAGE_TASK_PROPERTIES = {
-  taskId: { type: 'string', description: `Task to change, from ${TOOL_CLAUDIAN_LIST_TASKS}. Omit to create one, which needs title, text and at.` },
+  taskId: { type: 'string', description: 'Task id returned by list. Required for update, pause, resume and delete.' },
   title: { type: 'string', description: 'Short description for the user\'s Scheduled list. It is never sent.' },
   text: { type: 'string', description: 'Self-contained prompt to send. It arrives as the user\'s own, and its recipient cannot see this conversation.' },
   at: { type: 'string', description: `When to run. For a task that repeats on weekdays, its time of day, to the minute, and the first day it may run; for one that repeats at an interval, its next run: ${SEND_TIME_HINT}` },
@@ -384,7 +385,6 @@ const MANAGE_TASK_PROPERTIES = {
   reasoning: { type: 'string', description: `Reasoning level for the model. ${LIST_OPTIONS_HINT}` },
   permissionMode: { type: 'string', description: 'Permission mode id of the provider. Defaults to the user\'s own. In a mode that asks, a run can wait for the user\'s approval. An unknown id is rejected with the available ones.' },
   projectId: { type: 'string', description: `Project a new session joins, or "none". A new task defaults to the caller's project, if any. ${LIST_PROJECTS_HINT}` },
-  state: { type: 'string', description: 'Needs taskId. "paused" stops a repeating task until it is "active" again. "deleted" ends the task for good.' },
 } as const satisfies Record<string, SessionToolProperty>;
 
 const READ_SESSION_PROPERTIES = {
@@ -423,7 +423,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       'If messages are discarded before delivery, your next successful session tool result includes undeliveredMessages: [{sessionId, count}] by recipient.',
       'With at, it returns {sessionId, title, provider, status: "scheduled", at} and the message is sent then.',
       'A session can message itself only with at.',
-      `Use at only when you decide yourself to wait, for example until new notes have finished syncing. If the user asked for a time or a repetition, use ${TOOL_CLAUDIAN_MANAGE_TASK}, even when it is for this session or for telling another one something, so that they can see, change and cancel it. If unsure, create a task.`,
+      `Use at only when you decide yourself to wait, for example until new notes have finished syncing. If the user asked for a time or a repetition, use ${TOOL_CLAUDIAN_SCHEDULE}, even when it is for this session or for telling another one something, so that they can see, change and cancel it. If unsure, create a task.`,
       'Messages from other sessions arrive wrapped in <session_message from="…" session_id="…">.',
       `Replying is optional: call ${TOOL_CLAUDIAN_SEND_MESSAGE} with that session_id only if a response is needed.`,
     ].join(' '),
@@ -470,24 +470,26 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     inputSchema: { type: 'object', properties: CREATE_SESSION_PROPERTIES, required: ['text'], additionalProperties: false },
   },
   {
-    name: TOOL_CLAUDIAN_LIST_TASKS,
+    name: TOOL_CLAUDIAN_SCHEDULE,
     description: [
-      'List the tasks in the user\'s Scheduled list on this device, whoever set them up. Messages sessions send at a set time are not tasks.',
-      `Returns {tasks: [{taskId, title, text, state, at, repeatDays? or repeatMinutes?, …}]} in the fields of ${TOOL_CLAUDIAN_MANAGE_TASK}.`,
-      'at is the next run in UTC; for a paused task, when it would run next. A task has sessionId when it continues a session, and otherwise profile (null when it was deleted) or provider and model options.',
+      'Manage the user’s scheduled prompts on this device. Private mail and messages between sessions are excluded.',
+      `Use this when the user asks for a time or repetition. For a wait you decide on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
+      'List returns each task’s taskId, title, text, state, next run in UTC, repetition and recipient settings.',
+      'Each run sends a prompt as the user. The recipient does not automatically report back to you.',
+      'Updating replaces only the supplied fields. New-session options switch an existing recipient to new sessions. Explicit model settings replace a profile.',
     ].join(' '),
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  },
-  {
-    name: TOOL_CLAUDIAN_MANAGE_TASK,
-    description: [
-      'Create, change, pause, resume or delete a task in the user\'s Scheduled list: a prompt sent for the user at a set time, once, on chosen weekdays or at an interval.',
-      `Use it whenever the user asks for something at a set time or repeatedly, such as "summarize yesterday's notes every morning" or "in an hour, sort my inbox note". For a wait you decided on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
-      'With taskId, only the given fields change, with three exceptions: options for a new session make a task that continues a session start new ones instead; another provider brings the user\'s own reasoning and permission mode for it, unless given; and provider, model, reasoning or permissionMode take a task off its profile, whose prompt no longer applies.',
-      'The result is the task as it is now, or {taskId, title, state: "deleted"}.',
-      'The task belongs to the user: the session that runs it is not told who set it up and does not report back.',
-    ].join(' '),
-    inputSchema: { type: 'object', properties: MANAGE_TASK_PROPERTIES, additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          description: 'list takes no other arguments. create needs title, text and at. update needs taskId and changes. pause and resume apply to repeats. delete removes a task. Use only taskId for these last three.',
+        },
+        ...MANAGE_TASK_PROPERTIES,
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
   },
   {
     name: TOOL_CLAUDIAN_CONTEXT,
@@ -579,17 +581,17 @@ function decodeSendTime(value: unknown): { at: string } | { error: string } {
 }
 
 export function decodeSessionToolCall(rawName: string, args: unknown): SessionToolCallDecodeResult {
+  // Older native sessions retain their initial tool names and schemas.
   const spec = SESSION_TOOL_SPECS.find(item => item.name === rawName);
-  if (!spec) {
-    return { ok: false, error: `Unknown session tool "${rawName}".` };
-  }
-  const { name } = spec;
+  const name = rawName === TOOL_CLAUDIAN_LIST_TASKS || rawName === TOOL_CLAUDIAN_MANAGE_TASK ? rawName : spec?.name;
+  if (!name) return { ok: false, error: `Unknown session tool "${rawName}".` };
   const input = args ?? {};
   if (typeof input !== 'object' || Array.isArray(input)) {
     return { ok: false, error: 'Tool arguments must be an object.' };
   }
   const record = input as Record<string, unknown>;
-  const properties = spec.inputSchema.properties;
+  const properties = name === TOOL_CLAUDIAN_MANAGE_TASK ? { ...MANAGE_TASK_PROPERTIES, state: true }
+    : spec?.inputSchema.properties ?? {};
   // Codex threads retain their original schemas. Accept legacy keys only at the decoding boundary.
   const legacy = name === TOOL_CLAUDIAN_SEND_MESSAGE ? ['provider', 'projectId']
     : name === TOOL_CLAUDIAN_LIST_DESTINATIONS ? ['project'] : [];
@@ -600,6 +602,7 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
   // Null is accepted as omitted: some native harnesses send null for absent optionals.
   if (name === TOOL_CLAUDIAN_LIST_PROFILES || name === TOOL_CLAUDIAN_LIST_TASKS) return { ok: true, call: { tool: name } };
   if (name === TOOL_CLAUDIAN_MANAGE_TASK) return decodeManageTask(record);
+  if (name === TOOL_CLAUDIAN_SCHEDULE) return decodeSchedule(record);
   if (name === TOOL_CLAUDIAN_INBOX) {
     const { action, text, subject, threadId } = record;
     if (action === 'list') {
@@ -737,6 +740,27 @@ export function decodeSessionToolCall(rawName: string, args: unknown): SessionTo
 }
 
 const TASK_STATES = ['active', 'paused', 'deleted'] as const;
+
+// Normalize both generations of the tool to the existing list and mutation operations.
+function decodeSchedule({ action, ...fields }: Record<string, unknown>): SessionToolCallDecodeResult {
+  const given = Object.keys(fields).filter(key => fields[key] != null);
+  if (action === 'list') {
+    if (given.length) return { ok: false, error: 'list takes no other arguments.' };
+    return { ok: true, call: { tool: TOOL_CLAUDIAN_LIST_TASKS } };
+  }
+  if (action === 'create') {
+    if (fields.taskId != null) return { ok: false, error: 'Omit taskId when creating a task.' };
+    return decodeManageTask(fields);
+  }
+  if (action !== 'update' && action !== 'pause' && action !== 'resume' && action !== 'delete') {
+    return { ok: false, error: 'Choose list, create, update, pause, resume or delete.' };
+  }
+  if (fields.taskId == null) return { ok: false, error: `${action} needs taskId.` };
+  if (action === 'update') return decodeManageTask(fields);
+  if (given.length !== 1) return { ok: false, error: `${action} takes only taskId.` };
+  const state = { pause: 'paused', resume: 'active', delete: 'deleted' }[action];
+  return decodeManageTask({ taskId: fields.taskId, state });
+}
 
 function decodeManageTask(record: Record<string, unknown>): SessionToolCallDecodeResult {
   const fields: { -readonly [K in Exclude<keyof SessionToolManageTaskArgs, 'at' | 'repeat' | 'state'>]?: string } = {};

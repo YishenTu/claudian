@@ -14,7 +14,10 @@ export interface InboxMessage {
   readonly at: number;
   readonly author: { readonly kind: 'user' } | { readonly kind: 'agent'; readonly sessionId: string; readonly title: string };
   readonly text: string;
+  /** Only a definite discard before handoff is durable. Waiting belongs to the mailbox. */
+  readonly failed?: true;
   readonly replyTo?: string;
+  readonly scheduleId?: string;
 }
 
 export interface InboxThread {
@@ -30,8 +33,23 @@ export interface InboxThread {
   readonly archived: boolean;
 }
 
+export function lastInboxMessage(thread: InboxThread, author: InboxMessage['author']['kind']): InboxMessage | undefined {
+  for (let i = thread.messages.length - 1; i >= 0; i--) {
+    if (thread.messages[i].author.kind === author) return thread.messages[i];
+  }
+}
+
+/** Preview and delivery use the same immutable prefix, including any earlier forward. */
+export function inboxHistoryThrough(thread: InboxThread, messageId: string) {
+  const index = thread.messages.findIndex(message => message.id === messageId);
+  if (index < 0) throw new Error('The selected message is unavailable.');
+  return [...(thread.source?.history ?? []), ...thread.messages.slice(0, index + 1)];
+}
+
 function isMessage(value: unknown): value is InboxMessage {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.text !== 'string'
+    || (value.failed !== undefined && value.failed !== true)
+    || (value.scheduleId !== undefined && typeof value.scheduleId !== 'string')
     || typeof value.at !== 'number' || !Number.isFinite(new Date(value.at).getTime()) || (value.replyTo !== undefined && typeof value.replyTo !== 'string')) return false;
   const author = value.author;
   return isRecord(author) && (author.kind === 'user' || (author.kind === 'agent'
@@ -52,6 +70,11 @@ export interface InboxSnapshot {
   readonly threads: readonly InboxThread[];
   readonly unreadCount: number;
   readonly unavailableCount: number;
+}
+
+export function inboxSnapshot(threads: InboxThread[], unavailableCount: number): InboxSnapshot {
+  threads.sort((a, b) => b.messages.at(-1)!.at - a.messages.at(-1)!.at);
+  return { threads, unreadCount: threads.filter(thread => !thread.archived && thread.unread).length, unavailableCount };
 }
 
 const THREAD_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -86,11 +109,6 @@ export class InboxFiles {
     // A damaged thread should neither hide the rest of the inbox nor be overwritten.
     const records = await mapWithConcurrency(ids, id => this.read(id).catch(() => null), 8);
     const threads = records.filter((thread): thread is InboxThread => thread !== null);
-    threads.sort((a, b) => b.messages.at(-1)!.at - a.messages.at(-1)!.at);
-    return {
-      threads,
-      unreadCount: threads.filter(thread => !thread.archived && thread.unread).length,
-      unavailableCount: records.length - threads.length,
-    };
+    return inboxSnapshot(threads, records.length - threads.length);
   }
 }

@@ -66,7 +66,7 @@ export class SessionManagerSurface {
       getTitleGenerationService: () => deps.getActiveTab()?.services.titleGenerationService ?? null,
       onListChanged: () => this.invalidate(),
     });
-    this.inbox = new InboxPanel(deps.plugin, deps.navigation, () => {
+    this.inbox = new InboxPanel(deps.plugin, deps.navigation, () => this.rerender(), () => {
       if (this.view === 'inbox') this.invalidate();
     });
     const shared = {
@@ -217,7 +217,7 @@ export class SessionManagerSurface {
   /** Switches to another list; the switch always ends search. */
   private setView(view: SessionListView): void {
     if (this.view === view) return;
-    if (view === 'scheduled' || view === 'inbox') {
+    if (view === 'inbox') {
       this.browser.cancelInlineRename();
       this.browser.clearSelection();
     }

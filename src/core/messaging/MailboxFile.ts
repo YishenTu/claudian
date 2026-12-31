@@ -1,6 +1,7 @@
 import { getDeviceMailboxPath } from '@/core/bootstrap/storagePaths';
 import type { InstallationKey } from '@/core/device/InstallationKey';
 import { DeviceListFile } from '@/core/messaging/DeviceListFile';
+import type { InboxMessageRef } from '@/core/messaging/InboxFiles';
 import type { MailboxMessage } from '@/core/messaging/sessionMessageEnvelope';
 import type { ProfileSetup } from '@/core/types/Profile';
 import { isRecord } from '@/utils/plainData';
@@ -31,7 +32,15 @@ export function newSessionSetup({ providerId, model, reasoning, permissionMode }
 }
 
 /** The session a timed message starts. */
-export type NewSessionRecipient = NewSessionSetup & { readonly projectId?: string };
+export type NewSessionRecipient = NewSessionSetup & { readonly projectId?: string } & (
+  | { readonly chat?: 'quick_chat'; readonly taskFolderPath?: never }
+  | { readonly chat: 'new_chat'; readonly taskFolderPath?: string }
+);
+
+/** A quoted letter points to an immutable prefix of a thread. Only a fresh letter can repeat. */
+export type ScheduledMail =
+  | { readonly kind: 'compose' }
+  | { readonly kind: 'reply' | 'forward'; readonly ref: InboxMessageRef };
 
 /** Who a message for later goes to. */
 export type LaterRecipient = ToSession | { readonly newSession: NewSessionRecipient };
@@ -49,11 +58,14 @@ export type TimedMessage = SavedMessage & LaterRecipient & {
 } & (SessionsOwn | TaskPrompt);
 
 /** What a session sends itself or another for later. */
-interface SessionsOwn { readonly title?: undefined; readonly taskId?: undefined }
+interface SessionsOwn { readonly mail?: never; readonly title?: undefined; readonly taskId?: undefined }
 
 /** A prompt of the user's. */
 interface TaskPrompt {
-  /** Describes the task to the user and is never sent. */
+  readonly mail?: ScheduledMail;
+  /** An extra send from a repeating letter. It does not consume the plan’s next run. */
+  readonly manualRunOf?: string;
+  /** The letter subject, or a display-only title for an ordinary prompt. */
   readonly title: string;
   /** The repeating task this is the next run of. */
   readonly taskId?: string;
@@ -64,7 +76,9 @@ export type ScheduledTask = Extract<TimedMessage, TaskPrompt>;
 
 export function isScheduledTask(message: TimedMessage): message is ScheduledTask { return message.title !== undefined; }
 
-type StoredMessage = WaitingMessage | TimedMessage;
+// A discard replaces the queued body until the thread records the failure, including across a restart.
+type DiscardedMail = { readonly id: string; readonly discardedThreadId: string };
+type StoredMessage = WaitingMessage | TimedMessage | DiscardedMail;
 
 /**
  * This device's undelivered messages, in one vault file that no other device writes or delivers from.
@@ -83,8 +97,27 @@ export class MailboxFile {
 
   /** Messages for later, the first due first. */
   get scheduled(): TimedMessage[] {
-    return this.#list.read().filter((message): message is TimedMessage => !isWaiting(message))
+    return this.#list.read().filter((message): message is TimedMessage => 'at' in message)
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+
+  /** Agent inbox reads must not treat an unreadable queue as successful delivery. */
+  get undeliveredIds(): ReadonlySet<string> {
+    return new Set(this.#list.read().map(entry => entry.id));
+  }
+
+  get discardedMail(): InboxMessageRef[] {
+    return this.#list.read().flatMap(entry => 'discardedThreadId' in entry
+      ? [{ threadId: entry.discardedThreadId, messageId: entry.id }] : []);
+  }
+
+  discard(entries: readonly SavedMessage[]): void {
+    const remove: string[] = [];
+    for (const { id, message: { sender } } of entries) {
+      if (sender.kind === 'user' && sender.inboxThreadId) this.#list.save({ id, discardedThreadId: sender.inboxThreadId });
+      else remove.push(id);
+    }
+    if (remove.length) this.remove(remove);
   }
 
   /** A recipient's waiting messages in delivery order; none while the file is unreadable, so its session still opens. */
@@ -95,7 +128,7 @@ export class MailboxFile {
   }
 
   /** Adds a message, or replaces the one saved under its id in its place, so messages for the same time keep their order. */
-  save(saved: StoredMessage): void {
+  save(saved: WaitingMessage | TimedMessage): void {
     this.#list.save(isWaiting(saved)
       ? { id: saved.id, recipientId: saved.recipientId, rank: saved.rank, message: saved.message } : saved);
   }
@@ -108,13 +141,23 @@ export class MailboxFile {
 function isWaiting(message: StoredMessage): message is WaitingMessage { return 'rank' in message; }
 
 function isStoredMessage(value: unknown): value is StoredMessage {
-  return isRecord(value) && typeof value.id === 'string'
-    && ('rank' in value ? typeof value.rank === 'number' && typeof value.recipientId === 'string'
+  if (!isRecord(value) || typeof value.id !== 'string') return false;
+  if ('discardedThreadId' in value) return typeof value.discardedThreadId === 'string' && !('at' in value) && !('rank' in value);
+  return ('rank' in value ? typeof value.rank === 'number' && typeof value.recipientId === 'string'
       : typeof value.at === 'string' && !Number.isNaN(Date.parse(value.at))
-        && (typeof value.title === 'string' ? value.taskId === undefined || typeof value.taskId === 'string'
-          : value.title === undefined && value.taskId === undefined)
+        && (typeof value.title === 'string'
+          ? (value.taskId === undefined || typeof value.taskId === 'string') && isValidMail(value)
+          : value.title === undefined && value.taskId === undefined && value.mail === undefined)
         && hasLaterRecipient(value))
     && isMailboxMessage(value.message);
+}
+
+function isValidMail({ mail, message, taskId, recipientId, manualRunOf }: Record<string, unknown>): boolean {
+  if (mail === undefined) return true;
+  if (!isRecord(mail) || !isRecord(message) || !isRecord(message.sender) || message.sender.kind !== 'user') return false;
+  if (mail.kind === 'compose') return manualRunOf === undefined || typeof manualRunOf === 'string';
+  return taskId === undefined && (mail.kind === 'forward' || (mail.kind === 'reply' && typeof recipientId === 'string'))
+    && isRecord(mail.ref) && typeof mail.ref.threadId === 'string' && typeof mail.ref.messageId === 'string';
 }
 
 export function hasLaterRecipient(value: Record<string, unknown>): boolean {
@@ -126,11 +169,20 @@ export function isMailboxMessage(value: unknown): boolean {
 }
 
 function isNewSession(value: unknown): boolean {
-  return isRecord(value) && (typeof value.profileId === 'string'
+  return isRecord(value) && (value.chat === undefined || value.chat === 'quick_chat' || value.chat === 'new_chat')
+    && (value.taskFolderPath === undefined || (value.chat === 'new_chat' && typeof value.taskFolderPath === 'string'))
+    && (typeof value.profileId === 'string'
     || (typeof value.provider === 'string' && typeof value.model === 'string'));
 }
 
 function isSender(value: unknown): boolean {
-  return isRecord(value) && (value.kind === 'user' || (value.kind === 'session' && isRecord(value.session)
-    && typeof value.session.from === 'string' && typeof value.session.sessionId === 'string'));
+  if (!isRecord(value)) return false;
+  if (value.kind === 'session') return isRecord(value.session)
+    && typeof value.session.from === 'string' && typeof value.session.sessionId === 'string';
+  if (value.kind !== 'user') return false;
+  if (value.inboxThreadId === undefined) return value.mail === undefined;
+  const { mail } = value;
+  return typeof value.inboxThreadId === 'string' && (mail === undefined || (isRecord(mail)
+    && (mail.kind === 'quote' || (mail.kind === 'letter' && typeof mail.subject === 'string'
+      && (mail.seriesId === undefined || typeof mail.seriesId === 'string')))));
 }

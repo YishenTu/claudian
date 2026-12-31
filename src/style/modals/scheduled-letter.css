@@ -1,109 +1,47 @@
-/*
- * The scheduled prompt editor, drawn as a letter: an address block with a postage stamp, then ruled paper. Its own
- * opaque paper color also keeps it readable over translucent themes.
- */
-.modal.claudian-letter {
-  --claudian-letter-paper: #232323;
-  --claudian-letter-raised: #2a2a2a;
-  --claudian-letter-ink: #d8d4cc;
-  --claudian-letter-rule: 28px;
-  width: min(560px, 92vw);
-  min-height: 0;
-  padding: 0;
-  overflow: visible;
-  border-radius: 12px;
-  background: var(--claudian-letter-paper);
-}
-
-.theme-light .modal.claudian-letter {
-  --claudian-letter-paper: #fdfcf9;
-  --claudian-letter-raised: #fff;
-  --claudian-letter-ink: #4a4458;
-  --background-modifier-border: #e4e0d8;
-  --background-modifier-border-hover: #d5d0c6;
-  --text-faint: #8d8798;
-}
-
-/* Cancel and Escape close the letter; the host's corner button would sit on the stamp. */
-.claudian-letter > :is(.modal-close-button, .modal-header-button, .modal-header) {
-  display: none;
-}
-
-.claudian-letter .modal-content {
-  margin: 0;
-  padding: 0;
-  overflow: visible;
-}
-
-.claudian-letter-head {
-  display: flex;
-  gap: 18px;
-  padding: 18px 24px 0;
-}
-
-.claudian-letter-fields {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.claudian-letter-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 34px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  font-size: var(--font-ui-small);
-}
-
-.claudian-letter-label {
-  flex: 0 0 auto;
-  min-width: 52px;
-  color: var(--text-faint);
-}
-
-/* Fields read as handwriting on the letter until pointed at. */
-.claudian-letter .claudian-letter-field,
-.claudian-letter .claudian-letter-field:is(:hover, :focus, :active) {
-  display: block;
+/* The parts of a letter being written: its delivery time, its recipient and model pickers, and its stamp. */
+.claudian-letter .claudian-letter-field:is(button, :hover, :focus, :active) {
+  display: inline-flex;
   flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
   width: auto;
   min-width: 0;
   max-width: 100%;
-  height: 26px;
-  margin-inline-start: -6px;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0;
   overflow: hidden;
   appearance: none;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   box-shadow: none;
-  color: var(--text-normal);
-  font-size: inherit;
+  color: var(--text-muted);
+  font-size: calc(12.5 * var(--claudian-font-px));
   font-weight: 500;
-  line-height: 26px;
-  text-align: start;
-  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.claudian-letter .claudian-letter-field.claudian-letter-title {
-  flex: 1 1 auto;
-  cursor: text;
+.claudian-letter .claudian-letter-field:is(:hover, [aria-expanded="true"]) {
+  color: var(--text-normal);
 }
 
-.claudian-letter-title::placeholder {
-  color: var(--text-faint);
-  font-weight: 400;
+.claudian-letter-field > span:last-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.claudian-letter .claudian-letter-field:hover {
-  background: var(--background-modifier-hover);
+.claudian-letter-repeat {
+  flex: none;
 }
 
-/* The title shows its focus with the caret, as the paper does. */
-.claudian-letter :is(.claudian-letter-field:not(.claudian-letter-title), .claudian-letter-stamp, .claudian-letter-day, .claudian-letter-mode):focus-visible {
+.claudian-letter-repeat svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-letter :is(.claudian-letter-field, .claudian-letter-stamp, .claudian-letter-day, .claudian-letter-mode, .claudian-letter-interval-button, .claudian-letter-calendar button, .claudian-letter-popover input):focus-visible {
   outline: 2px solid var(--interactive-accent);
 }
 
@@ -116,11 +54,10 @@
 
 .claudian-letter .claudian-letter-picker button.claudian-toolbar-chip {
   height: 26px;
-  font-size: var(--font-ui-small);
+  font-size: calc(13 * var(--claudian-font-px));
 }
 
-/* The letter's other fields have no chevron either. */
-:is(.claudian-letter-project, .claudian-letter-picker .claudian-permission-toggle) .claudian-toolbar-chip-chevron {
+.claudian-letter-picker .claudian-permission-toggle .claudian-toolbar-chip-chevron {
   display: none;
 }
 
@@ -138,37 +75,21 @@
   flex: 0 1 auto;
 }
 
-/* Every menu in the letter is the same sheet of paper, and opens over the letter instead of past its top. */
-.claudian-letter .claudian-letter-picker .claudian-toolbar-popover {
-  top: calc(100% + 4px);
-  bottom: auto;
-}
-
+/* Menus open over the sheet: down from an editor's heading, and up from a reply or from the foot. */
 .claudian-letter :is(.claudian-letter-popover, .claudian-letter-picker .claudian-toolbar-popover) {
+  top: calc(100% + 5px);
+  bottom: auto;
   border-color: var(--background-modifier-border-hover);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--claudian-letter-raised);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 16%);
 }
 
-.claudian-letter-stamp-host {
-  position: relative;
-  flex: 0 0 146px;
-  height: 104px;
-  margin: -4px -10px -6px -4px;
-}
-
-.claudian-letter .claudian-letter-stamp,
-.claudian-letter .claudian-letter-stamp:is(:hover, :focus, :active) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  box-shadow: none;
-  cursor: pointer;
+.claudian-letter.claudian-mail-reply .claudian-letter-popover,
+.claudian-letter.claudian-mail-reply .claudian-letter-picker .claudian-toolbar-popover,
+.claudian-letter .claudian-inbox-foot .claudian-letter-picker .claudian-toolbar-popover {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 .claudian-stamp {
@@ -200,11 +121,6 @@
 .claudian-stamp-tilt {
   transform: rotate(3deg);
   transform-origin: 105px 48px;
-  transition: transform 0.2s ease;
-}
-
-.claudian-letter-stamp:hover .claudian-stamp-tilt {
-  transform: rotate(1deg);
 }
 
 .claudian-stamp-postmark {
@@ -225,292 +141,104 @@
   stroke-linecap: round;
 }
 
-.claudian-letter-stamp--stamped .claudian-stamp-postmark {
-  animation: claudian-stamp-press 0.28s cubic-bezier(0.3, 1.5, 0.6, 1);
-}
-
-@keyframes claudian-stamp-press {
-  0% {
-    opacity: 0;
-    transform: rotate(-15deg) scale(1.3);
-  }
-
-  60% {
-    opacity: 1;
-  }
-
-  100% {
-    transform: rotate(-11deg) scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .claudian-letter-stamp--stamped .claudian-stamp-postmark {
-    animation: none;
-  }
-
-  .claudian-stamp-tilt {
-    transition: none;
-  }
-}
-
-/* Ruled paper that scrolls with the text. */
-.claudian-letter .claudian-letter-body,
-.claudian-letter .claudian-letter-body:is(:hover, :focus, :focus-visible, :active) {
-  display: block;
-  width: 100%;
-  min-height: calc(var(--claudian-letter-rule) * 6 + 14px);
-  padding: 14px 24px 0;
-  border: 0;
-  border-radius: 0;
-  background: repeating-linear-gradient(
-    transparent 0 calc(var(--claudian-letter-rule) - 1px),
-    color-mix(in srgb, var(--text-normal) 6%, transparent) calc(var(--claudian-letter-rule) - 1px) var(--claudian-letter-rule)
-  ) 0 10px / 100% calc(var(--claudian-letter-rule) * 200) no-repeat local;
-  background-clip: content-box;
-  box-shadow: none;
-  color: var(--text-normal);
-  font-size: var(--font-text-size);
-  line-height: var(--claudian-letter-rule);
-  resize: none;
-}
-
-.claudian-letter-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 18px 16px 24px;
-}
-
-.claudian-letter-status {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--text-faint);
-  font-size: var(--font-ui-smaller);
-}
-
 .claudian-letter-error {
   color: var(--text-error);
 }
 
-.claudian-letter .claudian-letter-cancel,
-.claudian-letter .claudian-letter-cancel:is(:hover, :focus, :active) {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-}
-
-.claudian-letter .claudian-letter-cancel:is(:hover, :focus-visible) {
-  color: var(--text-normal);
-}
-
-.claudian-letter .claudian-letter-cancel:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-}
-
-.claudian-letter-save {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.claudian-letter-save > :first-child {
-  display: flex;
-}
-
-.claudian-letter-save svg {
-  width: 14px;
-  height: 14px;
-}
-
+/* The delivery time: how it is sent, on which day, at what time. */
 .claudian-letter-popover {
   position: absolute;
   z-index: var(--layer-popover);
-  top: calc(100% + 2px);
-  right: 0;
+  left: max(0px, min(var(--claudian-letter-time-start, 0px) - 8px, 100% - 272px));
   box-sizing: border-box;
-  width: 266px;
-  padding: 10px;
+  width: min(272px, 100%);
+  padding: 8px;
   border: 1px solid var(--background-modifier-border-hover);
+  color: var(--text-muted);
+  font-size: calc(12.5 * var(--claudian-font-px));
+  animation: claudian-surface-in var(--claudian-motion-enter) var(--claudian-ease-out);
+}
+
+/* The names inside line up with the time they open from. */
+.claudian-mail-when .claudian-letter-popover {
+  left: -8px;
 }
 
 .claudian-letter-modes {
   display: flex;
-  gap: 4px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.claudian-letter .claudian-letter-mode,
-.claudian-letter .claudian-letter-mode:is(:hover, :focus, :active) {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  height: 26px;
-  padding: 0;
+.claudian-letter .claudian-letter-popover button:is(button, :hover, :focus, :active) {
+  height: auto;
+  padding: 3px 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-weight: 500;
+  font-size: inherit;
+  font-weight: 400;
   cursor: pointer;
 }
 
-.claudian-letter .claudian-letter-mode:is(:hover, [aria-pressed="true"]) {
+.claudian-letter .claudian-letter-popover button:hover:enabled {
   color: var(--text-normal);
 }
 
-.claudian-letter .claudian-letter-mode[aria-pressed="true"] {
+.claudian-letter .claudian-letter-popover .claudian-letter-mode[aria-pressed="true"]:is(button, :hover, :focus, :active) {
   background: var(--background-modifier-hover);
-}
-
-.claudian-letter .claudian-letter-repeat svg {
-  display: block;
-  width: 13px;
-  height: 13px;
-}
-
-.claudian-letter-repeat {
-  display: inline-block;
-  margin-inline-end: 6px;
-  color: var(--text-muted);
-  vertical-align: -1px;
+  color: var(--text-normal);
+  font-weight: 600;
 }
 
 .claudian-letter-days {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 2px;
+  padding: 8px 0 4px;
 }
 
-.claudian-letter .claudian-letter-day,
-.claudian-letter .claudian-letter-day:is(:hover, :focus, :active) {
+.claudian-letter .claudian-letter-popover .claudian-letter-day:is(button, :hover, :focus, :active) {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0;
-  height: 38px;
-  padding: 4px 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-faint);
-  font-size: 10px;
-  line-height: 13px;
-  cursor: pointer;
+  min-width: 0;
+  padding: 4px 0 5px;
+  border-radius: 7px;
+  font-size: calc(10.5 * var(--claudian-font-px));
+  line-height: 1.35;
 }
 
 .claudian-letter-day-number {
   color: var(--text-normal);
-  font-size: 13px;
+  font-size: calc(13 * var(--claudian-font-px));
   font-weight: 500;
-  line-height: 16px;
 }
 
-.claudian-letter .claudian-letter-day:hover {
+.claudian-letter .claudian-letter-popover .claudian-letter-day.claudian-letter-day--weekly {
+  font-size: calc(12 * var(--claudian-font-px));
+}
+
+.claudian-letter .claudian-letter-popover :is(.claudian-letter-day, .claudian-letter-interval-button, .claudian-letter-calendar button):hover:enabled {
   background: var(--background-modifier-hover);
 }
 
-.claudian-letter .claudian-letter-day[aria-pressed="true"],
-.claudian-letter .claudian-letter-day[aria-pressed="true"] .claudian-letter-day-number {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-
-.claudian-letter .claudian-letter-day.claudian-letter-day--weekly {
-  justify-content: center;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.claudian-letter .claudian-letter-day.claudian-letter-day--weekly[aria-pressed="true"] {
-  color: var(--text-on-accent);
-}
-
-.claudian-letter-interval {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 38px;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-weight: 500;
-}
-
-.claudian-letter .claudian-letter-interval-button,
-.claudian-letter .claudian-letter-interval-button:is(:hover, :focus, :active) {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.claudian-letter .claudian-letter-interval-button:hover:enabled {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-.claudian-letter .claudian-letter-interval-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.claudian-letter .claudian-letter-interval-unit,
-.claudian-letter .claudian-letter-interval-unit:is(:hover, :focus, :active) {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  width: auto;
-  padding: 0 6px;
-  font-size: var(--font-ui-smaller);
-}
-
-.claudian-letter-interval-unit svg {
-  display: block;
-  width: 12px;
-  height: 12px;
-}
-
-.claudian-letter-interval input[type="number"],
-.claudian-letter-interval input[type="number"]:is(:hover, :focus) {
-  box-sizing: border-box;
-  width: 44px;
-  height: 26px;
-  margin: 0;
-  padding: 0 4px;
-  appearance: textfield;
-  border: 0;
-  border-radius: 5px;
-  background: var(--background-modifier-form-field);
-  box-shadow: none;
-  color: var(--text-normal);
-  font-size: 14px;
+/* Tinted rather than filled, so the letter's own button stays the strongest. */
+.claudian-letter .claudian-letter-popover :is(.claudian-letter-day, .claudian-letter-calendar button)[aria-pressed="true"]:is(button, :hover, :focus, :active):enabled {
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  color: var(--text-accent);
   font-weight: 600;
-  text-align: center;
 }
 
-.claudian-letter-interval input::-webkit-inner-spin-button {
-  display: none;
-}
-
-.claudian-letter-next {
-  color: var(--text-normal);
-  font-weight: 500;
-  line-height: 26px;
+.claudian-letter-day[aria-pressed="true"] .claudian-letter-day-number {
+  color: inherit;
+  font-weight: 600;
 }
 
 .claudian-letter-day--busy::after {
@@ -523,12 +251,77 @@
   content: "";
 }
 
+.claudian-letter-interval {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 0;
+}
+
+.claudian-letter .claudian-letter-popover .claudian-letter-interval-button:not(.claudian-letter-interval-unit):is(button, :hover, :focus, :active) {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: calc(15 * var(--claudian-font-px));
+}
+
+.claudian-letter .claudian-letter-popover .claudian-letter-interval-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.claudian-letter .claudian-letter-popover .claudian-letter-interval-unit:is(button, :hover, :focus, :active) {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+}
+
+.claudian-letter-interval-unit svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.claudian-letter-popover input:is([type="number"], [type="time"]):is(input, :hover, :focus) {
+  box-sizing: border-box;
+  width: auto;
+  height: 24px;
+  margin: 0;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-family: inherit;
+  font-size: calc(13 * var(--claudian-font-px));
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}
+
+.claudian-letter-popover input:is([type="number"], [type="time"]):is(:hover, :focus) {
+  background: var(--background-modifier-hover);
+}
+
+.claudian-letter-popover input[type="number"]:is(input, :hover, :focus) {
+  width: 40px;
+  appearance: textfield;
+  text-align: center;
+}
+
+.claudian-letter-interval input::-webkit-inner-spin-button,
+.claudian-letter-popover-row input[type="time"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
 .claudian-letter-popover-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: var(--font-ui-smaller);
+  gap: 6px;
+  padding-inline: 6px 0;
 }
 
 .claudian-letter-popover-row input[type="range"] {
@@ -536,7 +329,6 @@
   min-width: 0;
 }
 
-/* The sliders of interactive widgets, in the popover's accent color. */
 @media (forced-colors: none) {
   .claudian-letter-popover-row input[type="range"] {
     height: 24px;
@@ -546,56 +338,70 @@
   }
 
   .claudian-letter-popover-row input[type="range"]::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 4px;
+    height: 3px;
+    border-radius: 2px;
     background: linear-gradient(to right, var(--interactive-accent) var(--claudian-slider-fill, 0%), var(--background-modifier-border-hover) var(--claudian-slider-fill, 0%));
   }
 
-  .claudian-letter-popover-row input[type="range"]::-webkit-slider-thumb,
-  .claudian-letter-popover-row input[type="range"]:is(:hover, :focus, :active)::-webkit-slider-thumb {
-    --edge: 0 0 0 0.5px rgb(0 0 0 / 18%), 0 1px 4px rgb(0 0 0 / 28%);
-    width: 16px;
-    height: 16px;
-    margin-top: -6px;
+  .claudian-letter-popover-row input[type="range"]:is(input, :hover, :focus, :active)::-webkit-slider-thumb {
+    width: 13px;
+    height: 13px;
+    margin-top: -5px;
     appearance: none;
     border: 0;
     border-radius: 50%;
     background: #fff;
-    box-shadow: var(--edge);
-    transition: box-shadow 140ms ease;
-  }
-
-  .claudian-letter-popover-row input[type="range"]:hover::-webkit-slider-thumb {
-    box-shadow: var(--edge), 0 0 0 6px color-mix(in srgb, var(--text-normal) 14%, transparent);
+    box-shadow: 0 0 0 0.5px rgb(0 0 0 / 20%), 0 1px 3px rgb(0 0 0 / 28%);
   }
 }
 
-.claudian-letter-popover-row--date {
-  justify-content: space-between;
-  padding-top: 8px;
-  border-top: 1px solid var(--background-modifier-border);
-  color: var(--text-muted);
+/* The browser's calendar opens from its input, which stays out of sight behind the icon. */
+.claudian-letter-calendar {
+  position: relative;
+  display: flex;
+  flex: none;
 }
 
-.claudian-letter-popover-row input:is([type="time"], [type="date"]),
-.claudian-letter-popover-row input:is([type="time"], [type="date"]):is(:hover, :focus) {
-  width: auto;
-  height: 26px;
+.claudian-letter-calendar:empty {
+  display: none;
+}
+
+.claudian-letter .claudian-letter-popover .claudian-letter-calendar button:is(button, :hover, :focus, :active) {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.claudian-letter-calendar svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.claudian-letter-calendar input[type="date"]:is(input, :hover, :focus) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
   margin: 0;
-  padding: 0 6px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Sending now needs neither a day nor a time. */
+.claudian-letter-popover.claudian-mail-immediate {
+  width: max-content;
+}
+
+.claudian-mail-immediate .claudian-letter-modes {
+  padding: 0;
   border: 0;
-  border-radius: 5px;
-  background: var(--background-modifier-form-field);
-  box-shadow: none;
-  color: var(--text-normal);
-  font-size: var(--font-ui-smaller);
-  font-weight: 500;
 }
 
-.claudian-letter-popover :is(input, .claudian-letter-interval-button):focus-visible {
-  outline: 2px solid var(--interactive-accent);
-}
-
-.claudian-letter-popover-row input[type="time"]::-webkit-calendar-picker-indicator {
+.claudian-mail-immediate > :is(.claudian-letter-days, .claudian-letter-popover-row) {
   display: none;
 }
