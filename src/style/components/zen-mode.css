@@ -523,8 +523,8 @@
   transform: translateY(50%);
 }
 
-/* Leave a 4px gap after the 24px History button. */
-.claudian-zen-sessions-slot button.claudian-input-nav-btn.claudian-inbox-btn {
+/* History follows Mail, with a 4px gap after its 24px button. */
+.claudian-zen-sessions-slot--mail button.claudian-input-nav-btn.claudian-history-btn {
   inset-inline-start: calc(41px + var(--claudian-zen-sessions-start, 0px));
 }
 

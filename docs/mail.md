@@ -1,6 +1,6 @@
 # Mail
 
-Open **Mail** in the sidebar, or select the envelope above the composer in a narrow pane. In Zen mode, the envelope appears beside History only while you have unread mail.
+Open **Mail** in the sidebar, or select the envelope above the composer in a narrow pane. In Zen mode, the envelope appears before History only while you have unread mail.
 
 - **Inbox** collects questions, decisions and results from agents. The number beside Mail in the sidebar counts unread threads.
 - **Sent** and **Archived** are in the menu on Inbox. Sent shows one entry per thread, ordered by your latest message. You can follow up before the agent replies.

@@ -6,7 +6,7 @@ import {
 import type { ZenModeSlots } from '@/features/chat/zen/types';
 
 const STACKED_CLASS = 'claudian-zen-composer--stacked';
-// Shows the Mail button and keeps room for it beside history.
+// Shows the Mail button and keeps room for it before history.
 const MAIL_CLASS = 'claudian-zen-sessions-slot--mail';
 // Room the stylesheet keeps at the input row's leading edge for the session controls.
 const LEAD_PROPERTY = '--claudian-zen-composer-lead';

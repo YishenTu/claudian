@@ -138,7 +138,7 @@ describe('Zen mode styles', () => {
     return document.querySelector('.claudian-zen') as HTMLElement;
   }
 
-  it('shows Mail beside history, with room for it, only while the layout asks for it', () => {
+  it('shows Mail before history, with room for it, only while the layout asks for it', () => {
     const panel = renderPanel();
     const button = panel.querySelector<HTMLElement>('.claudian-history-btn')!;
     const look = () => {
@@ -157,7 +157,8 @@ describe('Zen mode styles', () => {
     expect(style.pointerEvents).toBe('auto');
     expect(style.position).toBe('absolute');
     expect(style.bottom).toBe(window.getComputedStyle(button).bottom);
-    expect(style.getPropertyValue('inset-inline-start')).not.toBe(window.getComputedStyle(button).getPropertyValue('inset-inline-start'));
+    const start = (el: Element) => parseFloat(window.getComputedStyle(el).getPropertyValue('inset-inline-start').replace('calc(', ''));
+    expect(start(button)).toBeGreaterThanOrEqual(start(mail) + parseFloat(style.width));
     expect(leadOf('.claudian-zen-composer')).toBeGreaterThanOrEqual(leadOf('.claudian-zen-host') + parseFloat(style.width));
 
     button.setAttribute('aria-expanded', 'true');
