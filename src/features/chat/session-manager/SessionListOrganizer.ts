@@ -18,8 +18,8 @@ export interface SessionListSection {
   label?: string;
   contentPath?: string;
   taskFolderPath?: string;
-  /** The recency divider preceding the first peer in a date range. */
-  divider?: SessionListSection;
+  /** The live project the section's chats belong to. */
+  projectId?: string;
   conversations: ConversationMeta[];
   /** A recency group's: when its first member ages into an older group, so a list built before then is stale. */
   regroupsAt?: number;
@@ -45,6 +45,8 @@ interface OrganizeSessionListOptions {
   contentIsNote?: (contentPath: string) => boolean;
   /** Splits the flat list into recency groups relative to `now`. */
   groupByRecency?: { now: number };
+  /** The project that separates tasks sharing a folder, listed in this scope or not. */
+  liveProjectIdOf?: (conversation: ConversationMeta) => string | undefined;
   /** The activity that places a session when sorting by last update; a fold's parent takes its newest member's. */
   activityOf?: (conversation: ConversationMeta) => number;
 }
@@ -111,18 +113,6 @@ function compareConversations(
     || idCollator.compare(left.id, right.id);
 }
 
-function getSectionTimestamp(section: SessionListSection, timestampOf: SortTimestamp): number {
-  return section.conversations.reduce((latest, conversation) => Math.max(latest, timestampOf(conversation)), 0);
-}
-
-function sortSections(sections: SessionListSection[], timestampOf: SortTimestamp): SessionListSection[] {
-  const timestamps = new Map(sections.map(section => [section, getSectionTimestamp(section, timestampOf)]));
-  return sections.sort((left, right) => (
-    timestamps.get(right)! - timestamps.get(left)!
-    || labelCollator.compare(left.label ?? '', right.label ?? '')
-  ));
-}
-
 const PROJECT_SECTION_KEY_PREFIX = 'project:';
 
 export function projectSectionKey(projectId: string): string {
@@ -149,47 +139,78 @@ export function getLinkedContentTitle(contentPath: string): string {
   return filename.replace(/\.md$/i, '');
 }
 
-/** Peers inherit the order of their first (most recent) chat. Keys keep the same file independent across projects. */
-function organizePeers(
+/** Keys keep the same file or folder independent across projects. */
+function groupKey(kind: SessionListSectionKind, path: string, projectId?: string): string {
+  return projectId ? `member:${JSON.stringify([projectId, kind, path])}` : `${kind}:${path}`;
+}
+
+type GroupingOptions = Pick<
+  OrganizeSessionListOptions, 'groupTasks' | 'liveProjectIdOf' | 'contentExists' | 'contentIsNote' | 'language'
+>;
+
+function contentSection(
+  contentPath: string,
+  options: Pick<OrganizeSessionListOptions, 'contentExists'>,
+  projectId?: string,
+): SessionListSection {
+  const kind = options.contentExists?.(contentPath) === false ? 'missing' : 'content';
+  return {
+    key: groupKey(kind, contentPath, projectId), kind, projectId,
+    label: getLinkedContentTitle(contentPath), contentPath, conversations: [],
+  };
+}
+
+function taskSection(taskFolderPath: string, projectId?: string): SessionListSection {
+  return {
+    key: groupKey('task', taskFolderPath, projectId), kind: 'task', projectId,
+    label: taskFolderPath.split('/').pop(), taskFolderPath, conversations: [],
+  };
+}
+
+/** The empty task or linked note section a chat belongs to; null for a loose chat. */
+function sectionFor(
+  chat: ConversationMeta,
+  options: GroupingOptions,
+  projectId?: string,
+): SessionListSection | null {
+  const folder = options.groupTasks ? chat.chatMembership?.taskFolderPath : undefined;
+  if (folder) return taskSection(folder, options.liveProjectIdOf?.(chat));
+  const note = chat.chatMembership ? undefined : chat.linkedContentPath;
+  return note && !isLegacyProvisionalLinkedContent(note, options) ? contentSection(note, options, projectId) : null;
+}
+
+/**
+ * Groups take the order of their first (most recent) chat; requested content without chats comes last. Chats without a
+ * task or note share the Unlinked group, or stand alone in a project.
+ */
+function organizeGroups(
   sorted: readonly ConversationMeta[],
-  options: OrganizeSessionListOptions,
-  timestampOf: SortTimestamp,
+  options: GroupingOptions & Pick<OrganizeSessionListOptions, 'includeContentPaths'>,
   projectId?: string,
 ): SessionListSection[] {
-  const peers: SessionListSection[] = [];
+  const sections: SessionListSection[] = [];
   const groups = new Map<string, SessionListSection>();
+  const groupFor = (section: SessionListSection): SessionListSection => {
+    const existing = groups.get(section.key);
+    if (existing) return existing;
+    groups.set(section.key, section);
+    sections.push(section);
+    return section;
+  };
   for (const chat of sorted) {
-    const folder = chat.chatMembership?.taskFolderPath;
-    const note = chat.chatMembership ? undefined : chat.linkedContentPath;
-    if (!folder && (!note || isLegacyProvisionalLinkedContent(note, options))) {
-      peers.push({ kind: 'list', key: chat.id, conversations: [chat] });
-      continue;
-    }
-    const path = folder ?? note!;
-    const missing = options.contentExists?.(path) === false;
-    const kind = folder ? 'task' : missing ? 'missing' : 'content';
-    const key = projectId ? `member:${JSON.stringify([projectId, kind, path])}` : `${kind}:${path}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        key, kind, conversations: [],
-        ...(folder ? { taskFolderPath: folder, label: folder.split('/').pop() }
-          : { contentPath: path, label: getLinkedContentTitle(path) }),
-      };
-      groups.set(key, group);
-      peers.push(group);
-    }
-    group.conversations.push(chat);
-  }
-  if (!projectId && options.groupByRecency) {
-    const byFirst = new Map(peers.map(peer => [peer.conversations[0], peer]));
-    for (const divider of groupByRecency([...byFirst.keys()], timestampOf, options.groupByRecency.now)) {
-      const first = byFirst.get(divider.conversations[0])!;
-      divider.conversations = divider.conversations.flatMap(chat => byFirst.get(chat)!.conversations);
-      first.divider = divider;
+    const section = sectionFor(chat, options, projectId);
+    if (section) {
+      groupFor(section).conversations.push(chat);
+    } else if (projectId) {
+      sections.push({ kind: 'list', key: chat.id, conversations: [chat] });
+    } else {
+      groupFor({ key: 'ungrouped', kind: 'ungrouped', label: t('chat.sessions.unlinked'), conversations: [] })
+        .conversations.push(chat);
     }
   }
-  return peers;
+  const requested = (options.includeContentPaths ?? []).map(path => contentSection(path, options));
+  for (const section of requested.sort((left, right) => labelCollator.compare(left.label!, right.label!))) groupFor(section);
+  return sections;
 }
 
 export function organizeSessionList(
@@ -211,55 +232,7 @@ export function organizeSessionList(
     }];
   }
 
-  if (options.groupTasks) return organizePeers(sortedConversations, options, timestampOf);
-  const contentGroups = new Map<string, SessionListSection>();
-  for (const contentPath of options.includeContentPaths ?? []) {
-    const kind: SessionListSectionKind = options.contentExists?.(contentPath) === false
-      ? 'missing'
-      : 'content';
-    contentGroups.set(contentPath, {
-      key: `${kind}:${contentPath}`,
-      kind,
-      label: getLinkedContentTitle(contentPath),
-      contentPath,
-      conversations: [],
-    });
-  }
-  const ungrouped: ConversationMeta[] = [];
-  for (const conversation of sortedConversations) {
-    const contentPath = conversation.linkedContentPath;
-    if (!contentPath || isLegacyProvisionalLinkedContent(contentPath, options)) {
-      ungrouped.push(conversation);
-      continue;
-    }
-
-    const kind: SessionListSectionKind = options.contentExists?.(contentPath) === false
-      ? 'missing'
-      : 'content';
-    let group = contentGroups.get(contentPath);
-    if (!group) {
-      group = {
-        key: `${kind}:${contentPath}`,
-        kind,
-        label: getLinkedContentTitle(contentPath),
-        contentPath,
-        conversations: [],
-      };
-      contentGroups.set(contentPath, group);
-    }
-    group.conversations.push(conversation);
-  }
-
-  const sections = [...contentGroups.values()];
-  if (ungrouped.length > 0) {
-    sections.push({
-      key: 'ungrouped',
-      kind: 'ungrouped',
-      label: t('chat.sessions.unlinked'),
-      conversations: ungrouped,
-    });
-  }
-  return sortSections(sections, timestampOf);
+  return organizeGroups(sortedConversations, options);
 }
 
 export interface SessionListModelOptions {
@@ -269,11 +242,12 @@ export interface SessionListModelOptions {
   language: string;
   scope?: 'active' | 'archived';
   searchQuery?: string;
-  /** Partitions pinned sessions and pinned Linked content into their own section. */
+  /** Partitions pinned sessions and pinned Linked content into their own section, outside the archive. */
   showPinnedSection?: boolean;
   pinnedLinkedContentPaths?: ReadonlySet<string>;
   /**
-   * Live project records for a projects section: unarchived projects outside the archive, archived ones in it.
+   * Live project records for a projects section: unarchived projects outside the archive; in it, archived projects and
+   * any with archived members.
    * Members of a listed project are listed only there, unless pinned with a Pinned section; without it, every
    * session stays in the session list.
    */
@@ -289,13 +263,17 @@ export interface SessionListModelOptions {
   foldLineage?: boolean;
 }
 
-/** The projects listed in a scope; an archived project is listed only in the archive, an active one only outside. */
+/** The projects listed in a scope. The archive also lists an active project, for its archived members. */
 function projectsInScope(
   projects: SessionListProjects | undefined,
   scope: SessionListModelOptions['scope'],
+  scopedConversations: readonly ConversationMeta[],
 ): SessionListProjects | undefined {
   if (!projects) return undefined;
-  const isListed = (project: ProjectRecord): boolean => project.isArchived === (scope === 'archived');
+  const memberProjectIds = new Set(scopedConversations.map(({ projectId }) => projectId));
+  const isListed = (project: ProjectRecord): boolean => (
+    scope === 'archived' ? project.isArchived || memberProjectIds.has(project.id) : !project.isArchived
+  );
   return {
     list: () => projects.list().filter(isListed),
     get: (id) => {
@@ -312,8 +290,7 @@ export interface SessionListModel {
   readonly isEmpty: boolean;
   /**
    * Every listed project matching the search, pinned first, with its matching members (pinned members are listed
-   * under Pinned instead); null without the section, or in the archive when none matches. With a Pinned section,
-   * pinned projects move there.
+   * under Pinned instead); null without the section. With a Pinned section, pinned projects move there.
    */
   readonly projectSections: readonly ProjectListSection[] | null;
   /** Pinned projects listed under Pinned with all their matching members, pinned or not. */
@@ -324,8 +301,8 @@ export interface SessionListModel {
   readonly sections: readonly SessionListSection[];
   /** Group keys in display order for Linked content organization; null for flat lists. */
   readonly groupKeys: readonly string[] | null;
-  /** Every in-scope session per Linked content path outside a live project, ignoring search, for group actions. */
-  readonly conversationsByLinkedContent: ReadonlyMap<string, readonly ConversationMeta[]>;
+  /** Every in-scope session per task or Linked content group key, ignoring search and pinning, for group actions. */
+  readonly conversationsByGroup: ReadonlyMap<string, readonly ConversationMeta[]>;
   /** Every in-scope session per listed project, ignoring search and pinning, for project actions. */
   readonly conversationsByProject: ReadonlyMap<string, readonly ConversationMeta[]>;
   /** Session list rows shown when every expanded group is fully paged in. */
@@ -415,10 +392,10 @@ function groupBy(
 /**
  * Scopes, searches, partitions, and organizes sessions for one list render.
  *
- * Sessions group by live project (its own section, active scope only) or, with Linked content organization, by
+ * Sessions group by live project (its own section) or, with Linked content organization, by
  * Linked content; project membership wins. Pinning only moves a session, project, or Linked content group to
- * Pinned, where a pinned group keeps all its members. Archived projects are listed only in the archive, with their
- * archived members; archived members of an active project are listed there as sessions.
+ * Pinned, where a pinned group keeps all its members. The archive groups the same way: it lists archived projects, and
+ * active ones for their archived members.
  */
 export function deriveSessionListModel(
   conversations: readonly ConversationMeta[],
@@ -426,6 +403,7 @@ export function deriveSessionListModel(
 ): SessionListModel {
   const { organization, sort, language } = options;
   const isGrouped = organization === 'linked-content';
+  const showPinnedSection = !!options.showPinnedSection && options.scope !== 'archived';
   const scopedConversations = options.scope === 'archived'
     ? conversations.filter(conversation => conversation.isArchived)
     : options.scope === 'active'
@@ -436,15 +414,20 @@ export function deriveSessionListModel(
     const searchableText = text.toLocaleLowerCase();
     return searchTerms.every(term => searchableText.includes(term));
   };
-  const projects = projectsInScope(options.projects, options.scope);
+  const projects = projectsInScope(options.projects, options.scope, scopedConversations);
   const conversationsByProject = groupBy(scopedConversations, conversation => (
     projects?.get(conversation.projectId)?.id
   ));
+  const liveProjectIdOf = ({ projectId }: ConversationMeta): string | undefined => options.projects?.get(projectId)?.id;
+  const grouping: GroupingOptions = { ...options, liveProjectIdOf };
+  const conversationsByGroup = groupBy(isGrouped ? scopedConversations : [], conversation => (
+    sectionFor(conversation, grouping, projects?.get(conversation.projectId)?.id)?.key
+  ));
   // A pinned project moves to Pinned whole. Otherwise pinning keeps the membership, but a pinned member is
   // listed under Pinned instead of its project.
-  const isPinnedProject = (project: ProjectRecord): boolean => !!options.showPinnedSection && project.isPinned;
+  const isPinnedProject = (project: ProjectRecord): boolean => showPinnedSection && project.isPinned;
   const isListedAsPinned = (conversation: ConversationMeta, project: ProjectRecord): boolean => (
-    !!options.showPinnedSection && conversation.isPinned === true && !isPinnedProject(project)
+    showPinnedSection && conversation.isPinned === true && !isPinnedProject(project)
   );
   const listedConversations = projects
     ? scopedConversations.filter((conversation) => {
@@ -473,45 +456,42 @@ export function deriveSessionListModel(
           key: projectSectionKey(project.id),
           kind: 'project',
           project,
+          projectId: project.id,
           conversations: members,
         };
         return [section];
       })
     : null;
   const pinnedProjectSections = projectSections?.filter(section => isPinnedProject(section.project)) ?? [];
-  const unpinnedProjectSections = options.scope === 'archived' && projectSections?.length === 0
-    ? null
-    : projectSections?.filter(section => !isPinnedProject(section.project)) ?? null;
+  const unpinnedProjectSections = projectSections?.filter(section => !isPinnedProject(section.project)) ?? null;
   // Project membership wins over Linked content, so a pinned member listed under Pinned joins no Linked content group.
   const linkedContentPathOf = (conversation: ConversationMeta): string | undefined => (
     projects?.get(conversation.projectId) || conversation.chatMembership ? undefined : conversation.linkedContentPath
   );
-  const conversationsByLinkedContent = groupBy(listedConversations, linkedContentPathOf);
   const pinnedLinkedContentPaths = isGrouped
-    && options.showPinnedSection
-    && options.scope !== 'archived'
+    && showPinnedSection
     ? options.pinnedLinkedContentPaths ?? new Set<string>()
     : new Set<string>();
   const isInPinnedContentGroup = (conversation: ConversationMeta): boolean => {
     const contentPath = linkedContentPathOf(conversation);
     return !!contentPath && pinnedLinkedContentPaths.has(contentPath);
   };
-  const inPinned = (session: ConversationMeta): boolean => !!options.showPinnedSection && (
+  const inPinned = (session: ConversationMeta): boolean => showPinnedSection && (
     !!session.isPinned || isInPinnedContentGroup(session) || !!projects?.get(session.projectId)?.isPinned
   );
   const pinnedContentRows = filteredConversations.filter(isInPinnedContentGroup);
-  const pinnedRows = options.showPinnedSection
+  const pinnedRows = showPinnedSection
     ? filteredConversations.filter(conversation => conversation.isPinned && !isInPinnedContentGroup(conversation))
     : [];
-  const sessionRows = options.showPinnedSection
+  const sessionRows = showPinnedSection
     ? filteredConversations.filter(conversation => !inPinned(conversation))
     : filteredConversations;
 
   // Search changes the visible rows, never which sessions Archive and Restore act on.
   const delegatesByRoot = options.foldLineage
     ? groupDelegates(conversations, scopedConversations, (session, parent) => (
-        // Active project membership still matters in the archive, where those projects are not listed.
-        options.projects?.get(session.projectId)?.id === options.projects?.get(parent.projectId)?.id
+        // A chain can pass through chats, and so projects, that this scope does not list.
+        liveProjectIdOf(session) === liveProjectIdOf(parent)
         && inPinned(session) === inPinned(parent)
       ))
     : new Map<string, ConversationMeta[]>();
@@ -535,7 +515,7 @@ export function deriveSessionListModel(
     return {
       ...section, conversations: members,
       ...(options.groupTasks && isGrouped && {
-        groups: organizePeers(members, options, timestampOf, section.project.id),
+        groups: organizeGroups(members, grouping, section.project.id),
       }),
     };
   };
@@ -574,7 +554,7 @@ export function deriveSessionListModel(
       pinnedConversations: [],
       sections: [],
       groupKeys: isGrouped ? [] : null,
-      conversationsByLinkedContent,
+      conversationsByGroup,
       conversationsByProject,
       visibleConversationTotal: 0,
       delegatesByRoot,
@@ -586,6 +566,7 @@ export function deriveSessionListModel(
   const sections = organizeSessionList(sessionConversations, {
     organization,
     groupTasks: options.groupTasks,
+    liveProjectIdOf,
     sort,
     language,
     contentExists: options.contentExists,
@@ -595,7 +576,7 @@ export function deriveSessionListModel(
   });
   const countExpanded = (groupSections: readonly SessionListSection[]): number => (
     groupSections.reduce((total, section) => (
-      section.kind !== 'list' && options.isGroupCollapsed?.(section.key) ? total : total + section.conversations.length
+      options.isGroupCollapsed?.(section.key) ? total : total + section.conversations.length
     ), 0)
   );
   const visibleSessionConversationTotal = isGrouped
@@ -610,9 +591,9 @@ export function deriveSessionListModel(
     pinnedConversations: sortedPinnedConversations,
     sections,
     groupKeys: isGrouped
-      ? [...pinnedContentSections.map(({ key }) => key), ...sections.filter(s => s.kind !== 'list').map(({ key }) => key)]
+      ? [...pinnedContentSections.map(({ key }) => key), ...sections.map(({ key }) => key)]
       : null,
-    conversationsByLinkedContent,
+    conversationsByGroup,
     conversationsByProject,
     delegatesByRoot,
     visibleConversationTotal: countExpanded(pinnedContentSections)

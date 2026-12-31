@@ -338,7 +338,6 @@ describe('SessionBrowser', () => {
           }),
           onSelectConversation: vi.fn(),
           sessionScope: 'archived',
-          showArchivedSection: true,
           showAttentionState: true,
         });
 
@@ -397,7 +396,6 @@ describe('SessionBrowser', () => {
 
         controller.renderHistoryDropdown(container, {
           onSelectConversation: vi.fn(),
-          showArchivedSection: true,
           sessionScope: 'archived',
           searchQuery: 'missing',
         });
@@ -428,7 +426,6 @@ describe('SessionBrowser', () => {
 
         controller.renderHistoryDropdown(container, {
           onSelectConversation: vi.fn(),
-          showArchivedSection: true,
           sessionScope: 'archived',
           sessionActionMode: 'archived',
           organization: 'linked-content',

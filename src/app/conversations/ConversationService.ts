@@ -63,6 +63,24 @@ export class ConversationService {
     this.notifyConversationListChanged();
   }
 
+  /** Deletes the sessions `shouldDelete` accepts, then refreshes views once. */
+  async deleteConversationsIf(
+    ids: readonly string[],
+    shouldDelete: (conversation: ConversationMeta) => boolean,
+  ): Promise<void> {
+    const requested = new Set(ids);
+    let deleting = Promise.resolve();
+    // Restores and moves already underway commit first. All are checked before any is removed, because a worker takes
+    // its project and task from its orchestrator. Deletion runs feature callbacks, so it finishes outside this order.
+    await this.#orderMutation(async () => {
+      const eligibleIds = this.getConversationList()
+        .filter(conversation => requested.has(conversation.id) && shouldDelete(conversation))
+        .map(conversation => conversation.id);
+      deleting = this.#mutateConversations(eligibleIds, id => this.deps.repository.delete(id));
+    });
+    await deleting;
+  }
+
   async renameConversation(id: string, title: string, source?: 'user' | 'fallback'): Promise<void> {
     await this.deps.repository.rename(id, title, source);
     this.notifyConversationListChanged();
@@ -118,10 +136,20 @@ export class ConversationService {
     if (changed) await this.deps.nativeSessionArchives.sync([id]);
   }
 
-  async restoreConversations(ids: readonly string[]): Promise<void> {
+  restoreConversations(ids: readonly string[]): Promise<void> {
+    return this.#restoreAll(() => ids);
+  }
+
+  /** Restores the sessions `shouldRestore` accepts once restores and moves already underway commit. */
+  restoreConversationsIf(shouldRestore: (conversation: ConversationMeta) => boolean): Promise<void> {
+    return this.#restoreAll(() => this.getConversationList().filter(shouldRestore).map(conversation => conversation.id));
+  }
+
+  async #restoreAll(selectIds: () => readonly string[]): Promise<void> {
     const restoredIds: string[] = [];
     try {
       await this.#orderMutation(async () => {
+        const ids = selectIds();
         await this.#restoreProjectsOf(ids);
         await this.#mutateConversations(ids, async (id) => {
           if (await this.deps.repository.setArchived(id, false)) restoredIds.push(id);
@@ -159,15 +187,18 @@ export class ConversationService {
     return this.#mutationQueue.run(mutate);
   }
 
+  /** `onCommitted` runs once every archive is saved, without waiting for provider sessions, which can take a while. */
   async archiveConversationsIf(
     ids: readonly string[],
     shouldArchive: (conversation: Readonly<Conversation>) => boolean,
+    onCommitted?: () => void,
   ): Promise<number> {
     const archivedIds: string[] = [];
     try {
       await this.#mutateConversations(ids, async (id) => {
         if (await this.deps.repository.archiveIf(id, shouldArchive)) archivedIds.push(id);
       });
+      onCommitted?.();
     } finally {
       await this.deps.nativeSessionArchives.sync(archivedIds);
     }

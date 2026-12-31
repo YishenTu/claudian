@@ -71,6 +71,7 @@ export class SessionModel {
   private presentation: SessionPresentation | null = null;
   private readonly titleWork = new Set<Promise<void>>();
   private readonly recovery: AsyncSubagentHistoryRecovery;
+  readonly #stopFollowingProjects: () => void;
   #hydration:
     | { phase: 'idle' | 'ready' | 'failed' }
     | { phase: 'loading' | 'publishing'; promise: Promise<void> };
@@ -183,6 +184,8 @@ export class SessionModel {
     }, {
       onConversationLoaded: () => this.activated(),
     });
+    // Held drafts have no presentation, so the session itself follows its project.
+    this.#stopFollowingProjects = plugin.projects.onChanged(() => this.conversationController.leaveUnavailableProject());
     // Resolving the link reads the chat's kind from its conversation controller.
     if (session.conversationId) this.linkedContentController.lock(plugin.getConversationMetadata(session.conversationId)?.linkedContentPath);
     else this.linkedContentController.resetAutoDraft();
@@ -500,6 +503,7 @@ export class SessionModel {
   }
 
   dispose(): void {
+    this.#stopFollowingProjects();
     this.detach();
     this.inlinePrompts.dismissAll();
     this.streamController.dispose();

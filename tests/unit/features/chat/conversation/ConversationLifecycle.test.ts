@@ -28,18 +28,21 @@ function createManager(initialTabs: FakeTab[]) {
 type FakeManager = ReturnType<typeof createManager>;
 
 function createStore(): Mocked<ConversationLifecycleStore> {
-  return {
+  const store: Mocked<ConversationLifecycleStore> = {
     getConversationList: vi.fn(() => []),
     deleteConversation: vi.fn().mockResolvedValue(undefined),
+    deleteConversationsIf: vi.fn().mockResolvedValue(undefined),
     restoreConversation: vi.fn().mockResolvedValue(undefined),
     setConversationsPlacement: vi.fn().mockResolvedValue(undefined),
     restoreConversations: vi.fn().mockResolvedValue(undefined),
+    restoreConversationsIf: vi.fn().mockResolvedValue(undefined),
     ensureAllConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),
     archiveProjectIfEmpty: vi.fn().mockResolvedValue(undefined),
     archiveConversationsIf: vi.fn(async (ids, shouldArchive) => (
-      ids.filter(id => shouldArchive({ id } as never)).length
+      ids.filter(id => shouldArchive((store.getConversationList().find(record => record.id === id) ?? { id }) as never)).length
     )),
   };
+  return store;
 }
 
 function createProjects(records: ProjectRecord[] = []) {
@@ -63,7 +66,7 @@ function createLifecycleWith(projects: ReturnType<typeof createProjects>, ...man
   const lifecycle = new ConversationLifecycle({
     conversations,
     projects,
-    sessions: { get: () => null, isRunning: id => managers.some(manager => manager?.tabs.some(tab => tab.conversationId === id && tab.isWorking)), retire: async () => undefined, whenSettled: async () => true },
+    sessions: { get: () => null, getAll: () => [], isRunning: id => managers.some(manager => manager?.tabs.some(tab => tab.conversationId === id && tab.isWorking)), retire: async () => undefined, whenSettled: async () => true },
     views: { getAllViews: () => views as never },
   });
   return { lifecycle, conversations, projects };
@@ -122,9 +125,10 @@ describe('ConversationLifecycle', () => {
       await lifecycle.restoreProject('launch');
 
       expect(projects.setArchived).toHaveBeenCalledWith('launch', false);
-      expect(conversations.restoreConversations).toHaveBeenCalledWith(['done']);
+      const [shouldRestore] = conversations.restoreConversationsIf.mock.calls[0]!;
+      expect(conversations.getConversationList().filter(shouldRestore).map(({ id }) => id)).toEqual(['done']);
       expect(projects.setArchived.mock.invocationCallOrder[0])
-        .toBeLessThan(conversations.restoreConversations.mock.invocationCallOrder[0]!);
+        .toBeLessThan(conversations.restoreConversationsIf.mock.invocationCallOrder[0]!);
     });
   });
 
@@ -192,7 +196,7 @@ describe('ConversationLifecycle', () => {
 
       expect(local.closeTab).toHaveBeenCalledWith('local-tab');
       expect(other.closeTab).toHaveBeenCalledWith('other-tab');
-      expect(conversations.archiveConversationsIf).toHaveBeenCalledWith(['conversation-1'], expect.any(Function));
+      expect(conversations.archiveConversationsIf.mock.calls.map(([ids]) => ids)).toEqual([['conversation-1']]);
       expect(other.closeTab.mock.invocationCallOrder[0])
         .toBeLessThan(conversations.archiveConversationsIf.mock.invocationCallOrder[0]);
     });
@@ -231,9 +235,7 @@ describe('ConversationLifecycle', () => {
 
       expect(manager.closeTab).toHaveBeenCalledTimes(1);
       expect(manager.closeTab).toHaveBeenCalledWith('open-tab');
-      expect(conversations.archiveConversationsIf).toHaveBeenCalledTimes(1);
-      expect(conversations.archiveConversationsIf)
-        .toHaveBeenCalledWith(['conversation-1', 'conversation-2'], expect.any(Function));
+      expect(conversations.archiveConversationsIf.mock.calls.map(([ids]) => ids)).toEqual([['conversation-1', 'conversation-2']]);
       expect(Notice).toHaveBeenCalledWith('Skipped 1 session that is open or running');
     });
 
@@ -275,7 +277,7 @@ describe('committed archive mailbox cleanup', () => {
     const lifecycle = new ConversationLifecycle({
       conversations,
       projects: createProjects(),
-      sessions: { get: () => ({ mailbox: { clear } }) as never, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      sessions: { get: () => ({ mailbox: { clear } }) as never, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
       views: { getAllViews: () => [] },
     });
     await expect(lifecycle.archiveIf(['target'], () => true)).rejects.toThrow('write failed');
@@ -296,7 +298,7 @@ describe('committed archive mailbox cleanup', () => {
     const lifecycle = new ConversationLifecycle({
       conversations,
       projects: createProjects(),
-      sessions: { get: () => ({ mailbox: { clear } }) as never, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      sessions: { get: () => ({ mailbox: { clear } }) as never, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
       views: { getAllViews: () => [] },
     });
     const saving = mode === 'manual' ? lifecycle.setArchived('target', true)

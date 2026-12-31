@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { axe } from '@test/helpers/accessibility';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { lastMenu, type MockMenu, renderList, selectedCount, session } from '@test/helpers/features/chat/SessionSelectionFixture';
 import { testDate } from '@test/helpers/testClock';
@@ -132,14 +133,12 @@ describe('SessionActions recency divider groups', () => {
     isGroupCollapsed: key => collapsed && key === 'task:Trip',
   }, true);
 
-  it('defers task and date actions until their page is loaded', async () => {
+  it('keeps a task header visible while its sessions wait for the next page', async () => {
     const view = within(await firstTaskPage(false));
-    expect(view.queryByText('Older')).toBeNull();
-    expect(view.queryByText('Trip')).toBeNull();
+    expect(view.getByText('Trip')).toBeTruthy();
+    expect(view.queryByText('old session')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: /Load more/ }));
     expect(view.getByText('old session')).toBeTruthy();
-    expect(view.getByRole('button', { name: 'Actions for Older' })).toBeTruthy();
-    expect(view.getByText('Trip')).toBeTruthy();
   });
 
   it('keeps trailing collapsed tasks reachable when no more pages remain', async () => {
@@ -232,7 +231,7 @@ describe('SessionActions archived bulk actions', () => {
     ];
     const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: archived });
     const onRestoreConversations = vi.spyOn(lifecycle, 'restore');
-    const deleteConversation = vi.spyOn(lifecycle, 'delete');
+    const deleteConversation = vi.spyOn(lifecycle, 'deleteArchived');
     const controller = new SessionBrowser({
       plugin,
       getCurrentConversationId: () => null,
@@ -249,7 +248,6 @@ describe('SessionActions archived bulk actions', () => {
 
       onRerender,
       showMetadataPopover: true,
-      showArchivedSection: true,
       sessionScope: 'archived',
       sessionActionMode: 'archived',
       allowConversationSelection: false,
@@ -291,7 +289,7 @@ describe('SessionActions archived bulk actions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: confirmed ? 'Delete' : 'Cancel' }));
     await waitFor(() => expect(dialog.isConnected).toBe(false));
     await deletion.mock.results.at(-1)!.value;
-    expect(deleteConversation.mock.calls).toEqual(confirmed ? [[['one', 'two']]] : []);
+    expect(deleteConversation.mock.calls.map(([ids]) => ids)).toEqual(confirmed ? [['one', 'two']] : []);
     expect(onRerender.mock.calls.length > 0).toBe(confirmed);
     expect(archived.map(record => record.id)).toEqual(confirmed ? ['three'] : ['one', 'two', 'three']);
   });
@@ -304,7 +302,7 @@ describe('SessionActions archived bulk actions', () => {
     ];
     const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: archived });
     const onRestoreConversations = vi.spyOn(lifecycle, 'restore');
-    const deleteConversation = vi.spyOn(lifecycle, 'delete');
+    const deleteConversation = vi.spyOn(lifecycle, 'deleteArchived');
     const controller = new SessionBrowser({
       plugin,
       getCurrentConversationId: () => null,
@@ -323,7 +321,6 @@ describe('SessionActions archived bulk actions', () => {
       organization: 'linked-content',
       contentExists: () => true,
       contentIsNote: () => true,
-      showArchivedSection: true,
       sessionScope: 'archived',
       sessionActionMode: 'archived',
       allowConversationSelection: false,
@@ -342,28 +339,60 @@ describe('SessionActions archived bulk actions', () => {
     expect(dialog.textContent).toContain('Permanently delete 2 sessions?');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteConversation).toHaveBeenCalled());
-    expect(deleteConversation.mock.calls).toEqual([[['plan-a', 'plan-b']]]);
+    expect(deleteConversation.mock.calls.map(([ids]) => ids)).toEqual([['plan-a', 'plan-b']]);
   });
 
-  it.each([
-    { searchQuery: '', grouped: false },
-    { searchQuery: 'archived', grouped: false },
-    { searchQuery: '', grouped: true },
-  ])('restores or deletes only sessions under the chosen date divider %j', async ({ searchQuery, grouped }) => {
+  it.each(['Restore', 'Delete'] as const)('%ss a whole archived task, but not the same folder\'s task in another project', async action => {
+    const archived = [
+      session('plan', 'Plan archived', { isArchived: true, ...inTask('plan') }),
+      session('book', 'Book archived', { isArchived: true, ...inTask('book') }),
+      session('launch', 'Launch archived', { isArchived: true, projectId: 'launch', ...inTask('launch') }),
+      session('loose', 'Plan elsewhere', { isArchived: true }),
+    ];
+    const { plugin } = await createSessionBrowserHost({
+      conversations: archived,
+      host: { settings: { enableExperimentalChat: true }, projects: createProjectsFake([projectRecord({ id: 'launch' })]) },
+    });
+    const controller = new SessionBrowser({
+      plugin, getCurrentConversationId: () => null, getTitleGenerationService: () => null, onListChanged: () => undefined,
+    });
+    onTestFinished(() => controller.dispose());
+    const container = document.body.createDiv();
+    controller.renderHistoryDropdown(container, {
+      onSelectConversation: vi.fn().mockResolvedValue(undefined),
+      onRerender: vi.fn(),
+      organization: 'linked-content',
+      searchQuery: 'plan',
+      sessionScope: 'archived',
+      sessionActionMode: 'archived',
+      allowConversationSelection: false,
+    });
+    expect(within(container).queryByText('Book archived')).toBeNull();
+    fireEvent.contextMenu(within(container).getByText('Trip'));
+    const menu = lastMenu();
+    expect(menu.items.map(item => item.title)).toEqual(['Restore all sessions', 'Delete all sessions']);
+    menu.items[action === 'Restore' ? 0 : 1].clickHandler?.();
+    if (action === 'Delete') {
+      const dialog = await within(document.body).findByRole('dialog', { name: 'Confirm' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    }
+    await waitFor(() => expect(archived.filter(record => record.isArchived).map(({ id }) => id)).toEqual(['launch', 'loose']));
+    expect(archived.map(({ id }) => id)).toEqual([...(action === 'Restore' ? ['plan', 'book'] : []), 'launch', 'loose']);
+  });
+
+  it.each(['', 'archived'])('restores or deletes only sessions under the chosen date divider with search %j', async searchQuery => {
     const archived = [
       {
         ...session('fresh', 'Fresh archived', { isArchived: true }),
-        ...(grouped ? inTask('fresh') : { origin: { kind: 'session-tool', conversationId: 'stale' } as const }),
+        origin: { kind: 'session-tool', conversationId: 'stale' } as const,
         lastActivityAt: testDate({ days: -2 }).getTime(),
       },
-      { ...session('stale', 'Stale archived', { isArchived: true }), ...(grouped && inTask('stale')), lastActivityAt: testDate({ days: -60 }).getTime() },
+      { ...session('stale', 'Stale archived', { isArchived: true }), lastActivityAt: testDate({ days: -60 }).getTime() },
       { ...session('ancient', 'Ancient archived', { isArchived: true }), lastActivityAt: testDate({ days: -400 }).getTime() },
     ];
-    const { plugin, lifecycle } = await createSessionBrowserHost({
-      conversations: archived, host: { settings: { enableExperimentalChat: grouped } },
-    });
+    const { plugin, lifecycle } = await createSessionBrowserHost({ conversations: archived });
     const onRestoreConversations = vi.spyOn(lifecycle, 'restore');
-    const deleteConversation = vi.spyOn(lifecycle, 'delete');
+    const deleteConversation = vi.spyOn(lifecycle, 'deleteArchived');
     const controller = new SessionBrowser({
       plugin,
       getCurrentConversationId: () => null,
@@ -377,17 +406,15 @@ describe('SessionActions archived bulk actions', () => {
       onSelectConversation: vi.fn().mockResolvedValue(undefined),
 
       onRerender: vi.fn(),
-      groupByRecency: !grouped,
-      organization: grouped ? 'linked-content' : 'list',
+      groupByRecency: true,
+      organization: 'list',
       showLineageFolds: true,
       searchQuery,
-      showArchivedSection: true,
       sessionScope: 'archived',
       sessionActionMode: 'archived',
       allowConversationSelection: false,
     });
 
-    expect(within(container).queryAllByText('Trip')).toHaveLength(grouped ? 1 : 0);
     fireEvent.contextMenu(within(container).getByText('Older'));
     const menu = lastMenu();
     expect(menu.items.map(item => item.title)).toEqual(['Restore all sessions', 'Delete all sessions']);
@@ -398,6 +425,6 @@ describe('SessionActions archived bulk actions', () => {
     fireEvent.click(within(within(document.body).getByRole('dialog', { name: 'Confirm' })).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteConversation).toHaveBeenCalled());
 
-    expect(deleteConversation.mock.calls).toEqual([[expected]]);
+    expect(deleteConversation.mock.calls.map(([ids]) => ids)).toEqual([expected]);
   });
 });

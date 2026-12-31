@@ -220,7 +220,7 @@ describe('deriveSessionListModel', () => {
     const model = deriveSessionListModel(conversations, { ...base, searchQuery: 'review' });
 
     expect(model.sections.flatMap(section => section.conversations.map(({ id }) => id))).toEqual(['plan-b']);
-    expect(model.conversationsByLinkedContent.get('Projects/Plan.md')?.map(({ id }) => id))
+    expect(model.conversationsByGroup.get('content:Projects/Plan.md')?.map(({ id }) => id))
       .toEqual(['plan-a', 'plan-b']);
     expect(model.hasSearchTerms).toBe(true);
   });
@@ -343,7 +343,7 @@ describe('deriveSessionListModel with a projects section', () => {
       ['ungrouped', ['stale', 'pinned']],
       ['content:Notes/Plan.md', ['loose']],
     ]);
-    expect(linked.conversationsByLinkedContent.get('Notes/Plan.md')?.map(({ id }) => id)).toEqual(['loose']);
+    expect(linked.conversationsByGroup.get('content:Notes/Plan.md')?.map(({ id }) => id)).toEqual(['loose']);
     expect(linked.conversationsByProject.get('alpha')?.map(({ id }) => id)).toEqual(['alpha-new', 'alpha-old']);
   });
 
@@ -358,21 +358,17 @@ describe('deriveSessionListModel with a projects section', () => {
     // The project wins: the member is listed under Pinned on its own, and only project actions cover it.
     expect(model.pinnedConversations.map(({ id }) => id)).toEqual(['alpha-old', 'pinned']);
     expect(ids(model.pinnedContentSections)).toEqual(pinnedGroupIds);
-    expect(model.conversationsByLinkedContent.get('Notes/Plan.md')?.map(({ id }) => id)).toEqual(['loose']);
+    expect(model.conversationsByGroup.get('content:Notes/Plan.md')?.map(({ id }) => id)).toEqual(['loose']);
   });
 
-  it('keeps every session in the list without a projects section or in the archive', () => {
+  it('keeps every session in the list without a projects section', () => {
     const { projects: _projects, ...withoutProjects } = base;
     const flat = deriveSessionListModel(conversations, withoutProjects);
     expect(flat.projectSections).toBeNull();
     expect(ids(flat.sections)).toHaveLength(conversations.length - 1);
-
-    const archived = deriveSessionListModel(conversations, { ...base, scope: 'archived' });
-    expect(archived.projectSections).toBeNull();
-    expect(ids(archived.sections)).toEqual(['archived']);
   });
 
-  it('lists an archived project only in the archive, with its archived members', () => {
+  it('lists archived projects and active projects\' archived members in the archive', () => {
     const shelved = project('shelved', { isArchived: true, createdAt: 50 });
     const withShelved = { ...base, projects: reader([...records, shelved]) };
     const members = [
@@ -388,13 +384,13 @@ describe('deriveSessionListModel with a projects section', () => {
     expect(active.conversationsByProject.has('shelved')).toBe(false);
 
     const archived = deriveSessionListModel(members, { ...withShelved, scope: 'archived' });
-    expect(projectRows(archived)).toEqual([['shelved', ['shelved-chat']]]);
+    // Active projects without archived sessions stay out of the archive.
+    expect(Object.fromEntries(projectRows(archived))).toEqual({ shelved: ['shelved-chat'], alpha: ['archived'] });
     expect(archived.conversationsByProject.get('shelved')?.map(({ id }) => id)).toEqual(['shelved-chat']);
-    // Archived members of an active project stay in the flat archive list.
-    expect(ids(archived.sections)).toEqual(['archived']);
+    expect(ids(archived.sections)).toEqual([]);
 
     const searched = deriveSessionListModel(members, { ...withShelved, scope: 'archived', searchQuery: 'nothing' });
-    expect(searched.projectSections).toBeNull();
+    expect(searched.projectSections).toEqual([]);
   });
 
   it('shows empty projects while there are no sessions', () => {
@@ -597,14 +593,15 @@ describe('deriveSessionListModel delegated sessions', () => {
     expect(model.delegatesByRoot.size).toBe(0);
   });
 
-  it('compares live project membership in the archive, where active projects are not listed', () => {
+  it('folds archived delegates only within their own project', () => {
     const model = deriveSessionListModel([
       createConversation('parent', { ...owner('parent'), projectId: 'alpha', isArchived: true, lastActivityAt: 10 }),
       createConversation('other-project', { ...worker('parent'), ...spawned('parent'), projectId: 'beta', isArchived: true, lastActivityAt: 9 }),
       createConversation('same-project', { ...worker('parent'), ...spawned('parent'), projectId: 'alpha', isArchived: true, lastActivityAt: 8 }),
     ], { ...base, organization: 'list', scope: 'archived', projects: reader([project('alpha'), project('beta')]) });
 
-    expect(rows(model)).toEqual([['list', ['parent', 'other-project']]]);
+    expect(Object.fromEntries(model.projectSections!.map(section => [section.project.id, section.conversations.map(({ id }) => id)])))
+      .toEqual({ alpha: ['parent'], beta: ['other-project'] });
     expect(folded(model)).toEqual({ parent: ['same-project'] });
   });
 

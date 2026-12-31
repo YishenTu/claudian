@@ -51,9 +51,11 @@ describe('session ownership across presentations', () => {
     const store = {
       getConversationList: () => [],
       deleteConversation: vi.fn(async () => undefined),
+      deleteConversationsIf: vi.fn(async () => undefined),
       restoreConversation: vi.fn(async () => undefined),
       setConversationsPlacement: vi.fn(async () => undefined),
       restoreConversations: vi.fn(async () => undefined),
+      restoreConversationsIf: vi.fn(async () => undefined),
       ensureAllConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),
       archiveProjectIfEmpty: vi.fn(async () => undefined),
       archiveConversationsIf: vi.fn(async () => 1),
@@ -83,7 +85,7 @@ describe('session ownership across presentations', () => {
     await expect(settled).resolves.toBe(true);
     await lifecycle.setArchived('created', true);
     await lifecycle.delete(['created']);
-    expect(store.archiveConversationsIf).toHaveBeenCalledWith(['created'], expect.any(Function));
+    expect(store.archiveConversationsIf).toHaveBeenCalledWith(['created'], expect.any(Function), undefined);
     expect(store.deleteConversation).toHaveBeenCalledWith('created');
     const competing = pool.acquire({ conversationId: null, providerId: 'claude', draftModel: 'model' }, owner);
     const draft = competing.attachment.runtime;

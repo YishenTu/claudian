@@ -13,6 +13,7 @@ import {
   canMultiSelect,
   type SessionActionOptions,
   SessionActions,
+  type SessionGroupActionTarget,
   type SessionRow,
 } from '@/features/chat/session-manager/SessionActions';
 import { bindMenuToggle, createSessionHeaderAction, showMenuAt } from '@/features/chat/session-manager/sessionControls';
@@ -28,6 +29,7 @@ import {
 import {
   deriveSessionListModel,
   type ProjectListSection,
+  type SessionListModel,
   type SessionListSection,
   sessionManagerSectionKey,
 } from '@/features/chat/session-manager/SessionListOrganizer';
@@ -106,8 +108,8 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
    * list (the default, as the compact menu does). Scroll capture and restoration follow it.
    */
   scrollLayout?: 'sections' | 'list';
+  /** Lists pinned items in their own section, except in the archive, where nothing is pinned. */
   showPinnedSection?: boolean;
-  showArchivedSection?: boolean;
   historyHeaderLabel?: string;
   /** Fills the Sessions section header's actions while the list is built, before its scroll is restored. */
   renderSessionsHeaderActions?: (header: HTMLElement) => void;
@@ -123,9 +125,10 @@ type HistoryRenderOptions = SessionActionOptions & SessionStatusDisplay & Sessio
   }) => void;
 };
 
-/** One list render's options with the model's folded sessions, which every row and group of the render reads. */
-type ListRenderOptions = HistoryRenderOptions & {
-  readonly delegatesByRoot: ReadonlyMap<string, readonly ConversationMeta[]>;
+/** One list render's options with the model's folded and grouped sessions, which every row and group of the render reads. */
+type ListRenderOptions = HistoryRenderOptions & Pick<
+  SessionListModel, 'delegatesByRoot' | 'conversationsByGroup'
+> & {
   readonly rendered: RenderedList;
 };
 
@@ -325,16 +328,17 @@ export class SessionBrowser {
       isGroupCollapsed: options.isGroupCollapsed,
       contentExists: options.contentExists,
       contentIsNote: options.contentIsNote,
-      groupByRecency: options.groupByRecency || groupTasks ? { now: Date.now() } : undefined,
+      groupByRecency: options.groupByRecency ? { now: Date.now() } : undefined,
       foldLineage: options.showLineageFolds,
     });
-    const { conversationsByLinkedContent, pinnedContentSections, sections } = model;
+    const { pinnedContentSections, sections } = model;
     // Indexed on the first hover. Counts what this list can show: the archive's children in the archive, active
     // ones outside it.
     let lineageOf: ((conversation: ConversationMeta) => SessionLineage) | null = null;
     const listOptions: ListRenderOptions = {
       ...options,
       delegatesByRoot: model.delegatesByRoot,
+      conversationsByGroup: model.conversationsByGroup,
       showLineageFolds: options.showLineageFolds && !model.hasSearchTerms,
       rendered: { rows: [], aggregates: [], statuses: new Map() },
       getLineage: options.getLineage ?? (conversation => {
@@ -347,7 +351,8 @@ export class SessionBrowser {
     this.#rendered.set(container, listOptions);
     // Before the section headers, whose actions read the groups.
     if (model.groupKeys) options.onGroupKeysChange?.(model.groupKeys);
-    const showSessionSections = options.showPinnedSection || options.showArchivedSection || model.projectSections !== null;
+    const isArchive = options.sessionScope === 'archived';
+    const showSessionSections = options.showPinnedSection || isArchive || model.projectSections !== null;
 
     let list: HTMLElement;
     let sessionList: HTMLElement;
@@ -384,19 +389,14 @@ export class SessionBrowser {
           this.drag.attachPinnedPlaceholder(pinnedSection);
         }
       }
-      // An empty Projects section only offers to create one, which a picker does not.
-      if (model.projectSections && (model.projectSections.length > 0 || !options.isPicker)) {
+      // An empty Projects section only offers to create one, which a picker and the archive do not.
+      if (model.projectSections && (model.projectSections.length > 0 || !(options.isPicker || isArchive))) {
         projectsList = this.#renderProjectsSection(list, model.projectSections, listOptions, model.conversationsByProject);
       }
 
-      const sessionsLabel = t(options.showArchivedSection ? 'chat.sessions.archived' : 'chat.sessions.title');
+      const sessionsLabel = t(isArchive ? 'chat.sessions.archived' : 'chat.sessions.title');
       const sessionsSection = list.createDiv({
-        cls: [
-          'claudian-history-section',
-          options.showArchivedSection
-            ? 'claudian-history-section--archived'
-            : 'claudian-history-section--sessions',
-        ].join(' '),
+        cls: 'claudian-history-section claudian-history-section--sessions',
         attr: { role: 'region' },
       });
       const sessionsHeader = sessionsSection.createDiv({
@@ -415,7 +415,7 @@ export class SessionBrowser {
         sessionsHeader,
         sessionsLabel,
         sessionList,
-        sessionManagerSectionKey(options.showArchivedSection ? 'archived' : 'sessions'),
+        sessionManagerSectionKey(isArchive ? 'archived' : 'sessions'),
         options,
       );
       options.renderSessionsHeaderActions?.(sessionsHeader);
@@ -457,12 +457,6 @@ export class SessionBrowser {
 
     const { visibleConversationTotal } = model;
     let renderedConversationCount = 0;
-    const linkedContentConversations = (section: SessionListSection): readonly ConversationMeta[] => (
-      section.contentPath
-        ? conversationsByLinkedContent.get(section.contentPath) ?? []
-        : section.conversations
-    );
-
     if (pinnedList) {
       for (const section of pinnedContentSections) {
         const remainingVisibleCount = visibleCount - renderedConversationCount;
@@ -476,7 +470,6 @@ export class SessionBrowser {
           visibleConversations,
           isCollapsed,
           listOptions,
-          linkedContentConversations(section),
         );
         renderedConversationCount += visibleConversations.length;
       }
@@ -493,29 +486,24 @@ export class SessionBrowser {
 
     for (const section of sections) {
       const remainingVisibleCount = visibleCount - renderedConversationCount;
-      // Defer the next group's date actions with its rows. Trailing collapsed groups have no Load more.
-      if (groupTasks && remainingVisibleCount <= 0 && renderedConversationCount < visibleConversationTotal) break;
-      const isCollapsed = isGrouped && section.kind !== 'list'
-        && (options.isGroupCollapsed?.(section.key) ?? false);
+      const isCollapsed = isGrouped && (options.isGroupCollapsed?.(section.key) ?? false);
       const visibleConversations = isCollapsed || remainingVisibleCount <= 0
         ? []
         : section.conversations.slice(0, remainingVisibleCount);
       if (!isGrouped && visibleConversations.length === 0) break;
 
-      const divider = section.kind === 'recency' ? section : section.divider;
-      if (divider) {
-        this.#renderRecencyDivider(sessionList, divider, listOptions);
-        const { regroupsAt } = divider;
+      if (section.kind === 'recency') {
+        this.#renderRecencyDivider(sessionList, section, listOptions);
+        const { regroupsAt } = section;
         if (regroupsAt !== undefined) listOptions.rendered.aggregates.push({ isStale: () => Date.now() >= regroupsAt });
       }
-      if (isGrouped && section.kind !== 'list') {
+      if (isGrouped) {
         this.#renderChatGroup(
           sessionList,
           section,
           visibleConversations,
           isCollapsed,
           listOptions,
-          linkedContentConversations(section),
         );
       } else {
         for (const conversation of visibleConversations) {
@@ -554,22 +542,20 @@ export class SessionBrowser {
     visibleConversations: readonly ConversationMeta[],
     isCollapsed: boolean,
     options: ListRenderOptions,
-    linkedContentConversations: readonly ConversationMeta[],
-    projectId?: string,
   ): void {
+    const { contentPath, taskFolderPath, projectId } = section;
     const { groupHeader, groupStatus } = this.#createGroupHeader(
       list,
       section,
       isCollapsed,
       options,
       [`claudian-session-group-header--${section.kind}`],
-      projectId,
     );
     const toggle = groupHeader.createEl('button', {
       cls: 'claudian-session-group-toggle',
       attr: { type: 'button', 'aria-expanded': String(!isCollapsed), 'data-toggle-key': section.key },
     });
-    const path = section.taskFolderPath ?? section.contentPath;
+    const path = taskFolderPath ?? contentPath;
     const missing = section.kind === 'missing'
       || (section.kind === 'task' && !!path && !getTaskFolder(this.deps.plugin.app, path));
     if (path) {
@@ -621,21 +607,20 @@ export class SessionBrowser {
     };
     groupHeader.addEventListener('click', toggleGroup);
 
-    const contentPath = section.contentPath;
-    const buildGroupMenu = contentPath && !projectId
-      ? this.actions.groupMenu(
-          {
-            conversations: this.#withDelegates(linkedContentConversations, options),
-            linkedContent: {
-              path: contentPath,
-              kind: section.kind,
-              isPinned: options.pinnedLinkedContentPaths?.has(contentPath) ?? false,
-            },
-          },
-          options,
-          conversation => this.#statusOf(conversation, options).isRunning,
-        )
-      : null;
+    const group: SessionGroupActionTarget['group'] | null = taskFolderPath
+      ? { kind: 'task', task: { taskFolderPath, projectId } }
+      : contentPath
+        ? {
+            kind: 'linked-content',
+            // A pinned note gathers its chats from outside projects, so a project's group cannot be pinned.
+            ...(!projectId && { pin: { path: contentPath, isPinned: options.pinnedLinkedContentPaths?.has(contentPath) ?? false } }),
+          }
+        : null;
+    const buildGroupMenu = group && this.actions.groupMenu(
+      { conversations: this.#withDelegates(options.conversationsByGroup.get(section.key) ?? [], options), group },
+      options,
+      conversation => this.#statusOf(conversation, options).isRunning,
+    );
     if (buildGroupMenu) this.#openMenuOnContextMenu(groupHeader, buildGroupMenu);
 
     for (const conversation of visibleConversations) {
@@ -654,7 +639,6 @@ export class SessionBrowser {
     isCollapsed: boolean,
     options: ListRenderOptions,
     modifierClasses: readonly string[],
-    projectId?: string,
   ): {
     groupHeader: HTMLElement;
     groupStatus: {
@@ -694,7 +678,7 @@ export class SessionBrowser {
     };
     const presentCollapsedState = (): void => {
       const draft = options.sessionActionMode === 'active' && !options.isPicker ? this.deps.getDraft?.() : undefined;
-      const current = draft && draft.projectId === projectId && draft.taskFolderPath === section.taskFolderPath
+      const current = draft && draft.projectId === section.projectId && draft.taskFolderPath === section.taskFolderPath
         && draft.linkedContentPath === section.contentPath;
       if (current) groupHeader.setAttribute('aria-current', 'true');
       else groupHeader.removeAttribute('aria-current');
@@ -821,7 +805,6 @@ export class SessionBrowser {
         ...(isCollapsed ? [] : ['claudian-session-group-header--expanded']),
         ...projectColorClasses(project.color),
       ],
-      project.id,
     );
     groupHeader.setAttribute('data-project-id', project.id);
     const dropTarget = { kind: 'project', projectId: project.id } as const;
@@ -876,7 +859,7 @@ export class SessionBrowser {
           this.#renderHistoryConversationItem(groupBody, group.conversations[0], options);
         } else {
           const collapsed = options.isGroupCollapsed?.(group.key) ?? false;
-          this.#renderChatGroup(groupBody, group, collapsed ? [] : group.conversations, collapsed, options, group.conversations, project.id);
+          this.#renderChatGroup(groupBody, group, collapsed ? [] : group.conversations, collapsed, options);
         }
       }
       return;
@@ -897,6 +880,7 @@ export class SessionBrowser {
       project,
       conversationsByProject.get(project.id) ?? [],
       conversation => this.#statusOf(conversation, options).isRunning,
+      options,
     );
     const actionsButton = groupHeader.createEl('button', {
       cls: 'claudian-session-group-menu-action',
@@ -916,7 +900,7 @@ export class SessionBrowser {
     this.#openMenuOnContextMenu(groupHeader, buildMenu);
 
     const startDraft = options.onStartDraft;
-    if (!startDraft || project.isArchived) return;
+    if (!startDraft || options.sessionActionMode === 'archived') return;
     const newButton = groupHeader.createEl('button', {
       cls: 'claudian-session-group-new-action',
       attr: { type: 'button', 'aria-label': t('chat.projects.newSessionIn', { name: project.name }) },
@@ -1403,7 +1387,7 @@ export class SessionBrowser {
     const divider = list.createDiv({ cls: 'claudian-session-recency-divider' });
     divider.createSpan({ cls: 'claudian-session-recency-divider-label', text: section.label });
     const buildMenu = this.actions.groupMenu(
-      { conversations: this.#sectionMembers(section, options) },
+      { conversations: this.#sectionMembers(section, options), group: { kind: 'recency' } },
       options,
       conversation => this.#statusOf(conversation, options).isRunning,
     );

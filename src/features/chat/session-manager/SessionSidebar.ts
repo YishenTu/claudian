@@ -301,9 +301,8 @@ export class SessionSidebar {
       },
       contentExists: (contentPath: string) => navigation.contentExists(contentPath),
       searchQuery: this.#search?.query,
-      showAttentionState: !isArchiveView,
-      showPinnedSection: !isArchiveView,
-      showArchivedSection: isArchiveView,
+      showAttentionState: true,
+      showPinnedSection: true,
       renderSessionsHeaderActions: header => this.buildSessionsHeaderActions(header),
       isGroupCollapsed: (groupKey: string, defaultCollapsed?: boolean) => (
         this.getDisplayedCollapse().isCollapsed(groupKey, defaultCollapsed)

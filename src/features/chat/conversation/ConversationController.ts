@@ -14,6 +14,7 @@ import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import type { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import { getTaskFolder } from '@/features/chat/conversation/ChatArtifacts';
 import { ConversationBranching } from '@/features/chat/conversation/ConversationBranching';
+import type { TaskGroup } from '@/features/chat/conversation/ConversationLifecycle';
 import { ConversationRewind, type ConversationSaveOptions } from '@/features/chat/conversation/ConversationRewind';
 import { resolveChatSystemInstructions } from '@/features/chat/execution/chatExecutionConfiguration';
 import { type ChatExecutionCoordinator, ChatExecutionPreHandoffError } from '@/features/chat/execution/ChatExecutionCoordinator';
@@ -104,7 +105,8 @@ export class ConversationController {
   private creation: Promise<void> | null = null;
   /**
    * A draft's project, profile and role have the same lifetime as its Linked content.
-   * First-turn admission freezes it until creation settles, so the captured seed and the shown seed cannot diverge.
+   * First-turn admission freezes it against the user's choices until creation settles. A folder rename, or an
+   * unavailable project or task, still updates it, so a failed first turn returns a usable seed.
    */
   #draftContext: DraftContext = { phase: 'editable' };
   get hasPendingPersistence(): boolean { return this.pendingSaves > 0 || !!this.pendingProgressSave || !!this.creation; }
@@ -300,11 +302,34 @@ export class ConversationController {
     this.seedDraftProject(projectId);
   }
 
-  /** Seeds the project a blank draft joins when its first input creates the Conversation. */
+  /**
+   * Seeds the project a blank draft joins when its first input creates the Conversation. One archived or deleted
+   * while the menu offering it was open leaves the draft without a project.
+   */
   seedDraftProject(projectId: string | null): void {
     if (this.deps.state.currentConversationId) throw new Error('Only a blank draft can be seeded with a project');
     if (this.#draftContext.phase === 'frozen') throw new Error('The project seed cannot change while the Conversation is being created');
-    this.#setDraftContext({ ...this.#draftContext, projectId: projectId ?? undefined });
+    this.#setDraftContext({ ...this.#draftContext, projectId: this.#isLiveProject(projectId) ? projectId : undefined });
+  }
+
+  #isLiveProject(projectId: string | null | undefined): projectId is string {
+    return !!projectId && this.deps.plugin.projects.get(projectId)?.isArchived === false;
+  }
+
+  /**
+   * Clears the draft's project once it is archived or deleted, so restoring that project does not bring it back. A
+   * first turn already admitted keeps its captured seed, and the repository checks that when creating the session.
+   */
+  leaveUnavailableProject(): void {
+    if (this.#isLiveProject(this.#draftContext.projectId)) return;
+    this.#setDraftContext({ ...this.#draftContext, projectId: undefined });
+  }
+
+  /** Clears the draft's task folder once that task is archived. The chat keeps its kind and project. */
+  leaveTask(task: TaskGroup): void {
+    const draft = this.#draftContext;
+    if (draft.taskFolderPath !== task.taskFolderPath || draft.projectId !== task.projectId) return;
+    this.#setDraftContext({ ...draft, taskFolderPath: undefined });
   }
 
   /** Captures the seed for the first turn's creation; it stays frozen until creation or `releaseDraftContext`. */

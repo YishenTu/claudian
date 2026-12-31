@@ -22,13 +22,18 @@ export async function createSessionBrowserHost(options: Options = {}) {
   const projects = options.host?.projects ?? createProjectsFake();
   const pool = createSessionRuntimePool(() => plugin, { onStatusChanged: options.onSessionStatusChanged });
   const find = (id: string) => getConversationList().find(record => record.id === id);
+  const remove = (id: string): void => {
+    const live = getConversationList();
+    const index = live.findIndex(record => record.id === id);
+    if (index >= 0) live.splice(index, 1);
+  };
   const store = {
     ensureAllConversationMetadataLoaded: vi.fn(async () => undefined),
     getConversationList,
-    deleteConversation: vi.fn(async (id: string) => {
-      const live = getConversationList();
-      const index = live.findIndex(record => record.id === id);
-      if (index >= 0) live.splice(index, 1);
+    deleteConversation: vi.fn(async (id: string) => remove(id)),
+    deleteConversationsIf: vi.fn<ConversationLifecycleStore['deleteConversationsIf']>(async (ids, predicate) => {
+      const accepted = getConversationList().filter(record => ids.includes(record.id) && predicate(record));
+      for (const { id } of accepted) remove(id);
     }),
     restoreConversation: vi.fn(async (id: string) => {
       const record = find(id);
@@ -46,10 +51,13 @@ export async function createSessionBrowserHost(options: Options = {}) {
         if (record) record.isArchived = false;
       }
     }),
+    restoreConversationsIf: vi.fn<ConversationLifecycleStore['restoreConversationsIf']>(async (predicate) => {
+      for (const record of getConversationList().filter(predicate)) record.isArchived = false;
+    }),
     archiveProjectIfEmpty: vi.fn(async (_id: string) => {
       throw new Error('Supply the project archive repository port for this test.');
     }),
-    archiveConversationsIf: vi.fn<ConversationLifecycleStore['archiveConversationsIf']>(async (ids, predicate) => {
+    archiveConversationsIf: vi.fn<ConversationLifecycleStore['archiveConversationsIf']>(async (ids, predicate, onCommitted) => {
       let archived = 0;
       for (const id of ids) {
         const record = find(id);
@@ -58,6 +66,7 @@ export async function createSessionBrowserHost(options: Options = {}) {
           archived++;
         }
       }
+      onCommitted?.();
       return archived;
     }),
     ...options.store,

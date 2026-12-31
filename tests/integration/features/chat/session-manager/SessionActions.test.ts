@@ -312,7 +312,6 @@ describe('SessionActions', () => {
 
     controller.renderHistoryDropdown(container, {
       onSelectConversation: vi.fn(),
-      showArchivedSection: true,
       sessionScope: 'archived',
       sessionActionMode: 'archived',
 
@@ -705,7 +704,6 @@ describe('SessionActions', () => {
     const archived = document.body.createDiv();
     controller.renderHistoryDropdown(archived, {
       onSelectConversation: vi.fn(),
-      showArchivedSection: true,
       sessionScope: 'archived',
       sessionActionMode: 'archived',
       showOpenStateActions: false,
@@ -745,7 +743,6 @@ describe('SessionActions', () => {
     ]);
     controller.renderHistoryDropdown(archivedContainer, {
       onSelectConversation: vi.fn(),
-      showArchivedSection: true,
       sessionScope: 'archived',
       sessionActionMode: 'archived',
       showOpenStateActions: false,
@@ -771,7 +768,6 @@ describe('SessionActions', () => {
       controller.renderHistoryDropdown(container, {
         onSelectConversation: vi.fn(),
         showPinnedSection: mode === 'active',
-        showArchivedSection: mode === 'archived',
         sessionScope: mode,
         sessionActionMode: mode,
         showOpenStateActions: false,

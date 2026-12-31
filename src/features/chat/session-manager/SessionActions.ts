@@ -2,6 +2,7 @@ import { Menu, Notice, setIcon } from 'obsidian';
 
 import type { ConversationMeta, ProjectRecord } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import type { SessionGroup } from '@/features/chat/conversation/ConversationLifecycle';
 import {
   createProject,
   deleteProject,
@@ -12,7 +13,6 @@ import { projectIconId } from '@/features/chat/projects/projectIcon';
 import { projectsForPicker } from '@/features/chat/projects/projectOrder';
 import { showMenuAt } from '@/features/chat/session-manager/sessionControls';
 import type { SessionDropTarget } from '@/features/chat/session-manager/SessionDrag';
-import type { SessionListSectionKind } from '@/features/chat/session-manager/SessionListOrganizer';
 import type { SessionMultiSelection } from '@/features/chat/session-manager/SessionMultiSelection';
 import {
   canShowAttention,
@@ -249,14 +249,13 @@ export function canMultiSelect(options: SessionActionOptions): boolean {
   return options.sessionActionMode === 'archived' || options.sessionActionMode === 'active';
 }
 
-/** A session group: a Linked content section or a recency divider's sessions. */
+/** A session group's sessions, and what groups them: a date range, Linked content or a task. */
 export interface SessionGroupActionTarget {
   conversations: readonly ConversationMeta[];
-  linkedContent?: {
-    path: string;
-    kind: SessionListSectionKind;
-    isPinned: boolean;
-  };
+  group:
+    | { kind: 'recency' }
+    | { kind: 'linked-content'; pin?: { path: string; isPinned: boolean } }
+    | Extract<SessionGroup, { kind: 'task' }>;
 }
 
 export interface SessionActionsDeps {
@@ -362,7 +361,7 @@ export class SessionActions {
         .onClick(() => {
           selection.clear();
           runSessionAction(
-            () => this.deleteSessions(ids, { confirm: true, rerender: options.onRerender }),
+            () => this.deleteSessions(ids, { confirm: true, fromArchive: true, rerender: options.onRerender }),
             t('chat.sessions.errors.deleteMany'),
           );
         }));
@@ -446,22 +445,19 @@ export class SessionActions {
     options: SessionActionOptions,
     isRunning: (conversation: ConversationMeta) => boolean,
   ): (() => Menu) | null {
-    const { conversations, linkedContent } = target;
+    const { conversations, group } = target;
+    const { conversationLifecycle } = this.deps.plugin;
     const { onSetLinkedContentPinned } = options;
     const isArchivedView = options.sessionActionMode === 'archived';
-    const canTogglePin = !!(
-      linkedContent
-      && onSetLinkedContentPinned
-      && !isArchivedView
-      && (linkedContent.kind === 'content' || linkedContent.kind === 'missing' || linkedContent.isPinned)
-    );
+    const pin = group.kind === 'linked-content' && !isArchivedView ? group.pin : undefined;
+    const canTogglePin = !!pin && !!onSetLinkedContentPinned;
     const canArchive = options.sessionActionMode === 'active';
     if (!canTogglePin && !canArchive && !isArchivedView) return null;
 
     return () => {
       const menu = new Menu().setUseNativeMenu(false);
-      if (canTogglePin && linkedContent && onSetLinkedContentPinned) {
-        const { path, isPinned } = linkedContent;
+      if (canTogglePin) {
+        const { path, isPinned } = pin;
         menu.addItem(menuItem => menuItem
           .setTitle(t(isPinned ? 'chat.sessions.menu.unpinLinked' : 'chat.sessions.menu.pinLinked'))
           .setIcon(ROW_ACTION_ICONS[isPinned ? 'unpin' : 'pin'])
@@ -474,16 +470,27 @@ export class SessionActions {
       }
       if (canArchive) {
         if (canTogglePin) menu.addSeparator();
-        this.#addArchiveIdle(
-          menu,
-          conversations,
-          isRunning,
-          t('chat.sessions.menu.archiveAll'),
-          t(linkedContent ? 'chat.sessions.errors.archiveLinked' : 'chat.sessions.errors.archiveMany'),
-        );
+        const archivableIds = conversations
+          .filter(conversation => !isRunning(conversation))
+          .map(conversation => conversation.id);
+        menu.addItem(menuItem => {
+          menuItem
+            .setTitle(t('chat.sessions.menu.archiveAll'))
+            .setIcon(ROW_ACTION_ICONS.archive)
+            .setDisabled(archivableIds.length === 0);
+          if (archivableIds.length === 0) return;
+          menuItem.onClick(() => {
+            runSessionAction(
+              () => group.kind === 'task'
+                ? conversationLifecycle.archiveTask(group.task)
+                : conversationLifecycle.archive(archivableIds),
+              t(group.kind === 'linked-content' ? 'chat.sessions.errors.archiveLinked' : 'chat.sessions.errors.archiveMany'),
+            );
+          });
+        });
       }
       if (isArchivedView) {
-        this.#addRestoreAndDeleteAll(menu, conversations, options);
+        this.#addRestoreAndDeleteAll(menu, conversations, options, group.kind === 'task' ? group : undefined);
       }
       return menu;
     };
@@ -491,15 +498,21 @@ export class SessionActions {
 
   /**
    * A project's actions. An active project is archived whole, which waits for its members to stop running; an
-   * archived one is restored with its members or deleted.
+   * archived one is restored with its members or deleted. In the archive an active project only stands for its archived
+   * sessions.
    */
   projectMenu(
     project: ProjectRecord,
     conversations: readonly ConversationMeta[],
     isRunning: (conversation: ConversationMeta) => boolean,
+    options: SessionActionOptions,
   ): Menu {
     const { plugin } = this.deps;
     const menu = new Menu().setUseNativeMenu(false);
+    if (options.sessionActionMode === 'archived' && !project.isArchived) {
+      this.#addRestoreAndDeleteAll(menu, conversations, options, { kind: 'project', projectId: project.id });
+      return menu;
+    }
     if (project.isArchived) {
       menu.addItem(menuItem => menuItem
         .setTitle(t('chat.projects.menu.restore'))
@@ -558,29 +571,6 @@ export class SessionActions {
       .onClick(() => {
         runSessionAction(() => deleteProject(plugin, project), t('chat.projects.errors.delete'));
       }));
-  }
-
-  #addArchiveIdle(
-    menu: Menu,
-    conversations: readonly ConversationMeta[],
-    isRunning: (conversation: ConversationMeta) => boolean,
-    title: string,
-    failureMessage: string,
-  ): void {
-    const archivableIds = conversations
-      .filter(conversation => !isRunning(conversation))
-      .map(conversation => conversation.id);
-    menu.addItem((menuItem) => {
-      menuItem
-        .setTitle(title)
-        .setIcon(ROW_ACTION_ICONS.archive)
-        .setDisabled(archivableIds.length === 0);
-      if (archivableIds.length > 0) {
-        menuItem.onClick(() => {
-          runSessionAction(() => this.deps.plugin.conversationLifecycle.archive(archivableIds), failureMessage);
-        });
-      }
-    });
   }
 
   /**
@@ -642,15 +632,18 @@ export class SessionActions {
 
   /**
    * Deletes sessions, after one confirmation when requested. The conversation lifecycle owns the
-   * running guard.
+   * running guard and, for `fromArchive`, keeps sessions that left the archive or `group` meanwhile.
    */
   async deleteSessions(
     conversationIds: readonly string[],
-    options: { confirm: boolean; rerender: () => void },
+    options: { confirm: boolean; fromArchive: boolean; group?: SessionGroup; rerender: () => void },
   ): Promise<void> {
     const { plugin } = this.deps;
+    const remove = (): Promise<void> => options.fromArchive
+      ? plugin.conversationLifecycle.deleteArchived(conversationIds, options.group)
+      : plugin.conversationLifecycle.delete(conversationIds);
     if (!options.confirm) {
-      await plugin.conversationLifecycle.delete(conversationIds);
+      await remove();
       options.rerender();
       return;
     }
@@ -663,16 +656,18 @@ export class SessionActions {
     if (!confirmed) return;
 
     try {
-      await plugin.conversationLifecycle.delete(conversationIds);
+      await remove();
     } finally {
       options.rerender();
     }
   }
 
+  /** Without a `group`, the actions apply to the listed `conversations`, which include folded delegates. */
   #addRestoreAndDeleteAll(
     menu: Menu,
     conversations: readonly ConversationMeta[],
     options: SessionActionOptions,
+    group?: SessionGroup,
   ): void {
     const ids = conversations.map(conversation => conversation.id);
     const lifecycle = this.deps.plugin.conversationLifecycle;
@@ -681,17 +676,22 @@ export class SessionActions {
       .setIcon(ROW_ACTION_ICONS.restore)
       .setDisabled(ids.length === 0)
       .onClick(() => {
-        runSessionAction(() => lifecycle.restore(ids), t('chat.sessions.errors.restoreMany'));
+        runSessionAction(
+          () => group ? lifecycle.restoreGroup(group) : lifecycle.restore(ids),
+          t('chat.sessions.errors.restoreMany'),
+        );
       }));
     menu.addItem(menuItem => menuItem
       .setTitle(t('chat.sessions.menu.deleteAll'))
       .setIcon(ROW_ACTION_ICONS.delete)
       .setDisabled(ids.length === 0)
       .onClick(() => {
-        runSessionAction(
-          () => this.deleteSessions(ids, { confirm: true, rerender: options.onRerender }),
-          t('chat.sessions.errors.deleteMany'),
-        );
+        runSessionAction(async () => {
+          // Resolved before confirming, so the count shown is what will be deleted.
+          const memberIds = group ? await lifecycle.archivedMemberIds(group) : ids;
+          if (memberIds.length === 0) return;
+          await this.deleteSessions(memberIds, { confirm: true, fromArchive: true, group, rerender: options.onRerender });
+        }, t('chat.sessions.errors.deleteMany'));
       }));
   }
 
@@ -756,7 +756,9 @@ export class SessionActions {
         case 'restore':
           return this.#setArchivedWithFolded(row, kind === 'archive');
         case 'delete':
-          return this.deleteSessions([id], { confirm: false, rerender: options.onRerender });
+          return this.deleteSessions([id], {
+            confirm: false, fromArchive: options.sessionActionMode === 'archived', rerender: options.onRerender,
+          });
         case 'remove-from-project':
           return this.deps.plugin.conversationLifecycle.setPlacement([id], { projectId: null });
       }
