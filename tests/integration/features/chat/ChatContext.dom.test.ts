@@ -12,6 +12,7 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Menu, Notice, Scope, TFile } from 'obsidian';
 
 import type { ClaudianSettings } from '@/core/types';
+import { SessionRuntimePool } from '@/features/chat/sessions/SessionRuntimePool';
 import { ZenModePanel } from '@/features/chat/zen/ZenModePanel';
 
 type View = Awaited<ReturnType<typeof openContextView>>;
@@ -490,6 +491,132 @@ describe('where the chat context shows', () => {
     expect(within(h.welcome()).queryByRole('button', link)).toBeNull();
     expect(within(h.panel()).getByRole('button', link)).toBeDefined();
     intact();
+  });
+
+  it.each(['archived', 'deleted'] as const)('returns a draft to No project for good once its project is %s', async change => {
+    const h = await openContextView({ width: WIDE, settings: experiment(true), chats: [chat('one')] });
+    const launch = h.projects.get('launch')!;
+    const makeUnavailable = () => {
+      if (change === 'archived') h.projects.put({ ...launch, isArchived: true });
+      else h.projects.remove(launch.id);
+    };
+    const chooseLaunch = () => {
+      fireEvent.click(projectButton(h));
+      chooseFromMenu('Launch');
+      expect(projectButton(h).textContent).toBe('Launch');
+    };
+    chooseLaunch();
+    h.projects.put({ ...launch, isPinned: true });
+    expect(h.context().projectId).toBe('launch');
+    makeUnavailable();
+    expect(projectButton(h).textContent).toBe('No project');
+    h.projects.put(launch);
+    expect(projectButton(h).textContent).toBe('No project');
+    expect(h.context()).toEqual({ phase: 'editable', projectId: undefined, chatRole: 'orchestrator' });
+
+    // A draft the user navigated away from has no composer to refresh, yet New returns to it.
+    chooseLaunch();
+    const draft = h.manager.getActiveTab()!;
+    draft.dom.inputEl.value = 'Unsent words';
+    fireEvent.input(draft.dom.inputEl);
+    const session = draft.session.runtime;
+    await h.open('one');
+    makeUnavailable();
+    h.projects.put(launch);
+    expect(session.model.conversationController.context.projectId).toBeUndefined();
+    expect(session.drafts.isEmpty).toBe(false);
+  });
+
+  it('ignores a project archived while the menu offering it was open', async () => {
+    const h = await openContextView();
+    const launch = h.projects.get('launch')!;
+    fireEvent.click(projectButton(h));
+    h.projects.put({ ...launch, isArchived: true });
+    chooseFromMenu('Launch');
+    h.projects.put(launch);
+    expect(projectButton(h).textContent).toBe('No project');
+  });
+
+  it('does not return an archived project to a draft whose first turn failed', async () => {
+    const h = await openContextView();
+    const { conversationController } = h.manager.getActiveTab()!.controllers;
+    conversationController.selectProject('launch');
+    expect(conversationController.freezeDraftContext()).toEqual({ projectId: 'launch' });
+    h.projects.put({ ...h.projects.get('launch')!, isArchived: true });
+    conversationController.releaseDraftContext();
+    expect(projectButton(h).textContent).toBe('No project');
+  });
+
+  describe('archiving a task from the sidebar', () => {
+    const openTasks = async () => {
+      const inTask = (id: string, overrides: Parameters<typeof chat>[1] = {}) => chat(id, {
+        chatMembership: member(id, 'orchestrator', 'Swap'), ...overrides,
+      });
+      const h = await openContextView({
+        width: WIDE, settings: experiment(true), files: ['Swap/Task.md'],
+        chats: [
+          inTask('outside'), inTask('pinned', { isPinned: true }), inTask('inside', { projectId: 'launch' }),
+          chat('worker', { chatMembership: member('outside', 'worker', 'Swap'), origin: { kind: 'session-tool', conversationId: 'outside' } }),
+          chat('other'),
+        ],
+      });
+      /** The same folder is one task in the project and another outside it, listed after Projects. */
+      const newButton = (place: 'project' | 'sessions') => {
+        const buttons = within(h.sidebar()).getAllByRole('button', { name: 'New chat in Swap' });
+        expect(buttons).toHaveLength(2);
+        return buttons[place === 'project' ? 0 : 1];
+      };
+      const startDraft = async (place: 'project' | 'sessions') => {
+        fireEvent.click(newButton(place));
+        await waitFor(() => {
+          const { phase, taskFolderPath, projectId } = h.context();
+          expect([phase, taskFolderPath, projectId]).toEqual(['editable', 'Swap', place === 'project' ? 'launch' : undefined]);
+        });
+      };
+      const archiveTask = (place: 'project' | 'sessions') => {
+        fireEvent.contextMenu(newButton(place).parentElement!);
+        const menu = (Menu as unknown as { instances: { items: { title: string; clickHandler: () => void }[] }[] }).instances.at(-1)!;
+        expect(menu.items.map(item => item.title)).toEqual(['Archive all sessions']);
+        menu.items[0].clickHandler();
+      };
+      const archived = () => h.chats.filter(({ isArchived }) => isArchived).map(({ id }) => id).sort();
+      return { h, startDraft, archiveTask, archived };
+    };
+
+    it.each([
+      { place: 'sessions', members: ['outside', 'pinned', 'worker'], elsewhere: 'project' },
+      { place: 'project', members: ['inside'], elsewhere: 'sessions' },
+    ] as const)('archives only the $place task and takes its draft out of the task', async ({ place, members, elsewhere }) => {
+      const { h, startDraft, archiveTask, archived } = await openTasks();
+      await startDraft(place);
+      archiveTask(place);
+      await waitFor(() => expect(h.context().taskFolderPath).toBeUndefined());
+      expect(archived()).toEqual(members);
+      const { phase, chatRole, projectId } = h.context();
+      expect([phase, chatRole, projectId]).toEqual(['editable', 'orchestrator', place === 'project' ? 'launch' : undefined]);
+
+      // Restoring the task does not bring it back.
+      await h.plugin.conversationLifecycle.restore(members);
+      h.publisher.notifyConversationListChanged();
+      expect(h.context().taskFolderPath).toBeUndefined();
+
+      // The same folder elsewhere is a different task.
+      await startDraft(elsewhere);
+      archiveTask(place);
+      await waitFor(() => expect(archived()).toEqual(members));
+      await nextAnimationFrame();
+      expect(h.context().taskFolderPath).toBe('Swap');
+    });
+
+    it('keeps a draft in its task while a running session stays active there', async () => {
+      const { h, startDraft, archiveTask, archived } = await openTasks();
+      vi.spyOn(SessionRuntimePool.prototype, 'isRunning').mockImplementation(id => id === 'worker');
+      await startDraft('sessions');
+      archiveTask('sessions');
+      await waitFor(() => expect(archived()).toEqual(['outside', 'pinned']));
+      await nextAnimationFrame();
+      expect(h.context().taskFolderPath).toBe('Swap');
+    });
   });
 
   it('chooses a draft\'s project, and moves a started chat without touching its transcript or draft', async () => {

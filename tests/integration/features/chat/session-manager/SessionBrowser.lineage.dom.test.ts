@@ -358,7 +358,7 @@ it('refreshes the inline archive action when a delegate finishes during search',
 it.each(['', 'parent'])('restores archived delegates with the parent for search %j', async searchQuery => {
   const conversations = task().map(conversation => ({ ...conversation, isArchived: conversation.id !== 'orphan' }));
   const { records, view } = await setup(conversations, {
-    searchQuery, sessionScope: 'archived', sessionActionMode: 'archived', showArchivedSection: true, showPinnedSection: false,
+    searchQuery, sessionScope: 'archived', sessionActionMode: 'archived', showPinnedSection: false,
   });
 
   fireEvent.contextMenu(row(view, 'parent session'));
@@ -417,7 +417,7 @@ it('offers the parent only while it is active, and never in the archive', async 
   document.body.replaceChildren();
 
   const archive = await setup(lineage().map(conversation => ({ ...conversation, isArchived: true })), {
-    sessionScope: 'archived', sessionActionMode: 'archived', showArchivedSection: true, showPinnedSection: false,
+    sessionScope: 'archived', sessionActionMode: 'archived', showPinnedSection: false,
   });
   fireEvent.click(archive.view.getByRole('button', { name: /^1 Agent Session$/ }));
   fireEvent.contextMenu(row(archive.view, 'agent session'));

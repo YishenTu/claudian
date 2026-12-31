@@ -49,7 +49,7 @@ export async function createSessionBrowserHost(options: Options = {}) {
     archiveProjectIfEmpty: vi.fn(async (_id: string) => {
       throw new Error('Supply the project archive repository port for this test.');
     }),
-    archiveConversationsIf: vi.fn<ConversationLifecycleStore['archiveConversationsIf']>(async (ids, predicate) => {
+    archiveConversationsIf: vi.fn<ConversationLifecycleStore['archiveConversationsIf']>(async (ids, predicate, onCommitted) => {
       let archived = 0;
       for (const id of ids) {
         const record = find(id);
@@ -58,6 +58,7 @@ export async function createSessionBrowserHost(options: Options = {}) {
           archived++;
         }
       }
+      onCommitted?.();
       return archived;
     }),
     ...options.store,

@@ -21,7 +21,7 @@ export interface SessionToolBinding {
 /** A session can run detached. Attachment, workspace navigation and pool lifetime belong to its host. */
 export interface ChatSessionHost extends Pick<FeatureHost, 'app' | 'providerHost' | 'settings' | 'storage' | 'mutateSettings'> {
   readonly profiles: Pick<Profiles, 'get'>;
-  readonly projects: Pick<ProjectReader, 'get'>;
+  readonly projects: Pick<ProjectReader, 'get' | 'onChanged'>;
   bindSessionTools(conversationId: string): SessionToolBinding;
   /** Re-renders open model controls after a provider's saved defaults change. */
   refreshModelControls(providerId: ProviderId): void;

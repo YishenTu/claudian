@@ -79,7 +79,9 @@ function conversation(id: string, projectId?: string): Conversation {
   };
 }
 
-async function fixture(options: { vault?: DesktopVault; conversations?: ConversationRecord[] } = {}) {
+async function fixture(options: {
+  vault?: DesktopVault; conversations?: ConversationRecord[]; syncNativeArchives?: () => Promise<void>;
+} = {}) {
   const vault = options.vault ?? await createVault();
   const files = vault.files;
   const settings = structuredClone(DEFAULT_CLAUDIAN_SETTINGS);
@@ -116,7 +118,7 @@ async function fixture(options: { vault?: DesktopVault; conversations?: Conversa
     projects,
     sessionMetadata,
     pinnedLinkedContentPaths: {} as never,
-    nativeSessionArchives: { sync: async () => undefined },
+    nativeSessionArchives: { sync: options.syncNativeArchives ?? (async () => undefined) },
     onConversationListChanged,
   });
   return { vault, settings, store, loaded, projects, repository, conversations, persistence, onConversationListChanged, sessions, sessionMetadata, metadataLoaded };
@@ -785,7 +787,7 @@ describe('ProjectService', () => {
     expect(repository.list()).toEqual([]);
     const lifecycle = new ConversationLifecycle({
       conversations, projects,
-      sessions: { get: () => null, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
       views: { getAllViews: () => [] },
     });
 
@@ -805,6 +807,43 @@ describe('ProjectService', () => {
     expect(persistence.saveMetadata).toHaveBeenCalledWith(expect.objectContaining({
       id: member.id, isArchived: !initiallyArchived,
     }));
+  });
+
+  it('archives task members found by the startup scan and releases drafts before provider archives finish', async () => {
+    const syncing = deferred<void>();
+    const synced = deferred<void>();
+    const { vault, projects, repository, conversations, sessions } = await fixture({
+      syncNativeArchives: () => { syncing.resolve(); return synced.promise; },
+    });
+    const project = await projects.create({ name: 'Startup', instructions: '', memoryPath: 'Startup.md' });
+    const orchestrator = (id: string, extra: Partial<SessionMetadata> = {}): SessionMetadata => ({
+      ...conversation(id), selectedModel: 'sonnet', collaborationRole: 'orchestrator', taskFolderPath: 'Trip', ...extra,
+    });
+    const members = [orchestrator('plan'), {
+      ...conversation('worker'), selectedModel: 'sonnet', collaborationRole: 'worker', orchestratorId: 'plan',
+      origin: { kind: 'session-tool', conversationId: 'plan' },
+    } satisfies SessionMetadata];
+    const others = [orchestrator('elsewhere', { taskFolderPath: 'Other' }), orchestrator('in-project', { projectId: project.id })];
+    for (const session of [...members, ...others]) {
+      await vault.write(sessions.getMetadataPath(session.id), JSON.stringify(session));
+    }
+    expect(repository.list()).toEqual([]);
+    const leaveTask = vi.fn();
+    const lifecycle = new ConversationLifecycle({
+      conversations, projects,
+      sessions: {
+        get: () => null, getAll: () => [{ peekModel: { conversationController: { leaveTask } } }],
+        isRunning: () => false, retire: async () => undefined, whenSettled: async () => true,
+      },
+      views: { getAllViews: () => [] },
+    });
+
+    const archiving = lifecycle.archiveTask({ taskFolderPath: 'Trip' });
+    await syncing.promise;
+    expect(leaveTask.mock.calls).toEqual([[{ taskFolderPath: 'Trip' }]]);
+    synced.resolve();
+    await archiving;
+    expect(repository.list().filter(({ isArchived }) => isArchived).map(({ id }) => id).sort()).toEqual(['plan', 'worker']);
   });
 
   it.each(['incomplete', 'failed', 'unreadable member'] as const)('keeps project state intact after an %s metadata scan and allows retry', async failure => {
@@ -829,7 +868,7 @@ describe('ProjectService', () => {
     });
     const lifecycle = new ConversationLifecycle({
       conversations, projects,
-      sessions: { get: () => null, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
       views: { getAllViews: () => [] },
     });
 
@@ -917,7 +956,7 @@ describe('ProjectService', () => {
       ]);
       const lifecycle = new ConversationLifecycle({
         conversations, projects,
-        sessions: { get: () => null, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+        sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
         views: { getAllViews: () => [] },
       });
       const entered = deferred<void>();
@@ -947,7 +986,7 @@ describe('ProjectService', () => {
       ]);
       const lifecycle = new ConversationLifecycle({
         conversations, projects,
-        sessions: { get: () => null, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+        sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
         views: { getAllViews: () => [] },
       });
       // Session restoration must not be persisted while its project is still archived.
@@ -990,7 +1029,7 @@ describe('ProjectService', () => {
     const project = await projects.create({ name: 'Retry', instructions: '', memoryPath: 'Retry.md' });
     const lifecycle = new ConversationLifecycle({
       conversations, projects,
-      sessions: { get: () => null, isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
       views: { getAllViews: () => [] },
     });
     vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('disk unavailable'));

@@ -21,6 +21,8 @@ export function createProjectsFake(records: readonly ProjectRecord[] = []): Proj
   remove(id: string): void;
 } {
   const live = new Map(records.map(record => [record.id, record]));
+  const listeners = new Set<() => void>();
+  const publish = () => { for (const listener of [...listeners]) listener(); };
   const unsupportedOperation = (): never => {
     throw new Error('This project fixture supports record reads; use the real project store for mutations or memory.');
   };
@@ -36,8 +38,11 @@ export function createProjectsFake(records: readonly ProjectRecord[] = []): Proj
     writeTaskFolder: change => change(),
     list: () => [...live.values()],
     get: id => (id === undefined ? null : live.get(id) ?? null),
-    onChanged: () => () => undefined,
-    put: record => { live.set(record.id, record); },
-    remove: id => { live.delete(id); },
+    onChanged: listener => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    put: record => { live.set(record.id, record); publish(); },
+    remove: id => { live.delete(id); publish(); },
   };
 }

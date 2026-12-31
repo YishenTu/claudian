@@ -159,15 +159,18 @@ export class ConversationService {
     return this.#mutationQueue.run(mutate);
   }
 
+  /** `onCommitted` runs once every archive is saved, without waiting for provider sessions, which can take a while. */
   async archiveConversationsIf(
     ids: readonly string[],
     shouldArchive: (conversation: Readonly<Conversation>) => boolean,
+    onCommitted?: () => void,
   ): Promise<number> {
     const archivedIds: string[] = [];
     try {
       await this.#mutateConversations(ids, async (id) => {
         if (await this.deps.repository.archiveIf(id, shouldArchive)) archivedIds.push(id);
       });
+      onCommitted?.();
     } finally {
       await this.deps.nativeSessionArchives.sync(archivedIds);
     }

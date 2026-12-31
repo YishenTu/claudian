@@ -797,6 +797,31 @@ describe('SessionManagerSurface session column rendering', () => {
     expect(groupOf('aging')).toContain('Past 2 weeks');
   });
 
+  it('groups unlinked sessions of any age without date dividers when organized by task', async () => {
+    const h = await createHarness({
+      conversations: [
+        ...[2, 10, 20, 60].map(days => (
+          conversation(`${days}-days`, { lastActivityAt: testDate({ days: -days }).getTime() })
+        )),
+        conversation('planning', {
+          lastActivityAt: testDate({ days: -15 }).getTime(),
+          chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: 'planning', taskFolderPath: 'Trip' },
+        }),
+      ],
+      settings: { enableExperimentalChat: true },
+    });
+    h.surface.renderSidebar();
+
+    const unlinked = within(h.sessionSurfaceEl).getByRole('button', { name: 'Unlinked' }).parentElement!;
+    const outline = Array.from(unlinked.parentElement!.children, element => (
+      element.querySelector('.claudian-history-item') ? renderedIds(element as HTMLElement) : element.textContent
+    ));
+    expect(outline).toEqual([
+      expect.stringContaining('Unlinked'), ['2-days', '10-days', '20-days', '60-days'],
+      expect.stringContaining('Trip'), ['planning'],
+    ]);
+  });
+
   it('defers persistent session column refresh while search IME composition is active', async () => {
     const h = await createHarness({ conversations: [conversation('first')] });
     h.surface.renderSidebar();
@@ -874,7 +899,6 @@ describe('SessionManagerSurface session column rendering', () => {
         showMetadataPopover: true,
         showPinnedSection: true,
         pinnedLinkedContentPaths: expect.any(Set),
-        showArchivedSection: false,
         sessionScope: 'active',
         sessionActionMode: 'active',
         allowConversationSelection: true,
@@ -927,9 +951,6 @@ describe('SessionManagerSurface session column rendering', () => {
       expect.objectContaining({
         organization: 'list',
         sort: 'last-updated',
-        showAttentionState: false,
-        showPinnedSection: false,
-        showArchivedSection: true,
         sessionScope: 'archived',
         sessionActionMode: 'archived',
         allowConversationSelection: false,

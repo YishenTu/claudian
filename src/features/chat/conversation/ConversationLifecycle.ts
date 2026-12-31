@@ -10,10 +10,16 @@ import type {
 import type { ChatTabManagerHost, ChatViewHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { t } from '@/i18n/i18n';
 
+/** One task in the session list: chats sharing a folder in the same live project, or outside any. */
+export interface TaskGroup {
+  readonly taskFolderPath: string;
+  readonly projectId?: string;
+}
+
 /** Application conversation writes the lifecycle applies after its tab policy. */
 export interface ConversationLifecycleStore {
   ensureAllConversationMetadataLoaded(): Promise<void>;
-  getConversationList(): readonly Pick<ConversationMeta, 'id' | 'isArchived' | 'projectId'>[];
+  getConversationList(): readonly Pick<ConversationMeta, 'id' | 'isArchived' | 'projectId' | 'chatMembership'>[];
   deleteConversation(id: string): Promise<void>;
   restoreConversation(id: string): Promise<void>;
   setConversationsPlacement(ids: readonly string[], placement: ConversationPlacement): Promise<void>;
@@ -22,6 +28,7 @@ export interface ConversationLifecycleStore {
   archiveConversationsIf(
     ids: readonly string[],
     shouldArchive: (conversation: Readonly<Conversation>) => boolean,
+    onCommitted?: () => void,
   ): Promise<number>;
 }
 
@@ -29,6 +36,10 @@ export interface ConversationLifecycleStore {
 export interface ConversationLifecycleSessions {
   /** The live session, whose pending session messages the lifecycle discards. */
   get(conversationId: string): { readonly mailbox: { clear(): void } | null } | null;
+  /** Every live session; drafts among them follow the task they were started in. */
+  getAll(): readonly {
+    readonly peekModel: { readonly conversationController: { leaveTask(task: TaskGroup): void } } | null;
+  }[];
   isRunning(conversationId: string): boolean;
   retire(conversationId: string): Promise<void>;
   whenSettled(conversationId: string): Promise<boolean>;
@@ -93,6 +104,24 @@ export class ConversationLifecycle {
     await this.#archiveClosing(conversationIds);
   }
 
+  /**
+   * Archives a task's idle sessions. A task has no record of its own, so it counts as archived once no active chat is
+   * left in it. Unsent drafts then leave the task, as they leave an archived project.
+   */
+  async archiveTask(task: TaskGroup): Promise<void> {
+    const { conversations, projects, sessions } = this.deps;
+    await conversations.ensureAllConversationMetadataLoaded();
+    const activeIds = (): string[] => conversations.getConversationList()
+      .filter(conversation => !conversation.isArchived
+        && conversation.chatMembership?.taskFolderPath === task.taskFolderPath
+        && projects.get(conversation.projectId)?.id === task.projectId)
+      .map(conversation => conversation.id);
+    await this.#archiveClosing(activeIds().filter(id => !this.isRunning(id)), () => {
+      if (activeIds().length > 0) return;
+      for (const session of sessions.getAll()) session.peekModel?.conversationController.leaveTask(task);
+    });
+  }
+
   /** Archives every active member, then the project; it stays active when any member is skipped. */
   async archiveProject(projectId: string): Promise<void> {
     await this.deps.conversations.ensureAllConversationMetadataLoaded();
@@ -110,8 +139,8 @@ export class ConversationLifecycle {
     if (memberIds.length > 0) await this.deps.conversations.restoreConversations(memberIds);
   }
 
-  /** Returns how many sessions were archived. */
-  async #archiveClosing(conversationIds: readonly string[]): Promise<number> {
+  /** Returns how many sessions were archived. `onCommitted` runs before provider sessions are archived to match. */
+  async #archiveClosing(conversationIds: readonly string[], onCommitted?: () => void): Promise<number> {
     const closedIds: string[] = [];
     for (const conversationId of conversationIds) {
       if (await this.#closeTabsBeforeArchive(conversationId)) closedIds.push(conversationId);
@@ -122,6 +151,7 @@ export class ConversationLifecycle {
       : await this.#archiveAndClear(
           closedIds,
           conversation => !this.isRunning(conversation.id) && this.#boundTabs(conversation.id).length === 0,
+          onCommitted,
         );
     const skippedCount = conversationIds.length - archivedCount;
     if (skippedCount > 0) {
@@ -144,9 +174,10 @@ export class ConversationLifecycle {
   async #archiveAndClear(
     ids: readonly string[],
     shouldArchive: (conversation: Readonly<Conversation>) => boolean,
+    onCommitted?: () => void,
   ): Promise<number> {
     try {
-      return await this.deps.conversations.archiveConversationsIf(ids, shouldArchive);
+      return await this.deps.conversations.archiveConversationsIf(ids, shouldArchive, onCommitted);
     } finally {
       // Persistence may commit part of a batch before failing. Read committed metadata only,
       // outside its write queue, and revalidate so a concurrent restore keeps its mailbox.

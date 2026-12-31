@@ -80,7 +80,7 @@ Project records are stored one per project in `.claudian/projects/<id>.json`.
 ## Adding sessions
 
 - **New sessions:** starting a new session keeps the current session's project, whether from the sidebar or composer New, `/new`, `/quick-chat`, or the tab bar `+`. With Experimental Chat enabled, click **+** on a project in the sidebar or History to choose **New chat** or **Quick Chat**.
-- **Task folders and linked notes** appear within each project and under Sessions for chats outside projects. Click **+** on a task folder to start a fresh chat with that folder’s artifacts and shared `Task.md`. The new chat has an empty transcript. Click **+** on a linked note to start a Quick Chat linked to that note. Both keep the project you started from. Choose **In one list** from the Sessions menu to hide these groups.
+- **Task folders and linked notes** appear within each project and under Sessions for chats outside projects. Click **+** on a task folder to start a fresh chat with that folder’s artifacts and shared `Task.md`. The new chat has an empty transcript. Click **+** on a linked note to start a Quick Chat linked to that note. Both keep the project you started from. To archive all of a task's or note's sessions, right-click its header and choose **Archive all sessions**; running sessions stay active. Once no active session is left in a task, an unsent chat started there no longer uses its folder. Choose **In one list** from the Sessions menu to hide these groups.
 - **Project button:** a single-pane session names its project, or **No project**, below the composer. The task folder sits beside the project, with **Artifacts** on the right when files are available. **Show chat title** controls whether a started chat shows its title above the messages. Click it to choose another project, before or after the first message. In the dual-pane layout, the button sits above the composer until the first message. After that, use the session list to move the chat.
 - **Moving sessions:** a session's menu, or the menu for a multi-selection, offers **Move to project…** and **Remove from project**. You can also drag sessions onto a project, back to the session list to leave the project, or onto Pinned to pin them while keeping their project.
 - **Forks** join the source session's project.
@@ -102,6 +102,10 @@ view instead of the active list. There, the project's menu offers **Restore
 project** and **Delete project**. Choose **Restore project** to restore the project
 and its archived sessions. If a member cannot be archived, the project stays
 active.
+
+The archive groups sessions the way the active list does. An active project with
+archived sessions is listed there too, with **Restore all sessions** and **Delete
+all sessions**, which affect only its archived sessions.
 
 Drag a project row up or down in the sidebar to reorder projects. Pinned projects stay above the others, and each group reorders on its own. New projects appear at the top until you move them. In single-pane mode, the history drop-up shows the same Projects section and actions in the same order.
 

@@ -375,14 +375,16 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   .claudian-session-header-btn,
   .claudian-session-group-toggle,
   .claudian-session-group-menu-action,
-  .claudian-session-group-new-action
+  .claudian-session-group-new-action,
+  .claudian-session-recency-divider-action
 ),
 :is(.claudian-session-sidebar, .claudian-history-menu) :is(
   .claudian-history-section-toggle,
   .claudian-session-header-btn,
   .claudian-session-group-toggle,
   .claudian-session-group-menu-action,
-  .claudian-session-group-new-action
+  .claudian-session-group-new-action,
+  .claudian-session-recency-divider-action
 ):is(:hover, :focus, :focus-visible, :active, .mobile-tap) {
   appearance: none;
   border: 0;
@@ -396,7 +398,8 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   .claudian-session-header-btn,
   .claudian-session-group-toggle,
   .claudian-session-group-menu-action,
-  .claudian-session-group-new-action
+  .claudian-session-group-new-action,
+  .claudian-session-recency-divider-action
 ):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
@@ -509,8 +512,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   background: var(--background-modifier-hover);
 }
 
-.claudian-session-sidebar .claudian-history-section--sessions,
-.claudian-session-sidebar .claudian-history-section--archived {
+.claudian-session-sidebar .claudian-history-section--sessions {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -523,8 +525,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
  */
 .claudian-session-sidebar :is(
   .claudian-history-section--projects,
-  .claudian-history-section--sessions,
-  .claudian-history-section--archived
+  .claudian-history-section--sessions
 ) {
   flex: 1 1 0;
   max-height: max-content;
@@ -866,12 +867,7 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   font-size: calc(12 * var(--claudian-font-px));
 }
 
-/* Stays focusable while visually quiet; Obsidian restores native chrome on interaction states. */
-.claudian-session-recency-divider-action,
-.claudian-session-recency-divider-action:hover,
-.claudian-session-recency-divider-action:active,
-.claudian-session-recency-divider-action:focus,
-.claudian-session-recency-divider-action:focus-visible {
+.claudian-session-recency-divider .claudian-session-recency-divider-action {
   display: flex;
   flex: 0 0 var(--claudian-session-action-size);
   width: var(--claudian-session-action-size);
@@ -881,29 +877,17 @@ button.claudian-session-sidebar-footer-btn[aria-expanded="true"] {
   /* Keeps the divider's height: the box overhangs its padding instead of growing it. */
   margin: -3px 0;
   padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--text-muted);
-  box-shadow: none;
-}
-
-.claudian-session-recency-divider-action {
   opacity: 0;
 }
 
 .claudian-session-recency-divider:hover .claudian-session-recency-divider-action,
-.claudian-session-recency-divider-action:focus-visible {
+.claudian-session-recency-divider .claudian-session-recency-divider-action:focus-visible {
   opacity: 1;
 }
 
-.claudian-session-recency-divider-action:hover,
-.claudian-session-recency-divider-action:focus-visible {
+.claudian-session-recency-divider .claudian-session-recency-divider-action:is(:hover, :focus-visible) {
   color: var(--text-normal);
-}
-
-.claudian-session-recency-divider-action:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 1px;
 }
 
 .claudian-session-recency-divider-action svg {

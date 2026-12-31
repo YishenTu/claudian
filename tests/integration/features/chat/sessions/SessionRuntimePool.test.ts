@@ -83,7 +83,7 @@ describe('session ownership across presentations', () => {
     await expect(settled).resolves.toBe(true);
     await lifecycle.setArchived('created', true);
     await lifecycle.delete(['created']);
-    expect(store.archiveConversationsIf).toHaveBeenCalledWith(['created'], expect.any(Function));
+    expect(store.archiveConversationsIf).toHaveBeenCalledWith(['created'], expect.any(Function), undefined);
     expect(store.deleteConversation).toHaveBeenCalledWith('created');
     const competing = pool.acquire({ conversationId: null, providerId: 'claude', draftModel: 'model' }, owner);
     const draft = competing.attachment.runtime;

@@ -2,7 +2,7 @@
 import { deferred } from '@test/helpers/async';
 import { createFixture, waitForCall } from '@test/helpers/ChatInputHarness';
 import { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
-import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
+import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { registerProviderModules } from '@/core/providers/registerProviderModules';
@@ -113,6 +113,7 @@ describe('FirstTurnAdmission', () => {
 
   it.each(['project', 'mode'])('retains the project, Experimental Chat and profile on retry with %s selected first', async first => {
     const fixture = await createFixture();
+    Object.assign(fixture.plugin, { projects: createProjectsFake([projectRecord({ id: 'project-1' })]) });
     fixture.state.currentConversationId = null;
     fixture.plugin.settings.enableExperimentalChat = true;
     const draft = fixture.deps.conversationController;
