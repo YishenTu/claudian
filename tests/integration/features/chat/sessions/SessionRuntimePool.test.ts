@@ -55,6 +55,7 @@ describe('session ownership across presentations', () => {
       restoreConversation: vi.fn(async () => undefined),
       setConversationsPlacement: vi.fn(async () => undefined),
       restoreConversations: vi.fn(async () => undefined),
+      restoreConversationsIf: vi.fn(async () => undefined),
       ensureAllConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),
       archiveProjectIfEmpty: vi.fn(async () => undefined),
       archiveConversationsIf: vi.fn(async () => 1),

@@ -136,10 +136,20 @@ export class ConversationService {
     if (changed) await this.deps.nativeSessionArchives.sync([id]);
   }
 
-  async restoreConversations(ids: readonly string[]): Promise<void> {
+  restoreConversations(ids: readonly string[]): Promise<void> {
+    return this.#restoreAll(() => ids);
+  }
+
+  /** Restores the sessions `shouldRestore` accepts once restores and moves already underway commit. */
+  restoreConversationsIf(shouldRestore: (conversation: ConversationMeta) => boolean): Promise<void> {
+    return this.#restoreAll(() => this.getConversationList().filter(shouldRestore).map(conversation => conversation.id));
+  }
+
+  async #restoreAll(selectIds: () => readonly string[]): Promise<void> {
     const restoredIds: string[] = [];
     try {
       await this.#orderMutation(async () => {
+        const ids = selectIds();
         await this.#restoreProjectsOf(ids);
         await this.#mutateConversations(ids, async (id) => {
           if (await this.deps.repository.setArchived(id, false)) restoredIds.push(id);

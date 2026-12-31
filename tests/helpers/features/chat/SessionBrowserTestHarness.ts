@@ -51,6 +51,9 @@ export async function createSessionBrowserHost(options: Options = {}) {
         if (record) record.isArchived = false;
       }
     }),
+    restoreConversationsIf: vi.fn<ConversationLifecycleStore['restoreConversationsIf']>(async (predicate) => {
+      for (const record of getConversationList().filter(predicate)) record.isArchived = false;
+    }),
     archiveProjectIfEmpty: vi.fn(async (_id: string) => {
       throw new Error('Supply the project archive repository port for this test.');
     }),

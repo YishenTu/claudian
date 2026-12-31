@@ -417,6 +417,7 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
       restoreConversation: async () => undefined,
       setConversationsPlacement: async () => undefined,
       restoreConversations: async () => undefined,
+      restoreConversationsIf: async () => undefined,
       archiveProjectIfEmpty: async () => undefined,
       archiveConversationsIf: async () => 0,
     },

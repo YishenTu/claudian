@@ -35,6 +35,7 @@ function createStore(): Mocked<ConversationLifecycleStore> {
     restoreConversation: vi.fn().mockResolvedValue(undefined),
     setConversationsPlacement: vi.fn().mockResolvedValue(undefined),
     restoreConversations: vi.fn().mockResolvedValue(undefined),
+    restoreConversationsIf: vi.fn().mockResolvedValue(undefined),
     ensureAllConversationMetadataLoaded: vi.fn().mockResolvedValue(undefined),
     archiveProjectIfEmpty: vi.fn().mockResolvedValue(undefined),
     archiveConversationsIf: vi.fn(async (ids, shouldArchive) => (
@@ -124,9 +125,10 @@ describe('ConversationLifecycle', () => {
       await lifecycle.restoreProject('launch');
 
       expect(projects.setArchived).toHaveBeenCalledWith('launch', false);
-      expect(conversations.restoreConversations).toHaveBeenCalledWith(['done']);
+      const [shouldRestore] = conversations.restoreConversationsIf.mock.calls[0]!;
+      expect(conversations.getConversationList().filter(shouldRestore).map(({ id }) => id)).toEqual(['done']);
       expect(projects.setArchived.mock.invocationCallOrder[0])
-        .toBeLessThan(conversations.restoreConversations.mock.invocationCallOrder[0]!);
+        .toBeLessThan(conversations.restoreConversationsIf.mock.invocationCallOrder[0]!);
     });
   });
 

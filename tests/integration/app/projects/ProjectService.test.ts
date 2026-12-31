@@ -886,6 +886,50 @@ describe('ProjectService', () => {
     expect(Notice).not.toHaveBeenCalled();
   });
 
+  it.each(['project', 'task'] as const)('restores the members a %s has once moves already underway commit', async kind => {
+    const { projects, repository, conversations, persistence } = await fixture();
+    const [source, target] = [
+      await projects.create({ name: 'Source', instructions: '', memoryPath: 'Source.md' }),
+      await projects.create({ name: 'Target', instructions: '', memoryPath: 'Target.md' }),
+    ];
+    const orchestrator = (id: string, projectId: string, isArchived: boolean): ConversationRecord => ({
+      ...conversation(id, projectId), selectedModel: 'sonnet', isArchived, chatRole: 'orchestrator', taskFolderPath: 'Trip',
+    });
+    repository.replaceAll([
+      orchestrator('plan', source.id, false),
+      {
+        ...conversation('worker'), selectedModel: 'sonnet', isArchived: true, chatRole: 'worker', orchestratorId: 'plan',
+        origin: { kind: 'session-tool', conversationId: 'plan' },
+      },
+      orchestrator('staying', source.id, true), orchestrator('joining', target.id, true),
+    ]);
+    const lifecycle = new ConversationLifecycle({
+      conversations, projects,
+      sessions: { get: () => null, getAll: () => [], isRunning: () => false, retire: async () => undefined, whenSettled: async () => true },
+      views: { getAllViews: () => [] },
+    });
+    await conversations.ensureAllConversationMetadataLoaded();
+    const writing = deferred<void>();
+    const written = deferred<void>();
+    persistence.saveMetadata.mockImplementationOnce(async () => { writing.resolve(); await written.promise; });
+
+    // The worker leaves with its orchestrator, while another session joins.
+    const moves = [
+      lifecycle.setPlacement(['plan'], { projectId: target.id }),
+      lifecycle.setPlacement(['joining'], { projectId: source.id }),
+    ];
+    await writing.promise;
+    const restoring = lifecycle.restoreGroup(kind === 'project' ? { kind, projectId: source.id }
+      : { kind, task: { taskFolderPath: 'Trip', projectId: source.id } });
+    // Let the restore reach the queue behind the held move.
+    await new Promise(resolve => setImmediate(resolve));
+    written.resolve();
+    await Promise.all([...moves, restoring]);
+
+    expect(repository.list().filter(({ isArchived }) => isArchived).map(({ id }) => id)).toEqual(['worker']);
+    expect(repository.getSummary('worker')?.projectId).toBe(target.id);
+  });
+
   it('deletes a whole archived team but keeps members being restored or moved out', async () => {
     const { projects, repository, conversations } = await fixture();
     const [source, target] = [

@@ -241,6 +241,7 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
       restoreConversation: unsupportedStoreOperation,
       setConversationsPlacement: unsupportedStoreOperation,
       restoreConversations: unsupportedStoreOperation,
+      restoreConversationsIf: unsupportedStoreOperation,
       archiveProjectIfEmpty: unsupportedStoreOperation,
       archiveConversationsIf: unsupportedStoreOperation,
     },

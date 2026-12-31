@@ -36,6 +36,7 @@ export interface ConversationLifecycleStore {
   restoreConversation(id: string): Promise<void>;
   setConversationsPlacement(ids: readonly string[], placement: ConversationPlacement): Promise<void>;
   restoreConversations(ids: readonly string[]): Promise<void>;
+  restoreConversationsIf(shouldRestore: (conversation: LifecycleConversation) => boolean): Promise<void>;
   archiveProjectIfEmpty(projectId: string): Promise<void>;
   archiveConversationsIf(
     ids: readonly string[],
@@ -147,8 +148,9 @@ export class ConversationLifecycle {
 
   /** Restores a group's archived members. */
   async restoreGroup(group: SessionGroup): Promise<void> {
-    const memberIds = await this.archivedMemberIds(group);
-    if (memberIds.length > 0) await this.deps.conversations.restoreConversations(memberIds);
+    await this.deps.conversations.ensureAllConversationMetadataLoaded();
+    const isMember = this.#membershipOf(group);
+    await this.deps.conversations.restoreConversationsIf(conversation => !!conversation.isArchived && isMember(conversation));
   }
 
   /** A group's archived members, including any the startup scan had not listed yet. */
