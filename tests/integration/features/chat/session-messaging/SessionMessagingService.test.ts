@@ -87,6 +87,7 @@ async function setup(options: {
   const repository = new ConversationRepository({
     providers: ProviderRegistry, providerSettings: ProviderSettingsCoordinator,
     projects: options.projects,
+    taskVault: app.vault,
     getSettings: () => settings, getVaultPath: () => '/vault', onConversationDeleted: async () => undefined,
     persistence: {
       metadataReader: { revalidate: vi.fn(), load: vi.fn(), scan: vi.fn() },
@@ -991,6 +992,37 @@ it('looks up the latest task location without changing an existing registration'
   }
   h.host.settings.taskFolderLocation = '';
   expect(await read({ action: 'get' })).toMatchObject({ taskFolderLocation: 'Claudian/Tasks' });
+});
+
+it('cancels queued task creation before the first vault write', async () => {
+  const h = await setup();
+  const root = await h.repository.create({ chatRole: 'orchestrator' });
+  const release = deferred();
+  const saving = deferred();
+  h.saveMetadata.mockImplementationOnce(async () => {
+    saving.resolve();
+    await release.promise;
+  });
+  const write = h.repository.updateChatContext(root.id, { title: 'Busy' });
+  await saving.promise;
+  const queued = deferred();
+  const update = h.host.updateChatContext.bind(h.host);
+  vi.spyOn(h.host, 'updateChatContext').mockImplementation((id, change) => {
+    const result = update(id, change);
+    queued.resolve();
+    return result;
+  });
+  const abort = new AbortController();
+  const binding = h.service.bindSessionTools(root.id);
+  onTestFinished(() => binding.dispose());
+  const creating = binding.port.context({ action: 'create_task', name: 'Cancelled' }, abort.signal);
+  await queued.promise;
+  abort.abort();
+  release.resolve();
+  await write;
+  await expect(creating).rejects.toThrow();
+  expect(h.host.app.vault.getAllLoadedFiles()).toEqual([]);
+  expect(h.repository.getSummary(root.id)?.chatMembership).not.toHaveProperty('taskFolderPath', 'Claudian/Tasks/Cancelled');
 });
 
 it('creates and registers a new task and its note under the live parent or an explicit destination', async () => {
@@ -2709,7 +2741,7 @@ describe('messages sent at a set time', () => {
     await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'First draft', at });
     await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'Dropped', at });
     const [draft, dropped] = scheduledPrompts.list();
-    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'Final', at: testTime({ minutes: 30 }) }, draft.id);
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'Final', at: testTime({ minutes: 30 }) }, draft);
     scheduledPrompts.remove(dropped.id);
     const sent = h.backend.nextRequest(() => true);
     await vi.advanceTimersByTimeAsync(30 * 60_000);
@@ -2733,7 +2765,7 @@ describe('messages sent at a set time', () => {
     const h = await setup();
     const { scheduledPrompts } = h.service;
     for (const text of ['One', 'Two']) await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text, at });
-    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'One, fixed', at }, scheduledPrompts.list()[0].id);
+    await scheduledPrompts.save({ title: 'Task', recipientId: 'recipient', text: 'One, fixed', at }, scheduledPrompts.list()[0]);
     expect(scheduledPrompts.list().map(({ message }) => message.text)).toEqual(['One, fixed', 'Two']);
   });
 
@@ -2754,7 +2786,7 @@ describe('messages sent at a set time', () => {
     await vi.advanceTimersByTimeAsync(90 * 60_000);
     await reached.promise;
     expect(scheduledPrompts.list().map(({ id }) => id)).toEqual([behind.id]);
-    await expect(scheduledPrompts.save({ title: 'Task', newSession: { provider: 'claude', model: 'claude-sonnet-4-5' }, text: 'Too late', at }, sending.id)).rejects.toThrow('already sent');
+    await expect(scheduledPrompts.save({ title: 'Task', newSession: { provider: 'claude', model: 'claude-sonnet-4-5' }, text: 'Too late', at }, sending)).rejects.toThrow('already sent');
     expect(() => scheduledPrompts.remove(sending.id)).toThrow('already sent');
     scheduledPrompts.remove(behind.id);
 
@@ -2979,6 +3011,7 @@ describe('repeating tasks', () => {
       ...(repeat ? { repeat: everyDay } : { at: onDay(0, 13) }),
     });
     if (state === 'paused') scheduledPrompts.setPaused(id, true);
+    const [opened] = scheduledPrompts.list();
     const events = new VaultContentEvents({
       sessions: h.pool, vault, conversations: h.conversations, notifyConversationListChanged: vi.fn(),
       renameMailFolders: (oldPath, newPath) => h.service.renameMailFolders(oldPath, newPath),
@@ -2987,6 +3020,11 @@ describe('repeating tasks', () => {
     files[0].path = 'Travel/Trip';
     await events.handleRename(createFolder('Travel'), 'Work');
     files.push(createFolder('Work/Trip'));
+    if (!('newSession' in opened)) throw new Error('Expected scheduled new chat');
+    await expect(scheduledPrompts.save({
+      title: opened.title, text: 'Edited', mail: opened.mail, newSession: opened.newSession,
+      ...(repeat ? { repeat: everyDay } : { at: onDay(0, 13) }),
+    }, opened)).rejects.toThrow(/changed/i);
     if (state === 'paused') scheduledPrompts.setPaused(id, false);
     await sendUntil(h, onDay(0, 13), 'created');
     expect(h.host.createConversation).toHaveBeenCalledWith(expect.objectContaining({ taskFolderPath: 'Travel/Trip' }));
@@ -3188,7 +3226,7 @@ describe('repeating tasks', () => {
     scheduledPrompts.setPaused(id, true);
     scheduledPrompts.setPaused(id, false);
     expect(runs(h)).toEqual([onDay(14, 13)]);
-    await scheduledPrompts.save({ ...daily, title: 'Daily report', repeat: { ...repeat!, time: '08:00' } }, id);
+    await scheduledPrompts.save({ ...daily, title: 'Daily report', repeat: { ...repeat!, time: '08:00' } }, scheduledPrompts.list()[0]);
     expect(listed(h)).toEqual([['Daily report', onDay(14, 8)]]);
   });
 
@@ -3243,7 +3281,7 @@ describe('repeating tasks', () => {
     const [{ id }] = scheduledPrompts.list();
     scheduledPrompts.setPaused(id, true);
     // Neither an edit nor a launch resumes it.
-    await scheduledPrompts.save({ ...daily, text: 'Review the week' }, id);
+    await scheduledPrompts.save({ ...daily, text: 'Review the week' }, scheduledPrompts.list()[0]);
     await h.service.resumeDelivery();
     expect(runs(h)).toEqual([]);
     expect(listed(h)).toEqual([['Daily review', null]]);
@@ -3274,14 +3312,14 @@ describe('repeating tasks', () => {
     const { scheduledPrompts } = h.service;
     const once: ScheduledPromptDraft = { title: 'Review', recipientId: 'recipient', text: 'Review today', at: onDay(0, 18) };
     await scheduledPrompts.save(once);
-    await scheduledPrompts.save({ ...daily, title: 'Review' }, scheduledPrompts.list()[0].id);
+    await scheduledPrompts.save({ ...daily, title: 'Review' }, scheduledPrompts.list()[0]);
     expect(listed(h)).toEqual([['Review', onDay(0, 13)]]);
     expect(runs(h)).toEqual([onDay(0, 13)]);
-    await scheduledPrompts.save(once, scheduledPrompts.list()[0].id);
+    await scheduledPrompts.save(once, scheduledPrompts.list()[0]);
     expect(scheduledPrompts.list()).toMatchObject([{ title: 'Review', at: onDay(0, 18) }]);
     expect(h.host.storage.repeatingTasks.read()).toEqual([]);
 
-    await scheduledPrompts.save(daily, scheduledPrompts.list()[0].id);
+    await scheduledPrompts.save(daily, scheduledPrompts.list()[0]);
     scheduledPrompts.remove(scheduledPrompts.list()[0].id);
     expect(listed(h)).toEqual([]);
     await until(onDay(2, 15));
@@ -3571,6 +3609,92 @@ describe('human inbox', () => {
     await h.pool.get('sender')!.turns.drain();
   });
 
+  it('limits immediate forwards to the preview when a queued reply reaches handoff', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const dest = { kind: 'existing', sessionId: 'recipient' } as const;
+    await inbox.compose(dest, 'First', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const port = h.service.bindSessionTools('recipient').port;
+    const question = await sendPost(port, { text: 'Ready?' });
+    expect((await inbox.reply(question, 'Private answer')).status).toBe('queued');
+    const later = await sendPost(port, { threadId: question.threadId, text: 'More details' });
+    const thread = (await inbox.list()).threads.find(item => item.id === question.threadId)!;
+    const ids = inbox.quote(thread, later.messageId).map(message => message.id);
+    expect(ids).toEqual([question.messageId, later.messageId]);
+    const native = h.backend.latest;
+    native.complete();
+    await waitFor(() => expect(native.requests).toHaveLength(2));
+    expect(inbox.quote(thread, later.messageId)).toHaveLength(3);
+    const sent = await inbox.forward(later, 'Review', { kind: 'existing', sessionId: 'sender' }, ids);
+    const forwarded = await h.host.storage.inbox.read(sent.threadId);
+    expect(forwarded.source?.history.map(message => message.text)).toEqual(['Ready?', 'More details']);
+    await waitFor(() => expect(requestText(h.backend.latest.requests[0])).toContain('More details'));
+    expect(requestText(h.backend.latest.requests[0])).not.toContain('Private answer');
+  });
+
+  it('refuses to forward a selected message that was never delivered', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const dest = { kind: 'existing', sessionId: 'recipient' } as const;
+    await inbox.compose(dest, 'First', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const pending = await inbox.compose(dest, 'Trip', 'Compare hotels');
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    await inbox.settled();
+    const ref = { threadId: pending.threadId, messageId: pending.messageId };
+    await expect(inbox.forward(ref, 'Handle this', dest, [])).rejects.toThrow(/unavailable/);
+    await expect(inbox.validateQuote({ kind: 'forward', ref })).rejects.toThrow(/unavailable/);
+  });
+
+  it.each(['ENOENT', 'EACCES'])('keeps discarded mail private when the Sent file returns %s', async code => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const dest = { kind: 'existing', sessionId: 'recipient' } as const;
+    await inbox.compose(dest, 'First', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const stopped = await inbox.compose(dest, 'Stop', 'Never deliver');
+    onTestFinished(inbox.subscribe(() => undefined));
+    expect((await inbox.list()).threads).toHaveLength(2);
+    const files = h.host.storage.getAdapter();
+    const path = `.claudian/inbox/${h.host.storage.installationKey}/${stopped.threadId}.json`;
+    if (code === 'ENOENT') await files.delete(path);
+    const exists = vi.spyOn(files, 'exists').mockResolvedValue(false);
+    const read = vi.spyOn(files, 'read');
+    if (code === 'EACCES') read.mockRejectedValueOnce(Object.assign(new Error('Access denied'), { code }));
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    await inbox.settled();
+    exists.mockRestore();
+    read.mockRestore();
+    const port = h.service.bindSessionTools('recipient').port;
+    expect(await port.inbox({ action: 'list' }, signal())).toMatchObject({ threads: [{ preview: 'Keep working' }] });
+    await expect(port.inbox({ action: 'read', threadId: stopped.threadId }, signal())).rejects.toThrow(/unavailable/);
+    expect(h.host.storage.mailbox.discardedMail).toHaveLength(code === 'ENOENT' ? 0 : 1);
+  });
+
+  it('does not silently quote a stopped reply in a subsequent exchange', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    await inbox.compose({ kind: 'existing', sessionId: 'recipient' }, 'First', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const port = h.service.bindSessionTools('recipient').port;
+    const question = await sendPost(port, { text: 'Ready?' });
+    const pending = await inbox.reply(question, 'I approve the first option');
+    expect(pending.status).toBe('queued');
+    const current = (await inbox.list()).threads.find(thread => thread.id === question.threadId)!;
+    expect(inbox.quote(current, pending.messageId).map(row => row.text)).toEqual(['Ready?']);
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    await inbox.settled();
+    expect((await inbox.sent()).find(row => row.message.id === pending.messageId)?.message.failed).toBe(true);
+    const next = await sendPost(port, { threadId: question.threadId, text: 'Still waiting' });
+    await inbox.reply(next, 'Please wait');
+    await waitFor(() => expect(requestText(h.backend.latest.requests.at(-1)!)).toContain('Please wait'));
+    expect(requestText(h.backend.latest.requests.at(-1)!)).not.toContain('I approve the first option');
+  });
+
   it('persists definite drops in Sent for letters, replies and forwards when a busy session stops', async () => {
     const h = await setup();
     const { inbox } = h.service;
@@ -3580,7 +3704,7 @@ describe('human inbox', () => {
     const source = await sendPost(h.binding.port, { text: 'Review' });
     const question = await sendPost(h.service.bindSessionTools('recipient').port, { text: 'Ready?' });
     const pending = [
-      await inbox.compose(dest, 'Second', 'Waiting'), await inbox.reply(question, 'Yes'), await inbox.forward(source, 'Check', dest),
+      await inbox.compose(dest, 'Second', 'Waiting'), await inbox.reply(question, 'Yes'), await inbox.forward(source, 'Check', dest, [source.messageId]),
     ];
     expect(pending.map(item => item.status)).toEqual(['queued', 'queued', 'queued']);
     const checkRecipient = async (port: ProviderSessionToolPort) => {
@@ -3607,6 +3731,53 @@ describe('human inbox', () => {
     for (const item of pending) {
       expect(sent.find(row => row.message.id === item.messageId)?.message.failed).toBe(true);
     }
+  });
+
+  it('keeps a stopped reply out of a read that started before discard', async () => {
+    const h = await setup();
+    const { inbox } = h.service;
+    const port = h.service.bindSessionTools('recipient').port;
+    await inbox.compose({ kind: 'existing', sessionId: 'recipient' }, 'First', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    const question = await sendPost(port, { text: 'Ready?' });
+    const reply = await inbox.reply(question, 'Stopped');
+    expect(reply.status).toBe('queued');
+    const captured = deferred();
+    const release = deferred();
+    const files = h.host.storage.inbox;
+    const read = files.read.bind(files);
+    const reads = vi.spyOn(files, 'read').mockImplementationOnce(async id => {
+      const thread = await read(id);
+      captured.resolve();
+      await release.promise;
+      return thread;
+    });
+    const reading = port.inbox({ action: 'read', threadId: question.threadId }, signal());
+    await captured.promise;
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    const overlappingReads = reads.mock.calls.length;
+    release.resolve();
+    expect(overlappingReads).toBe(1);
+    expect(await reading).toMatchObject({ messages: [{ text: 'Ready?' }] });
+    await inbox.settled();
+    expect((await inbox.sent()).find(row => row.message.id === reply.messageId)?.message.failed).toBe(true);
+  });
+
+  it('clears a discard when the initial Sent write failed and no thread exists', async () => {
+    const h = await setup();
+    const dest = { kind: 'existing', sessionId: 'recipient' } as const;
+    await h.service.inbox.compose(dest, 'First', 'Keep working');
+    await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
+    vi.spyOn(h.host.storage.inbox, 'save').mockRejectedValueOnce(new Error('write failed'));
+    const stopped = await h.service.inbox.compose(dest, 'Stop', 'Never deliver');
+    expect(stopped).toMatchObject({ status: 'queued', historySaved: false });
+    h.pool.get('recipient')!.cancelTurn('user');
+    await h.pool.get('recipient')!.turns.drain();
+    await h.service.inbox.settled();
+    await h.service.resumeDelivery();
+    expect(h.host.storage.mailbox.discardedMail).toEqual([]);
+    expect(h.backend.latest.requests).toHaveLength(1);
   });
 
   it('keeps a discarded letter private while a failed history write is recovered on restart', async () => {
@@ -3751,7 +3922,8 @@ describe('human inbox', () => {
     expect(prompt).toMatch(/Option A[\s\S]*Compare B[\s\S]*B is cheaper/);
     native.complete();
     await h.pool.get('sender')!.turns.drain();
-    const forward = await inbox.forward(answer, 'Check this', { kind: 'existing', sessionId: 'archived' });
+    const forward = await inbox.forward(answer, 'Check this', { kind: 'existing', sessionId: 'archived' },
+      [original.messageId, first.messageId, answer.messageId]);
     expect(forward.threadId).not.toBe(original.threadId);
     expect(h.repository.getSummary('archived')?.isArchived).toBeFalsy();
     await waitFor(() => expect(h.backend.latest.requests[0] && requestText(h.backend.latest.requests[0])).toContain('Check this'));
@@ -3802,12 +3974,13 @@ describe('human inbox', () => {
     await waitFor(() => expect(h.backend.latest.requests).toHaveLength(1));
     h.backend.latest.complete();
     await h.pool.get('sender')!.turns.drain();
-    const first = await inbox.forward(initial, 'Review the plan', { kind: 'existing', sessionId: 'recipient' });
+    const first = await inbox.forward(initial, 'Review the plan', { kind: 'existing', sessionId: 'recipient' }, [initial.messageId]);
     await waitFor(() => expect(h.backend.latest.requests[0] && requestText(h.backend.latest.requests[0])).toContain('Review the plan'));
     const reply = await sendPost(peer, { threadId: first.threadId, text: 'Route looks good' });
     h.backend.latest.complete();
     await h.pool.get('recipient')!.turns.drain();
-    const second = await inbox.forward(reply, 'Book tickets', { kind: 'existing', sessionId: 'archived' });
+    const second = await inbox.forward(reply, 'Book tickets', { kind: 'existing', sessionId: 'archived' },
+      [initial.messageId, first.messageId, reply.messageId]);
     await waitFor(() => expect(h.backend.latest.requests[0] && requestText(h.backend.latest.requests[0])).toContain('Book tickets'));
     const prompt = requestText(h.backend.latest.requests[0]);
     expect(prompt).toContain('> [!quote]-');
@@ -3844,7 +4017,7 @@ describe('human inbox', () => {
     await expect(h.service.inbox.reply(post, 'Hi')).rejects.toThrow(/exist/);
     h.host.app.vault.getAllLoadedFiles = () => [createFolder('Trip')];
     const result = await h.service.inbox.forward(post, 'Continue', kind === 'new_chat'
-      ? { kind, taskFolderPath: 'Trip' } : { kind });
+      ? { kind, taskFolderPath: 'Trip' } : { kind }, [post.messageId]);
     expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.taskFolderPath).toBe(kind === 'new_chat' ? 'Trip' : undefined);
     expect(result.sessionId).toBe('created');
     expect(vi.mocked(h.host.createConversation).mock.calls[0][0]?.chatRole).toBe(kind === 'new_chat' ? 'orchestrator' : undefined);

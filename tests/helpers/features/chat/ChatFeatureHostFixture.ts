@@ -34,7 +34,7 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     inbox: {
       list: async () => ({ threads: [], unreadCount: 0, unavailableCount: 0 }),
       subscribe: () => () => undefined,
-      markFailed: unconfiguredCapability, markRead: unconfiguredCapability, markUnread: unconfiguredCapability,
+      quote: unconfiguredCapability, markFailed: unconfiguredCapability, markRead: unconfiguredCapability, markUnread: unconfiguredCapability,
       compose: unconfiguredCapability, sent: unconfiguredCapability,
       setArchived: unconfiguredCapability, reply: unconfiguredCapability, forward: unconfiguredCapability,
     },

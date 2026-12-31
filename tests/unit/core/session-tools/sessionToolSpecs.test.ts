@@ -57,6 +57,7 @@ describe('session tool specs', () => {
       expect(create.inputSchema.properties[key]?.description).toContain('claudian_list_destinations with includeProviders: true');
     }
     const list = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_list_destinations')!;
+    expect(list.inputSchema.properties.projectId?.description).toContain('project coordination');
     expect(list.inputSchema.properties).toEqual({
       includeProviders: expect.objectContaining({ type: 'boolean' }),
       limit: expect.objectContaining({ type: 'integer' }),

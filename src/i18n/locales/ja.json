@@ -879,6 +879,8 @@
       "changeFailed": "受信トレイを更新できませんでした。",
       "sendFailed": "送信できませんでした。下書きを保存しました。",
       "historyFailed": "送信を受け付けましたが、履歴を保存できませんでした。",
+      "quoteUnavailable": "引用メッセージを読み込めませんでした。",
+      "forwardUnavailable": "配信済みのメッセージのみ転送できます。",
       "notDelivered": "未配信",
       "sent": "送信しました",
       "forwarded": "{chat} に転送しました",

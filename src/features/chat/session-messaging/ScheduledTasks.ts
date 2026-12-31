@@ -6,6 +6,7 @@ import type { RepeatingTask } from '@/core/messaging/RepeatingTask';
 import { nextRun, type RepeatRule } from '@/core/messaging/RepeatRule';
 import { ScheduledMessageGoneError, type ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
 import { rewriteVaultPathAfterRename } from '@/utils/path';
+import { equalPlainData } from '@/utils/plainData';
 
 /** A task as the user sees it. `at` is when it runs next; a paused one has no next run. */
 export type ListedTask = SavedMessage & LaterRecipient & { readonly title: string; readonly mail?: ScheduledMail } & (
@@ -28,12 +29,22 @@ export interface ScheduledPrompts {
   /** The first due first, then the paused ones. Throws while a file cannot be read. */
   list(): ListedTask[];
   /** Adds a prompt, or changes one. Rejects when its recipient is unavailable. */
-  save(draft: ScheduledPromptDraft, id?: string): Promise<string>;
+  save(draft: ScheduledPromptDraft, original?: ListedTask): Promise<string>;
   /** A repeating task runs once more and keeps its schedule. */
   sendNow(id: string): void;
   /** Applies to repeating tasks. */
   setPaused(id: string, paused: boolean): void;
   remove(id: string): void;
+}
+
+export class ScheduledMessageChangedError extends Error {
+  constructor() { super('The schedule changed since it was opened'); }
+}
+
+export function assertCurrentTask(tasks: Pick<ScheduledPrompts, 'list'>, original: ListedTask): void {
+  const current = tasks.list().find(item => item.id === original.id);
+  if (!current) throw new ScheduledMessageGoneError();
+  if (!equalPlainData(original, current)) throw new ScheduledMessageChangedError();
 }
 
 /**

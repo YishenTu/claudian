@@ -879,6 +879,8 @@
       "changeFailed": "Posteingang konnte nicht aktualisiert werden.",
       "sendFailed": "Senden fehlgeschlagen. Entwurf gespeichert.",
       "historyFailed": "Nachricht übermittelt, Verlauf konnte nicht gespeichert werden.",
+      "quoteUnavailable": "Die zitierten Nachrichten konnten nicht geladen werden.",
+      "forwardUnavailable": "Nur zugestellte Nachrichten können weitergeleitet werden.",
       "notDelivered": "Nicht zugestellt",
       "sent": "Nachricht gesendet",
       "forwarded": "An {chat} weitergeleitet",

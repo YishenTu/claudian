@@ -1,3 +1,6 @@
+import type { Vault } from 'obsidian';
+
+import { createTaskFiles } from '@/app/conversations/createTaskFiles';
 import { asError, settleFailures } from '@/utils/error';
 import { equalPlainData, trimmedString } from '@/utils/plainData';
 
@@ -66,6 +69,7 @@ export interface ConversationRepositoryDeps {
   ensureProviderWorkspace?: (providerId: ProviderId) => Promise<void>;
   getSettings: () => Record<string, unknown>;
   getVaultPath: () => string | null;
+  taskVault?: Vault;
   onConversationDeleted: (conversationId: string) => Promise<void>;
   onTaskFolderConflict?: (memoryPath: string) => void;
   persistence: ConversationPersistence;
@@ -678,7 +682,9 @@ export class ConversationRepository {
       if ('taskFolderPath' in change) {
         const taskFolderPath = this.#validateTaskFolder(change.taskFolderPath);
         const patch = conversation.taskFolderPath === taskFolderPath ? null : { taskFolderPath };
-        return change.createTask ? change.createTask(taskFolderPath).then(() => patch) : patch;
+        if (!change.createTask) return patch;
+        if (!this.deps.taskVault) throw new Error('Task folder creation is unavailable.');
+        return createTaskFiles(this.deps.taskVault, taskFolderPath, change.createTask.signal).then(() => patch);
       }
       const title = change.title.trim();
       if (!title) throw new Error('Provide a non-empty chat title.');

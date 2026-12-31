@@ -20,6 +20,7 @@ describe('project member instructions', () => {
     expect(prompt).toContain('Re-read the file before editing and make targeted changes');
     expect(prompt).toContain('Mention or link it in replies only when asked');
     expect(prompt).toContain('self-contained request');
+    expect(prompt).toContain('limit the search to this project');
     expect(prompt.endsWith(`## Project Instructions\n\n${project.instructions}`)).toBe(true);
   });
 

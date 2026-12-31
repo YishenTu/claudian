@@ -7,14 +7,14 @@ import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBro
 import { createObsidianWorkspace } from '@test/helpers/ObsidianWorkspace';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
-import { App, Notice, TFolder } from 'obsidian';
+import { App, MarkdownRenderer, Notice, TFolder } from 'obsidian';
 
-import type { InboxThread } from '@/core/messaging/InboxFiles';
+import { inboxHistoryThrough, type InboxThread } from '@/core/messaging/InboxFiles';
 import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
 import type { HumanInbox } from '@/features/chat/session-messaging/ChatInbox';
 import type { ListedTask } from '@/features/chat/session-messaging/ScheduledTasks';
 
-async function setup(wide: boolean, { deleted = false, withDestinations = false } = {}) {
+async function setup(wide: boolean, { deleted = false, withDestinations = false, unreadable = false } = {}) {
   const agent = { kind: 'agent', sessionId: 'trip', title: 'Kyoto' } as const;
   const thread: InboxThread = {
     id: 'hotel', sessionId: 'trip', subject: 'Hotel choice', archived: false, unread: true,
@@ -27,6 +27,10 @@ async function setup(wide: boolean, { deleted = false, withDestinations = false 
   const delivery = { sessionId: 'trip', status: 'queued', historySaved: true, threadId: 'hotel', messageId: 'sent' } as const;
   const threads = [thread];
   const inbox = {
+    quote: (thread, id) => {
+      if (unreadable) throw new Error('Cannot read mailbox');
+      return inboxHistoryThrough(thread, id, new Set());
+    },
     subscribe: vi.fn((_listener: () => void) => () => undefined),
     list: async () => ({ threads, unreadCount: 1, unavailableCount: 0 }),
     markFailed: vi.fn(), markRead: vi.fn(async () => undefined), markUnread: vi.fn(async () => undefined),
@@ -68,7 +72,7 @@ async function setup(wide: boolean, { deleted = false, withDestinations = false 
   const modal = await within(document.body).findByRole('dialog', { name: 'Hotel choice' });
   const popup = within(modal);
   await popup.findByText('Choose a hotel.');
-  return { inbox, modal, popup, threads, scheduledPrompts, list, surface };
+  return { app, inbox, modal, popup, threads, scheduledPrompts, list, surface };
 }
 
 /** Mail's own New button, which follows the sidebar's. */
@@ -115,7 +119,7 @@ it('can still forward from a deleted session', async () => {
   fireEvent.input(popup.getByRole('textbox', { name: 'Forward' }), { target: { value: 'Review' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(inbox.forward).toHaveBeenCalledWith(
-    { threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat' }));
+    { threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat' }, ['a', 'b', 'c']));
 });
 
 it('uses an accessible dot action to mark a thread unread and closes the reader', async () => {
@@ -141,7 +145,7 @@ it('keeps the selected forward recipient and quote boundary when another post ar
   await popup.findByText('Do not forward');
   fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Review' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
-  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'a' }, 'Review', { kind: 'existing', sessionId: 'trip' });
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'a' }, 'Review', { kind: 'existing', sessionId: 'trip' }, ['a']);
 });
 
 it('restores the forward destination and text on reopening, even after a round trip through Reply', async () => {
@@ -167,7 +171,7 @@ it('restores the forward destination and text on reopening, even after a round t
   fireEvent.click(await within(document.body).findByRole('button', { name: /Hotel choice/ }));
   const next = within(await within(document.body).findByRole('dialog', { name: 'Hotel choice' }));
   fireEvent.click(await next.findByRole('button', { name: 'Send' }));
-  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Follow up', { kind: 'existing', sessionId: 'trip' });
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Follow up', { kind: 'existing', sessionId: 'trip' }, ['a', 'b', 'c']);
 });
 
 it('shows a link to the forwarded chat in the original thread without treating it as a reply', async () => {
@@ -231,7 +235,7 @@ it.each(['new_chat', 'quick_chat'])('forwards to %s with the eligible placement 
   fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Check prices' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
   expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Check prices',
-    { kind, projectId: 'travel', ...(kind === 'new_chat' && { taskFolderPath: 'Japan' }) });
+    { kind, projectId: 'travel', ...(kind === 'new_chat' && { taskFolderPath: 'Japan' }) }, ['a', 'b', 'c']);
 });
 
 it('searches by task and warns before composing to an archived chat', async () => {
@@ -300,7 +304,7 @@ it('updates an open letter when its waiting message is dropped', async () => {
 it('keeps a scheduled quote fixed until explicitly updated and never sends the saved version over an edit', async () => {
   const { list, modal, popup, scheduledPrompts } = await setup(true);
   scheduledPrompts.list.mockReturnValue([{
-    id: 'later', at: new Date(Date.now() + 3600000).toISOString(), title: 'Hotel choice', recipientId: 'trip',
+    id: 'later', at: testDate({ minutes: 60 }).toISOString(), title: 'Hotel choice', recipientId: 'trip',
     message: { sender: { kind: 'user' }, text: 'Go ahead' },
     mail: { kind: 'reply', ref: { threadId: 'hotel', messageId: 'a' } },
   }]);
@@ -318,7 +322,7 @@ it('keeps a scheduled quote fixed until explicitly updated and never sends the s
   fireEvent.click(edit.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(scheduledPrompts.save).toHaveBeenCalledWith(expect.objectContaining({
     mail: { kind: 'reply', ref: { threadId: 'hotel', messageId: 'c' } },
-  }), 'later'));
+  }), scheduledPrompts.list()[0]));
 });
 
 it('connects a sent letter to its repeating schedule and back without creating a second task', async () => {
@@ -537,4 +541,149 @@ it('says when a reply goes out, and refuses a time that has passed before it is 
   fireEvent.click(picker.getByRole('button', { name: 'Now' }));
   expect(popup.getByRole('alert').textContent).toBe('');
   expect(popup.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', false);
+});
+
+it('pages Sent letters and keeps the selected page on refresh', async () => {
+  const { inbox, threads, list, popup, modal } = await setup(true);
+  const message = threads[0].messages[1];
+  inbox.sent.mockResolvedValue(Array.from({ length: 101 }, (_, index) => ({
+    thread: { ...threads[0], id: String(index), subject: 'Letter ' + index, messages: [message] }, message,
+  })));
+  fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
+  await waitFor(() => expect(modal.isConnected).toBe(false));
+  openFolder(list, 'Sent');
+  await list.findByText('Letter 0');
+  expect(list.queryByText('Letter 100')).toBeNull();
+  fireEvent.click(list.getByRole('button', { name: /Load more/ }));
+  expect(list.getByText('Letter 100')).toBeTruthy();
+  inbox.subscribe.mock.calls[0][0]();
+  await waitFor(() => expect(inbox.sent).toHaveBeenCalledTimes(2));
+  expect(await list.findByText('Letter 100')).toBeTruthy();
+});
+
+it('uses chat Markdown safeguards for Mail from either author', async () => {
+  const { inbox, threads } = await setup(true);
+  const original = threads[0];
+  const bodies = ['<client-name>\n\n```dataviewjs\nplain text\n```', '```claudian-widget\nplain text\n```'];
+  vi.mocked(MarkdownRenderer.render).mockClear();
+  threads[0] = { ...original, messages: [...original.messages, ...bodies.map((text, i) => ({
+    ...original.messages[i], id: 'extra' + i, text,
+  }))] };
+  inbox.subscribe.mock.calls[0][0]();
+  await waitFor(() => expect(MarkdownRenderer.render).toHaveBeenCalledTimes(2));
+  const rendered = vi.mocked(MarkdownRenderer.render).mock.calls.map(([, text]) => text);
+  expect(rendered[0]).not.toContain('<client-name>');
+  for (const block of rendered) {
+    expect(block).toContain('plain text');
+    expect(block).not.toMatch(/```(dataviewjs|claudian-widget)/);
+  }
+});
+
+it('does not extend the forward preview when a reply reaches handoff and the reader refreshes', async () => {
+  const { inbox, popup, threads } = await setup(true);
+  const waiting = new Set(['b']);
+  vi.spyOn(inbox, 'quote').mockImplementation((thread, id) => inboxHistoryThrough(thread, id, waiting));
+  fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Review' } });
+  waiting.clear();
+  const [thread] = threads;
+  threads[0] = { ...thread, messages: [...thread.messages, { ...thread.messages[2], id: 'd', text: 'Update' }] };
+  inbox.subscribe.mock.calls[0][0]();
+  await popup.findByText('Update');
+  fireEvent.click(popup.getByRole('button', { name: 'Send' }));
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat' }, ['a', 'c']);
+});
+
+it('disables forwarding when the selected message was not delivered', async () => {
+  const { popup, threads, inbox } = await setup(true);
+  const [thread] = threads;
+  threads[0] = { ...thread, messages: [...thread.messages, { ...thread.messages[1], id: 'failed', failed: true }] };
+  inbox.subscribe.mock.calls[0][0]();
+  await popup.findByText(/^Not delivered/);
+  fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Review' } });
+  expect(popup.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', true);
+});
+
+it('keeps delivered Mail readable when the device mailbox cannot supply a quote', async () => {
+  const { modal, popup } = await setup(true, { unreadable: true });
+  expect(modal.isConnected).toBe(true);
+  expect(popup.getByRole('alert')).toBeTruthy();
+  expect(popup.queryByRole('button', { name: 'Send' })).toBeNull();
+  const retry = popup.getByRole('button', { name: 'Retry' });
+  retry.focus();
+  fireEvent.click(retry);
+  expect(document.activeElement).toBe(popup.getByRole('button', { name: 'Retry' }));
+});
+
+it('opens an image preview in Mail and closes only the preview on Escape', async () => {
+  const { modal, popup, inbox, threads } = await setup(true);
+  const original = threads[0];
+  vi.mocked(MarkdownRenderer.render).mockImplementationOnce(async (_app, _text, element) => {
+    element.createEl('img', { attr: { alt: 'Map', src: 'map.png' } });
+  });
+  threads[0] = { ...original, messages: [...original.messages, { ...original.messages[0], id: 'map', text: '![Map](map.png)' }] };
+  inbox.subscribe.mock.calls[0][0]();
+  const trigger = await popup.findByRole('button', { name: 'Preview Map' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const preview = within(document.body).getByRole('dialog', { name: 'Image preview: Map' });
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(preview.isConnected).toBe(false);
+  expect(modal.isConnected).toBe(true);
+  expect(document.activeElement).toBe(trigger);
+});
+
+it('opens a rendered wikilink in the vault from Mail', async () => {
+  const { app, popup } = await setup(true);
+  const link = popup.getByText('Choose a hotel.').createEl('a', {
+    cls: 'internal-link', attr: { 'data-href': 'Itinerary.md' }, text: 'Itinerary',
+  });
+  expect(fireEvent.click(link)).toBe(false);
+  expect(app.workspace.openLinkText).toHaveBeenCalledWith('Itinerary.md', '', expect.anything());
+});
+
+it('keeps scheduled delivery on a resumed letter draft', async () => {
+  const { list, popup, modal, inbox, scheduledPrompts } = await setup(true);
+  fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
+  await waitFor(() => expect(modal.isConnected).toBe(false));
+  fireEvent.click(list.getByRole('button', { name: 'Scheduled' }));
+  fireEvent.click(newLetter(list));
+  const sheet = within(document.body).getByRole('dialog', { name: 'New letter' });
+  const ui = within(sheet);
+  await ui.findByRole('button', { name: /^Send time Tomorrow/ });
+  fireEvent.input(ui.getByRole('textbox', { name: 'Subject' }), { target: { value: 'Trip' } });
+  fireEvent.input(ui.getByRole('textbox', { name: 'Message' }), { target: { value: 'Find hotels' } });
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  await waitFor(() => expect(sheet.isConnected).toBe(false));
+  fireEvent.click(list.getByRole('button', { name: 'Inbox' }));
+  fireEvent.click(newLetter(list));
+  const reopened = within(within(document.body).getByRole('dialog', { name: 'New letter' }));
+  const input = await reopened.findByRole('textbox', { name: 'Message' });
+  expect(input).toHaveProperty('value', 'Find hotels');
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  await waitFor(() => expect(scheduledPrompts.save).toHaveBeenCalledOnce());
+  expect(inbox.compose).not.toHaveBeenCalled();
+});
+
+it('shortcut does not submit a hidden save for stale scheduled replies', async () => {
+  const { list, modal, popup, scheduledPrompts } = await setup(true);
+  scheduledPrompts.list.mockReturnValue([{
+    id: 'later', at: testDate({ minutes: 60 }).toISOString(), title: 'Hotel choice', recipientId: 'trip',
+    message: { sender: { kind: 'user' }, text: 'Go ahead' },
+    mail: { kind: 'reply', ref: { threadId: 'hotel', messageId: 'a' } },
+  }]);
+  fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
+  await waitFor(() => expect(modal.isConnected).toBe(false));
+  fireEvent.click(list.getByRole('button', { name: 'Scheduled' }));
+  fireEvent.click(list.getByRole('button', { name: /Hotel choice/ }));
+  const edit = within(await within(document.body).findByRole('dialog', { name: 'Hotel choice' }));
+  expect(await edit.findByRole('textbox')).toHaveProperty('value', 'Go ahead');
+  expect(edit.getByText('Includes 1 message')).toBeTruthy();
+  expect(edit.getByRole('button', { name: 'Send now' })).toBeTruthy();
+  const [old] = scheduledPrompts.list();
+  scheduledPrompts.list.mockReturnValue([{ ...old, message: { ...old.message, text: 'Hold off' } }]);
+  expect(edit.queryByRole('button', { name: 'Save' })).toBeNull();
+  fireEvent.keyDown(edit.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
+  expect(scheduledPrompts.save).not.toHaveBeenCalled();
 });

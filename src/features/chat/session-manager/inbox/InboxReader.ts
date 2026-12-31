@@ -1,19 +1,23 @@
-import { MarkdownRenderer, Notice } from 'obsidian';
+import { Notice } from 'obsidian';
 
-import { inboxHistoryThrough, type InboxMessage, type InboxThread, lastInboxMessage } from '@/core/messaging/InboxFiles';
+import { type InboxMessage, type InboxThread, lastInboxMessage, previewedHistory } from '@/core/messaging/InboxFiles';
 import type { ConversationMeta } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
+import { MarkdownContentRenderer } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
+import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
 import { LetterModal } from '@/features/chat/scheduled/LetterModal';
 import type { SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
 import type { InboxDestination } from '@/features/chat/session-messaging/ChatInbox';
 import { t } from '@/i18n/i18n';
 import { MarkdownRenderScope } from '@/shared/components/MarkdownRenderScope';
 import { setModalAccessibility } from '@/shared/modals/AccessibleModal';
+import { ImagePreviewModal } from '@/shared/modals/ImagePreviewModal';
+import { registerFileLinkHandler } from '@/utils/fileLink';
 
 import { drawPostageStamp, tintSky } from '../../scheduled/postageStamp';
 import { createSendNote } from '../../scheduled/sendNote';
 import type { SendTimePicker } from '../../scheduled/SendTimePicker';
-import { taskActions } from '../../scheduled/taskActions';
+import { scheduleError, taskActions } from '../../scheduled/taskActions';
 import type { ListedTask } from '../../session-messaging/ScheduledTasks';
 import { button, sentAt, showContext } from './inboxControls';
 import { renderForwardPicker } from './InboxForwardPicker';
@@ -23,12 +27,15 @@ export interface InboxDraft {
   text: string;
   time?: DeliveryTime;
   forwardTo?: InboxDestination;
+  /** Captured on selecting a forward, independent of recipient and draft edits. */
+  forwardIds?: readonly string[];
   messageId: string;
   destination: InboxDestination | 'reply';
 }
 
 export class InboxReader extends LetterModal {
   private readonly markdown = new MarkdownRenderScope();
+  private readonly renderer: MarkdownContentRenderer;
   private readonly history: HTMLElement;
   private readonly composer: HTMLFieldSetElement;
   private readonly chats = new Map<string, ConversationMeta>();
@@ -53,6 +60,7 @@ export class InboxReader extends LetterModal {
     this.history = this.contentEl.createDiv({
       cls: 'claudian-inbox-thread', attr: { role: 'region', 'aria-label': t('chat.inbox.conversation'), tabindex: '0' },
     });
+    this.renderer = new MarkdownContentRenderer(this.app, this.markdown, this.history, () => host.settings);
     this.composer = this.contentEl.createEl('fieldset', { cls: 'claudian-inbox-compose claudian-mail-reply claudian-letter' });
     this.modalEl.addEventListener('pointerdown', event => {
       if (!this.preview?.contains(event.target as Node)) this.closePreview();
@@ -72,6 +80,13 @@ export class InboxReader extends LetterModal {
   override onOpen(): void {
     super.onOpen();
     this.markdown.load();
+    this.markdown.register(registerFileLinkHandler(this.app, this.history));
+    const images = new ImagePreviewModal();
+    this.markdown.register(() => images.close());
+    this.markdown.registerDomEvent(this.history, 'click', event => {
+      const preview = getImagePreview(event.target as HTMLElement);
+      if (preview) images.open(this.history.ownerDocument, preview, this.app.keymap);
+    });
     this.setTitle(this.thread.subject);
     void this.prepare().catch(() => {
       if (this.phase !== 'closed') {
@@ -168,7 +183,10 @@ export class InboxReader extends LetterModal {
     if (previous.archived !== thread.archived || last?.id !== this.latest.id || last?.failed !== this.latest.failed) this.header();
     if (this.phase === 'sending') return;
     if (last?.id === this.latest.id) {
-      if (changed) this.renderMessages(this.atBottom());
+      if (changed) {
+        this.renderMessages(this.atBottom());
+        this.renderComposer(this.composer.contains(this.composer.ownerDocument.activeElement));
+      }
       return;
     }
     const follow = this.atBottom();
@@ -202,8 +220,7 @@ export class InboxReader extends LetterModal {
         // The letters already there when the sheet opens stay still.
         row.toggleClass('claudian-inbox-message--new', rendered.length > 0);
         const body = row.createDiv({ cls: 'claudian-message-content markdown-rendered' });
-        pending.push(MarkdownRenderer.render(this.app, message.text, body, '', this.markdown)
-          .catch(() => body.setText(message.text)));
+        pending.push(this.renderer.render(body, message.text));
       }
       if (message === latest) {
         if (!i) return;
@@ -284,6 +301,7 @@ export class InboxReader extends LetterModal {
   private target(message: InboxMessage, destination: InboxDraft['destination']) {
     if (this.phase !== 'ready') return;
     this.draft.messageId = message.id;
+    this.draft.forwardIds = undefined;
     if (this.draft.destination !== 'reply') this.draft.forwardTo = this.draft.destination;
     this.draft.destination = destination;
     this.renderComposer();
@@ -306,12 +324,24 @@ export class InboxReader extends LetterModal {
     const follow = this.atBottom();
     const { destination, messageId } = this.draft;
     const replying = destination === 'reply';
-    const included = inboxHistoryThrough(this.thread, messageId);
-    const message = included.at(-1)!;
+    const message = this.thread.messages.find(item => item.id === messageId)!;
     this.picker?.close(false);
     this.menus.destroy();
     const box = this.composer;
     box.empty();
+    let included: InboxMessage[];
+    try {
+      const eligible = this.host.inbox.quote(this.thread, messageId);
+      included = !replying && this.draft.forwardIds ? previewedHistory(eligible, this.draft.forwardIds) : eligible;
+    } catch {
+      box.createDiv({ text: t('chat.inbox.quoteUnavailable'), attr: { role: 'alert' } });
+      const retry = button(box, t('common.retry'), () => this.renderComposer());
+      if (focus) retry.focus({ preventScroll: true });
+      return;
+    }
+    const blocked = !replying && included.at(-1)?.id !== messageId;
+    const ids = included.map(item => item.id);
+    if (!replying && !blocked) this.draft.forwardIds = ids;
     const top = box.createDiv({ cls: 'claudian-inbox-to' });
     const toggle = top.createDiv({ cls: 'claudian-inbox-toggle' });
     const replyLabel = t(message.author.kind === 'user' ? 'chat.inbox.followUp' : 'chat.inbox.reply');
@@ -336,6 +366,7 @@ export class InboxReader extends LetterModal {
       button(box, sentAt(message.at) + ' · ' + t('chat.inbox.includeLatest'), () => this.target(this.latest, this.draft.destination))
         .addClass('claudian-mail-until');
     }
+    if (blocked) box.createDiv({ cls: 'claudian-inbox-note', text: t('chat.inbox.forwardUnavailable'), attr: { role: 'alert' } });
     const restore = box.createDiv({ cls: 'claudian-inbox-note', text: t('chat.inbox.restores') });
     const text = box.createEl('textarea', {
       attr: { rows: '1', 'aria-label': replying ? replyLabel : t('chat.inbox.forward'),
@@ -343,11 +374,11 @@ export class InboxReader extends LetterModal {
     });
     text.value = this.draft.text;
     const foot = box.createDiv({ cls: 'claudian-inbox-foot' });
-    this.quote(foot, included, t(included.length === 1 ? 'chat.inbox.oneIncluded' : 'chat.inbox.included', { count: included.length }));
+    if (included.length) this.quote(foot, included, t(included.length === 1 ? 'chat.inbox.oneIncluded' : 'chat.inbox.included', { count: included.length }));
     const group = foot.createSpan({ cls: 'claudian-inbox-send-group' });
     const actions = this.task && this.unchanged(this.task) ? taskActions(group, this.host, this.task, () => this.close()) : null;
-    const archive = button(group, t('chat.inbox.sendArchive'), () => void this.send(true));
-    const send = button(group, t('chat.inbox.send'), () => void this.send(false));
+    const archive = button(group, t('chat.inbox.sendArchive'), () => void this.send(true, ids));
+    const send = button(group, t('chat.inbox.send'), () => void this.send(false, ids));
     send.addClass('claudian-inbox-send');
     if (actions) send.remove();
     const edited = () => {
@@ -364,7 +395,7 @@ export class InboxReader extends LetterModal {
       sync();
     };
     /** Runs as the user writes too, since the time can pass meanwhile. */
-    const sync = () => { send.disabled = archive.disabled = showNote() || !text.value.trim(); };
+    const sync = () => { send.disabled = archive.disabled = showNote() || blocked || !text.value.trim(); };
     update();
     const resize = () => {
       const stick = this.atBottom();
@@ -378,7 +409,7 @@ export class InboxReader extends LetterModal {
     text.addEventListener('keydown', event => {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
         event.preventDefault();
-        void this.send(event.shiftKey);
+        if (send.isConnected && !send.disabled) void this.send(event.shiftKey && archive.isConnected, ids);
       }
     });
     resize();
@@ -389,7 +420,7 @@ export class InboxReader extends LetterModal {
     if (follow) this.history.scrollTop = this.history.scrollHeight;
   }
 
-  private async send(archive: boolean) {
+  private async send(archive: boolean, ids: readonly string[]) {
     const { destination, text, messageId } = this.draft;
     if (this.phase !== 'ready' || !text.trim()) return;
     const picker = this.picker;
@@ -413,21 +444,21 @@ export class InboxReader extends LetterModal {
         const id = await this.host.scheduledPrompts.save({
           ...target, title: this.thread.subject, text, at: picker.at.toISOString(),
           mail: { kind: destination === 'reply' ? 'reply' : 'forward', ref },
-        }, task?.id);
+        }, task);
         if (this.modalEl.isConnected) {
           this.close();
           this.mail.scheduled(id);
         }
         return;
       }
-      const result = await (destination === 'reply' ? inbox.reply(ref, text) : inbox.forward(ref, text, destination));
+      const result = await (destination === 'reply' ? inbox.reply(ref, text) : inbox.forward(ref, text, destination, ids));
       this.draft.text = '';
       this.draft = { text: '', destination: this.sender ? 'reply' : this.newChat(), messageId: this.latest.id };
       new Notice(t(result.historySaved ? 'chat.inbox.sent' : 'chat.inbox.historyFailed'));
       if (archiveThrough) this.change(inbox.setArchived(this.threadId, true, archiveThrough));
-    } catch {
+    } catch (error) {
       if (!this.task && !this.modalEl.isConnected && !this.drafts.has(this.threadId)) this.drafts.set(this.threadId, this.draft);
-      new Notice(t(picker.immediate ? 'chat.inbox.sendFailed' : 'chat.scheduled.saveFailed'));
+      new Notice(picker.immediate ? t('chat.inbox.sendFailed') : scheduleError(error, 'chat.scheduled.saveFailed'));
     } finally {
       if (this.phase === 'sending') {
         this.phase = 'ready';
@@ -447,6 +478,7 @@ export class InboxReader extends LetterModal {
     }
     this.phase = 'closed';
     super.onClose();
+    this.renderer.dispose();
     this.markdown.unload();
     this.release();
   }

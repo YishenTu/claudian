@@ -2,27 +2,27 @@ import { Notice, setIcon } from 'obsidian';
 
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { ScheduledMessageGoneError } from '@/features/chat/session-messaging/ScheduledMessages';
-import type { ListedTask } from '@/features/chat/session-messaging/ScheduledTasks';
+import { assertCurrentTask, type ListedTask, ScheduledMessageChangedError } from '@/features/chat/session-messaging/ScheduledTasks';
 import { t } from '@/i18n/i18n';
-import { equalPlainData } from '@/utils/plainData';
 
 // A manual letter, including an extra copy of a series, can restore its chat. A task prompt cannot.
 export function canSendNow(host: ChatFeatureHost, task: ListedTask): boolean {
   return !!task.mail || !('recipientId' in task) || !host.getConversationSummary(task.recipientId)?.isArchived;
 }
 
+export function scheduleError(error: unknown, fallback: 'chat.scheduled.unreadable' | 'chat.scheduled.saveFailed'): string {
+  if (error instanceof ScheduledMessageGoneError) return t('chat.scheduled.gone');
+  if (error instanceof ScheduledMessageChangedError) return t('chat.scheduled.changed');
+  return t(fallback);
+}
+
 /** Run an action only on the version shown in this list or editor. */
 export function runTaskAction(host: ChatFeatureHost, task: ListedTask, action: () => void): void {
   try {
-    const current = host.scheduledPrompts.list().find(item => item.id === task.id);
-    if (!current) throw new ScheduledMessageGoneError();
-    if (!equalPlainData(task, current)) {
-      new Notice(t('chat.scheduled.changed'));
-      return;
-    }
+    assertCurrentTask(host.scheduledPrompts, task);
     action();
   } catch (error) {
-    new Notice(t(error instanceof ScheduledMessageGoneError ? 'chat.scheduled.gone' : 'chat.scheduled.unreadable'));
+    new Notice(scheduleError(error, 'chat.scheduled.unreadable'));
   }
 }
 

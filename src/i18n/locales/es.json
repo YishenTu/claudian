@@ -879,6 +879,8 @@
       "changeFailed": "No se pudo actualizar la bandeja de entrada.",
       "sendFailed": "No se pudo enviar. Se guardó el borrador.",
       "historyFailed": "Se envió el mensaje, pero no se pudo guardar el historial.",
+      "quoteUnavailable": "No se pudieron cargar los mensajes citados.",
+      "forwardUnavailable": "Solo se pueden reenviar mensajes entregados.",
       "notDelivered": "No entregado",
       "sent": "Mensaje enviado",
       "forwarded": "Reenviado a {chat}",

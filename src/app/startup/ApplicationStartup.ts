@@ -124,6 +124,7 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     ensureProviderWorkspace: providerId => options.ensureProviderWorkspace(providerId),
     getSettings: () => settings,
     getVaultPath: () => getVaultPath(plugin.app),
+    taskVault: plugin.app.vault,
     persistence: storage.conversationPersistence,
     onConversationDeleted: conversationId => options.onConversationDeleted(conversationId),
     onTaskFolderConflict: path => { new Notice(t('chat.projects.errors.taskFolderUnregistered', { path })); },

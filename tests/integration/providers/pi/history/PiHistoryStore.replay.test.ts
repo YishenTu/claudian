@@ -1,6 +1,8 @@
 import { testDate, testTime } from '@test/helpers/testClock';
 
+import { formatInboxLetter } from '@/core/messaging/inboxPrompt';
 import { encodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
+import { getUserDisplayText } from '@/core/prompt/promptContext';
 import {
   correlatePiUserMessages,
   parsePiSessionContent,
@@ -94,6 +96,18 @@ describe('PiHistoryStore', () => {
     expect(native[0]).toMatchObject({ sessionMessage: { from: 'Planner', sessionId: 'sender' }, displayContent: 'Check this' });
     expect(correlatePiUserMessages([{ id: 'live', role: 'user', content: 'Check this', timestamp: testDate().getTime() }], native))
       .toEqual({ live: 'native-user' });
+  });
+
+  it('matches live mail and later prompts without recalling the transport footer', () => {
+    const bodies = ['Plan', 'Check rooms', 'Continue'];
+    const native = parsePiSessionContent(bodies.map((text, index) => JSON.stringify({
+      type: 'message', id: 'n' + index, parentId: index ? 'n' + (index - 1) : null,
+      message: { role: 'user', content: index === 1 ? formatInboxLetter(text, 'thread', 'Hotels') + '\n\n<linked_content path="Note.md" />' : text },
+    })).join('\n'));
+    const live = bodies.map((content, index) => ({ id: 'l' + index, role: 'user' as const, content, timestamp: testDate().getTime() }));
+    expect(native.map(getUserDisplayText)).toEqual(bodies);
+    expect(correlatePiUserMessages(live, native)).toEqual({ l0: 'n0', l1: 'n1', l2: 'n2' });
+    expect(getUserDisplayText(native[1])).toBe('Check rooms');
   });
 
   it('keeps neutral session tool names and native names in replay', () => {

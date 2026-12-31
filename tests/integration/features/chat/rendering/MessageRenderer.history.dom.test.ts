@@ -82,6 +82,8 @@ it.each(['', 'Hotels\n> '])('hides letter routing metadata and leaves ordinary q
   });
   expect(await within(host).findByText('Look here. > [!quote]- My own note > Keep this.')).toBeDefined();
   expect(host.querySelector('details')).toBeNull();
+  expect(within(host).queryAllByText('Hotels')).toHaveLength(subject ? 1 : 0);
+  expect(host.textContent).not.toMatch(/thread-1|claudian_inbox/);
 });
 
 it('replaces history and its welcome greeting when the conversation becomes empty', async () => {

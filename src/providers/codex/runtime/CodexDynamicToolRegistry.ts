@@ -18,12 +18,13 @@ export type CodexDynamicToolHandler = (
   context: CodexDynamicToolContext,
 ) => Promise<DynamicToolCallResponse>;
 
-export interface CodexDynamicToolRegistration {
-  includeInThreadStart: boolean;
+export type CodexDynamicToolRegistration = {
   namespace?: string;
-  tool: DynamicToolFunctionSpec;
   handler: CodexDynamicToolHandler;
-}
+} & (
+  | { includeInThreadStart: true; tool: DynamicToolFunctionSpec }
+  | { includeInThreadStart: false; tool: Pick<DynamicToolFunctionSpec, 'name'> }
+);
 
 function registrationKey(namespace: string | null | undefined, tool: string): string {
   return `${namespace ?? ''}\u0000${tool}`;

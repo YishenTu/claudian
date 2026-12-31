@@ -1,7 +1,6 @@
 import { type Component, Notice } from 'obsidian';
 
-import { readInboxPrompt } from '@/core/messaging/inboxPrompt';
-import { getUserDisplayText } from '@/core/prompt/promptContext';
+import { extractMailPrompt, getUserDisplayText } from '@/core/prompt/promptContext';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderCapabilities, type ProviderSubagentLifecycleAdapter } from '@/core/providers/types';
 import type { ChatMessage, ImageAttachment, SubagentInfo, ToolCallInfo } from '@/core/types';
@@ -587,7 +586,7 @@ export class MessageRenderer {
     context: { live: true } | { live: false; allMessages?: ChatMessage[]; index?: number },
   ): { start: HTMLElement; end: HTMLElement } | null {
     const display = getUserDisplayText(msg);
-    const mail = msg.sessionMessage ? null : readInboxPrompt(display);
+    const mail = msg.sessionMessage ? null : extractMailPrompt(msg.content);
     const text = mail?.text ?? display;
     const imagesEl = msg.images?.length ? this.#renderMessageImages(msg.images) : null;
     if (imagesEl) {
@@ -606,6 +605,7 @@ export class MessageRenderer {
       senderEl.createSpan({ text: t('chat.sessionMessage.fromLabel') });
       createSessionLink(senderEl, { sessionId, text: from });
     }
+    if (mail?.subject) contentEl.createDiv({ cls: 'claudian-session-message-sender', text: mail.subject });
     if (text) void this.renderContent(createResponseTextBlock(contentEl), text);
     if (mail?.quote) renderMailQuote(contentEl, mail.quote, (el, body) => void this.renderContent(el, body));
     this.#actions.decorateUserMessage(msgEl, msg, text, context.live ? undefined : context);

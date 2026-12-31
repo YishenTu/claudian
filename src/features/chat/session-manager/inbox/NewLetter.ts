@@ -9,9 +9,8 @@ import { NewSessionPicker } from '@/features/chat/scheduled/NewSessionPicker';
 import { tintSky } from '@/features/chat/scheduled/postageStamp';
 import { createSendNote } from '@/features/chat/scheduled/sendNote';
 import type { SendTimePicker } from '@/features/chat/scheduled/SendTimePicker';
-import { taskActions } from '@/features/chat/scheduled/taskActions';
+import { scheduleError, taskActions } from '@/features/chat/scheduled/taskActions';
 import type { InboxDestination } from '@/features/chat/session-messaging/ChatInbox';
-import { ScheduledMessageGoneError } from '@/features/chat/session-messaging/ScheduledMessages';
 import type { ListedTask } from '@/features/chat/session-messaging/ScheduledTasks';
 import { t } from '@/i18n/i18n';
 
@@ -26,7 +25,7 @@ export interface LetterDraft {
   text: string;
   destination: InboxDestination;
   setup?: NewSessionSetup;
-  time?: DeliveryTime;
+  time: DeliveryTime;
 }
 
 /** Writes a letter, or changes what is scheduled. A task without `mail` stays one that agents can manage. */
@@ -41,7 +40,7 @@ export class NewLetter extends LetterModal {
     private readonly task: ListedTask | undefined,
     draft: LetterDraft | undefined,
     /** Starts at a later time instead of now. */
-    private readonly later: boolean,
+    later: boolean,
     private readonly mail: MailNavigation,
     private readonly last: InboxThread | undefined,
     private readonly release: (draft?: LetterDraft) => void,
@@ -50,7 +49,9 @@ export class NewLetter extends LetterModal {
     this.draft = task ? {
       subject: task.title, text: task.message.text, destination: savedDestination(host, task),
       setup: 'newSession' in task ? task.newSession : undefined, time: savedTime(task),
-    } : draft ?? { subject: '', text: '', destination: { kind: 'new_chat' } };
+    } : draft ?? {
+      subject: '', text: '', destination: { kind: 'new_chat' }, time: { ...laterTime(), immediate: !later },
+    };
   }
 
   override onOpen() {
@@ -80,7 +81,7 @@ export class NewLetter extends LetterModal {
       if (actions?.isConnected) actions.replaceWith(send);
       sync();
     };
-    const picker = this.picker = mailTime(host, timeRow, envelope, draft.time ?? (this.later ? laterTime() : undefined), !!task, true, time => {
+    const picker = this.picker = mailTime(host, timeRow, envelope, draft.time, !!task, true, time => {
       draft.time = time;
       update();
     });
@@ -157,15 +158,14 @@ export class NewLetter extends LetterModal {
           ...scheduledTarget(host, destination, setup, isMail), title: subject.trim(), text: text.trim(),
           ...(isMail && { mail: { kind: 'compose' } }),
           ...(picker.repeat ? { repeat: picker.repeat } : { at: picker.at.toISOString() }),
-        }, task?.id);
+        }, task);
         if (!task) show = () => this.mail.scheduled(id);
       }
     } catch (error) {
       if (!this.modalEl.isConnected) return;
       this.phase = 'ready';
       box.disabled = false;
-      new Notice(t(picker.immediate ? 'chat.inbox.sendFailed'
-        : error instanceof ScheduledMessageGoneError ? 'chat.scheduled.gone' : 'chat.scheduled.saveFailed'));
+      new Notice(picker.immediate ? t('chat.inbox.sendFailed') : scheduleError(error, 'chat.scheduled.saveFailed'));
       return;
     }
     if (this.modalEl.isConnected) {

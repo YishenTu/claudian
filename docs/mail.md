@@ -3,7 +3,7 @@
 Open **Mail** in the sidebar, or select the envelope above the composer in a narrow pane. In Zen mode, the envelope appears before History only while you have unread mail.
 
 - **Inbox** collects questions, decisions and results from agents. The number beside Mail in the sidebar counts unread threads.
-- **Sent** and **Archived** are in the menu on Inbox. Sent shows one entry per thread, ordered by your latest message. You can follow up before the agent replies.
+- **Sent** and **Archived** are in the menu on Inbox. Sent shows one entry per thread, ordered by your latest message. Select **Load more** to see older letters. You can follow up before the agent replies.
 - **Scheduled** lists your letters and the tasks agents manage by the day they run next on this device. Paused schedules appear last.
 
 ## Choose what to send
@@ -44,9 +44,9 @@ For example, reply to the trip planner with “Choose Granvia and update the iti
 
 Both actions deliver your instructions as a regular user message. In chat, expand the subject below your message to read the quoted thread through the selected message, including earlier replies and artifact links. It excludes the underlying chat transcript. The agent answers in its chat and decides whether to follow up in Mail.
 
-- Use the controls under an earlier message to change where the quote ends. Select the message count below your draft to preview the quote.
+- Use the controls under an earlier message to change where the quote ends. Select the message count below your draft to preview the quote. Quotes exclude messages still queued or marked **Not delivered**. You can only forward through a delivered message. An immediate forward includes only the messages in its preview, even if another reply finishes sending while you write.
 - Drafts stay in the current view while you switch threads. **Send and archive** archives the original thread once the destination accepts your message. A new agent message that arrives during sending keeps the thread in Inbox.
-- A scheduled reply or forward keeps the quote you chose, even if a new message arrives. Select **Include latest** to extend it. The thread stays open for immediate replies. Choose **Edit scheduled reply** to change the pending one.
+- A scheduled reply or forward keeps the endpoint you chose, even if a new message arrives. Only messages delivered by send time are included. Select **Include latest** to extend it. The thread stays open for immediate replies. Choose **Edit scheduled reply** to change the pending one.
 - If the original chat was deleted, you can still read the thread and forward it elsewhere. Reply is unavailable.
 
 ## Ask an agent to schedule a task
@@ -74,7 +74,7 @@ After changing time zones, the next daily run may still follow the old time zone
 
 ### Manage a schedule
 
-Open an item in **Scheduled** to edit it. Tasks agents can read and edit use a display-only title. Private letters send their subject along with the message. **Save** replaces the actions below once you change something. A repeat symbol identifies a series. From a sent letter, **View series** opens its schedule. **Last sent** returns to the latest delivery.
+Open an item in **Scheduled** to edit it. Tasks agents can read and edit use a display-only title. Private letters send their subject along with the message. **Save** replaces the actions below once you change something. If the schedule changes while you edit, Claudian keeps your draft open and asks you to review the changes before saving. A repeat symbol identifies a series. From a sent letter, **View series** opens its schedule. **Last sent** returns to the latest delivery.
 
 - **Send now** sends a one-time item early. For a series it adds an extra delivery and keeps the schedule. Manually sending a letter restores an archived chat. Automatic repeats skip archived chats.
 - **Pause** stops a series until you select **Resume**.

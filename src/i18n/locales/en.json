@@ -879,6 +879,8 @@
       "changeFailed": "Could not update the inbox.",
       "sendFailed": "Message could not be sent. Your draft is saved.",
       "historyFailed": "Message submitted, but the inbox history could not be saved.",
+      "quoteUnavailable": "The quoted messages could not be loaded.",
+      "forwardUnavailable": "Only delivered messages can be forwarded.",
       "notDelivered": "Not delivered",
       "sent": "Message sent",
       "forwarded": "Forwarded to {chat}",

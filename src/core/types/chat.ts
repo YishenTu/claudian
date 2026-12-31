@@ -52,7 +52,7 @@ export type ChatContextUpdate =
   | {
     readonly taskFolderPath: string;
     /** Create the folder and note only after the owner and project memory checks, before publishing the registration. */
-    readonly createTask?: (folderPath: string) => Promise<void>;
+    readonly createTask?: { readonly signal: AbortSignal };
   };
 
 /**

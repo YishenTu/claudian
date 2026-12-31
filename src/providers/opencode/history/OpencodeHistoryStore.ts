@@ -4,7 +4,7 @@ import {
 } from '@/core/execution/imageAttachment';
 import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
-import { extractUserQuery } from '@/core/prompt/promptContext';
+import { extractMailPrompt, extractUserQuery } from '@/core/prompt/promptContext';
 import { resolveToolDiffData } from '@/core/tools/toolDiff';
 import { asRecord, isRecord, stringOrNull } from '@/utils/plainData';
 
@@ -49,7 +49,9 @@ function mapStoredMessage(message: StoredMessage, target?: ExecutionTarget): Cha
     const promptText = extractUserQuery(rawPrompt);
     return {
       assistantMessageId: undefined,
-      content: promptText,
+      ...(extractMailPrompt(rawPrompt)?.subject
+        ? { content: rawPrompt, displayContent: promptText }
+        : { content: promptText }),
       ...sessionMessageSender(rawPrompt),
       id,
       ...(images.length > 0 ? { images } : {}),

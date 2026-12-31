@@ -1,4 +1,4 @@
-import { normalizePath, TFolder, type Vault } from 'obsidian';
+import { normalizePath, TFolder } from 'obsidian';
 
 import { normalizeLinkedContentPath } from '@/core/path/LinkedContentPath';
 import { DEFAULT_TASK_FOLDER_LOCATION, normalizeTaskFolderLocation } from '@/core/path/taskFolderLocation';
@@ -33,21 +33,6 @@ function newTaskPath(parent: string, args: Extract<SessionToolContextArgs, { act
     throw new Error('Choose a new task folder inside the vault, separate from the configured parent.');
   }
   return normalizePath(path);
-}
-
-async function createTaskFiles(vault: Vault, path: string): Promise<void> {
-  if (vault.getAbstractFileByPath(path)) {
-    throw new Error(`"${path}" already exists. Inspect it and use set_folder to reuse it, or choose another name.`);
-  }
-  let prefix = '';
-  for (const part of path.split('/').slice(0, -1)) {
-    prefix = prefix ? `${prefix}/${part}` : part;
-    const entry = vault.getAbstractFileByPath(prefix);
-    if (!entry) await vault.createFolder(prefix);
-    else if (!(entry instanceof TFolder)) throw new Error(`"${prefix}" is a file. Choose a folder.`);
-  }
-  const folder = await vault.createFolder(path);
-  await vault.create(`${folder.path}/Task.md`, `# ${folder.name}\n`);
 }
 
 /** The bound session is the only source of identity, even if the user switches tabs during a call. */
@@ -88,7 +73,7 @@ export async function runContextTool(
     if (!taskFolderPath) throw new Error(`A file blocks the task folder "${path}". Choose another folder.`);
     await host.updateChatContext(caller.id, {
       taskFolderPath,
-      createTask: path => createTaskFiles(host.app.vault, path),
+      createTask: { signal },
     });
   } else if (args.action === 'set_folder') {
     await host.updateChatContext(caller.id, { taskFolderPath: resolveTaskFolderPath(host, args.path) });

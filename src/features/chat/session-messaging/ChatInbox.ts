@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { type InboxFiles, inboxHistoryThrough, type InboxMessage, type InboxMessageRef, type InboxSnapshot, inboxSnapshot, type InboxThread, lastInboxMessage } from '@/core/messaging/InboxFiles';
-import { formatInboxQuote } from '@/core/messaging/inboxPrompt';
+import { type InboxFiles, inboxHistoryThrough, type InboxMessage, type InboxMessageRef, type InboxSnapshot, inboxSnapshot, type InboxThread, lastInboxMessage, previewedHistory } from '@/core/messaging/InboxFiles';
+import { formatInboxLetter, formatInboxQuote } from '@/core/messaging/inboxPrompt';
 import type { MailboxFile, ScheduledMail, ScheduledTask } from '@/core/messaging/MailboxFile';
 import type { MessageDeliveryStatus } from '@/core/messaging/messageDelivery';
 import type { InboxSender } from '@/core/messaging/sessionMessageEnvelope';
@@ -33,11 +33,11 @@ export interface InboxDelivery {
 type Letter =
   | { readonly kind: 'compose'; readonly destination: InboxDestination; readonly subject: string }
   | { readonly kind: 'reply'; readonly ref: InboxMessageRef }
-  | { readonly kind: 'forward'; readonly ref: InboxMessageRef; readonly destination: InboxDestination };
+  | { readonly kind: 'forward'; readonly ref: InboxMessageRef; readonly destination: InboxDestination; readonly previewIds?: readonly string[] };
 
 type Deliver = (request: InboxDelivery) => Promise<Delivery>;
 
-export type HumanInbox = Pick<ChatInbox, 'list' | 'sent' | 'compose' | 'subscribe' | 'setArchived' | 'markRead' | 'markUnread' | 'markFailed' | 'reply' | 'forward'>;
+export type HumanInbox = Pick<ChatInbox, 'quote' | 'list' | 'sent' | 'compose' | 'subscribe' | 'setArchived' | 'markRead' | 'markUnread' | 'markFailed' | 'reply' | 'forward'>;
 
 /** The human sees Sent on admission. A session sees only its own posts and mail handed off to it. */
 function deliveredMessages(thread: InboxThread, undelivered: ReadonlySet<string>) {
@@ -66,12 +66,14 @@ export class ChatInbox {
   }
 
   list() {
-    return this.#changes.run(async () => {
-      if (this.#snapshot) return this.#snapshot;
-      const snapshot = await this.storage().inbox.list();
-      if (this.#listeners.size && !snapshot.unavailableCount) this.#snapshot = snapshot;
-      return snapshot;
-    });
+    return this.#changes.run(() => this.snapshot());
+  }
+
+  private async snapshot() {
+    if (this.#snapshot) return this.#snapshot;
+    const snapshot = await this.storage().inbox.list();
+    if (this.#listeners.size && !snapshot.unavailableCount) this.#snapshot = snapshot;
+    return snapshot;
   }
 
   /** One row per thread, ordered by the human's latest send even if the agent wrote back later. */
@@ -89,6 +91,10 @@ export class ChatInbox {
       const others = this.#snapshot.threads.filter(item => item.id !== thread.id);
       this.#snapshot = inboxSnapshot([thread, ...others], this.#snapshot.unavailableCount);
     }
+    this.notify();
+  }
+
+  private notify() {
     for (const listener of this.#listeners) {
       try { listener(); } catch { /* View failures cannot undo a committed message. */ }
     }
@@ -96,10 +102,18 @@ export class ChatInbox {
 
   markFailed({ threadId, messageId }: InboxMessageRef): Promise<void> {
     return this.#changes.run(async () => {
-      const thread = await this.storage().inbox.read(threadId);
-      const messages = thread.messages.map(message => message.id === messageId ? { ...message, failed: true as const } : message);
-      await this.save({ ...thread, messages });
-      this.storage().mailbox.remove([messageId]);
+      const { inbox, mailbox } = this.storage();
+      // Admission may have succeeded without a Sent record. Only a confirmed absence
+      // permits clearing the discard without recording failure in the thread.
+      const thread = await inbox.readIfPresent(threadId);
+      if (thread) {
+        const messages = thread.messages.map(message => message.id === messageId ? { ...message, failed: true as const } : message);
+        await this.save({ ...thread, messages });
+      } else {
+        this.#snapshot = undefined;
+        this.notify();
+      }
+      mailbox.remove([messageId]);
     });
   }
 
@@ -138,9 +152,13 @@ export class ChatInbox {
 
   async forSession(caller: ConversationSummary, args: SessionToolInboxArgs, signal: AbortSignal): Promise<SessionToolInboxResult> {
     if (args.action === 'list') {
-      const { threads } = await this.list();
+      // Read the thread and the mailbox exclusion set together. A discard writes
+      // the failed flag before removing its exclusion from the mailbox.
+      const { threads, undelivered } = await this.#changes.run(async () => {
+        const { threads } = await this.snapshot();
+        return { threads, undelivered: this.storage().mailbox.undeliveredIds };
+      });
       throwIfAborted(signal, 'Inbox list cancelled');
-      const undelivered = this.storage().mailbox.undeliveredIds;
       const visible = threads.flatMap(thread => {
         if (thread.sessionId !== caller.id) return [];
         const messages = deliveredMessages(thread, undelivered);
@@ -154,8 +172,7 @@ export class ChatInbox {
       return { threads: visible.sort((a, b) => b.lastMessageAt - a.lastMessageAt) };
     }
     if (args.action === 'read') {
-      await this.#changes.settled();
-      const { thread, messages } = await this.ownedThread(caller.id, args.threadId);
+      const { thread, messages } = await this.#changes.run(() => this.ownedThread(caller.id, args.threadId));
       throwIfAborted(signal, 'Inbox read cancelled');
       return {
         threadId: thread.id, subject: thread.subject,
@@ -164,7 +181,7 @@ export class ChatInbox {
         })),
         // The recipient gets only the quote the user sent, without source identifiers.
         ...(thread.source && {
-          quotedHistory: thread.source.history.map(({ author, at, text }) => ({
+          quotedHistory: thread.source.history.filter(message => !message.failed).map(({ author, at, text }) => ({
             author: author.kind, at, text, ...(author.kind === 'agent' && { title: author.title }),
           })),
         }),
@@ -194,8 +211,8 @@ export class ChatInbox {
     return this.send({ kind: 'reply', ref }, text);
   }
 
-  forward(ref: InboxMessageRef, text: string, destination: InboxDestination) {
-    return this.send({ kind: 'forward', ref, destination }, text);
+  forward(ref: InboxMessageRef, text: string, destination: InboxDestination, previewIds: readonly string[]) {
+    return this.send({ kind: 'forward', ref, destination, previewIds }, text);
   }
 
   async validateQuote(mail: ScheduledMail, recipientId?: string): Promise<void> {
@@ -216,9 +233,19 @@ export class ChatInbox {
       : { kind: 'forward', destination, ref: mail.ref }, message.text, task);
   }
 
-  private async readQuote({ ref }: Exclude<ScheduledMail, { kind: 'compose' }>) {
+  quote(thread: InboxThread, messageId: string): InboxMessage[] {
+    return inboxHistoryThrough(thread, messageId, this.storage().mailbox.undeliveredIds);
+  }
+
+  private async readQuote(letter: Exclude<ScheduledMail, { kind: 'compose' }> & { readonly previewIds?: readonly string[] }) {
+    const { ref } = letter;
     const thread = await this.storage().inbox.read(ref.threadId);
-    return { thread, history: inboxHistoryThrough(thread, ref.messageId) };
+    const eligible = this.quote(thread, ref.messageId);
+    const history = letter.kind === 'forward' && letter.previewIds ? previewedHistory(eligible, letter.previewIds) : eligible;
+    if (letter.kind === 'forward' && history.at(-1)?.id !== ref.messageId) {
+      throw new Error('The selected message is unavailable for forwarding.');
+    }
+    return { thread, history };
   }
 
   private async prepare(letter: Letter, text: string) {
@@ -231,7 +258,8 @@ export class ChatInbox {
     const { thread, history } = await this.readQuote(letter);
     const { subject } = thread;
     const threadId = letter.kind === 'reply' ? thread.id : randomUUID();
-    const prompt = `${text}\n\n${formatInboxQuote(threadId, subject, history)}`;
+    const prompt = history.length ? `${text}\n\n${formatInboxQuote(threadId, subject, history)}`
+      : formatInboxLetter(text, threadId, subject);
     if (letter.kind === 'reply') {
       return {
         destination: { kind: 'existing' as const, sessionId: thread.sessionId },

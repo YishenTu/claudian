@@ -33,7 +33,7 @@ import { ChatInbox, type InboxDelivery } from '@/features/chat/session-messaging
 import { formatLastReply, formatSessionSnapshot } from '@/features/chat/session-messaging/formatSessionSnapshot';
 import { runContextTool } from '@/features/chat/session-messaging/runContextTool';
 import { isMissed, missedBefore, ScheduledMessages } from '@/features/chat/session-messaging/ScheduledMessages';
-import { type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
+import { assertCurrentTask, type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
 import {
   assertResolvedOwner,
   assertSessionProject,
@@ -136,9 +136,10 @@ export class SessionMessagingService {
   );
   readonly scheduledPrompts: ScheduledPrompts = {
     list: () => this.tasks.list(),
-    save: (draft, id) => this.track(this.shutdown.signal, async signal => {
+    save: (draft, original) => this.track(this.shutdown.signal, async signal => {
       await this.checkTaskRecipient(draft, signal);
-      return this.tasks.save(draft, id);
+      if (original) assertCurrentTask(this.tasks, original);
+      return this.tasks.save(draft, original?.id);
     }),
     sendNow: id => this.tasks.sendNow(id),
     setPaused: (id, paused) => this.tasks.setPaused(id, paused),

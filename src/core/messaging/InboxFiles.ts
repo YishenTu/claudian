@@ -1,6 +1,6 @@
 import { CLAUDIAN_STORAGE_PATH, isValidSessionMetadataId } from '@/core/bootstrap/storagePaths';
 import type { InstallationKey } from '@/core/device/InstallationKey';
-import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
+import { isNotFound, type VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
 import { mapWithConcurrency } from '@/utils/concurrency';
 import { isRecord } from '@/utils/plainData';
 
@@ -40,10 +40,20 @@ export function lastInboxMessage(thread: InboxThread, author: InboxMessage['auth
 }
 
 /** Preview and delivery use the same immutable prefix, including any earlier forward. */
-export function inboxHistoryThrough(thread: InboxThread, messageId: string) {
+export function inboxHistoryThrough(thread: InboxThread, messageId: string, undelivered: ReadonlySet<string>) {
   const index = thread.messages.findIndex(message => message.id === messageId);
   if (index < 0) throw new Error('The selected message is unavailable.');
-  return [...(thread.source?.history ?? []), ...thread.messages.slice(0, index + 1)];
+  return [...(thread.source?.history ?? []), ...thread.messages.slice(0, index + 1)]
+    .filter(message => !message.failed && !undelivered.has(message.id));
+}
+
+// Handoff can add eligible messages without moving the endpoint. Never extend an
+// immediate forward when the reader refreshes or delivery rechecks eligibility.
+export function previewedHistory(history: InboxMessage[], ids: readonly string[]): InboxMessage[] {
+  const selected = new Set(ids);
+  const preview = history.filter(message => selected.has(message.id));
+  if (preview.length !== ids.length) throw new Error('The previewed messages are unavailable.');
+  return preview;
 }
 
 function isMessage(value: unknown): value is InboxMessage {
@@ -89,6 +99,14 @@ export class InboxFiles {
   private path(id: string): string {
     if (!THREAD_ID.test(id)) throw new Error('Invalid inbox thread ID.');
     return `${this.directory}/${id}.json`;
+  }
+
+  async readIfPresent(id: string): Promise<InboxThread | undefined> {
+    try {
+      return await this.read(id);
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+    }
   }
 
   async read(id: string): Promise<InboxThread> {

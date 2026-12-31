@@ -22,6 +22,7 @@ const MAIL_FOLDERS = [
   { key: 'archived', icon: 'archive', name: () => t('chat.inbox.archived') },
 ] as const;
 
+const SENT_PAGE_SIZE = 100;
 let nextNameId = 0;
 
 /** One inbox for both navigation layouts. Drafts outlive their popup, but never leave this view. */
@@ -230,7 +231,21 @@ export class InboxPanel {
     if (this.folder === 'sent') {
       void this.host.inbox.sent(this.snapshot).then(sent => {
         if (signal.aborted || !container.contains(rows)) return;
-        for (const { thread, message } of sent) add(thread, message);
+        let rendered = 0;
+        const show = (limit: number) => {
+          while (rendered < Math.min(limit, sent.length)) {
+            const { thread, message } = sent[rendered++];
+            add(thread, message);
+          }
+          if (rendered >= sent.length) return;
+          const more = button(rows, t('chat.sessions.loadMore', { count: sent.length - rendered }), () => {
+            more.remove();
+            const next = rendered;
+            show(rendered + SENT_PAGE_SIZE);
+            rows.querySelectorAll<HTMLButtonElement>('[data-thread]')[next]?.focus();
+          });
+        };
+        show(Math.max(SENT_PAGE_SIZE, previous?.querySelectorAll('[data-thread]').length ?? 0));
         settle('chat.inbox.emptySent');
       }, () => rows.createDiv({ cls: 'claudian-inbox-empty', text: t('chat.inbox.unavailable') }));
       return;

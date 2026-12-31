@@ -63,7 +63,11 @@ describe('CodexExecutionServerRequestRouter', () => {
 
   it.each(['provider-default', 'passive', 'read-only'] as const)(
     'checks the %s policy when a session or ordinary dynamic tool is called', async kind => {
-      const port = { ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })) };
+      const port = {
+        ...unconfiguredSessionTools, list: vi.fn(async () => ({ sessions: [] })),
+        listTasks: vi.fn(async () => ({ tasks: [] })),
+        manageTask: vi.fn(async () => ({ state: 'deleted' as const, taskId: 'old', title: 'Legacy' })),
+      };
       const ordinary = vi.fn(async () => ({ success: true, contentItems: [] }));
       const router = createRouter(vi.fn(), { kind });
       const registry = new CodexDynamicToolRegistry();
@@ -74,6 +78,14 @@ describe('CodexExecutionServerRequestRouter', () => {
       const allowed = kind === 'provider-default';
       await expect(router.handleServerRequest('session', 'item/tool/call', { ...params, namespace: 'claudian_sessions', tool: 'claudian_list_destinations' })).resolves.toMatchObject({ success: allowed });
       expect(port.list).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      for (const [tool, args] of [['claudian_list_tasks', {}], ['claudian_manage_task', { state: 'deleted', taskId: 'old' }]] as const) {
+        await expect(router.handleServerRequest(tool, 'item/tool/call', {
+          ...params, namespace: 'claudian_sessions', tool, arguments: args,
+        })).resolves.toMatchObject({ success: allowed });
+      }
+      expect(port.listTasks).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      expect(port.manageTask).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      expect(registry.getThreadStartSpecs().map(spec => spec.name)).toEqual(['ordinary']);
       const ordinaryCall = await router.handleServerRequest('ordinary', 'item/tool/call', { ...params, namespace: null, tool: 'ordinary' })
         .catch((error: unknown) => error instanceof Error ? error.message : error);
       expect(ordinaryCall).toEqual(allowed ? { success: true, contentItems: [] } : 'Unsupported dynamic tool: ordinary');

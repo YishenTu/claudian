@@ -333,7 +333,7 @@ const LIST_DESTINATIONS_PROPERTIES = {
     type: 'integer',
     description: `Maximum number of sessions to return (positive integer). Defaults to ${LIST_LIMIT_DEFAULT}.`,
   },
-  projectId: { type: 'string', description: 'Filter by Claudian project id.' },
+  projectId: { type: 'string', description: 'Filter by Claudian project id. For project coordination, use the current project’s id unless the work spans projects.' },
   query: { type: 'string', description: 'Match a substring of the session title, ignoring case.' },
   includeArchived: { type: 'boolean', description: 'Include archived sessions. They can be read but cannot receive messages.' },
   includeProjects: {

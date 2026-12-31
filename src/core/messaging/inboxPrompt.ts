@@ -29,7 +29,7 @@ export interface InboxQuote {
 }
 
 /** Recover the snapshot from the delivered prompt, even if the thread has changed or disappeared. */
-export function readInboxPrompt(prompt: string): { text: string; quote?: InboxQuote } | null {
+export function readInboxPrompt(prompt: string): { text: string; subject?: string; quote?: InboxQuote } | null {
   const start = prompt.lastIndexOf('\n\n' + CALLOUT);
   if (start < 0) return null;
   const text = prompt.slice(0, start);
@@ -37,7 +37,9 @@ export function readInboxPrompt(prompt: string): { text: string; quote?: InboxQu
   // Leave ordinary callouts and text following a quote alone.
   if (lines.some(line => line.includes('\n'))) return null;
   const last = lines.at(-1)!;
-  if (lines.length <= 2 && last.startsWith(THREAD) && last.endsWith(LETTER_HINT)) return { text };
+  if (lines.length <= 2 && last.startsWith(THREAD) && last.endsWith(LETTER_HINT)) {
+    return { text, subject: lines.length === 2 ? lines[0] : undefined };
+  }
 
   const hint = lines.findIndex(line => line.startsWith(THREAD) && line.endsWith(QUOTE_HINT));
   if (hint < 1 || lines[hint + 1] !== '') return null;

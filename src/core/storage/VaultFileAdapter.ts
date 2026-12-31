@@ -60,7 +60,7 @@ function normalizeManagedPath(value: string): string {
   return parts.join('/');
 }
 
-function isNotFound(error: unknown): boolean {
+export function isNotFound(error: unknown): boolean {
   return error !== null
     && typeof error === 'object'
     && 'code' in error

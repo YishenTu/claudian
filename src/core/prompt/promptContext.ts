@@ -7,6 +7,7 @@
 import { parser } from '@lezer/markdown';
 
 import type { ProviderExecutionContext, ProviderSessionReference } from '@/core/execution/ProviderExecutionRequest';
+import { readInboxPrompt } from '@/core/messaging/inboxPrompt';
 import { decodeSessionMessage } from '@/core/messaging/sessionMessageEnvelope';
 
 import { appendBrowserContext } from './browserContext';
@@ -97,7 +98,18 @@ export function extractUserDisplayContent(text: string): string | undefined {
   const sessionMessage = decodeSessionMessage(text);
   if (sessionMessage) return sessionMessage.text;
 
-  return extractContentBeforeXMLContext(text);
+  return extractPromptBody(text);
+}
+
+export function extractMailPrompt(text: string) {
+  return readInboxPrompt(text) ?? (text.includes('\n\n<') ? readInboxPrompt(extractContentBeforeXMLContext(text) ?? '') : null);
+}
+
+function extractPromptBody(text: string): string | undefined {
+  const withoutContext = extractContentBeforeXMLContext(text);
+  // Retain reply and forward snapshots for the transcript's quote disclosure.
+  const mail = readInboxPrompt(withoutContext ?? text);
+  return mail && !mail.quote ? mail.text : withoutContext;
 }
 
 /**
@@ -115,7 +127,7 @@ export function extractUserQuery(prompt: string): string {
   if (sessionMessage) return extractUserQuery(sessionMessage.text);
 
   // Try to extract content before XML context
-  const extracted = extractContentBeforeXMLContext(prompt);
+  const extracted = extractPromptBody(prompt);
   if (extracted !== undefined) {
     return extracted;
   }

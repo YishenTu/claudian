@@ -16,5 +16,5 @@ Update the shared record only when something lasting changes. Keep goals, scope,
 
 Re-read the file before editing and make targeted changes. Mention or link it in replies only when asked.
 
-When the user asks for coordination, send the receiving agent a self-contained request with the relevant paths and constraints.`, guidance].filter(Boolean).join('\n\n');
+When looking for related chats, limit the search to this project unless the work spans projects. When the user asks for coordination, send the receiving agent a self-contained request with the relevant paths and constraints.`, guidance].filter(Boolean).join('\n\n');
 }
