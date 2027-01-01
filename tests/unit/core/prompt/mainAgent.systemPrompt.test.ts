@@ -28,9 +28,20 @@ describe('shared prompt', () => {
     expect(prompt).toBe(buildSystemPrompt(unix));
   });
 
+  it.each([undefined, 'orchestrator', 'worker'] as const)('routes user schedules and agent waits separately for %s', chatRole => {
+    const prompt = buildSystemPrompt({ ...unix, chatRole });
+    expect(prompt.match(/Use Claudian’s scheduler by default/g)).toHaveLength(1);
+    expect(prompt).toContain('Use the harness’s scheduler, if any, only when the user explicitly requests it.');
+    expect(prompt).not.toMatch(/cloud scheduling|native cron|while Obsidian is closed/i);
+    expect(prompt).toContain('Use a delayed agent message for a wait you initiate yourself.');
+  });
+
   it.each([undefined, 'orchestrator', 'worker'] as const)('keeps the same vault and widget rules for %s', chatRole => {
     const prompt = buildSystemPrompt({ ...unix, chatRole, userName: '  Bob  ', vaultPath: '/vault/', customPrompt: 'Be brief.' });
     expect(prompt).toContain('**Bob**');
+    expect(prompt.match(/prefer Claudian sessions for delegation/g)).toHaveLength(1);
+    expect(prompt).toContain('Reserve native subagents, if any, for quick lookups and operations that require them.');
+    expect(prompt).not.toMatch(/<claudian_overrides>|Antigravity/);
     expect(prompt).toContain('Decode XML escapes in context attributes exactly once');
     expect(prompt).toContain('editor, browser or Canvas selections');
     expect(prompt).toContain('Obsidian CLI’s `file` command');

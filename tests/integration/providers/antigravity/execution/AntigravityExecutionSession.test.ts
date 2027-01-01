@@ -27,6 +27,7 @@ import type {
   SteerableExecutionSession,
 } from '@/core/execution';
 import { ProviderExecutionLifecycleRegistry } from '@/core/execution';
+import { buildSystemPrompt } from '@/core/prompt/mainAgent';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
 import type { ProviderRuntimeHost } from '@/core/providers/ProviderRuntimeHost';
 import type { ACPRequestPermissionRequest } from '@/providers/acp';
@@ -186,9 +187,13 @@ function titleRequest(instructions = 'Title only.'): ProviderExecutionRequest {
   };
 }
 
+function chatAppend(instructions: string) {
+  return expect.stringContaining('</claudian_overrides>\n\n' + instructions);
+}
+
 /** The ACP session `_meta` agy 1.5.7 reads as a system-prompt append. */
-function appendMeta(append: string) {
-  return { antigravity: { systemPrompt: { append } } };
+function appendMeta(instructions: string) {
+  return { antigravity: { systemPrompt: { append: chatAppend(instructions) } } };
 }
 
 /** Resolves when the session has spawned its `count`-th agy process. */
@@ -223,7 +228,8 @@ describe('AntigravityExecutionSession', () => {
         await release.promise;
       };
     });
-    const run = session.execute(request('hello', { instructions: 'Be exact.' }));
+    const instructions = buildSystemPrompt({ chatRole: 'orchestrator', platformFamily: 'unix' });
+    const run = session.execute(request('hello', { instructions }));
     const peer = await firstPeer();
     await entered.promise;
     expect(session.getSnapshot()).toMatchObject({ providerSessionId: 'session-new' });
@@ -231,7 +237,18 @@ describe('AntigravityExecutionSession', () => {
     release.resolve();
     await peer.waitForPrompts(1);
     // The first turn already runs under the prompt; a creation append would be stored and could not be replaced.
-    expect(peer.prompts[0].appendsAtReceipt).toEqual(['Be exact.']);
+    const { appendsAtReceipt } = peer.prompts[0];
+    expect(appendsAtReceipt).toHaveLength(1);
+    const [append] = appendsAtReceipt;
+    expect(append).toMatch(/^<claudian_overrides>\n/);
+    expect(append.split('</claudian_overrides>\n\n')).toEqual([expect.any(String), instructions]);
+    expect(append).toContain('prefer Claudian sessions for delegation');
+    expect(append).toContain('Claudian in Obsidian');
+    expect(append).toContain('Antigravity slash commands');
+    expect(append).toContain('ordinary vault files');
+    expect(append).toContain('Obsidian wikilinks');
+    expect(append).toContain('Follow Claudian’s delegation, messaging and scheduling guidance.');
+    expect(append).toContain('Use the harness’s scheduler, if any, only when the user explicitly requests it.');
     expect(peer.prompts[0].mcpServersAtReceipt).toEqual(peer.newRequests[0].mcpServers);
     expect(peer.resumeRequests[0].mcpServers).toEqual(peer.newRequests[0].mcpServers);
     // Without the eager flag agy hides the tools behind `call_mcp_tool` and schema-file reads.
@@ -465,7 +482,7 @@ describe('AntigravityExecutionSession', () => {
     await expect(stat(path.join(vault, '.agents'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(peer.newRequests[0]._meta).toBeUndefined();
     expect(peer.resumeRequests).toEqual([{ _meta: appendMeta('Be exact.'), cwd: vault, mcpServers: [], sessionId: 'session-new' }]);
-    expect(peer.prompts[0].appendsAtReceipt).toEqual(['Be exact.']);
+    expect(peer.prompts[0].appendsAtReceipt).toEqual([chatAppend('Be exact.')]);
     // The model and mode already match the session; only the thinking level differs.
     expect(peer.configRequests).toEqual([{ configId: 'thought_level', sessionId: 'session-new', value: 'high' }]);
     expect(peer.prompts[0].request).toEqual({ prompt: [{ text: 'hello', type: 'text' }], sessionId: 'session-new' });
@@ -943,7 +960,7 @@ describe('AntigravityExecutionSession', () => {
     expect(peer.newRequests).toHaveLength(0);
     expect(peer.agentName).toBeUndefined();
     // The resume append is not stored natively, so a restored session gets the current prompt.
-    expect(peer.prompts[0].appendsAtReceipt).toEqual(['Be exact.']);
+    expect(peer.prompts[0].appendsAtReceipt).toEqual([chatAppend('Be exact.')]);
     peer.finishPrompt();
     expect((await collect(run.events)).at(-1)?.type).toBe('turn_completed');
   });
@@ -1044,7 +1061,7 @@ describe('AntigravityExecutionSession', () => {
     const first = session.execute(request('one', { instructions: 'First.' }));
     const peer = await firstPeer();
     await peer.waitForPrompts(1);
-    expect(peer.prompts[0].appendsAtReceipt).toEqual(['First.']);
+    expect(peer.prompts[0].appendsAtReceipt).toEqual([chatAppend('First.')]);
     peer.finishPrompt();
     await collect(first.events);
 
@@ -1052,7 +1069,7 @@ describe('AntigravityExecutionSession', () => {
     await peer.waitForPrompts(2);
     expect(spawned).toHaveLength(1);
     expect(peer.resumeRequests.map(entry => entry._meta)).toEqual([appendMeta('First.'), appendMeta('Second.')]);
-    expect(peer.prompts[1].appendsAtReceipt).toEqual(['Second.']);
+    expect(peer.prompts[1].appendsAtReceipt).toEqual([peer.prompts[0].appendsAtReceipt[0].replace('First.', 'Second.')]);
     peer.finishPrompt();
     await collect(second.events);
 

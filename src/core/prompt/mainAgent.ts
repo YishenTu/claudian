@@ -1,5 +1,6 @@
 import type { ExecutionPlatformFamily } from '@/core/process/execution-target/types';
 import { renderExperimentalChatInstructions } from '@/core/prompt/experimentalChatPrompt';
+import { DELEGATION_GUIDANCE, SCHEDULING_GUIDANCE } from '@/core/prompt/sessionToolGuidance';
 import { getWidgetInstructions } from '@/core/prompt/widgetGuide';
 import type { ChatRole } from '@/core/types';
 import type { AttachmentFolder } from '@/utils/AttachmentFolder';
@@ -22,6 +23,10 @@ function quickChat(user: string): string {
   return `## Quick Chat
 
 You are Claudian, helping ${user} work in their Obsidian vault. Work directly with the user in this conversation. Use a widget when a visual or interactive answer would help.
+
+${DELEGATION_GUIDANCE}
+
+${SCHEDULING_GUIDANCE}
 
 ### Linked content
 

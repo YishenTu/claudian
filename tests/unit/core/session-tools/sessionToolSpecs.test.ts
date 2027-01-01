@@ -20,7 +20,10 @@ describe('session tool specs', () => {
     }
     expect(SESSION_TOOLS).not.toContain('claudian_list_tasks');
     expect(SESSION_TOOLS).not.toContain('claudian_manage_task');
-    expect(SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_schedule')?.inputSchema.required).toEqual(['action']);
+    const schedule = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_schedule')!;
+    expect(schedule.inputSchema.required).toEqual(['action']);
+    expect(schedule.description).toContain('Obsidian must be open on this device');
+    expect(schedule.description).toContain('claudian_send_message');
     const send = SESSION_TOOL_SPECS.find(spec => spec.name === 'claudian_send_message')!;
     // Text is optional only for an interrupt that just stops; decoding enforces that.
     expect(send.inputSchema.required).toEqual(['sessionId']);

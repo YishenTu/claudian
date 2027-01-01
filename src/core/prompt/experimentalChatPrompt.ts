@@ -1,3 +1,4 @@
+import { DELEGATION_GUIDANCE, SCHEDULING_GUIDANCE } from '@/core/prompt/sessionToolGuidance';
 import { TOOL_CLAUDIAN_CONTEXT } from '@/core/tools/toolNames';
 import type { ChatRole } from '@/core/types';
 
@@ -49,6 +50,8 @@ ${instructions.folder}
 
 ${instructions.coordination}
 
+${DELEGATION_GUIDANCE}
+
 Workers share the task folder and project. Other chats can use the same folder across projects. Check folder participants when work may overlap and project sessions when you need related work. Sharing files gives no extra access to another chat’s Mail.
 
 An agent receiving an assignment cannot see this transcript automatically. Include the intended outcome, constraints, exact paths and edit boundaries. If you need a reply, ask for it explicitly. Resolve references to the active note before handing off. Check the resulting work before relying on it.
@@ -77,5 +80,7 @@ The user may miss this conversation. Use Mail for requested follow-ups, importan
 
 Answer a Mail reply in chat. Use your judgment about sending another letter. Keep permissions and interactive questions in chat.
 
-When the user requests future work, schedule a prompt they can manage. Continue an existing session when its history matters. Give a fresh session the paths, constraints, expected outcome and any reporting request it will need. Use a delayed agent message for a wait you initiate yourself.`;
+${SCHEDULING_GUIDANCE}
+
+Continue an existing session when its history matters. Give a fresh session the paths, constraints, expected outcome and any reporting request it will need.`;
 }

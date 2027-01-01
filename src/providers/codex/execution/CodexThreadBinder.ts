@@ -424,11 +424,15 @@ export class CodexThreadBinder {
     isCurrent: () => boolean,
   ): Promise<{ config?: Record<string, unknown> }> {
     const launch = this.connection.launchSpec;
-    if (!this.sessionToolServer || !launch || identity.sessionToolVersion !== null
-      || !isSessionToolPolicyAllowed(request.toolPolicy)) return {};
-    const config = await this.sessionToolServer.threadConfig(launch);
+    if (!this.sessionToolServer || !launch || !isSessionToolPolicyAllowed(request.toolPolicy)) return {};
+    // Claudian's chat instructions govern delegation, including on threads with legacy tool specs.
+    const hint = this.connection.supportsMultiAgentModeHint
+      ? { 'features.multi_agent_v2.multi_agent_mode_hint_text': '' }
+      : undefined;
+    if (identity.sessionToolVersion !== null) return hint ? { config: hint } : {};
+    const server = await this.sessionToolServer.threadConfig(launch);
     if (!isCurrent()) throw new Error('Codex thread setup was interrupted.');
-    return { config };
+    return { config: { ...server, ...hint } };
   }
 
   /** Thread configuration shared by thread/start, thread/resume, and ephemeral thread/fork. */
