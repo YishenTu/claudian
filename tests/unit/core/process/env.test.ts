@@ -30,6 +30,24 @@ function mockExecuteAccess(...runnablePaths: string[]): void {
   }) as typeof fs.accessSync);
 }
 
+describe('parseCLIEnvironment', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('normalizes only native Windows PATH, leaving the original settings and WSL case-sensitive', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+    const input = 'pAtH=/custom/bin\nPathExt=.EXE';
+    const original = { pAtH: '/custom/bin', PathExt: '.EXE' };
+    expect(env.parseCLIEnvironment(input)).toEqual({ PATH: '/custom/bin', PathExt: '.EXE' });
+    expect(parseEnvironmentVariables(input)).toEqual(original);
+    expect(env.parseCLIEnvironment(input, { method: 'wsl', platformOs: 'linux', platformFamily: 'unix' })).toEqual(original);
+  });
+
+  it.each(['', '/preferred'])('keeps an explicit PATH=%s ahead of a Windows alias', value => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+    expect(env.parseCLIEnvironment(`PATH=${value}\nPath=/other`)).toEqual({ PATH: value });
+  });
+});
+
 describe('parseEnvironmentVariables', () => {
   it.each([
     ['__proto__=literal', 'literal'],

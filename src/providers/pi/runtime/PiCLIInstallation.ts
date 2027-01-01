@@ -1,4 +1,4 @@
-import { parseEnvironmentVariables } from '@/core/process/env';
+import { parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { type CLIInstallation,probeCLIInstallation } from '@/core/providers/cli/CLIInstallationProbe';
 import { probeTargetCLIInstallation } from '@/core/providers/cli/TargetCLIInstallationProbe';
@@ -13,7 +13,7 @@ export async function inspectPiInstallation(host: ProviderRuntimeHost): Promise<
   const hostCwd = host.workingDirectory ?? process.cwd();
   const target = await resolveExecutionTargetAsync({ settings: config, hostVaultPath: hostCwd });
   const command = await host.resolveCliPath({ executionTarget: target });
-  const env = { ...process.env, ...parseEnvironmentVariables(host.environmentText) };
+  const env = { ...process.env, ...parseCLIEnvironment(host.environmentText, target) };
   const configuredPath = config.cliPathsByHost[host.storage.installationKey] ?? '';
   if (target.method !== 'wsl') {
     return probeCLIInstallation({

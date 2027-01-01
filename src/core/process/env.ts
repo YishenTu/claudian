@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { parsePathEntries, resolveNvmDefaultBin } from './cliPath';
+import type { ExecutionTarget } from './execution-target/types';
 
 const isWindows = process.platform === 'win32';
 const PATH_SEPARATOR = isWindows ? ';' : ':';
@@ -391,6 +392,23 @@ export function getEnhancedPath(additionalPaths?: string, cliPath?: string): str
 
 export function stripEnvironmentExportPrefix(line: string): string {
   return line.replace(/^export[ \t]+/, '');
+}
+
+/**
+ * Normalize only configured CLI search paths, before an inherited PATH can mask Path.
+ * An explicit PATH (including an empty one) wins. WSL uses Linux key casing.
+ */
+export function parseCLIEnvironment(input: string, target?: ExecutionTarget): Record<string, string> {
+  const configured = parseEnvironmentVariables(input);
+  if (process.platform !== 'win32' || target?.method === 'wsl') return configured;
+
+  for (const key of Object.keys(configured).reverse()) {
+    if (key !== 'PATH' && key.toUpperCase() === 'PATH') {
+      configured.PATH ??= configured[key];
+      delete configured[key];
+    }
+  }
+  return configured;
 }
 
 export function parseEnvironmentVariables(input: string): Record<string, string> {

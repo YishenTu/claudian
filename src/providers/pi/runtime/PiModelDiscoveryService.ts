@@ -1,4 +1,4 @@
-import { parseEnvironmentVariables } from '@/core/process/env';
+import { parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { isRecord } from '@/utils/plainData';
 
@@ -38,7 +38,7 @@ export class PiModelDiscoveryService {
     const envText = this.host.environmentText;
     const env = {
       ...process.env,
-      ...parseEnvironmentVariables(envText),
+      ...parseCLIEnvironment(envText, executionTarget),
     };
     const launchSpec = buildPiLaunchSpec({
       executionTarget,

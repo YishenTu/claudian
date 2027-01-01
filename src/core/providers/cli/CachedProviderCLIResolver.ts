@@ -1,6 +1,6 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { findCLIBinaryPath, resolveConfiguredCLIPath } from '@/core/process/cliBinaryLocator';
-import { parseEnvironmentVariables } from '@/core/process/env';
+import { parseCLIEnvironment } from '@/core/process/env';
 
 import { createRuntimeInputFingerprint } from '../settings/RuntimeInputFingerprint';
 
@@ -56,12 +56,13 @@ export class CachedProviderCLIResolver {
       return this.cache.resolution;
     }
 
-    const resolveDefault = (): string | null => (
-      resolveConfiguredCLIPath(context.hostnamePath)
-      ?? (this.options.findBinaryPath
-        ? this.options.findBinaryPath(context.environmentVariables.PATH)
-        : findCLIBinaryPath(this.options.binaryName, context.environmentVariables.PATH))
-    );
+    const resolveDefault = (): string | null => {
+      const runtimePath = context.environmentVariables.PATH;
+      return resolveConfiguredCLIPath(context.hostnamePath)
+        ?? (this.options.findBinaryPath
+          ? this.options.findBinaryPath(runtimePath)
+          : findCLIBinaryPath(this.options.binaryName, runtimePath));
+    };
 
     const resolution = this.options.resolve
       ? this.options.resolve(context, resolveDefault)
@@ -83,7 +84,7 @@ export class CachedProviderCLIResolver {
     return {
       ...projection,
       environmentText,
-      environmentVariables: parseEnvironmentVariables(environmentText),
+      environmentVariables: parseCLIEnvironment(environmentText),
       hostnamePath: (projection.cliPathsByHost?.[this.hostnameKey] ?? '').trim(),
     };
   }
@@ -101,7 +102,6 @@ export class CachedProviderCLIResolver {
 
     return createRuntimeInputFingerprint({
       additionalInputs,
-      environmentKeys: Object.keys(context.environmentVariables),
       environmentText: context.environmentText,
     });
   }

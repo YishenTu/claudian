@@ -1,4 +1,4 @@
-import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
+import { getEnhancedPath, parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import type { TargetLaunchSpec } from '@/core/process/execution-target/types';
@@ -24,7 +24,7 @@ export function buildCodexAppServerEnvironment(
   host: Pick<ProviderRuntimeHost, 'environmentText'>,
   target?: ExecutionTarget,
 ): Record<string, string> {
-  const customEnv = parseEnvironmentVariables(host.environmentText);
+  const customEnv = parseCLIEnvironment(host.environmentText, target);
   const baseEnv = Object.fromEntries(
     Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
