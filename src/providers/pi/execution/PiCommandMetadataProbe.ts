@@ -1,4 +1,4 @@
-import { parseEnvironmentVariables } from '@/core/process/env';
+import { parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { OwnedProbeRegistry } from '@/core/providers/metadata/OwnedProbeRegistry';
 import { ProviderTransitionFence } from '@/core/providers/metadata/ProviderTransitionFence';
@@ -62,7 +62,7 @@ export class PiCommandMetadataProbe {
           cwd: workingDirectory,
           env: {
             ...process.env,
-            ...parseEnvironmentVariables(envText),
+            ...parseCLIEnvironment(envText, executionTarget),
           },
           envText,
           noSession: true,

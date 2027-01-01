@@ -1,5 +1,5 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
+import { getEnhancedPath, parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 
@@ -19,7 +19,7 @@ export function buildGrokRuntimeEnv(
   cliPath: string,
   target?: ExecutionTarget,
 ): NodeJS.ProcessEnv {
-  const configuredEnvironment = parseEnvironmentVariables(environmentText);
+  const configuredEnvironment = parseCLIEnvironment(environmentText, target);
 
   return {
     // Embedded vaults need native project discovery without a terminal trust prompt.

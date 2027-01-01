@@ -1,6 +1,6 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { findCLIBinaryPath, resolveConfiguredCLIPath } from '@/core/process/cliBinaryLocator';
-import { parseEnvironmentVariables } from '@/core/process/env';
+import { parseCLIEnvironment } from '@/core/process/env';
 
 import { createRuntimeInputFingerprint } from '../settings/RuntimeInputFingerprint';
 
@@ -57,7 +57,7 @@ export class CachedProviderCLIResolver {
     }
 
     const resolveDefault = (): string | null => {
-      const runtimePath = resolveEnvironmentPath(context.environmentVariables);
+      const runtimePath = context.environmentVariables.PATH;
       return resolveConfiguredCLIPath(context.hostnamePath)
         ?? (this.options.findBinaryPath
           ? this.options.findBinaryPath(runtimePath)
@@ -84,7 +84,7 @@ export class CachedProviderCLIResolver {
     return {
       ...projection,
       environmentText,
-      environmentVariables: parseEnvironmentVariables(environmentText),
+      environmentVariables: parseCLIEnvironment(environmentText),
       hostnamePath: (projection.cliPathsByHost?.[this.hostnameKey] ?? '').trim(),
     };
   }
@@ -102,26 +102,7 @@ export class CachedProviderCLIResolver {
 
     return createRuntimeInputFingerprint({
       additionalInputs,
-      environmentKeys: Object.keys(context.environmentVariables),
       environmentText: context.environmentText,
     });
   }
-}
-
-function resolveEnvironmentPath(
-  environmentVariables: Readonly<Record<string, string>>,
-): string | undefined {
-  if (environmentVariables.PATH !== undefined) {
-    return environmentVariables.PATH;
-  }
-  if (process.platform !== 'win32') {
-    return undefined;
-  }
-  const entries = Object.entries(environmentVariables);
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i][0].toLowerCase() === 'path') {
-      return entries[i][1];
-    }
-  }
-  return undefined;
 }

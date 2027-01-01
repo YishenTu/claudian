@@ -84,14 +84,18 @@ it('inspects a Windows npm shim by running its package entry through Node', asyn
   const cli = path.join(packageRoot, 'dist', 'bundle', 'cli.js');
   await fs.mkdir(path.dirname(cli), { recursive: true });
   await fs.writeFile(path.join(packageRoot, 'package.json'), JSON.stringify({ name: '@earendil-works/pi-coding-agent', bin: { pi: 'dist/bundle/cli.js' } }));
-  await fs.writeFile(cli, "if (process.argv[2] === '--version') console.log('pi 1.0.4');\n");
+  const tools = path.join(root, 'custom tools');
+  await fs.writeFile(cli, `
+    const first = process.env.PATH.split(require('node:path').delimiter)[0];
+    if (process.argv[2] === '--version' && first === ${JSON.stringify(tools)}) console.log('pi 1.0.4');
+  `);
   const shim = path.join(root, 'pi.cmd');
   // Windows grants X_OK to every readable file; a POSIX host needs the mode bit.
   await fs.writeFile(shim, createPiCommandShim(shim, cli), { mode: 0o755 });
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   Object.defineProperty(process, 'platform', { value: 'win32' });
   try {
-    const host = await piHost({ cliPathsByHost: { [getInstallationKey()]: shim } }, root);
+    const host = await piHost({ environmentVariables: `Path=${tools}`, cliPathsByHost: { [getInstallationKey()]: shim } }, root);
     expect(await inspectPiInstallation(host)).toEqual({ path: shim, version: '1.0.4', source: 'custom' });
   } finally { Object.defineProperty(process, 'platform', platform); }
 });

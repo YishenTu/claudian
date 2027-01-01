@@ -1,4 +1,4 @@
-import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
+import { getEnhancedPath, parseCLIEnvironment } from '@/core/process/env';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 
 /** Builds a launch environment from the shared plus OpenCode-scoped environment text. */
@@ -8,7 +8,7 @@ export function buildOpencodeRuntimeEnv(
   inheritedEnvironment: NodeJS.ProcessEnv = process.env,
   target?: ExecutionTarget,
 ): NodeJS.ProcessEnv {
-  const envVars = parseEnvironmentVariables(environmentText);
+  const envVars = parseCLIEnvironment(environmentText, target);
   return {
     ...process.env,
     ...inheritedEnvironment,

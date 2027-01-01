@@ -1,5 +1,5 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
-import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
+import { getEnhancedPath, parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTarget } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 
@@ -11,7 +11,7 @@ export function buildAntigravityRuntimeEnv(
   cliPath: string,
   target?: ExecutionTarget,
 ): Record<string, string> {
-  const configured = parseEnvironmentVariables(environmentText);
+  const configured = parseCLIEnvironment(environmentText, target);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...configured,

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
-import { parseEnvironmentVariables } from '@/core/process/env';
+import { parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { appendExecutionContext } from '@/core/prompt/promptContext';
@@ -862,7 +862,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const envText = this.host.environmentText;
     const env = {
       ...process.env,
-      ...parseEnvironmentVariables(envText),
+      ...parseCLIEnvironment(envText, executionTarget),
     };
     await this.#validateResumeSeed(env, executionTarget);
     const toolProfile = resolveToolProfile(request.toolPolicy);
@@ -1770,7 +1770,7 @@ implements ProviderExecutionSession, SteerableExecutionSession {
     const forkSource = state.forkSource;
     if (!forkSource) return;
     const envText = this.host.environmentText;
-    const env = { ...process.env, ...parseEnvironmentVariables(envText) };
+    const env = { ...process.env, ...parseCLIEnvironment(envText, executionTarget) };
     const pathContext = await this.historyContextResolver.resolve(this.config.workingDirectory, {
       environment: env, config: this.host.config, executionTarget, environmentText: envText,
     });

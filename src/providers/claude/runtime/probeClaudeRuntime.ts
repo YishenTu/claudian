@@ -6,7 +6,7 @@ import type {
   SDKControlInitializeResponse,
 } from '@anthropic-ai/claude-agent-sdk';
 
-import { getEnhancedPath, parseEnvironmentVariables } from '@/core/process/env';
+import { getEnhancedPath, parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTarget, resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ExecutionTarget } from '@/core/process/execution-target/types';
 import { createExecutionPathMapper, projectExecutionWorkspace } from '@/core/process/execution-target/WSLPathMapper';
@@ -48,9 +48,9 @@ export function buildClaudeLaunchOptions(
   cliPath: string,
   overrides: ClaudeLaunchOptionOverrides = {},
 ): ClaudeLaunchOptions {
-  const customEnv = parseEnvironmentVariables(host.environmentText);
   const config = decodeClaudeConfig(host.config);
   const target = overrides.executionTarget ?? resolveExecutionTarget({ settings: config, hostVaultPath: cwd });
+  const customEnv = parseCLIEnvironment(host.environmentText, target);
   const enhancedPath = target.method === 'wsl' ? (customEnv.PATH ?? '') : getEnhancedPath(customEnv.PATH, cliPath);
   const targetCwd = target.method === 'wsl' ? createExecutionPathMapper(target).toTargetPath(cwd) : cwd;
   if (!targetCwd) throw new Error('Claude Code cannot map the workspace to its execution target');

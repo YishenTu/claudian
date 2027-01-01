@@ -1,4 +1,4 @@
-import { parseEnvironmentVariables } from '@/core/process/env';
+import { parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import type { ProviderModelCatalogController } from '@/core/providers/models/ProviderModelCatalog';
 import type { ProviderHost } from '@/core/providers/ProviderHost';
@@ -34,7 +34,7 @@ export function createDeepSeekWorkspaceServices(host: ProviderHost, start: DeepS
     const cliPath = target.method === 'wsl' ? resolveDeepSeekWSLCLIPath(current) : await runtimeHost.resolveCliPath();
     if (!cliPath) throw new Error('DeepSeek Harness was not found. Install and configure dsh or DeepSeek Harness Desktop, or set its path in settings.');
     const environmentText = runtimeHost.environmentText;
-    const environment = Object.fromEntries(Object.entries({ ...process.env, ...parseEnvironmentVariables(environmentText) })
+    const environment = Object.fromEntries(Object.entries({ ...process.env, ...parseCLIEnvironment(environmentText, target) })
       .filter((entry): entry is [string, string] => entry[1] !== undefined));
     const execution = await resolveDeepSeekExecutionContext(target, cwd, environment, environmentText);
     const presetPlugins = parseDeepSeekPresetPlugins(current.presetPlugins, target.platformOs === 'linux' ? 'linux' : process.platform);

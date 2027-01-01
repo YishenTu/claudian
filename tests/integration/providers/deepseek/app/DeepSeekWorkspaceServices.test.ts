@@ -120,6 +120,27 @@ it('lists vault skills for the dropdown from saved native sessions without activ
   } finally { await workspace?.dispose?.(); await registry.dispose(); await peer.close(); }
 });
 
+it('uses the configured Windows Path for the native Host before falling back to inherited tools', async () => {
+  const { host, lifecycle } = await createProviderHostFixture({
+    settings: { sharedEnvironmentVariables: 'Path=C:\\custom tools', providerConfigs: { deepseek: { enabled: true } } },
+    overrides: { workingDirectory: 'C:\\vault', getResolvedProviderCliPath: async () => 'C:\\cli\\dsh.exe' },
+  });
+  const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+  let searchPath: string | undefined;
+  const workspace = createDeepSeekWorkspaceServices(host, async options => {
+    searchPath = options.environment.PATH;
+    throw new Error('Stop before starting the native Host');
+  });
+  try {
+    await expect(workspace.deepseek.read(async () => undefined)).rejects.toThrow('Stop before starting the native Host');
+    expect(searchPath).toBe('C:\\custom tools');
+  } finally {
+    platform.mockRestore();
+    await workspace.dispose?.();
+    await lifecycle.dispose();
+  }
+});
+
 it('stops the shared Host before a provider transition and restarts it lazily with the new CLI, environment and preset plugins', async () => {
   const beforeHome = resolve('/homes/before');
   const afterHome = resolve('/homes/after');

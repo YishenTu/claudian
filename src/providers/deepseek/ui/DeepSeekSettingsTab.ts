@@ -1,3 +1,4 @@
+import { parseCLIEnvironment } from '@/core/process/env';
 import { resolveExecutionTargetAsync } from '@/core/process/execution-target/ExecutionTargetResolver';
 import { probeCLIInstallation } from '@/core/providers/cli/CLIInstallationProbe';
 import type { ProviderModelCatalogController } from '@/core/providers/models/ProviderModelCatalog';
@@ -55,8 +56,9 @@ export function createDeepSeekSettingsTabRenderer(workspace: { cliResolver: Deep
           }
           const path = await host.getResolvedProviderCliPath('deepseek');
           const configuredPath = settings().cliPathsByHost[host.storage.installationKey] ?? '';
+          const environmentText = getRuntimeEnvironmentText(host.settings, 'deepseek');
           const result = await probeCLIInstallation({ path, configuredPath,
-            args: ['--version'], env: { ...process.env, ...getRuntimeEnvironmentVariables(host.settings, 'deepseek') },
+            args: ['--version'], env: { ...process.env, ...parseCLIEnvironment(environmentText) },
             prepareLaunch: prepareDeepSeekVersionProbe,
           });
           return { ...result, source: configuredPath.trim() ? 'custom' as const : 'auto' as const };
