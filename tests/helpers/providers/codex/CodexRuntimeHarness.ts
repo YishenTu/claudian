@@ -36,6 +36,7 @@ export class CodexRuntimeHarness {
   autoReconcile = false;
   threadCounter = 0;
   holdSkills = false;
+  userAgentOverride?: string;
   requestOverride: ((process: CodexNativeTestProcess, request: CodexNativeRequest) => boolean) | null = null;
 
   createProcess(target?: Pick<TargetLaunchSpec['target'], 'platformFamily' | 'platformOs'>): CodexNativeTestProcess {
@@ -49,6 +50,7 @@ export class CodexRuntimeHarness {
     this.autoReconcile = false;
     this.threadCounter = 0;
     this.holdSkills = false;
+    this.userAgentOverride = undefined;
     this.requestOverride = null;
     this.requestObservers.clear();
   }
@@ -124,7 +126,7 @@ export class CodexNativeTestProcess extends ChildProcess implements ChildProcess
         this.harness.receivedRequest();
         if (this.harness.requestOverride?.(this, request)) { callback(); return; }
         if (request.method === 'initialize') this.respond(request.id, {
-          userAgent: 'codex/0.160.0',
+          userAgent: this.harness.userAgentOverride ?? 'codex/0.160.0',
           codexHome: this.target.platformFamily === 'windows' ? 'C:\\Users\\test\\.codex' : '/home/test/.codex',
           ...this.target,
         });

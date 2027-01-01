@@ -394,11 +394,7 @@ describe('Codex shared runtime', () => {
     ['unknown', false],
   ] as const)('keeps the session server and only sends a supported delegation hint to %s', async (userAgent, supported) => {
     mockNative.autoReconcile = true;
-    mockNative.requestOverride = (process, rpc) => {
-      if (rpc.method !== 'initialize') return false;
-      process.respond(rpc.id, { userAgent, codexHome: '/home/test/.codex', platformFamily: 'unix', platformOs: 'macos' });
-      return true;
-    };
+    mockNative.userAgentOverride = userAgent;
     const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: unconfiguredSessionTools });
     const output = collect(session.execute(request).events);
     const process = await waitForRequest('turn/start');
