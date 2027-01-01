@@ -214,6 +214,15 @@ function trackDaemon(daemons: Set<string>, update: ACPSessionNotification['updat
   else if ((update.rawInput as { IsDaemon?: unknown } | null | undefined)?.IsDaemon === true) daemons.add(update.toolCallId);
 }
 
+// The default agent retains Antigravity's built-in prompt. Scope the append to the host workflows it replaces.
+const CHAT_APPEND_PREFIX = `<claudian_overrides>
+You are running inside Claudian in Obsidian. For these workflows, follow the Claudian instructions below in place of Antigravity’s defaults.
+- Use Claudian’s identity, interface and controls. Do not recommend Antigravity slash commands.
+- Save artifacts as ordinary vault files following Claudian’s conventions. Skip Antigravity’s artifact storage and metadata. Keep scratch files outside the vault.
+- Use Obsidian wikilinks for vault files and embeds for images.
+- Follow Claudian’s delegation, messaging and scheduling guidance.
+</claudian_overrides>`;
+
 const PASSIVE_TOOL_INSTRUCTION = [
   'Do not use any tools for this request.',
   'Answer only from information supplied directly in the prompt.',
@@ -649,7 +658,7 @@ export class AntigravityExecutionSession implements ProviderExecutionSession, St
       ? `${instructions.instructions}\n\n${PASSIVE_TOOL_INSTRUCTION}` : instructions.instructions;
     // Main chat runs on agy's default agent; its prompt is a resume-only append, which agy does not store and each
     // resume replaces, so every resume delivers the current text. Auxiliary sessions keep tool-restricted custom agents.
-    const systemPromptAppend = instructions.kind === 'main-agent' ? prompt : undefined;
+    const systemPromptAppend = instructions.kind === 'main-agent' ? `${CHAT_APPEND_PREFIX}\n\n${prompt}` : undefined;
     const forkSource = this.providerSessionId ? undefined : this.#providerState().forkSource;
     let owner: NativeOwner;
     if (this.providerSessionId) {

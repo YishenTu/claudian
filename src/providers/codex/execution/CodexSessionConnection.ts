@@ -62,6 +62,11 @@ export class CodexSessionConnection {
     return this.#atLeastMinorVersion(136);
   }
 
+  // Codex 0.143 added multi_agent_mode_hint_text. Earlier versions reject unknown feature keys.
+  get supportsMultiAgentModeHint(): boolean {
+    return this.#atLeastMinorVersion(143);
+  }
+
   #atLeastMinorVersion(minor: number): boolean {
     const agent = this.#attachment?.runtimeContext.initializeResult.userAgent ?? '';
     const version = /^\S+?\/(\d+)\.(\d+)\.\d+/.exec(agent);

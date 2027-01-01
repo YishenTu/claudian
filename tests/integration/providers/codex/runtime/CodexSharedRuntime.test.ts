@@ -373,6 +373,7 @@ describe('Codex shared runtime', () => {
     const process = await waitForRequest('turn/start');
     const started = process.requests.find(call => call.method === 'thread/start')!;
     expect(started.params.dynamicTools?.map(spec => spec.namespace)).toEqual(['codex_app']);
+    expect(started.params.config).toMatchObject({ 'features.multi_agent_v2.multi_agent_mode_hint_text': '' });
     // A subagent shares its parent's server, and a call without an identity has no owner.
     expect(await mcpToolCall(process, 'child-thread', undefined, {}, 'child-turn')).toEqual({ result: { success: false } });
     expect(await mcpToolCall(process, 'thread-1', undefined, {}, null)).toEqual({ result: { success: false } });
@@ -387,6 +388,28 @@ describe('Codex shared runtime', () => {
     expect(await mcpToolCall(process, 'thread-1')).toEqual({ status: 404 });
   });
 
+  it.each([
+    ['codex/0.142.0', false],
+    ['codex/0.143.0', true],
+    ['unknown', false],
+  ] as const)('keeps the session server and only sends a supported delegation hint to %s', async (userAgent, supported) => {
+    mockNative.autoReconcile = true;
+    mockNative.requestOverride = (process, rpc) => {
+      if (rpc.method !== 'initialize') return false;
+      process.respond(rpc.id, { userAgent, codexHome: '/home/test/.codex', platformFamily: 'unix', platformOs: 'macos' });
+      return true;
+    };
+    const session = createBackend(plugin, createRuntime()).createSession({ ...config, sessionTools: unconfiguredSessionTools });
+    const output = collect(session.execute(request).events);
+    const process = await waitForRequest('turn/start');
+    const started = process.requests.find(call => call.method === 'thread/start')!;
+    expect(sessionToolServer(started)).toBeDefined();
+    expect(Object.hasOwn(started.params.config ?? {}, 'features.multi_agent_v2.multi_agent_mode_hint_text')).toBe(supported);
+    complete(process, 'thread-1');
+    await output;
+    await session.dispose();
+  });
+
   it('attaches no session tools to a new thread without a port', async () => {
     mockNative.autoReconcile = true;
     const session = createBackend(plugin, createRuntime()).createSession(config);
@@ -395,6 +418,7 @@ describe('Codex shared runtime', () => {
     const started = process.requests.find(call => call.method === 'thread/start')!;
     expect(started.params.dynamicTools?.map(spec => spec.namespace)).toEqual(['codex_app']);
     expect(sessionToolServer(started)).toBeUndefined();
+    expect(started.params).not.toHaveProperty(['config', 'features.multi_agent_v2.multi_agent_mode_hint_text']);
     expect(await sessionToolCall(process, 'thread-1')).toMatchObject({ result: { success: false } });
     complete(process, 'thread-1');
     await output;
@@ -410,6 +434,7 @@ describe('Codex shared runtime', () => {
     const output = collect(session.execute(request).events);
     const process = await waitForRequest('turn/start');
     const resumed = process.requests.find(call => call.method === 'thread/resume')!;
+    expect(resumed.params.config).toMatchObject({ 'features.multi_agent_v2.multi_agent_mode_hint_text': '' });
     expect(resumed.params).not.toHaveProperty('dynamicTools');
     expect(resumed.params.baseInstructions).not.toContain('claudian_send_message');
     // Codex would offer both sets: the specs saved with the thread and the server's tools.
@@ -435,6 +460,8 @@ describe('Codex shared runtime', () => {
       const threadId = resume ? 'persisted' : 'thread-1';
       await waitForRequest('turn/start', 0, 1, rpc => rpc.params.threadId === threadId);
       expect(process.requests.filter(call => sessionToolServer(call))).toEqual([]);
+      const load = process.requests.find(call => call.method === (resume ? 'thread/resume' : 'thread/start'))!;
+      expect(load.params).not.toHaveProperty(['config', 'features.multi_agent_v2.multi_agent_mode_hint_text']);
       expect(await sessionToolCall(process, threadId)).toMatchObject({ result: { success: false } });
       expect(port.list).not.toHaveBeenCalled();
       complete(process, threadId);
@@ -482,6 +509,7 @@ describe('Codex shared runtime', () => {
     // Codex keeps the configuration of a subscribed thread, so the child is released before its resume configures it.
     expect(loads.map(call => call.method)).toEqual(persistence === 'ephemeral'
       ? ['thread/fork'] : ['thread/fork', 'thread/unsubscribe', 'thread/resume']);
+    expect(loads.at(-1)?.params.config).toMatchObject({ 'features.multi_agent_v2.multi_agent_mode_hint_text': '' });
     expect(sessionToolServer(loads.at(-1)) !== undefined).toBe(sessionToolVersion === undefined);
     complete(process, 'fork-child');
     await output;

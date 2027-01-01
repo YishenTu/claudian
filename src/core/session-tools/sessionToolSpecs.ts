@@ -440,7 +440,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       'With at, returns scheduled and the delivery time.',
       'Self-messaging requires at.',
       'Use at for a wait you initiate.',
-      `Use ${TOOL_CLAUDIAN_SCHEDULE} for a time or recurrence requested by the user.`,
+      `Use ${TOOL_CLAUDIAN_SCHEDULE} for user-requested schedules in Claudian.`,
       'For a received <session_message>, use its session_id to reply when requested.',
       'Otherwise, reply at your discretion.',
     ].join(' '),
@@ -490,7 +490,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
     name: TOOL_CLAUDIAN_SCHEDULE,
     description: [
       'Manage the user’s scheduled prompts on this device. Private mail and messages between sessions are excluded.',
-      `Use this when the user asks for a time or repetition. For a wait you decide on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
+      `Obsidian must be open on this device for delivery. For a wait you decide on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
       'List returns each task’s taskId, title, text, state, next run in UTC, repetition and recipient settings.',
       'Each run sends a prompt as the user. The recipient does not automatically report back to you.',
       'Updating replaces only the supplied fields. New-session options switch an existing recipient to new sessions. Explicit model settings replace a profile.',
