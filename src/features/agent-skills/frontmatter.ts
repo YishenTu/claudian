@@ -27,8 +27,25 @@ function parseScalarValue(rawValue: string): unknown {
   return stripSurroundingQuotes(value);
 }
 
-/** Handles malformed YAML (e.g. unquoted values with colons) by line-by-line key:value extraction. */
+/** One malformed argument hint must not flatten the other fields on save. */
 function parseFrontmatterFallback(yamlContent: string): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const block of yamlContent.split(/\r?\n(?=[\w-]+:)/)) {
+    try {
+      const parsed: unknown = parseYaml(block);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [key, value] of Object.entries(parsed)) {
+          if (isValidKey(key)) result[key] = value;
+        }
+      }
+    } catch {
+      Object.assign(result, parseLooseFields(block));
+    }
+  }
+  return result;
+}
+
+function parseLooseFields(yamlContent: string): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   const lines = yamlContent.split(/\r?\n/);
   // A bare key stays empty unless a list follows. Write through so the last key needs no flush.
