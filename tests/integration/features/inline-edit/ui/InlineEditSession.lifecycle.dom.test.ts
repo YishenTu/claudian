@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
-import { EditorState, StateEffect } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
+import { EditorState, StateEffect, StateField } from '@codemirror/state';
+import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view';
 import { axe } from '@test/helpers/accessibility';
 import { installBrowserHighlights } from '@test/helpers/BrowserHighlights';
 import {
@@ -11,6 +11,7 @@ import {
   submitInstruction,
   typeInstruction,
 } from '@test/helpers/features/inline-edit/InlineEditDOMHarness';
+import { createObsidianEditor } from '@test/helpers/ObsidianEditor';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
 import { MarkdownView, WorkspaceLeaf } from 'obsidian';
@@ -677,6 +678,60 @@ it('applies an accepted replacement once and ignores later decisions', async () 
   expect(h.settled.mock.calls).toEqual([[{ decision: 'accept', editedText: 'Hi' }]]);
   expect(h.editorView.state.doc.toString()).toBe('Hi world');
   expect(h.editorView.hasFocus).toBe(true);
+});
+
+/** Like Obsidian's Live Preview, shows `block` as one rendered widget unless the note editor has focus. */
+function renderBlockWithoutFocus(block: { from: number; to: number }) {
+  class RenderedBlock extends WidgetType {
+    toDOM(): HTMLElement {
+      return createDiv({ text: 'Rendered block' });
+    }
+  }
+  const setRendered = StateEffect.define<boolean>();
+  const rendered = Decoration.set(Decoration.replace({ widget: new RenderedBlock(), block: true }).range(block.from, block.to));
+  return [
+    EditorView.focusChangeEffect.of((_state, focusing) => setRendered.of(!focusing)),
+    StateField.define({
+      create: () => Decoration.none,
+      update: (deco, tr) => tr.effects.reduce(
+        (current, effect) => effect.is(setRendered) ? (effect.value ? rendered : Decoration.none) : current,
+        deco.map(tr.changes),
+      ),
+      provide: field => EditorView.decorations.from(field),
+    }),
+  ];
+}
+
+it.each([
+  { name: 'on a formula line', doc: 'Before\n$$\nE = mc\n$$\nAfter', line: 2, column: 6, expected: 'Before\n$$\nE = mc^2\n$$\nAfter' },
+  { name: 'on the blank line of an empty formula', doc: 'Before\n$$\n\n$$\nAfter', line: 2, column: 0, expected: 'Before\n$$\n^2\n$$\nAfter' },
+])('stays usable when Live Preview renders the block around a cursor $name', async ({ doc, line, column, expected }) => {
+  const h = await createHarness();
+  h.editorView.setState(EditorState.create({
+    doc, extensions: renderBlockWithoutFocus({ from: doc.indexOf('$$'), to: doc.lastIndexOf('$$') + 2 }),
+  }));
+  h.editorView.focus();
+  const editor = createObsidianEditor(h.editorView);
+  const cursorContext = buildCursorContext(editor.getLine, editor.lineCount(), line, column);
+  const view = Object.assign(new MarkdownView(new WorkspaceLeaf()), { editor });
+  const result = new InlineEditModal(
+    h.app, h.plugin, h.component, editor, view, { mode: 'cursor', cursorContext }, h.notePath, h.owner,
+  ).openAndWait();
+
+  // Focus moves to the instruction, so the block is rendered around the cursor.
+  const rendered = await screen.findByText('Rendered block');
+  const instruction = screen.getByRole<HTMLInputElement>('textbox', { name: 'Insert instructions' });
+  expect(instruction.compareDocumentPosition(rendered) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(instruction));
+
+  fireEvent.input(instruction, { target: { value: 'Square it' } });
+  fireEvent.keyDown(instruction, { key: 'Enter' });
+  await waitFor(() => expect(h.backend.sessions[0]?.getSnapshot().status).toBe('executing'));
+  h.backend.sessions[0].emitText('<insertion>^2</insertion>');
+  h.backend.sessions[0].complete();
+  fireEvent.click(await screen.findByRole('button', { name: 'Accept inline edit' }));
+  await expect(result).resolves.toEqual({ decision: 'accept', editedText: '^2' });
+  expect(h.editorView.state.doc.toString()).toBe(expected);
 });
 
 it('never previews a provider result that resolves after the edit is rejected', async () => {

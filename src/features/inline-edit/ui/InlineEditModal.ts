@@ -1,4 +1,4 @@
-import { StateEffect, StateField, type Text } from '@codemirror/state';
+import { type Range, StateEffect, StateField, type Text } from '@codemirror/state';
 import type { DecorationSet } from '@codemirror/view';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import type { App, Component, Editor, MarkdownView } from 'obsidian';
@@ -63,6 +63,8 @@ const showReview = StateEffect.define<{
   widget: InlineEditSession;
 }>();
 const hideInlineEdit = StateEffect.define<null>();
+/** Moves the edit's widgets above the line holding this position. */
+const moveInlineEditAbove = StateEffect.define<number>();
 
 class InputWidget extends WidgetType {
   constructor(private controller: InlineEditSession) {
@@ -122,6 +124,44 @@ function buildInlineEditInputDecorations(options: {
   ], true);
 }
 
+function getWidgetSpec(decoration: Decoration) {
+  return decoration.spec as { widget?: WidgetType; block?: boolean; side?: number };
+}
+
+/** Block widgets, because an inline one still sorts inside a block replacement that starts where it stands. */
+function moveWidgetsAboveLine(deco: DecorationSet, lineStart: number): DecorationSet {
+  const moved: Range<Decoration>[] = [];
+  for (const cursor = deco.iter(); cursor.value; cursor.next()) {
+    const { block, side, widget } = getWidgetSpec(cursor.value);
+    if (widget) moved.push(Decoration.widget({ widget, block: true, side: block ? side : -1 }).range(lineStart));
+  }
+  return deco.update({ filter: (_from, _to, value) => !getWidgetSpec(value).widget, add: moved, sort: true });
+}
+
+/**
+ * Live Preview replaces a formula, callout or diagram with its rendering once focus leaves the note for the
+ * instruction. That drops every widget inside the block, so keep the edit above it.
+ */
+const keepInlineEditVisible = EditorView.updateListener.of(({ state, view }) => {
+  const deco = state.field(inlineEditField, false);
+  if (!deco) return;
+  let widgetPos: number | null = null;
+  for (const cursor = deco.iter(); cursor.value && widgetPos === null; cursor.next()) {
+    if (getWidgetSpec(cursor.value).widget) widgetPos = cursor.from;
+  }
+  if (widgetPos === null) return;
+  const pos = widgetPos;
+  let visiblePos = pos;
+  for (const source of state.facet(EditorView.decorations)) {
+    // Only directly provided sets can replace line breaks or whole blocks; view plugins supply functions.
+    if (typeof source === 'function') continue;
+    source.between(pos, pos, (from, to, value) => {
+      if (value.point && from < pos && to >= pos) visiblePos = Math.min(visiblePos, from);
+    });
+  }
+  if (visiblePos < pos) view.dispatch({ effects: moveInlineEditAbove.of(visiblePos) });
+});
+
 const inlineEditField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update: (deco, tr) => {
@@ -147,13 +187,15 @@ const inlineEditField = StateField.define<DecorationSet>({
           }).range(previewPos),
           ...(hidden ? [Decoration.replace({}).range(hidden.from, hidden.to)] : []),
         ], true);
+      } else if (e.is(moveInlineEditAbove)) {
+        deco = moveWidgetsAboveLine(deco, tr.state.doc.lineAt(e.value).from);
       } else if (e.is(hideInlineEdit)) {
         deco = Decoration.none;
       }
     }
     return deco;
   },
-  provide: (f) => EditorView.decorations.from(f),
+  provide: (f) => [EditorView.decorations.from(f), keepInlineEditVisible],
 });
 
 function getDiffBlockClass(type: DiffOp['type']): string {
