@@ -221,6 +221,27 @@ it('schedules a reply through the selected message without repeating or deliveri
   expect(inbox.reply).not.toHaveBeenCalled();
 });
 
+it('blocks a forward with an unregistered provider until the user chooses a working destination', async () => {
+  const { plugin, popup, inbox } = await setup(true);
+  const remote = await plugin.profiles.save({
+    name: 'Remote', description: '', prompt: '', providerId: 'unregistered', model: 'other', reasoning: null, permissionMode: null,
+  });
+  await plugin.profiles.setPreference('newChatProfileId', remote.id);
+  fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  const text = popup.getByRole('textbox', { name: 'Forward' });
+  fireEvent.input(text, { target: { value: 'Check rates' } });
+  expect(popup.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', true);
+  fireEvent.keyDown(text, { key: 'Enter', ctrlKey: true });
+  expect(inbox.forward).not.toHaveBeenCalled();
+  fireEvent.click(popup.getByRole('button', { name: 'To New chat' }));
+  const search = popup.getByRole('combobox');
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  fireEvent.click(popup.getByRole('button', { name: 'Send' }));
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Check rates',
+    { kind: 'existing', sessionId: 'trip' }, ['a', 'b', 'c']);
+});
+
 it('remembers the setup for a fresh forward across Reply without applying it to replies', async () => {
   const { plugin, inbox, popup, modal } = await setup(true);
   const reviewer = await plugin.profiles.save({

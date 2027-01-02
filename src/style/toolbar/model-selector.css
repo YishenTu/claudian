@@ -150,6 +150,7 @@
   max-width: 280px;
 }
 
+.claudian-toolbar-chip-anchor[hidden],
 .claudian-toolbar-popover[hidden],
 .claudian-model-column[hidden] {
   display: none;

@@ -8,7 +8,8 @@ import type { ProfileSetup } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { PermissionToggle } from '@/features/chat/composer/toolbar/PermissionToggle';
 import { profileRow } from '@/features/chat/composer/toolbar/profileRow';
-import { compatibleEffort, resolveProfileChoice } from '@/features/chat/session-messaging/sessionOptionResolution';
+import { profiledSessionSetup, resolveProfileChoice } from '@/features/chat/session-messaging/sessionOptionResolution';
+import { UNRESOLVED_CAPABILITIES, UNRESOLVED_UI } from '@/features/chat/sessions/sessionSettings';
 import { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 import type { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
@@ -31,47 +32,60 @@ export class NewSessionPicker {
     const callbacks = {
       getProfileRow: () => this.readProfileRow(),
       getSettings: () => this.readSettings(),
-      getUIConfig: () => ({
-        ...ProviderRegistry.getChatUIConfig(this.readChoice().providerId),
-        getModelOptions: () => getProviderPickerModelOptions(() => host.settings),
-      }),
-      getCapabilities: () => ProviderRegistry.getCapabilities(this.readChoice().providerId),
+      getUIConfig: () => {
+        const provider = this.provider;
+        return {
+          ...(provider ? ProviderRegistry.getChatUIConfig(provider) : UNRESOLVED_UI),
+          getModelOptions: () => getProviderPickerModelOptions(() => host.settings),
+        };
+      },
+      getCapabilities: () => {
+        const provider = this.provider;
+        return provider ? ProviderRegistry.getCapabilities(provider) : UNRESOLVED_CAPABILITIES;
+      },
       getEffortReturnPoints: () => this.effortReturnPoints,
       onModelChange: async (model: string) => {
         const providerId = getEnabledProviderForModel(model, host.settings);
         if (!providerId) throw new Error(`Model "${model}" is unavailable`);
-        const defaults = readDefaults(host, providerId, model);
-        const current = this.readChoice();
         if ('profileId' in this.setup && host.profiles.get(this.setup.profileId)) {
-          const { profileId, permissionMode } = this.setup;
-          const sameProvider = providerId === current.providerId;
-          const reasoning = sameProvider && compatibleEffort(host, providerId, model, this.setup.reasoning);
-          this.select({
-            profileId, provider: providerId, model,
-            ...(reasoning && { reasoning }),
-            ...(sameProvider && permissionMode && { permissionMode }),
-          });
+          this.select(profiledSessionSetup(host, this.setup, { profileId: this.setup.profileId, provider: providerId, model }));
           return;
         }
-        // Another provider's mode means nothing to this one.
-        this.select(newSessionSetup(providerId === current.providerId ? { ...defaults, permissionMode: current.permissionMode } : defaults));
-      },
-      onEffortLevelChange: async (reasoning: string) => this.select('profileId' in this.setup ? { ...this.setup, reasoning } : newSessionSetup({ ...this.readChoice(), reasoning })),
-      onPermissionModeChange: async (permissionMode: string) => {
+        const defaults = readDefaults(host, providerId, model);
         const current = this.readChoice();
-        this.select('profileId' in this.setup
-          ? { ...this.setup, provider: current.providerId, permissionMode }
-          : newSessionSetup({ ...current, permissionMode }));
+        this.select(newSessionSetup(providerId === current?.providerId ? { ...defaults, permissionMode: current.permissionMode } : defaults));
       },
+      onEffortLevelChange: async (reasoning: string) => this.adjust({ reasoning }),
+      onPermissionModeChange: async (permissionMode: string) => this.adjust({ permissionMode }),
     };
     this.selector = new ModelSelector(el, callbacks, menus);
     this.permissionToggle = new PermissionToggle(el, callbacks, menus);
     this.present();
   }
 
+  private adjust(change: { reasoning: string } | { permissionMode: string }): void {
+    const current = this.readChoice();
+    if (!current) return;
+    this.select('profileId' in this.setup
+      ? profiledSessionSetup(this.host, this.setup, { ...this.setup, provider: current.providerId, ...change })
+      : newSessionSetup({ ...current, ...change }));
+  }
+
+  /** A synced profile can refer to a provider this installation does not have. */
+  get provider(): string | undefined {
+    const { setup, host } = this;
+    let id = setup.provider;
+    if ('profileId' in setup) {
+      const profile = host.profiles.get(setup.profileId);
+      if (!profile) return undefined;
+      id ??= profile.providerId;
+    }
+    return id && ProviderRegistry.getRegisteredProviderIds().includes(id) ? id : undefined;
+  }
+
   /** A profile, or the choices as shown, which replace saved ones that are missing or no longer offered. */
   get value(): NewSessionSetup {
-    if ('profileId' in this.setup) return this.setup;
+    if ('profileId' in this.setup || !this.provider) return this.setup;
     return newSessionSetup(profileSetupFromChat(this.setup.provider, this.readSettings()));
   }
 
@@ -82,23 +96,21 @@ export class NewSessionPicker {
   }
 
   private present(): void {
-    this.el.dataset.provider = this.readChoice().providerId;
+    this.el.dataset.provider = this.provider ?? '';
     this.selector.updateDisplay();
     this.permissionToggle.updateDisplay();
   }
 
   /** What the session starts with; a profile's own setup when one is chosen. */
-  private readChoice(): ProfileSetup {
+  private readChoice(): ProfileSetup | null {
+    if (!this.provider) return null;
     const { setup, host } = this;
     if (!('profileId' in setup)) {
       const { provider, model, reasoning, permissionMode } = setup;
       return { providerId: provider, model, reasoning: reasoning ?? null, permissionMode: permissionMode ?? null };
     }
     const profile = host.profiles.get(setup.profileId);
-    // Any id that is no model, so the button says its model is unavailable.
-    if (!profile) {
-      return { providerId: ProviderRegistry.getRegisteredProviderIds()[0], model: setup.profileId, reasoning: null, permissionMode: null };
-    }
+    if (!profile) return null;
     try {
       const choice = resolveProfileChoice(host, setup, 'saved')!;
       return { ...choice, permissionMode: setup.permissionMode ?? choice.permissionMode };
@@ -110,7 +122,9 @@ export class NewSessionPicker {
   }
 
   private readSettings() {
-    const { providerId, model, reasoning, permissionMode } = this.readChoice();
+    const choice = this.readChoice();
+    if (!choice) return { ...this.host.settings, model: '', modelUnavailable: true, reasoning: null, permissionMode: '', serviceTier: 'default' };
+    const { providerId, model, reasoning, permissionMode } = choice;
     const snapshot = getChatSettingsSnapshot(this.host.settings, providerId, model, {
       selectedReasoning: reasoning ?? undefined, selectedPermissionMode: permissionMode ?? undefined,
     });

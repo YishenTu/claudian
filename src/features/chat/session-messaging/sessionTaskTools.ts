@@ -6,7 +6,7 @@ import type { SessionToolManageTaskArgs, SessionToolTask } from '@/core/session-
 import type { ConversationContext } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { ListedTask, ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
-import { assertResolvedOwner, assertSessionPermission, compatibleEffort, resolveNewSessionOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
+import { assertResolvedOwner, assertSessionPermission, profiledSessionSetup, resolveNewSessionOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 
 /** A task as an agent reads it, in the fields it would pass back to change it. */
 export function describeTask(host: ChatFeatureHost, task: ListedTask): SessionToolTask {
@@ -75,32 +75,33 @@ function resolveRecipient(
 
 /** Saved with the task, so later changes to the defaults do not affect it. */
 function resolveSetup(host: ChatFeatureHost, args: SessionToolManageTaskArgs, saved: NewSessionRecipient | undefined) {
-  const previous = args.profile === undefined ? saved : undefined;
+  // Agents can echo a task's current profile name when editing just the text.
+  let previous = saved;
+  if (previous && args.profile !== undefined) {
+    const named = typeof args.profile === 'string' ? host.profiles.lookupByName(args.profile) : undefined;
+    if (named?.status !== 'found' || !('profileId' in previous) || named.profile.id !== previous.profileId) previous = undefined;
+  }
   const keepModel = args.model === undefined;
   const profileId = previous && 'profileId' in previous ? previous.profileId : undefined;
   const options = {
-    profile: args.profile, profileId,
+    profile: profileId ? undefined : args.profile, profileId,
     provider: args.provider ?? (keepModel || !profileId ? previous?.provider : undefined),
     model: args.model ?? previous?.model,
     reasoning: args.reasoning ?? (keepModel ? previous?.reasoning : undefined),
   };
   const resolved = resolveNewSessionOptions(host, options, previous ? 'saved' : 'new');
   const { providerId, selectedModel, selectedReasoning } = resolved;
-  const sameProvider = providerId === (previous?.provider ?? host.profiles.get(profileId)?.providerId);
-  const permissionMode = args.permissionMode ?? (sameProvider ? previous?.permissionMode : undefined);
-  assertSessionPermission(providerId, permissionMode);
   if ('profileId' in resolved) {
-    const reasoning = options.reasoning ?? (sameProvider ? compatibleEffort(host, providerId, selectedModel, previous?.reasoning) : undefined);
-    return {
-      profileId: resolved.profileId,
-      ...((options.model || permissionMode) && { provider: providerId }),
-      ...(options.model && { model: selectedModel }),
-      ...(reasoning && { reasoning }),
-      ...(permissionMode && { permissionMode }),
-    };
+    return profiledSessionSetup(host, previous, {
+      profileId: resolved.profileId, provider: providerId, model: options.model ? selectedModel : undefined,
+      reasoning: options.reasoning, permissionMode: args.permissionMode,
+    });
   }
+  const retained = providerId === previous?.provider ? previous : undefined;
+  const permissionMode = args.permissionMode ?? retained?.permissionMode;
+  assertSessionPermission(providerId, permissionMode);
   return newSessionSetup(profileSetupFromChat(providerId, getChatSettingsSnapshot(host.settings, providerId, selectedModel, {
-    selectedReasoning: args.reasoning ?? (sameProvider ? previous?.reasoning : undefined) ?? selectedReasoning,
+    selectedReasoning: args.reasoning ?? retained?.reasoning ?? selectedReasoning,
     selectedPermissionMode: permissionMode,
   })));
 }

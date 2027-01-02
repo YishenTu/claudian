@@ -1,3 +1,4 @@
+import type { NewSessionSetup } from '@/core/messaging/MailboxFile';
 import { assertLinkedContentPath } from '@/core/path/LinkedContentPath';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import {
@@ -132,9 +133,27 @@ export function resolveProfileChoice(
   return { ...profileSetupFromChat(providerId, snapshot), id: profile.id };
 }
 
-/** A model edit keeps an explicit effort only while the new model offers it. */
-export function compatibleEffort(host: ChatFeatureHost, provider: string, model: string, effort?: string) {
-  return effort && resolveReasoningDestination(provider, model, host.settings)?.options.includes(effort) ? effort : undefined;
+type ProfileSetupOverrides = Extract<NewSessionSetup, { profileId: string }>;
+
+/** Store only explicit choices. Provider changes drop the old permission and effort overrides. */
+export function profiledSessionSetup(
+  host: ChatFeatureHost, previous: NewSessionSetup | undefined,
+  next: ProfileSetupOverrides & { provider: string },
+): ProfileSetupOverrides {
+  const { profileId, provider, model } = next;
+  const sameProfile = previous && 'profileId' in previous && previous.profileId === profileId;
+  const sameProvider = sameProfile && (previous.provider ?? host.profiles.get(profileId)?.providerId) === provider;
+  const permissionMode = next.permissionMode ?? (sameProvider ? previous.permissionMode : undefined);
+  assertSessionPermission(provider, permissionMode);
+  let reasoning = next.reasoning;
+  if (!reasoning && sameProvider && previous.reasoning) {
+    const compatible = !model || resolveReasoningDestination(provider, model, host.settings)?.options.includes(previous.reasoning);
+    if (compatible) reasoning = previous.reasoning;
+  }
+  return {
+    profileId, ...((model || permissionMode) && { provider }),
+    ...(model && { model }), ...(reasoning && { reasoning }), ...(permissionMode && { permissionMode }),
+  };
 }
 
 export function assertSessionPermission(providerId: ProviderId, permissionMode?: string): void {

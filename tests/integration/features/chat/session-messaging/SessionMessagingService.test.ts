@@ -2994,6 +2994,22 @@ describe('messages sent at a set time', () => {
       expect(h.host.storage.mailbox.scheduled).toEqual([]);
     });
 
+    it.each([false, true])('keeps scheduled overrides only for the same profile ID (switch: %s)', async change => {
+      const { h, profile } = await setupReviewer();
+      const saved = await h.binding.port.manageTask({
+        title: 'Task', text: 'Later', at, profile: profile.name, reasoning: 'high', permissionMode: 'manual',
+      }, signal());
+      const renamed = await h.host.profiles.save({ ...profile, name: 'Critic' });
+      const replacement = await h.host.profiles.save({ ...profile, id: undefined });
+      await h.binding.port.manageTask({
+        taskId: saved.taskId, text: 'Edited', profile: change ? replacement.name : renamed.name.toLowerCase(),
+      }, signal());
+      await untilSent(h);
+      expect(created(h)).toMatchObject([change
+        ? { profileId: replacement.id, selectedPermissionMode: 'yolo', selectedReasoning: 'low' }
+        : { profileId: renamed.id, selectedPermissionMode: 'manual', selectedReasoning: 'high' }]);
+    });
+
     it('drops a scheduled permission override if its profile switches providers before delivery', async () => {
       const { h, profile } = await setupReviewer();
       const codex = modelCatalogCases.find(entry => entry.id === 'codex')!;

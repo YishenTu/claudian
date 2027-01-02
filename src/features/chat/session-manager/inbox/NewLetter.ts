@@ -96,9 +96,9 @@ export class NewLetter extends LetterModal {
       const blocked = archived && (!isMail || (!saved && !!picker.repeat));
       restore.toggleClass('claudian-hidden', !archived);
       restore.setText(t(blocked ? 'chat.scheduled.activeRequired' : 'chat.inbox.restores'));
-      send.disabled = showNote() || !!blocked || !draft.subject.trim() || !draft.text.trim();
+      const missingProvider = to.kind !== 'existing' && !this.setup?.provider;
+      send.disabled = showNote() || !!blocked || missingProvider || !draft.subject.trim() || !draft.text.trim();
     };
-    sync(!!task);
     if (this.last) {
       const last = this.last;
       button(timeRow, t('chat.inbox.lastSent') + ' · ' + sentAt(last.messages[0].at), () => {
@@ -114,10 +114,11 @@ export class NewLetter extends LetterModal {
     };
     renderForwardPicker(address, host, this.menus, chats, () => draft.destination, next => {
       draft.destination = next;
-      update();
       show();
+      update();
     }, task && !task.mail ? startKind(host, undefined, false) : undefined);
     show();
+    sync(!!task);
     const edit = () => {
       draft.subject = subject.value;
       draft.text = text.value;

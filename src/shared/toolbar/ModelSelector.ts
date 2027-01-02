@@ -86,7 +86,7 @@ export class ModelSelector {
     // An unavailable model keeps its session's provider icon rather than the list's first provider.
     const icon = modelInfo?.providerIcon
       ?? ui.getProviderIcon?.()
-      ?? models[0]?.providerIcon;
+      ?? (settings.modelUnavailable ? undefined : models[0]?.providerIcon);
 
     this.iconSlotEl.empty();
     if (icon) {
@@ -97,7 +97,7 @@ export class ModelSelector {
         width: 12,
       });
     }
-    const label = modelInfo?.label || (currentModel ? t('chat.modelPicker.unavailable') : t('chat.modelPicker.setup'));
+    const label = modelInfo?.label || (currentModel || settings.modelUnavailable ? t('chat.modelPicker.unavailable') : t('chat.modelPicker.setup'));
     this.labelEl.setText(label);
     const row = this.callbacks.getProfileRow?.() ?? null;
     const name = modelInfo ? t('chat.modelPicker.modelLabel', { label }) : label;

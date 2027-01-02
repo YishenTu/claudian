@@ -419,7 +419,11 @@ export class InboxReader extends LetterModal {
       sync();
     };
     /** Runs as the user writes too, since the time can pass meanwhile. */
-    const sync = () => { send.disabled = archive.disabled = showNote() || blocked || !text.value.trim(); };
+    const sync = () => {
+      const target = this.draft.destination;
+      const missingProvider = target !== 'reply' && target.kind !== 'existing' && !setup?.provider;
+      send.disabled = archive.disabled = showNote() || blocked || missingProvider || !text.value.trim();
+    };
     update();
     const resize = () => {
       const stick = this.atBottom();

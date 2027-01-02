@@ -3,6 +3,8 @@ import type { ProviderCapabilities, ProviderChatUIConfig, ProviderIconSvg } from
 /** The model and reasoning a model picker displays; its owner decides where changes apply. */
 export interface ModelPickerSettings extends Record<string, unknown> {
   model: string;
+  /** There is a saved selection, but no provider to display it. */
+  modelUnavailable?: boolean;
   reasoning: string | null;
 }
 

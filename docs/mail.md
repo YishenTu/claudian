@@ -135,6 +135,7 @@ For example, `{"action":"create","title":"Weekly review","text":"Summarize the w
 | `projectId` | The project a new session joins, or `none`. A new task defaults to the agent's own project. |
 
 - Changing any option for a new session on a task that continues a session makes it start new sessions instead.
+- Repeating the same profile name keeps the task’s overrides. Choosing a different profile starts from that profile’s settings.
 - Changing the model, effort or permission mode applies to this task alone. The profile’s prompt still applies.
 - Changing the provider uses your default effort and permission mode for that provider, unless the agent chooses them. Permission overrides stay with their original provider. If the profile changes providers and a saved permission override no longer applies, the run is skipped.
 

@@ -559,6 +559,30 @@ describe('letter for later', () => {
     name: 'Reviewer', description: '', prompt: 'Be strict', providerId: 'claude', model: sonnet.model, reasoning, permissionMode,
   });
 
+  it('keeps Mail open for a synced profile with an unregistered provider and lets the user replace it', async () => {
+    const view = await createView();
+    const reviewer = await saveProfile(view, 'low');
+    const remote = await view.plugin.profiles.save({ ...reviewer, id: undefined, name: 'Remote', providerId: 'unregistered' });
+    await view.plugin.profiles.setPreference('newChatProfileId', remote.id);
+    await compose(view);
+    await nextAnimationFrame();
+    name('Review');
+    write('Review the report');
+    const schedule = letter().getByRole<HTMLButtonElement>('button', { name: 'Schedule' });
+    expect(schedule.disabled).toBe(true);
+    expect(chip().textContent).toContain('Model unavailable');
+    expect(letter().queryByRole('button', { name: /^Permission mode/ })).toBeNull();
+    const picker = openPicker();
+    expect(picker.getByRole<HTMLButtonElement>('option', { name: /^Remote/, selected: true }).disabled).toBe(true);
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
+    fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
+    await waitFor(() => expect(schedule.disabled).toBe(false));
+    fireEvent.click(schedule);
+    await screen.findByRole('dialog', { name: 'Scheduled' });
+    expect(saved(view)).toMatchObject([{ newSession: { profileId: reviewer.id }, message: { text: 'Review the report' } }]);
+    expect(view.plugin.settings.newChatProfileId).toBe(remote.id);
+  });
+
   it('starts with either a profile or a model, leaving the chat defaults alone', async () => {
     const view = await createView();
     const reviewer = await saveProfile(view, 'low');
@@ -930,9 +954,8 @@ describe('letter for later', () => {
     expect(chip().textContent).toContain('Model unavailable');
     expect(openPicker().getByText('No longer available')).toBeDefined();
     write('Do it anyway');
-    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('could not be scheduled')));
-    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
+    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    expect(saved(view)[0]).toMatchObject({ newSession: { profileId: reviewer.id } });
   });
 
   it('saves the permission mode it shows after a deleted profile is replaced', async () => {
