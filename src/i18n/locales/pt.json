@@ -953,7 +953,6 @@
       "skipped": "“{title}” foi ignorado porque o Obsidian não estava em execução no horário.",
       "saveFailed": "Não foi possível agendar. A conversa, o perfil, o modelo ou o projeto pode não estar mais disponível.",
       "activeRequired": "Escolha uma conversa ativa para este agendamento.",
-      "agentTask": "Os agentes podem ler e editar esta tarefa. Apenas a mensagem é enviada.",
       "changed": "O agendamento mudou. Abra-o novamente para conferir as alterações.",
       "taskTitle": "Título",
       "to": "Para",

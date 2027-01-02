@@ -953,7 +953,6 @@
       "skipped": "“{title}” was skipped because Obsidian was not running at its time.",
       "saveFailed": "This could not be scheduled. Its chat, profile, model or project may no longer be available.",
       "activeRequired": "Choose an active chat for this schedule.",
-      "agentTask": "Agents can read and edit this task. Only the message is sent.",
       "changed": "This schedule changed. Reopen it to review the changes.",
       "taskTitle": "Title",
       "to": "To",

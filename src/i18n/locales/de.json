@@ -953,7 +953,6 @@
       "skipped": "„{title}“ wurde übersprungen, weil Obsidian zu diesem Zeitpunkt nicht lief.",
       "saveFailed": "Dies konnte nicht geplant werden. Chat, Profil, Modell oder Projekt sind möglicherweise nicht mehr verfügbar.",
       "activeRequired": "Wähle einen aktiven Chat für diesen Zeitplan.",
-      "agentTask": "Agenten können diese Aufgabe lesen und bearbeiten. Nur die Nachricht wird gesendet.",
       "changed": "Der Zeitplan wurde geändert. Öffne ihn erneut, um die Änderungen zu prüfen.",
       "taskTitle": "Titel",
       "to": "An",

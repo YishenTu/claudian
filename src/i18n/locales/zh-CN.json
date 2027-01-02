@@ -953,7 +953,6 @@
       "skipped": "已跳过“{title}”，因为到时间时 Obsidian 未在运行。",
       "saveFailed": "无法计划。其对话、配置档、模型或项目可能已不可用。",
       "activeRequired": "请为此计划选择未归档的聊天。",
-      "agentTask": "智能体可以查看和编辑此任务。只会发送消息正文。",
       "changed": "计划已更改，请重新打开以查看更改。",
       "taskTitle": "标题",
       "to": "收件人",

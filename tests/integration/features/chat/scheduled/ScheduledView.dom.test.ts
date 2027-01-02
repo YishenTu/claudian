@@ -358,11 +358,11 @@ describe('letter for later', () => {
     expect(letter().getByText('Choose an active chat for this schedule.')).toBeTruthy();
   });
 
-  it('distinguishes an agent-managed prompt from private mail in the shared editor', async () => {
+  it('labels the scheduled task title without an agent access notice', async () => {
     const view = await createView();
     await edit(view, summarize);
     expect(letter().getByRole('textbox', { name: 'Title' })).toHaveProperty('value', summarize.title);
-    expect(letter().getByText('Agents can read and edit this task. Only the message is sent.')).toBeTruthy();
+    expect(letter().queryByText(/Agents can read and edit this task/)).toBeNull();
   });
 
   it('refuses to send a schedule that changed while its editor was open', async () => {

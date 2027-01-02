@@ -17,7 +17,6 @@ export function createLetterEditor(modal: AccessibleModal, isMail: boolean) {
   } });
   subject.required = true;
   const timeRow = envelope.createDiv({ cls: 'claudian-mail-when' });
-  if (!isMail) envelope.createDiv({ cls: 'claudian-inbox-note', text: t('chat.scheduled.agentTask') });
   const text = box.createEl('textarea', { attr: {
     'aria-labelledby': label(box, t('chat.inbox.message'), 'message'), placeholder: t('chat.scheduled.placeholder'),
   } });

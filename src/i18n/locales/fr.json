@@ -953,7 +953,6 @@
       "skipped": "« {title} » a été ignoré, car Obsidian n’était pas en cours d’exécution à l’heure prévue.",
       "saveFailed": "La planification a échoué. La discussion, le profil, le modèle ou le projet n’est peut-être plus disponible.",
       "activeRequired": "Choisissez une discussion active pour cette programmation.",
-      "agentTask": "Les agents peuvent lire et modifier cette tâche. Seul le message est envoyé.",
       "changed": "La programmation a changé. Rouvrez-la pour vérifier les modifications.",
       "taskTitle": "Titre",
       "to": "À",

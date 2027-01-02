@@ -251,6 +251,16 @@ it('remembers the setup for a fresh forward across Reply without applying it to 
   const forward = () => fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
   forward();
   const model = () => popup.getByRole('button', { name: /^Model:/ });
+  const fields = [
+    popup.getByRole('textbox', { name: 'Forward' }),
+    popup.getByText('Includes 3 messages'),
+    model(),
+    popup.getByRole('button', { name: /^Permission mode/ }),
+    popup.getByRole('button', { name: 'Send and archive' }),
+  ];
+  for (const [index, field] of fields.slice(1).entries()) {
+    expect(fields[index].compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
   fireEvent.click(model());
   fireEvent.click(popup.getByRole('option', { name: /^Reviewer/ }));
   await popup.findByRole('option', { name: /^Reviewer/, selected: true });
@@ -589,22 +599,26 @@ it('keeps focus on the folder when new mail arrives', async () => {
   expect(document.activeElement).toBe(list.getByRole('button', { name: 'Inbox' }));
 });
 
-it.each(['Escape', 'press elsewhere'])('closes the preview of the quote on %s and keeps the letter open', async how => {
+it.each(['Reply', 'Forward'])('keeps included messages open while editing a %s and collapses them on Escape', async mode => {
   const { popup, modal } = await setup(true);
+  if (mode === 'Forward') fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
   const summary = popup.getByText('Includes 3 messages');
   const preview = summary.closest('details')!;
-  preview.open = true;
-  fireEvent(preview, new Event('toggle'));
-  fireEvent.pointerDown(within(preview).getByText('Pick a station.'));
+  fireEvent.click(summary);
+  const list = await within(preview).findByRole('list');
+  expect(within(list).getByText('Pick a station.')).toBeTruthy();
+  const text = popup.getByRole('textbox');
+  fireEvent.pointerDown(text);
+  text.focus();
+  fireEvent.input(text, { target: { value: 'Compare prices' } });
   expect(preview.open).toBe(true);
-  within(preview).getByRole('list').focus();
-  if (how === 'Escape') fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-  else {
-    fireEvent.pointerDown(popup.getByRole('textbox'));
-    popup.getByRole('textbox').focus();
-  }
+  expect(document.activeElement).toBe(text);
+  expect(await axe(modal)).toHaveNoViolations();
+  list.focus();
+  fireEvent.keyDown(list, { key: 'Escape' });
   expect(preview.open).toBe(false);
-  expect(document.activeElement).toBe(how === 'Escape' ? summary : popup.getByRole('textbox'));
+  expect(document.activeElement).toBe(summary);
+  expect(text).toHaveProperty('value', 'Compare prices');
   expect(modal.isConnected).toBe(true);
 });
 

@@ -953,7 +953,6 @@
       "skipped": "«{title}» se omitió porque Obsidian no estaba en ejecución a esa hora.",
       "saveFailed": "No se pudo programar. Es posible que su chat, perfil, modelo o proyecto ya no esté disponible.",
       "activeRequired": "Elige un chat activo para esta programación.",
-      "agentTask": "Los agentes pueden leer y editar esta tarea. Solo se envía el mensaje.",
       "changed": "La programación ha cambiado. Vuelve a abrirla para revisar los cambios.",
       "taskTitle": "Título",
       "to": "Para",

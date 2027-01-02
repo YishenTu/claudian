@@ -37,9 +37,14 @@ button.claudian-inbox-action:is(button, :hover, :focus, :active, :disabled) {
   cursor: pointer;
 }
 
-button.claudian-inbox-action:hover:not(:disabled) {
-  background: var(--background-modifier-hover);
+button.claudian-inbox-action:is(:hover, :focus-visible):enabled {
   color: var(--text-normal);
+}
+
+/* Only rows take a hover fill. Editor actions keep their full click targets. */
+button.claudian-mail-row:hover:enabled,
+.claudian-inbox-options button.claudian-inbox-action:hover:enabled {
+  background: var(--background-modifier-hover);
 }
 
 button.claudian-inbox-action:disabled {
@@ -47,7 +52,8 @@ button.claudian-inbox-action:disabled {
   cursor: default;
 }
 
-:is(button.claudian-session-inbox-control, button.claudian-inbox-action, .claudian-inbox-modal summary):focus-visible {
+:is(button.claudian-session-inbox-control, button.claudian-inbox-action, .claudian-inbox-modal summary):focus-visible,
+.claudian-inbox-modal :is(.modal-close-button, .modal-header-button, .claudian-history-search-clear):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -386,21 +392,15 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
   border-radius: 16px;
   isolation: isolate;
   container: claudian-inbox / inline-size;
+  /* Translucent themes leave the primary background clear. */
+  background-color: #1e1e1e;
+  background-image: linear-gradient(var(--background-primary), var(--background-primary));
 }
 
 .theme-light .modal.claudian-inbox-modal {
   --claudian-letter-ink: #4a4458;
   --claudian-letter-raised: #fff;
-}
 
-/* Translucent themes leave the primary background clear. */
-.modal.claudian-inbox-modal,
-.claudian-inbox-quote ol {
-  background-color: #1e1e1e;
-  background-image: linear-gradient(var(--background-primary), var(--background-primary));
-}
-
-.theme-light :is(.modal.claudian-inbox-modal, .claudian-inbox-quote ol) {
   background-color: #fff;
 }
 
@@ -420,14 +420,30 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
 /* The host's close button joins the letter's own two in one row. */
 .modal.claudian-inbox-modal > :is(.modal-close-button, .modal-header-button) {
   z-index: 1;
-  display: flex;
   top: 12px;
   inset-inline-end: 14px;
+}
+
+.modal.claudian-inbox-modal :is(.modal-close-button, .modal-header-button, .claudian-history-search-clear):not([hidden]) {
+  display: flex;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
   padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.modal.claudian-inbox-modal :is(.modal-close-button, .modal-header-button, .claudian-history-search-clear):is(:hover, :focus-visible) {
+  color: var(--text-normal);
+}
+
+.claudian-prompt-recipients .claudian-session-header-icon {
+  color: inherit;
 }
 
 .claudian-inbox-tools {
@@ -438,7 +454,7 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
   gap: 2px;
 }
 
-.claudian-inbox-tools button.claudian-mail-icon:is(button, :hover, :focus, :active) {
+:is(.claudian-inbox-tools, .claudian-inbox-message) button.claudian-mail-icon:is(button, :hover, :focus, :active) {
   width: 28px;
   height: 28px;
   padding: 0;
@@ -526,7 +542,9 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
   white-space: nowrap;
 }
 
-.claudian-inbox-from button.claudian-inbox-action:hover:not(:disabled) {
+.claudian-inbox-from button.claudian-inbox-action:hover:enabled,
+.claudian-mail-byline button.claudian-inbox-action:hover:enabled,
+.claudian-inbox-compose button.claudian-mail-until:hover:enabled {
   text-decoration: underline;
 }
 
@@ -690,8 +708,7 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
   border-radius: var(--claudian-row-radius);
 }
 
-.claudian-inbox-quote summary:hover {
-  background: var(--background-modifier-hover);
+.claudian-inbox-quote summary:is(:hover, :focus-visible) {
   color: var(--text-normal);
 }
 
@@ -713,22 +730,24 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
 }
 
 .claudian-inbox-quote ol {
-  margin: 6px 0 0;
-  padding: 12px 14px;
   overflow: auto;
-  border: 1px solid var(--background-modifier-border-hover);
-  border-radius: var(--claudian-surface-radius);
   list-style: none;
 }
 
+.claudian-inbox-thread .claudian-inbox-quote ol {
+  margin: 6px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--claudian-surface-radius);
+}
+
 .claudian-inbox-foot .claudian-inbox-quote ol {
-  position: absolute;
-  z-index: 1;
-  bottom: calc(100% + 6px);
-  inset-inline: 0;
-  max-height: min(40vh, 320px);
-  margin: 0;
-  box-shadow: var(--claudian-surface-shadow);
+  /* Leave room for the expanded text field and wrapped send controls in short windows. */
+  max-height: clamp(60px, 65vh - 320px, 160px);
+  margin: 3px 0 6px 2px;
+  padding: 0 12px;
+  overscroll-behavior: contain;
+  border-inline-start: 2px solid var(--background-modifier-border-hover);
 }
 
 .claudian-inbox-quote li {
@@ -850,6 +869,12 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
 .claudian-inbox-compose:disabled > :is(textarea, .claudian-mail-envelope) {
   opacity: 0.4;
   translate: 0 -6px;
+}
+
+.claudian-inbox-foot--picker > .claudian-inbox-quote,
+.claudian-inbox-foot > .claudian-inbox-quote[open] {
+  flex-basis: 100%;
+  min-width: 0;
 }
 
 .claudian-inbox-foot > :is(.claudian-inbox-quote, .claudian-letter-picker) {
