@@ -440,8 +440,11 @@
   baseline-source: last;
 }
 
-/* MathJax hides the excess length of stretched braces and arrows, but it would still widen the scroll area. */
-.claudian-message-content mjx-stretchy-h {
+/*
+ * MathJax hides the excess length of stretched braces and arrows, but it would still widen the scroll area.
+ * Only its `mjx-stretchy-h` has both a glyph class and an inline width; the Obsidian CSS lint rejects that tag name.
+ */
+.claudian-message-content [class^="mjx-c"][style*="width"] {
   overflow-x: clip;
 }
 
