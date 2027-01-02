@@ -479,6 +479,45 @@ it('does not strand a prompt queued behind a message that a provider transition 
   await destroyTab(tab);
 });
 
+it.each(['disconnect', 'provider transition'] as const)('does not strand a prompt queued behind a message whose acknowledgement a %s loses', async loss => {
+  const h = await setup();
+  const tab = await h.attach();
+  const { runtime } = tab.session;
+  await runtime.model.ensureExecutionInitialized();
+  const native = h.backend.latest;
+  native.confirmOnExecute = false;
+  const handedOff = h.backend.nextRequest(() => true);
+  await h.messaging.sendAsUser('conversation', { text: 'Session message' });
+  await handedOff;
+  tab.controllers.drafts.restore('main', { content: 'My own prompt' });
+  await tab.controllers.inputController.sendMessage();
+  expect(runtime.model.hasQueuedInput).toBe(true);
+
+  const finish = deferred<void>();
+  onTestFinished(() => finish.resolve());
+  const next = h.backend.nextRequest(() => true);
+  let resent: Promise<unknown> | undefined;
+  if (loss === 'disconnect') {
+    native.confirmOnExecute = true;
+    native.fail('Connection lost');
+  } else {
+    const transition = h.plugin.providerHost.executionLifecycleRegistry.runTransition(['claude'], () => finish.promise);
+    // The provider still refuses sessions, so the prompt returns to the composer.
+    await vi.waitUntil(() => tab.dom.inputEl.value === 'My own prompt');
+    finish.resolve();
+    await transition;
+    resent = tab.controllers.inputController.sendMessage();
+  }
+  // The uncertain session message is never sent again.
+  expect((await next).input).toEqual([{ type: 'text', text: 'My own prompt' }]);
+  expect(runtime.model.hasQueuedInput).toBe(false);
+  h.backend.latest.complete();
+  await resent;
+  await runtime.turns.drain();
+  expect(h.backend.sessions.flatMap(session => session.requests)).toHaveLength(2);
+  await destroyTab(tab);
+});
+
 it('detects an outside change that lands while a session kept by its native task reloads', async () => {
   const s = await setupRevisionedSession();
   s.provider.liveNativeTask = true;

@@ -344,8 +344,6 @@ export class MainTurnExecution {
         restoreUnsentInput(admittedTurnRequest, disposition);
         rollbackFailedTurn(assistantMsg);
         end = { kind: 'unsent', invalidated: end.kind === 'invalidated' };
-        // A prompt queued behind a session message outlives that message's attempt.
-        if (deferred || (turn.origin === 'mailbox' && !signal.aborted)) scheduledContinuation = this.deps.queue.scheduleContinuation();
         if (!signal.aborted && !deferred) {
           if (error instanceof ExecutionInitializationError && error.cause instanceof Error) new Notice(error.cause.message);
           new Notice(error.userMessage ?? t('chat.executionNotices.unsentFallback'));
@@ -389,6 +387,12 @@ export class MainTurnExecution {
               this.deps.queue.returnMessageToComposer(draft);
             });
           }
+          scheduledContinuation = this.deps.queue.scheduleContinuation();
+        }
+
+        // A prompt queued behind a session message outlives that message, whether it was requeued, dropped or never
+        // acknowledged. Stop returns queued input to the composer itself.
+        if (end.kind === 'unsent' && turn.origin === 'mailbox' && !signal.aborted) {
           scheduledContinuation = this.deps.queue.scheduleContinuation();
         }
 
