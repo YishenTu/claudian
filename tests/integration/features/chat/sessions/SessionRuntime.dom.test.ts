@@ -27,6 +27,7 @@ import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ClaudianSettings, Conversation, ConversationMetadataSnapshot, ConversationMutablePatch } from '@/core/types';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
+import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
 import { getSessionSettingsSnapshot, updateSessionProviderSettings, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import { activateTab, destroyTab } from '@/features/chat/tabs/TabLifecycle';
 import { createTabRuntime } from '@/features/chat/tabs/TabRuntimeFactory';
@@ -90,6 +91,13 @@ async function setup(poolOptions: RuntimePoolFixtureOptions = {}) {
     return tab;
   };
   return { attach, pool, plugin, backend, workspace, messaging, saves, statusChanges, mentionable, setNativeHistory: (messages: Conversation['messages']) => { nativeHistory = messages; } };
+}
+
+/** Ends an idle provider session as its idle deadline does, which lets a detached model release its history. */
+async function releaseProvider({ executionCoordinator }: ChatSessionRuntime): Promise<void> {
+  executionCoordinator.markNativeHistoryChanged();
+  await executionCoordinator.releaseForChangedHistory();
+  expect(executionCoordinator.hasProviderSession).toBe(false);
 }
 
 it('reattaches a held blank draft session, with its selections, to the next presentation', async () => {
@@ -363,6 +371,177 @@ it('compares a quick reopen against the first baseline read still in flight', as
   expect(second.dom.messagesEl.textContent).toContain('Reply from the CLI');
   expect(s.provider.disposeCalls).toBe(1);
   await destroyTab(second);
+});
+
+it('delivers a queued message after the provider transition that ends the session it waits behind', async () => {
+  const s = await setupRevisionedSession();
+  s.provider.liveNativeTask = true;
+  // Its end is published while the transition still refuses sessions.
+  s.provider.backgroundTasks = [{ id: 'server', kind: 'shell', description: 'Dev server', since: testDate().getTime() }];
+  await s.detach();
+  s.continueElsewhere();
+  expect(await s.h.messaging.sendAsUser('conversation', { text: 'Continue after CLI' })).toBe('queued');
+  const requested = s.h.backend.nextRequest(() => true);
+  await s.h.plugin.providerHost.executionLifecycleRegistry.runTransition(['claude'], async () => {
+    await new Promise<void>(resolve => setImmediate(resolve));
+  });
+  expect((await requested).input).toEqual([{ type: 'text', text: 'Continue after CLI' }]);
+  s.h.backend.latest.complete();
+  await s.runtime.turns.drain();
+});
+
+it('delivers a message whose provider transition begins while it is being prepared', async () => {
+  const h = await setup();
+  const { executionLifecycleRegistry } = h.plugin.providerHost;
+  const finish = deferred<void>();
+  onTestFinished(() => finish.resolve());
+  let transition: Promise<void> | undefined;
+  const read = h.plugin.getReconciledConversation.bind(h.plugin);
+  vi.spyOn(h.plugin, 'getReconciledConversation').mockImplementation(async id => {
+    // The message's own turn has started; it reads the binding just before acquiring a provider session.
+    if (h.pool.get(id)?.turns.isActive) transition ??= executionLifecycleRegistry.runTransition(['claude'], () => finish.promise);
+    return read(id);
+  });
+  const requested = h.backend.nextRequest(() => true);
+  await h.messaging.sendAsUser('conversation', { text: 'Sent during a settings change' });
+  const { mailbox } = h.pool.get('conversation')!;
+  await waitFor(() => expect(transition).toBeDefined());
+  await waitFor(() => expect(mailbox?.hasPending).toBe(true));
+  expect(h.backend.sessions).toHaveLength(0);
+
+  finish.resolve();
+  await transition;
+  expect((await requested).input).toEqual([{ type: 'text', text: 'Sent during a settings change' }]);
+  h.backend.latest.complete();
+  await h.pool.get('conversation')!.turns.drain();
+});
+
+it('delivers a message whose provider transition begins after its session is ready', async () => {
+  const s = await setupRevisionedSession();
+  await s.detach();
+  const { executionLifecycleRegistry } = s.h.plugin.providerHost;
+  const finish = deferred<void>();
+  onTestFinished(() => finish.resolve());
+  let transition: Promise<void> | undefined;
+  const resolveWorkspace = ProviderRegistry.resolveExecutionWorkspace.bind(ProviderRegistry);
+  vi.spyOn(ProviderRegistry, 'resolveExecutionWorkspace').mockImplementation(async (...args) => {
+    transition ??= executionLifecycleRegistry.runTransition(['claude'], () => finish.promise);
+    return resolveWorkspace(...args);
+  });
+  const requested = s.h.backend.nextRequest(() => true);
+  await s.h.messaging.sendAsUser('conversation', { text: 'Sent during a settings change' });
+  await waitFor(() => expect(transition).toBeDefined());
+  await s.runtime.turns.drain();
+  expect(s.runtime.mailbox?.hasPending).toBe(true);
+
+  finish.resolve();
+  await transition;
+  expect((await requested).input).toEqual([{ type: 'text', text: 'Sent during a settings change' }]);
+  s.h.backend.latest.complete();
+  await s.runtime.turns.drain();
+});
+
+it('does not strand a prompt queued behind a message that a provider transition defers', async () => {
+  const h = await setup();
+  const tab = await h.attach();
+  const { runtime } = tab.session;
+  const { executionLifecycleRegistry } = h.plugin.providerHost;
+  const reading = deferred<void>();
+  const release = deferred<void>();
+  const finish = deferred<void>();
+  onTestFinished(() => finish.resolve());
+  let transition: Promise<void> | undefined;
+  const read = h.plugin.getReconciledConversation.bind(h.plugin);
+  vi.spyOn(h.plugin, 'getReconciledConversation').mockImplementation(async id => {
+    if (!transition && runtime.turns.isActive) {
+      transition = executionLifecycleRegistry.runTransition(['claude'], () => finish.promise);
+      reading.resolve();
+      await release.promise;
+    }
+    return read(id);
+  });
+  await h.messaging.sendAsUser('conversation', { text: 'Session message' });
+  await reading.promise;
+  tab.controllers.drafts.restore('main', { content: 'My own prompt' });
+  await tab.controllers.inputController.sendMessage();
+  expect(runtime.model.hasQueuedInput).toBe(true);
+  release.resolve();
+  // The provider still refuses sessions, so the prompt returns to the composer instead of staying queued.
+  await waitFor(() => expect(tab.dom.inputEl.value).toBe('My own prompt'));
+  expect(runtime.model.hasQueuedInput).toBe(false);
+
+  const requested = h.backend.nextRequest(() => true);
+  finish.resolve();
+  await transition;
+  expect((await requested).input).toEqual([{ type: 'text', text: 'Session message' }]);
+  h.backend.latest.complete();
+  await runtime.turns.drain();
+  await destroyTab(tab);
+});
+
+it('detects an outside change that lands while a session kept by its native task reloads', async () => {
+  const s = await setupRevisionedSession();
+  s.provider.liveNativeTask = true;
+  await s.detach();
+  s.continueElsewhere();
+  const load = s.h.plugin.loadConversationForSession.bind(s.h.plugin);
+  const at = testDate().getTime();
+  vi.spyOn(s.h.plugin, 'loadConversationForSession').mockImplementationOnce(async id => {
+    const loaded = await load(id);
+    s.native.revision = 'after a second external turn';
+    s.h.setNativeHistory([{ id: 'second', role: 'assistant', content: 'Second reply from the CLI', timestamp: at }]);
+    return loaded;
+  });
+  await s.h.pool.revalidate('conversation');
+  await s.h.pool.revalidate('conversation');
+  expect(s.runtime.model.state.messages.map(message => message.content)).toEqual(['Second reply from the CLI']);
+});
+
+it('shows automatic output once after an external change reloads a session its native task keeps alive', async () => {
+  const s = await setupRevisionedSession();
+  s.provider.liveNativeTask = true;
+  await s.detach();
+  s.continueElsewhere();
+  expect(await s.h.messaging.sendAsUser('conversation', { text: 'Continue after CLI' })).toBe('queued');
+
+  const at = testDate().getTime();
+  s.h.setNativeHistory([
+    { id: 'external', role: 'assistant', content: 'Reply from the CLI', timestamp: at },
+    { id: 'native-wake', role: 'assistant', isAutomaticResponse: true, content: '', timestamp: at,
+      contentBlocks: [{ type: 'task_notification', content: 'Command finished' }] },
+  ]);
+  s.provider.emitSessionEvent({ type: 'task_notification', content: 'Command finished' });
+  await s.runtime.awaitBackgroundWork();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const { messages } = s.runtime.model.state;
+  expect(messages.map(message => message.content)).toContain('Reply from the CLI');
+  expect(messages.flatMap(message => message.contentBlocks ?? [])
+    .filter(block => block.type === 'task_notification')).toHaveLength(1);
+});
+
+it('reads a detached session that changed outside Claudian from native history', async () => {
+  const s = await setupRevisionedSession();
+  await s.detach();
+  s.continueElsewhere();
+  const at = testDate().getTime();
+  s.h.setNativeHistory([
+    { id: 'prompt', role: 'user', content: 'Asked in the CLI', timestamp: at },
+    { id: 'external', role: 'assistant', content: 'Reply from the CLI', timestamp: at },
+  ]);
+  const { port } = s.h.messaging.bindSessionTools('conversation');
+  const read = await port.read({ sessionId: 'conversation' }, new AbortController().signal);
+  expect(JSON.stringify(read)).toContain('Reply from the CLI');
+});
+
+it('releases an unmodified transcript without rewriting its record', async () => {
+  const h = await setup();
+  const tab = await h.attach();
+  const { runtime } = tab.session;
+  await runtime.model.ensureExecutionInitialized();
+  await destroyTab(tab);
+  await releaseProvider(runtime);
+  await waitFor(() => expect(runtime.peekModel).toBeNull());
+  expect(h.saves).toEqual([]);
 });
 
 it('refuses a send through a provider session that cannot release yet and replaces it once it can', async () => {
@@ -1725,13 +1904,14 @@ it('reports a retirement failure to its caller once when retirement interrupts h
     return canRelease();
   } });
   const first = await h.attach();
+  await destroyTab(first);
+  await entered.promise;
+  // A provider session bound while the history release is in flight.
   await first.session.runtime.model.ensureExecutionInitialized();
   const native = h.backend.latest;
   const failure = new Error('Native disposal failed');
   const dispose = native.dispose.bind(native);
   vi.spyOn(native, 'dispose').mockImplementation(async () => { await dispose(); throw failure; });
-  await destroyTab(first);
-  await entered.promise;
   const retirement = h.pool.retire('conversation').then(() => null, (error: unknown) => error);
   finish.resolve();
   expect(await retirement).toBeInstanceOf(AggregateError);
@@ -1867,25 +2047,63 @@ it('lists every prompt of a long transcript in the directory, including prompts 
   await destroyTab(tab);
 });
 
-it('hydrates an evicted model for a late native notification without replacing the provider binding', async () => {
+it.each(['idle deadline', 'provider transition'] as const)('shows what a detached session reports once, even when native history already records it, and releases the history after the provider session ends (%s)', async end => {
   const h = (await setup());
+  const earlier: Conversation['messages'][number] = { id: 'earlier', role: 'assistant', content: 'Earlier reply', timestamp: testDate().getTime() };
+  h.setNativeHistory([earlier]);
   const first = await h.attach();
-  await first.session.runtime.model.ensureExecutionInitialized();
-  const runtime = first.session.runtime;
+  const { runtime } = first.session;
+  await runtime.model.ensureExecutionInitialized();
   const native = h.backend.latest;
-  h.setNativeHistory([{ id: 'native-history', role: 'assistant', content: 'Native history', timestamp: testDate().getTime() }]);
   await destroyTab(first);
+  await new Promise<void>(resolve => setImmediate(resolve));
+
+  // Providers can append a turn to their own transcript before reporting it.
+  h.setNativeHistory([earlier, {
+    id: 'native-wake', role: 'assistant', isAutomaticResponse: true, content: 'Build passed', timestamp: testDate().getTime(),
+    contentBlocks: [{ type: 'task_notification', content: 'Command finished' }, { type: 'text', content: 'Build passed' }],
+  }]);
+  native.emitSessionEvent({ type: 'task_notification', content: 'Command finished' });
+  native.emitBackgroundEvent({ type: 'background_turn_started' });
+  native.emitBackgroundEvent({ type: 'text_delta', text: 'Build passed' });
+
+  // Opened while the turn still runs; once it ends, a reload from native history would hide a duplicate.
+  const second = await h.attach();
+  native.emitBackgroundEvent({ type: 'background_turn_completed', reason: 'completed' });
+  await waitFor(() => expect(runtime.isWorking).toBe(false));
+  const occurrences = (text: string) => second.dom.messagesEl.textContent.split(text).length - 1;
+  expect(occurrences('Earlier reply')).toBe(1);
+  expect(occurrences('Command finished')).toBe(1);
+  expect(occurrences('Build passed')).toBe(1);
+
+  await destroyTab(second);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(runtime.peekModel).not.toBeNull();
+  if (end === 'idle deadline') await releaseProvider(runtime);
+  else await h.plugin.providerHost.executionLifecycleRegistry.runTransition(['claude'], async () => undefined);
   await waitFor(() => expect(runtime.peekModel).toBeNull());
-  // An unmodified transcript is released without rewriting its record.
-  expect(h.saves).toEqual([]);
-  native.establishChild('new-native-id', { cursor: 'new-cursor' });
-  native.emitSessionEvent({ type: 'task_notification', content: 'Late result' });
-  await waitFor(() => expect(h.saves.some(patch => patch.messages?.some(message => message.contentBlocks?.some(block => block.type === 'task_notification' && block.content === 'Late result')))).toBe(true));
-  const saved = h.saves.find(patch => patch.messages?.some(message => message.contentBlocks?.some(block => block.type === 'task_notification' && block.content === 'Late result')))!;
-  expect(saved.messages?.[0].content).toBe('Native history');
-  expect(native.disposeCalls).toBe(0);
-  expect(h.backend.sessions).toHaveLength(1);
-  await waitFor(() => expect(runtime.peekModel).toBeNull());
+});
+
+it('shows one notice when several background events wait on the same failed history load', async () => {
+  const h = (await setup());
+  const tab = await h.attach({ hydrate: false });
+  const { model } = tab.session.runtime;
+  await model.ensureExecutionInitialized();
+  const native = h.backend.latest;
+  const load = deferred<Conversation | null>();
+  const loadConversation = vi.spyOn(h.plugin, 'loadConversationForSession').mockReturnValueOnce(load.promise);
+  const notices = () => vi.mocked(Notice).mock.calls.filter(([message]) => message === 'History is unreadable');
+  for (const content of ['First', 'Second', 'Third']) native.emitSessionEvent({ type: 'task_notification', content });
+  load.reject(new Error('History is unreadable'));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(model.hydrationState).toBe('failed');
+  expect(loadConversation).toHaveBeenCalledTimes(1);
+  expect(notices()).toHaveLength(1);
+
+  // A later load that fails the same way is a new failure.
+  loadConversation.mockRejectedValueOnce(new Error('History is unreadable'));
+  native.emitSessionEvent({ type: 'task_notification', content: 'Fourth' });
+  await waitFor(() => expect(notices()).toHaveLength(2));
 });
 
 it('keeps a detached parent while its side chat is still resolving the source', async () => {
@@ -2121,8 +2339,7 @@ it('keeps a detached queued continuation running between provider requests', asy
   await waitFor(() => expect(h.backend.latest.requests).toHaveLength(2));
   h.backend.latest.complete();
   await first.session.runtime.turns.drain();
-  await waitFor(() => expect(first.session.runtime.peekModel).toBeNull());
-  expect(h.pool.isRunning('conversation')).toBe(false);
+  await waitFor(() => expect(h.pool.isRunning('conversation')).toBe(false));
 });
 
 it('follows native read visibility into a pop-out and skips a branch preview', async () => {
@@ -2209,6 +2426,7 @@ it.each([false, true])('keeps completed detached work unread until its transcrip
   h.backend.latest.emitText('Completed while detached');
   h.backend.latest.complete();
   await sending;
+  await releaseProvider(runtime);
   await waitFor(() => expect(runtime.peekModel).toBeNull());
   expect(runtime.statusAttention).toMatchObject({ kind: 'review', outcome: 'completed' });
   const second = await h.attach();
@@ -2236,6 +2454,7 @@ it('persists a detached transcript whose background save failed before releasing
   await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
   expect(h.saves).toEqual([]);
   await destroyTab(first);
+  await releaseProvider(runtime);
   await waitFor(() => expect(runtime.peekModel).toBeNull());
   expect(hasBlock(h.saves.at(-1), 'Unsaved result')).toBe(true);
 });

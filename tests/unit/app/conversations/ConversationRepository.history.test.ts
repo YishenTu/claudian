@@ -79,7 +79,8 @@ test('a superseded native history read cannot overwrite the current conversation
     { id: 'new-message', role: 'assistant', content: 'Current session response', timestamp: 2 },
   ];
   vi.spyOn(ProviderRegistry, 'getConversationHistoryService')
-    .mockReturnValue(createOpencodeHistoryService(async () => {
+    .mockReturnValue(createOpencodeHistoryService(async route => {
+      if (!route.includes('session-1')) return [nativeAssistant('new-message', 'Current session response', 2)];
       started();
       await deferred;
       return [nativeAssistant('old-message', 'Old session response', 1)];
@@ -92,7 +93,7 @@ test('a superseded native history read cannot overwrite the current conversation
   await reading;
   await repository.update(conversation.id, { sessionId: 'session-2', messages: newMessages });
   release();
-  expect(await pending).toBeNull();
+  expect((await pending)?.messages.map(message => message.content)).toEqual(['Current session response']);
   expect(repository.getMetadataSync(conversation.id)?.sessionId).toBe('session-2');
 });
 

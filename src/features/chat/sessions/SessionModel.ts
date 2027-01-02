@@ -206,7 +206,7 @@ export class SessionModel {
       canStartTurn: () => session.acceptsIntents,
       isClosing: () => session.isDisposed,
       getSideChatController: () => session.sideChat,
-      ensureExecutionInitialized: () => this.ensureExecutionInitialized(),
+      ensureExecutionInitialized: () => this.#initializeExecution(),
       hydrationState: () => this.hydrationState,
       historyRefresh: () => this.historyRefresh,
       captureReviewableSettlement: outcome => this.captureReview(outcome),
@@ -483,19 +483,25 @@ export class SessionModel {
     return promise;
   }
 
-  async ensureExecutionInitialized(): Promise<boolean> {
+  /** Binds and prepares execution; false when the session closed meanwhile. */
+  async #initializeExecution(): Promise<boolean> {
     const coordinator = this.session.executionCoordinator;
     if (coordinator.state === 'idle' || coordinator.state === 'active') return true;
+    const providerId = requireSessionProviderId(this.session, this.plugin);
+    await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
+    if (this.session.isDisposed) return false;
+    const conversation = this.session.conversationId ? await this.plugin.getReconciledConversation(this.session.conversationId) : null;
+    if (this.session.isDisposed) return false;
+    await coordinator.bindConversation(conversation ? createConversationExecutionBinding(conversation) : null);
+    if (conversation) await coordinator.prepare();
+    this.publish('settings');
+    return !this.session.isDisposed;
+  }
+
+  /** Initializes execution for actions outside a turn, reporting a failure. A turn classifies its own. */
+  async ensureExecutionInitialized(): Promise<boolean> {
     try {
-      const providerId = requireSessionProviderId(this.session, this.plugin);
-      await ProviderWorkspaceRegistry.ensureInitialized(this.plugin.providerHost, providerId);
-      if (this.session.isDisposed) return false;
-      const conversation = this.session.conversationId ? await this.plugin.getReconciledConversation(this.session.conversationId) : null;
-      if (this.session.isDisposed) return false;
-      await coordinator.bindConversation(conversation ? createConversationExecutionBinding(conversation) : null);
-      if (conversation) await coordinator.prepare();
-      this.publish('settings');
-      return !this.session.isDisposed;
+      return await this.#initializeExecution();
     } catch (error) {
       new Notice(error instanceof Error ? error.message : 'Failed to initialize chat execution');
       return false;

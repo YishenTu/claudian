@@ -120,7 +120,14 @@ export class SessionMailbox {
       this.clear();
       return;
     }
-    if (this.dispatch.phase !== 'idle' || !this.canDispatch) return;
+    if (this.dispatch.phase !== 'idle') return;
+    if (this.isProviderTransitioning) {
+      // Nothing else is sure to wake the mailbox once the provider accepts sessions again.
+      const { providerId, executionCoordinator } = this.deps.runtime;
+      void executionCoordinator.whenProviderTransitionEnds(providerId!).then(() => this.wake());
+      return;
+    }
+    if (!this.canDispatch) return;
     this.dispatch = { phase: 'selecting' };
     void this.deps.runtime.withModel(async model => {
       if (this.dispatch.phase !== 'selecting') return;
@@ -181,6 +188,11 @@ export class SessionMailbox {
     });
   }
 
+  private get isProviderTransitioning(): boolean {
+    const { providerId, executionCoordinator } = this.deps.runtime;
+    return providerId !== null && executionCoordinator.isProviderTransitioning(providerId);
+  }
+
   private get isAvailable(): boolean {
     return this.deps.runtime.acceptsIntents && this.deps.isTargetAvailable();
   }
@@ -189,7 +201,8 @@ export class SessionMailbox {
   private get hasCompetingWork(): boolean {
     const runtime = this.deps.runtime;
     // Automatic replies own the main transcript. Detached tasks and side chats can run alongside it.
-    return !runtime.admitsConversationOperations || runtime.hasPendingInteraction || runtime.executionCoordinator.blocksSessionMessage;
+    return !runtime.admitsConversationOperations || runtime.hasPendingInteraction || runtime.executionCoordinator.blocksSessionMessage
+      || this.isProviderTransitioning;
   }
 
   private get canDispatch(): boolean {
