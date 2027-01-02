@@ -173,13 +173,15 @@ export class SessionRuntimePool {
     });
     await record.eviction;
     if (record.runtime.peekModel) return;
-    // Nothing cached remains to be stale; the next load reads a new baseline.
-    record.runtime.history.evicted();
-    // A native task can keep the provider session, whose next output must find the history loaded.
-    // A failed load stays with the model, and its next user loads it again.
-    if (record.runtime.executionCoordinator.hasProviderSession) {
-      await record.runtime.withModel(async () => undefined).catch(() => undefined);
+    if (!record.runtime.executionCoordinator.hasProviderSession) {
+      // Nothing cached remains to be stale; the next presentation hydrates afresh and reads a new baseline.
+      record.runtime.history.evicted();
+      return;
     }
+    // A native task kept the provider session, whose next output must find the history loaded. Until a load
+    // succeeds the history stays marked as reloading, so the next check retries a failed one.
+    record.runtime.history.reloading();
+    await record.runtime.withModel(async () => undefined).catch(() => undefined);
   }
 
   /** Drops the cached history under its presentation; true when it did, so the model loads it again. */

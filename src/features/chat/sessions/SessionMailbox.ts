@@ -121,10 +121,10 @@ export class SessionMailbox {
       return;
     }
     if (this.dispatch.phase !== 'idle') return;
-    const transition = this.providerTransition;
-    if (transition) {
+    if (this.isProviderTransitioning) {
       // Nothing else is sure to wake the mailbox once the provider accepts sessions again.
-      void transition.then(() => this.wake());
+      const { providerId, executionCoordinator } = this.deps.runtime;
+      void executionCoordinator.whenProviderTransitionEnds(providerId!).then(() => this.wake());
       return;
     }
     if (!this.canDispatch) return;
@@ -188,9 +188,9 @@ export class SessionMailbox {
     });
   }
 
-  private get providerTransition(): Promise<void> | null {
+  private get isProviderTransitioning(): boolean {
     const { providerId, executionCoordinator } = this.deps.runtime;
-    return providerId ? executionCoordinator.whenProviderTransitionEnds(providerId) : null;
+    return providerId !== null && executionCoordinator.isProviderTransitioning(providerId);
   }
 
   private get isAvailable(): boolean {
@@ -202,7 +202,7 @@ export class SessionMailbox {
     const runtime = this.deps.runtime;
     // Automatic replies own the main transcript. Detached tasks and side chats can run alongside it.
     return !runtime.admitsConversationOperations || runtime.hasPendingInteraction || runtime.executionCoordinator.blocksSessionMessage
-      || this.providerTransition !== null;
+      || this.isProviderTransitioning;
   }
 
   private get canDispatch(): boolean {

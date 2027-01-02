@@ -32,7 +32,7 @@ function setup(vaultPath = createVault()) {
   const callbacks: Array<Parameters<InputController['sendSessionMessage']>[1]> = [];
   const stops = vi.fn();
   const coordinator = {
-    hasBackgroundWork: false, cancel: vi.fn(), dispose: async () => undefined, whenProviderTransitionEnds: () => null,
+    hasBackgroundWork: false, cancel: vi.fn(), dispose: async () => undefined, isProviderTransitioning: () => false,
   } as unknown as ChatExecutionCoordinator;
   const runtime = new ChatSessionRuntime({ conversationId: 'target', providerId: 'claude', draftModel: null }, coordinator, session => {
     const model = createSessionModelStub(session);

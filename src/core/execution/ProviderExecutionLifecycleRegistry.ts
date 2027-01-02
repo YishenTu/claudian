@@ -242,11 +242,15 @@ export class ProviderExecutionLifecycleRegistry {
     return this.states.get(providerId)?.generation ?? 0;
   }
 
-  /** Settles once no transition refuses sessions for this provider; null when none does now. */
-  whenTransitionEnds(providerId: ProviderId): Promise<void> | null {
+  /** A transition refuses new sessions for this provider. */
+  isTransitioning(providerId: ProviderId): boolean {
+    return (this.states.get(providerId)?.transitionReservations ?? 0) > 0;
+  }
+
+  /** Settles once no transition refuses sessions for this provider. */
+  async whenTransitionEnds(providerId: ProviderId): Promise<void> {
     const state = this.states.get(providerId);
-    if (!state?.transitionReservations) return null;
-    return new Promise(resolve => state.transitionWaiters.add(resolve));
+    if (state?.transitionReservations) await new Promise<void>(resolve => state.transitionWaiters.add(resolve));
   }
 
   /** A probe blocked during a transition cannot populate the cache for its released generation. */

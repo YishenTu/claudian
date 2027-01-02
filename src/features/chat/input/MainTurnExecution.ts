@@ -1,7 +1,7 @@
 import { Notice } from 'obsidian';
 
 import { parseCompactCommand } from '@/core/commands/compactCommand';
-import type { ProviderExecutionEvent, ProviderTurnEventScope } from '@/core/execution';
+import { type ProviderExecutionEvent, ProviderExecutionTransitionError, type ProviderTurnEventScope } from '@/core/execution';
 import { sessionMessageSender } from '@/core/messaging/sessionMessageEnvelope';
 import { type ChatSettings, conversationSelections } from '@/core/providers/ChatSettings';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -44,6 +44,9 @@ export type UnsentMessageDisposition = 'deferred' | 'retry-history' | 'discarded
 /** The recipient's mailbox defers a session message while competing work runs. */
 export class SessionMessageDeferredError extends Error {}
 
+/** The first provider action could not bind and prepare execution; nothing was sent. */
+class ExecutionInitializationError extends ChatExecutionPreHandoffError {}
+
 /** A main turn admitted for execution, with everything captured when it was admitted. */
 export interface MainTurn {
   origin: 'user' | 'mailbox';
@@ -79,7 +82,7 @@ export interface MainTurnExecutionDeps {
   getSettings: () => Readonly<ChatSettings>;
   getExecutionCoordinator: () => ChatExecutionCoordinator | null;
   getProviderId: () => ProviderId;
-  /** Returns true if ready. */
+  /** Returns true if ready, false when the session closed; throws why it could not initialize. */
   ensureExecutionInitialized: () => Promise<boolean>;
   /** Captures a review reporter when a terminal provider turn becomes visible. */
   captureReviewableSettlement?: (outcome: TabReviewOutcome) => () => void;
@@ -276,36 +279,12 @@ export class MainTurnExecution {
     let reviewReporter: (() => void) | null = null;
     let scheduledContinuation = false;
 
-    const rollbackUnstartedTurn = (disposition?: UnsentMessageDisposition): void => {
-      restoreUnsentInput(admittedTurnRequest, disposition);
-      rollbackFailedTurn(assistantMsg);
-      this.responseStream.clear();
-      this.reportDeferredReview();
-    };
-
-    // Lazy initialization: bind and prepare execution on the first provider action.
-    const ready = await this.deps.ensureExecutionInitialized();
-    if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id)) || restoreCancelledInput(assistantMsg)) return;
-    if (!ready) {
-      if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id))) return;
-      // A provider transition that began after this message was picked refuses it only until the transition ends.
-      if (turn.origin === 'mailbox' && this.deps.getExecutionCoordinator()?.whenProviderTransitionEnds(this.deps.getProviderId())) {
-        rollbackUnstartedTurn('deferred');
-        return;
-      }
-      new Notice(t('chat.executionNotices.initializeFailed'));
-      rollbackUnstartedTurn();
-      return;
-    }
-
-    const coordinator = this.deps.getExecutionCoordinator();
-    if (!coordinator) {
-      new Notice(t('chat.executionNotices.unavailable'));
-      rollbackUnstartedTurn();
-      return;
-    }
-
+    const providerId = this.deps.getProviderId();
+    /** A later change means a transition ended the session prepared here. The provider's first start also counts one. */
+    let preparedGeneration: number | undefined;
     try {
+      const coordinator = await this.#prepareCoordinator(signal);
+      if (turn.origin === 'mailbox') preparedGeneration = coordinator.getProviderGeneration(providerId);
       userMsg.content = admittedTurnRequest.text;
       userMsg.linkedContentPath = admittedTurnRequest.linkedContentPath;
       const submission = await this.createSubmission(displayContent, admittedTurnRequest, userMsg, assistantMsg).catch(error => {
@@ -353,7 +332,11 @@ export class MainTurnExecution {
         let disposition: UnsentMessageDisposition = 'discarded';
         if (turn.origin === 'mailbox') {
           if (error instanceof ChatHistoryUnavailableError) disposition = 'retry-history';
-          else if (error.cause instanceof SessionMessageDeferredError || error instanceof ChatHistoryReplacementBlockedError) {
+          else if (error.cause instanceof SessionMessageDeferredError || error instanceof ChatHistoryReplacementBlockedError
+            // A provider transition refuses sessions, or ended the one prepared for this message, only for now.
+            || error.cause instanceof ProviderExecutionTransitionError
+            || (preparedGeneration !== undefined
+              && this.deps.getExecutionCoordinator()?.getProviderGeneration(providerId) !== preparedGeneration)) {
             disposition = 'deferred';
           }
         }
@@ -361,8 +344,12 @@ export class MainTurnExecution {
         restoreUnsentInput(admittedTurnRequest, disposition);
         rollbackFailedTurn(assistantMsg);
         end = { kind: 'unsent', invalidated: end.kind === 'invalidated' };
-        if (deferred) scheduledContinuation = this.deps.queue.scheduleContinuation();
-        if (!signal.aborted && !deferred) new Notice(error.userMessage ?? t('chat.executionNotices.unsentFallback'));
+        // A prompt queued behind a session message outlives that message's attempt.
+        if (deferred || (turn.origin === 'mailbox' && !signal.aborted)) scheduledContinuation = this.deps.queue.scheduleContinuation();
+        if (!signal.aborted && !deferred) {
+          if (error instanceof ExecutionInitializationError && error.cause instanceof Error) new Notice(error.cause.message);
+          new Notice(error.userMessage ?? t('chat.executionNotices.unsentFallback'));
+        }
         this.reportDeferredReview();
       } else {
         if (end.kind === 'response') end = { ...end, outcome: 'failed' };
@@ -422,6 +409,22 @@ export class MainTurnExecution {
         this.responseStream.clear();
       }
     }
+  }
+
+  /** Binds and prepares execution on the first provider action. Every failure here precedes provider handoff. */
+  async #prepareCoordinator(signal: AbortSignal): Promise<ChatExecutionCoordinator> {
+    const initializeFailed = t('chat.executionNotices.initializeFailed');
+    let ready: boolean;
+    try {
+      ready = await this.deps.ensureExecutionInitialized();
+    } catch (error) {
+      throw new ExecutionInitializationError(error, initializeFailed);
+    }
+    if (signal.aborted) throw new ChatExecutionPreHandoffError('Turn cancelled before provider handoff');
+    if (!ready) throw new ExecutionInitializationError('Execution is not initialized', initializeFailed);
+    const coordinator = this.deps.getExecutionCoordinator();
+    if (!coordinator) throw new ExecutionInitializationError('Execution is unavailable', t('chat.executionNotices.unavailable'));
+    return coordinator;
   }
 
   async createSubmission(

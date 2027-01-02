@@ -394,6 +394,7 @@ it('delivers a message whose provider transition begins while it is being prepar
   const h = await setup();
   const { executionLifecycleRegistry } = h.plugin.providerHost;
   const finish = deferred<void>();
+  onTestFinished(() => finish.resolve());
   let transition: Promise<void> | undefined;
   const read = h.plugin.getReconciledConversation.bind(h.plugin);
   vi.spyOn(h.plugin, 'getReconciledConversation').mockImplementation(async id => {
@@ -413,6 +414,87 @@ it('delivers a message whose provider transition begins while it is being prepar
   expect((await requested).input).toEqual([{ type: 'text', text: 'Sent during a settings change' }]);
   h.backend.latest.complete();
   await h.pool.get('conversation')!.turns.drain();
+});
+
+it('delivers a message whose provider transition begins after its session is ready', async () => {
+  const s = await setupRevisionedSession();
+  await s.detach();
+  const { executionLifecycleRegistry } = s.h.plugin.providerHost;
+  const finish = deferred<void>();
+  onTestFinished(() => finish.resolve());
+  let transition: Promise<void> | undefined;
+  const resolveWorkspace = ProviderRegistry.resolveExecutionWorkspace.bind(ProviderRegistry);
+  vi.spyOn(ProviderRegistry, 'resolveExecutionWorkspace').mockImplementation(async (...args) => {
+    transition ??= executionLifecycleRegistry.runTransition(['claude'], () => finish.promise);
+    return resolveWorkspace(...args);
+  });
+  const requested = s.h.backend.nextRequest(() => true);
+  await s.h.messaging.sendAsUser('conversation', { text: 'Sent during a settings change' });
+  await waitFor(() => expect(transition).toBeDefined());
+  await s.runtime.turns.drain();
+  expect(s.runtime.mailbox?.hasPending).toBe(true);
+
+  finish.resolve();
+  await transition;
+  expect((await requested).input).toEqual([{ type: 'text', text: 'Sent during a settings change' }]);
+  s.h.backend.latest.complete();
+  await s.runtime.turns.drain();
+});
+
+it('does not strand a prompt queued behind a message that a provider transition defers', async () => {
+  const h = await setup();
+  const tab = await h.attach();
+  const { runtime } = tab.session;
+  const { executionLifecycleRegistry } = h.plugin.providerHost;
+  const reading = deferred<void>();
+  const release = deferred<void>();
+  const finish = deferred<void>();
+  onTestFinished(() => finish.resolve());
+  let transition: Promise<void> | undefined;
+  const read = h.plugin.getReconciledConversation.bind(h.plugin);
+  vi.spyOn(h.plugin, 'getReconciledConversation').mockImplementation(async id => {
+    if (!transition && runtime.turns.isActive) {
+      transition = executionLifecycleRegistry.runTransition(['claude'], () => finish.promise);
+      reading.resolve();
+      await release.promise;
+    }
+    return read(id);
+  });
+  await h.messaging.sendAsUser('conversation', { text: 'Session message' });
+  await reading.promise;
+  tab.controllers.drafts.restore('main', { content: 'My own prompt' });
+  await tab.controllers.inputController.sendMessage();
+  expect(runtime.model.hasQueuedInput).toBe(true);
+  release.resolve();
+  // The provider still refuses sessions, so the prompt returns to the composer instead of staying queued.
+  await waitFor(() => expect(tab.dom.inputEl.value).toBe('My own prompt'));
+  expect(runtime.model.hasQueuedInput).toBe(false);
+
+  const requested = h.backend.nextRequest(() => true);
+  finish.resolve();
+  await transition;
+  expect((await requested).input).toEqual([{ type: 'text', text: 'Session message' }]);
+  h.backend.latest.complete();
+  await runtime.turns.drain();
+  await destroyTab(tab);
+});
+
+it('detects an outside change that lands while a session kept by its native task reloads', async () => {
+  const s = await setupRevisionedSession();
+  s.provider.liveNativeTask = true;
+  await s.detach();
+  s.continueElsewhere();
+  const load = s.h.plugin.loadConversationForSession.bind(s.h.plugin);
+  const at = testDate().getTime();
+  vi.spyOn(s.h.plugin, 'loadConversationForSession').mockImplementationOnce(async id => {
+    const loaded = await load(id);
+    s.native.revision = 'after a second external turn';
+    s.h.setNativeHistory([{ id: 'second', role: 'assistant', content: 'Second reply from the CLI', timestamp: at }]);
+    return loaded;
+  });
+  await s.h.pool.revalidate('conversation');
+  await s.h.pool.revalidate('conversation');
+  expect(s.runtime.model.state.messages.map(message => message.content)).toEqual(['Second reply from the CLI']);
 });
 
 it('shows automatic output once after an external change reloads a session its native task keeps alive', async () => {

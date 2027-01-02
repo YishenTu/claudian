@@ -328,9 +328,18 @@ export class ChatExecutionCoordinator {
     await binding.session.stopBackgroundTask(taskId);
   }
 
-  /** Settles once the provider accepts sessions again; null unless a transition refuses them now. */
-  whenProviderTransitionEnds(providerId: ProviderId): Promise<void> | null {
+  isProviderTransitioning(providerId: ProviderId): boolean {
+    return this.deps.lifecycleRegistry.isTransitioning(providerId);
+  }
+
+  /** Settles once the provider accepts sessions again. */
+  whenProviderTransitionEnds(providerId: ProviderId): Promise<void> {
     return this.deps.lifecycleRegistry.whenTransitionEnds(providerId);
+  }
+
+  /** Changes with every provider transition, which ends the sessions acquired before it. */
+  getProviderGeneration(providerId: ProviderId): number {
+    return this.deps.lifecycleRegistry.getProviderGeneration(providerId);
   }
 
   get blocksSessionMessage(): boolean {
