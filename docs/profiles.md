@@ -26,7 +26,7 @@ In **Settings → Profiles**, choose **New chats** to set the starting profile f
 Deleting the fallback restores the link to the new-chat preference. Deleting the new-chat profile selects the first remaining profile. Deleting the last one creates a fresh Default when a model is available.
 
 - Changing model, effort or permission mode in the composer affects this chat alone, including when you reopen it. The profile stays selected and its prompt still applies. Edit saved profiles in Settings.
-- Use the left chevron beside the effort level to open the model list. **Reset** restores the profile’s model and effort and keeps this provider’s permission mode. Once you’ve sent a message, switching providers requires a new chat.
+- Click the model name below the effort level or the chevron on the left to open the model list. **Reset** restores the profile’s model and effort and keeps this provider’s permission mode. Once you’ve sent a message, switching providers requires a new chat.
 - The profile is fixed once you send the first message. The model picker and the session's hover panel in the session list then show its name.
 - A profile whose provider is disabled or whose model is unavailable stays in the list with the reason, but cannot be picked.
 

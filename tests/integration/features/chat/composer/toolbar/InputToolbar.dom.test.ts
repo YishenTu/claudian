@@ -122,7 +122,7 @@ afterEach(() => {
 });
 
 describe('model button', () => {
-  it('opens on configuration, shows the list via the back button and reopens on configuration', async () => {
+  it('opens the same model list from the model name and back button and reopens on configuration', async () => {
     const { host, ui } = renderToolbar();
     const button = ui.getByRole('button', { name: 'Model: Sonnet, effort High' });
     expect(button.getAttribute('type')).toBe('button');
@@ -139,16 +139,14 @@ describe('model button', () => {
     expect(button.getAttribute('aria-controls')).toBe(dialog.id);
     expect(ui.queryByRole('listbox')).toBeNull();
     expect(ui.getByRole('slider').getAttribute('aria-valuetext')).toBe('High');
-    // A back button leads to the list; the model name is only a label, and there is no reset.
     const toList = ui.getByRole('button', { name: 'Change model (Sonnet)' });
     expect(document.activeElement).toBe(toList);
-    expect(within(dialog).getAllByRole('button').map(control => control.getAttribute('aria-label') ?? control.textContent))
-      .toEqual(['Change model (Sonnet)']);
     expect(renderedIcons(toList)).toEqual(['chevron-left']);
-    fireEvent.click(within(dialog).getByText('Sonnet', { selector: '.claudian-config-caption' }));
-    expect(ui.queryByRole('listbox')).toBeNull();
-    expect(ui.getByRole('slider')).toBeDefined();
-    fireEvent.click(toList);
+    const caption = within(dialog).getByRole('button', { name: 'Sonnet' });
+    expect(within(dialog).getAllByRole('button')).toEqual([toList, caption]);
+    fireEvent.keyDown(toList, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(caption);
+    fireEvent.click(caption);
     const models = within(dialog).getByRole('listbox', { name: 'Model' });
     const selected = within(models).getByRole('option', { name: 'Sonnet', selected: true });
     expect(document.activeElement).toBe(selected);
@@ -311,7 +309,7 @@ describe('model button', () => {
     await flush();
     expect(callbacks.onModelChange).toHaveBeenCalledWith('opus');
     expect(ui.getByRole('button', { name: 'Model: Opus, effort High' })).toBeDefined();
-    expect(ui.getByText('Opus', { selector: '.claudian-config-caption' })).toBeDefined();
+    expect(ui.getByRole('button', { name: 'Opus' })).toBeDefined();
     expect(ui.queryByRole('option')).toBeNull();
     expect(ui.getByRole('button', { name: 'Change model (Opus)' })).toBe(document.activeElement);
     expect(ui.getByRole('dialog', { name: 'Model options' })).toBeDefined();
@@ -424,7 +422,7 @@ describe('model button', () => {
     expect(indicator.classList.contains('claudian-hidden')).toBe(true);
     expect(renderedIcons(indicator)).toEqual([]);
     fireEvent.click(button);
-    const caption = ui.getByText('Sonnet', { selector: '.claudian-config-caption' });
+    const caption = ui.getByRole('button', { name: 'Sonnet' });
     const fastMode = ui.getByRole('switch', { name: 'Fast' });
     // The back button leads the header and the tier switch ends it.
     const back = ui.getByRole('button', { name: 'Change model (Sonnet)' });

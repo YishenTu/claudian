@@ -112,10 +112,15 @@
   outline-offset: 1px;
 }
 
-.claudian-config-caption {
+.claudian-model-config button.claudian-config-caption:is(button, :hover, :focus, :active) {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
   overflow: hidden;
-  color: var(--text-muted);
   font-size: calc(12 * var(--claudian-font-px));
+  font-weight: 400;
   line-height: calc(16 * var(--claudian-font-px));
   text-overflow: ellipsis;
   white-space: nowrap;

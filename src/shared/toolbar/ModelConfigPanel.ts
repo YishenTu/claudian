@@ -41,7 +41,7 @@ export class ModelConfigPanel {
   private readonly root: HTMLElement;
   private readonly readout: HTMLElement;
   private readonly back: HTMLButtonElement;
-  private readonly caption: HTMLElement;
+  private readonly caption: HTMLButtonElement;
   private readonly tier: HTMLButtonElement;
   private readonly controls: HTMLElement;
   private readonly range: HTMLElement;
@@ -68,7 +68,8 @@ export class ModelConfigPanel {
     setIcon(this.back, 'chevron-left');
     const labels = header.createDiv({ cls: 'claudian-config-labels' });
     this.readout = labels.createDiv({ cls: 'claudian-config-effort' });
-    this.caption = labels.createDiv({ cls: 'claudian-config-caption' });
+    this.caption = control(labels, 'caption');
+    this.caption.addEventListener('click', showModels);
     this.tier = control(header, 'tier');
 
     this.controls = fold.createDiv({ cls: 'claudian-config-controls' });
