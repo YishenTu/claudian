@@ -111,7 +111,9 @@ export class NewSessionPicker {
       new Notice(t('chat.inbox.setupChanged'));
       return null;
     }
-    return { profileId: setup.profileId, ...newSessionSetup(current) };
+    // Pending profile effort is a display hint, not a validated override for the session tool.
+    const snapshot = this.snapshot(current);
+    return { profileId: setup.profileId, ...newSessionSetup({ ...current, reasoning: snapshot.reasoning }) };
   }
 
   private select(setup: NewSessionSetup): void {
@@ -154,12 +156,15 @@ export class NewSessionPicker {
   private readSettings() {
     const choice = this.readChoice();
     if (!choice) return { ...this.host.settings, model: '', modelUnavailable: true, reasoning: null, permissionMode: '', serviceTier: 'default' };
-    const { providerId, model, reasoning, permissionMode } = choice;
-    const snapshot = getChatSettingsSnapshot(this.host.settings, providerId, model, {
+    const snapshot = this.snapshot(choice);
+    // An unavailable model stays visible as such instead of showing another one. Effort options may not have loaded yet.
+    return { ...snapshot, model: choice.model, reasoning: snapshot.reasoning ?? choice.reasoning };
+  }
+
+  private snapshot({ providerId, model, reasoning, permissionMode }: ProfileSetup) {
+    return getChatSettingsSnapshot(this.host.settings, providerId, model, {
       selectedReasoning: reasoning ?? undefined, selectedPermissionMode: permissionMode ?? undefined,
     });
-    // An unavailable model stays visible as such instead of showing another one. Effort options may not have loaded yet.
-    return { ...snapshot, model, reasoning: snapshot.reasoning ?? reasoning };
   }
 
   private readProfileRow(): ProfileRow | null {
