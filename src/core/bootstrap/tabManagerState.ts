@@ -14,8 +14,9 @@ export interface TabGroup {
   readonly collapsed: boolean;
 }
 
+/** Draft selections can predate profiles. A null id keeps such a draft unassociated. */
 export interface DraftProfile {
-  readonly id: string;
+  readonly id: string | null;
   readonly reasoning: string | null;
   readonly permissionMode: string | null;
 }
@@ -23,7 +24,7 @@ export interface DraftProfile {
 function decodeDraftProfile(value: unknown): DraftProfile | undefined {
   if (!isRecord(value)) return;
   const { id, reasoning, permissionMode } = value;
-  if (isNonBlankString(id) && (reasoning === null || isNonBlankString(reasoning))
+  if ((id === null || isNonBlankString(id)) && (reasoning === null || isNonBlankString(reasoning))
     && (permissionMode === null || isNonBlankString(permissionMode))) return { id, reasoning, permissionMode };
 }
 

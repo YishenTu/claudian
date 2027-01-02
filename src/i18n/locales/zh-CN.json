@@ -879,6 +879,7 @@
       "changeFailed": "无法更新收件箱。",
       "sendFailed": "发送失败。已保留草稿。",
       "historyFailed": "消息已提交，但无法保存收件箱记录。",
+      "setupChanged": "配置档已更改。请在发送前检查更新后的设置。",
       "quoteUnavailable": "无法加载引用的消息。",
       "forwardUnavailable": "只能转发已送达的消息。",
       "notDelivered": "未送达",

@@ -22,6 +22,7 @@ import { ConversationLifecycle } from '@/features/chat/conversation/Conversation
 import { SessionManagerSurface } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
+import { getSessionSettingsSnapshot, updateSessionProviderSettings } from '@/features/chat/sessions/sessionSettings';
 import { TabManager } from '@/features/chat/tabs/TabManager';
 import type { AssembledTabRuntime } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
@@ -533,6 +534,57 @@ const reviewProfile = {
   name: 'Review', description: '', prompt: 'Review only', providerId: 'claude',
   model: 'claude-code/claude-sonnet-4-5', reasoning: 'low', permissionMode: 'manual',
 };
+
+async function captureCreation(plugin: Awaited<ReturnType<typeof setup>>['plugin'], tab: AssembledTabRuntime) {
+  const create = vi.spyOn(plugin, 'createConversation').mockRejectedValueOnce(new Error('Stop before provider handoff'));
+  tab.controllers.drafts.restore('main', { content: 'Start' });
+  await expect(tab.controllers.inputController.sendMessage()).rejects.toThrow('Stop before provider handoff');
+  expect(create).toHaveBeenCalledOnce();
+  return create.mock.calls[0][0];
+}
+
+it.each(['claude', 'codex'])('repairs a retired %s profile using the selected Claude model and provider-scoped choices', async providerId => {
+  const { manager, plugin } = await setup();
+  try {
+    plugin.settings.permissionMode = 'yolo';
+    const profile = await plugin.profiles.save({ ...reviewProfile, providerId, model: 'retired' });
+    await plugin.profiles.setPreference('newChatProfileId', profile.id);
+    const tab = (await manager.createTab())!;
+    const ui = within(tab.dom.inputComposerEl);
+    fireEvent.click(ui.getByRole('button', { name: 'Model unavailable' }));
+    const change = ui.queryByRole('button', { name: /^Change model/ });
+    if (change) fireEvent.click(change);
+    fireEvent.click(ui.getByRole('option', { name: /sonnet/i }));
+    await waitFor(() => expect(tab.providerId).toBe('claude'));
+    const [permissionMode, reasoning] = providerId === 'claude' ? ['manual', 'low'] : ['yolo', 'high'];
+    const displayed = getSessionSettingsSnapshot(tab.session.runtime, plugin);
+    const created = await captureCreation(plugin, tab);
+    expect(created).toMatchObject({ profileId: profile.id, selectedPermissionMode: permissionMode, selectedReasoning: reasoning });
+    expect(displayed).toMatchObject({ permissionMode, reasoning });
+  } finally { await manager.destroy(); }
+});
+
+it('restores local permissions and effort for a legacy blank tab without assigning a profile', async () => {
+  const { manager, plugin } = await setup();
+  try {
+    plugin.settings.permissionMode = 'yolo';
+    const profile = await plugin.profiles.save(reviewProfile);
+    await plugin.profiles.setPreference('newChatProfileId', profile.id);
+    await manager.restoreState({ activeTabId: 'old', openTabs: [
+      { tabId: 'old', conversationId: null, providerId: 'claude', draftModel: reviewProfile.model },
+    ] });
+    const tab = manager.getActiveTab()!;
+    await updateSessionProviderSettings(tab.session.runtime, plugin, { selectedReasoning: 'low', selectedPermissionMode: 'manual' });
+    const saved = decodeTabWorkspaceViewState({ version: TAB_WORKSPACE_VIEW_STATE_VERSION, ...manager.getPersistedState() })!;
+    await manager.createTab('conversation');
+    await manager.closeTab(tab.id);
+    await manager.restoreState(saved);
+    const created = await captureCreation(plugin, manager.getActiveTab()!);
+    expect(created).toMatchObject({ selectedReasoning: 'low', selectedPermissionMode: 'manual' });
+    expect(created?.profileId).toBeUndefined();
+    expect(plugin.settings).toMatchObject({ permissionMode: 'yolo', effortLevel: 'high' });
+  } finally { await manager.destroy(); }
+});
 
 it('persists the whole wide draft under its retained narrow tab', async () => {
   const { manager, plugin } = await setup();

@@ -879,6 +879,7 @@
       "changeFailed": "無法更新收件匣。",
       "sendFailed": "傳送失敗。已保留草稿。",
       "historyFailed": "訊息已提交，但無法儲存收件匣紀錄。",
+      "setupChanged": "設定檔已變更。請在傳送前確認更新後的設定。",
       "quoteUnavailable": "無法載入引用的訊息。",
       "forwardUnavailable": "只能轉寄已送達的訊息。",
       "notDelivered": "未送達",

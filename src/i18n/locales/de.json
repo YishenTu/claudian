@@ -879,6 +879,7 @@
       "changeFailed": "Posteingang konnte nicht aktualisiert werden.",
       "sendFailed": "Senden fehlgeschlagen. Entwurf gespeichert.",
       "historyFailed": "Nachricht übermittelt, Verlauf konnte nicht gespeichert werden.",
+      "setupChanged": "Das Profil wurde geändert. Prüfe die aktualisierten Einstellungen vor dem Senden.",
       "quoteUnavailable": "Die zitierten Nachrichten konnten nicht geladen werden.",
       "forwardUnavailable": "Nur zugestellte Nachrichten können weitergeleitet werden.",
       "notDelivered": "Nicht zugestellt",

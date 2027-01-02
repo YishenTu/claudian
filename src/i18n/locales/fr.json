@@ -879,6 +879,7 @@
       "changeFailed": "Impossible de mettre à jour la boîte de réception.",
       "sendFailed": "Échec de l’envoi. Brouillon enregistré.",
       "historyFailed": "Message transmis, mais impossible d’enregistrer l’historique.",
+      "setupChanged": "Le profil a changé. Vérifiez les paramètres mis à jour avant l’envoi.",
       "quoteUnavailable": "Impossible de charger les messages cités.",
       "forwardUnavailable": "Seuls les messages remis peuvent être transférés.",
       "notDelivered": "Non remis",
