@@ -532,7 +532,8 @@
         "almostThere": "快好了…",
         "giveMeAMoment": "給我一點時間…"
       },
-      "hint": "（按 Esc 中斷 · {duration}）"
+      "hint": "（按 Esc 中斷 · {duration}）",
+      "stop": "停止"
     },
     "accountUsage": {
       "title": "方案用量",

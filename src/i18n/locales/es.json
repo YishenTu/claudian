@@ -532,7 +532,8 @@
         "almostThere": "Ya casi está…",
         "giveMeAMoment": "Dame un momento…"
       },
-      "hint": " (pulsa Esc para interrumpir · {duration})"
+      "hint": " (pulsa Esc para interrumpir · {duration})",
+      "stop": "Detener"
     },
     "accountUsage": {
       "title": "Uso del plan",

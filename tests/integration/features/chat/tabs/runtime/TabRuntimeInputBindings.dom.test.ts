@@ -10,7 +10,7 @@ import { sessionMail } from '@test/helpers/features/chat/sessionMail';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { createHarness, releaseSideChatHarnesses } from '@test/helpers/features/chat/SideChatDOMHarness';
 import { testDate } from '@test/helpers/testClock';
-import { createEvent, fireEvent, getByRole, waitFor } from '@testing-library/dom';
+import { createEvent, fireEvent, getByRole, queryByRole, waitFor } from '@testing-library/dom';
 import { App, Component, TFile } from 'obsidian';
 
 import type { ChatMessage, Conversation } from '@/core/types';
@@ -128,6 +128,80 @@ it('routes Escape through the selected main session for published jobs-only work
   native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
   fireEvent.keyDown(input, { key: 'Escape' });
   expect(native.cancelCalls).toBe(1);
+});
+
+it('shows a composer Stop button only while the selected work can be stopped', async () => {
+  // The fixture holds a reply in flight, which Stop can end.
+  const stop = getByRole(tab.dom.inputComposerEl, 'button', { name: 'Stop', hidden: true });
+  expect(stop.hidden).toBe(false);
+  await releaseResponse();
+  await tab.executionCoordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
+  await tab.executionCoordinator.prepare();
+  expect(stop.hidden).toBe(true);
+  const native = harness.backend.latest;
+  let working = true;
+  Object.assign(native, { hasBackgroundWork: () => working });
+  native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
+  expect(stop.hidden).toBe(false);
+  vi.useRealTimers(); // axe schedules its own timers.
+  expect((await axe(stop)).violations).toEqual([]);
+
+  fireEvent.click(stop);
+  expect(native.cancelCalls).toBe(1);
+
+  working = false;
+  native.emitSessionEvent({ type: 'session_state_changed', snapshot: native.getSnapshot() });
+  expect(stop.hidden).toBe(true);
+});
+
+it('stays in step with the turn across repeated sends and Stops, including double clicks', async () => {
+  await releaseResponse();
+  await tab.executionCoordinator.bindConversation({ conversationId: 'conversation-1', providerId: 'claude' });
+  await tab.executionCoordinator.prepare();
+  vi.useRealTimers();
+  const composer = tab.dom.inputComposerEl;
+  const input = getByRole(composer, 'textbox');
+  const stopShown = () => queryByRole(composer, 'button', { name: 'Stop' });
+  const requests = () => harness.backend.sessions.flatMap(session => session.requests);
+  const cancels = () => harness.backend.sessions.reduce((sum, session) => sum + session.cancelCalls, 0);
+  expect(stopShown()).toBeNull();
+
+  for (let round = 1; round <= 10; round += 1) {
+    tab.dom.inputEl.value = `Prompt ${round}`;
+    const reached = harness.backend.nextRequest(() => true);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await reached;
+    const stop = getByRole(composer, 'button', { name: 'Stop' });
+
+    fireEvent.click(stop);
+    fireEvent.click(stop); // A second click while stopping must not cancel twice or throw.
+    await tab.session.runtime.turns.drain();
+
+    expect(cancels()).toBe(round);
+    expect(tab.state.isStreaming).toBe(false);
+    expect(stopShown()).toBeNull();
+  }
+  expect(requests()).toHaveLength(10);
+
+  // A Stop pressed before the provider receives the prompt ends the turn without sending it.
+  tab.dom.inputEl.value = 'Stopped before dispatch';
+  fireEvent.keyDown(input, { key: 'Enter' });
+  fireEvent.click(getByRole(composer, 'button', { name: 'Stop' }));
+  await tab.session.runtime.turns.drain();
+  expect(stopShown()).toBeNull();
+  expect(requests()).toHaveLength(10);
+
+  // The tab still sends and completes normally afterwards.
+  tab.dom.inputEl.value = 'Final prompt';
+  const reached = harness.backend.nextRequest(() => true);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await reached;
+  expect(stopShown()).not.toBeNull();
+  harness.backend.latest.complete();
+  await tab.session.runtime.turns.drain();
+  expect(stopShown()).toBeNull();
+  expect(requests()).toHaveLength(11);
+  expect(cancels()).toBe(10);
 });
 
 it('stops main background work with Escape without aborting a settling foreground turn', async () => {

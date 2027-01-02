@@ -532,7 +532,8 @@
         "almostThere": "Presque fini…",
         "giveMeAMoment": "Un petit instant…"
       },
-      "hint": " (Échap pour interrompre · {duration})"
+      "hint": " (Échap pour interrompre · {duration})",
+      "stop": "Arrêter"
     },
     "accountUsage": {
       "title": "Utilisation du forfait",
