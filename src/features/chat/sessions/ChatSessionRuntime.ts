@@ -23,9 +23,13 @@ export interface SessionIdentity {
   draftSessionKey?: string;
 }
 
-export class DraftSelections extends Map<ProviderId, ConversationSelections> {
+// Reading the toolbar caches provider defaults for the life of the draft. Only local
+// edits need to travel with a profileless draft across workspace restores.
+export class DraftSelections extends Map<ProviderId, ConversationSelections & { local?: boolean }> {
   merge(providerId: ProviderId, choices: ConversationSelections): void {
-    this.set(providerId, { ...this.get(providerId), ...choices });
+    const previous = this.get(providerId);
+    const local = previous?.local || choices.selectedReasoning !== undefined || choices.selectedPermissionMode !== undefined;
+    this.set(providerId, { ...previous, ...choices, local });
   }
 }
 
@@ -201,7 +205,7 @@ export class ChatSessionRuntime {
     const id = this.peekModel?.conversationController.context.profileId;
     const { providerId, selections } = this.binding;
     const choices = providerId ? selections.get(providerId) : undefined;
-    if (!id && !choices) return;
+    if (!id && !choices?.local) return;
     return { id: id ?? null, reasoning: choices?.selectedReasoning ?? null, permissionMode: choices?.selectedPermissionMode ?? null };
   }
   get executionCoordinator(): ChatExecutionCoordinator { return this.coordinator; }
