@@ -235,8 +235,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
     panel.stopEnvironment = this.renderGeneralTab(tabContents.get('general')!);
     frameSettingsGroups(tabContents.get('general')!);
 
-    // Rendered on each activation, since profiles can also be added from the chat toolbar.
-    panel.profiles = createProfilesSettings(tabContents.get('profiles')!, this.host);
+    panel.profiles = createProfilesSettings(tabContents.get('profiles')!, this.host, this.controls);
 
     // Rendered on first activation so opening settings never touches skill folders.
     const renderSkillsTab = (): void => {

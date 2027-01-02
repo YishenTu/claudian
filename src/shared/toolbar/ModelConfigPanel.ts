@@ -4,7 +4,7 @@ import { DEFAULT_REASONING_VALUE, formatReasoningValueLabel } from '@/core/provi
 import type { ProviderServiceTierPolicy, ProviderUIOption } from '@/core/providers/types';
 import { t } from '@/i18n/i18n';
 import { runToolbarAction, type ToolbarMenu } from '@/shared/toolbar/ToolbarMenu';
-import type { ModelPickerCallbacks, ModelPickerSettings, ProfileRow } from '@/shared/toolbar/types';
+import type { ModelPickerCallbacks, ModelPickerSettings } from '@/shared/toolbar/types';
 
 function control(parent: HTMLElement, name: string): HTMLButtonElement {
   return parent.createEl('button', {
@@ -41,14 +41,13 @@ export class ModelConfigPanel {
   private readonly root: HTMLElement;
   private readonly readout: HTMLElement;
   private readonly back: HTMLButtonElement;
-  private readonly caption: HTMLElement;
+  private readonly caption: HTMLButtonElement;
   private readonly tier: HTMLButtonElement;
   private readonly controls: HTMLElement;
   private readonly range: HTMLElement;
   private readonly dots: HTMLElement;
   private readonly slider: HTMLInputElement;
   private readonly single: HTMLButtonElement;
-  private readonly profile: HTMLElement;
   private readonly infinity: HTMLButtonElement;
 
   constructor(
@@ -57,7 +56,6 @@ export class ModelConfigPanel {
     private readonly callbacks: ModelPickerCallbacks,
     private readonly refresh: () => void,
     showModels: () => void,
-    private readonly showProfiles: () => void,
   ) {
     this.effortChip = menu.createChipPart('claudian-toolbar-chip-secondary claudian-thinking-current');
     this.tierChip = menu.createChipPart('claudian-toolbar-chip-secondary claudian-service-tier-indicator');
@@ -70,7 +68,8 @@ export class ModelConfigPanel {
     setIcon(this.back, 'chevron-left');
     const labels = header.createDiv({ cls: 'claudian-config-labels' });
     this.readout = labels.createDiv({ cls: 'claudian-config-effort' });
-    this.caption = labels.createDiv({ cls: 'claudian-config-caption' });
+    this.caption = control(labels, 'caption');
+    this.caption.addEventListener('click', showModels);
     this.tier = control(header, 'tier');
 
     this.controls = fold.createDiv({ cls: 'claudian-config-controls' });
@@ -86,32 +85,6 @@ export class ModelConfigPanel {
     this.single = control(this.controls, 'single');
     this.infinity = control(this.controls, 'infinity');
     setIcon(this.infinity, 'infinity');
-    this.profile = fold.createDiv();
-  }
-
-  updateProfile(row: ProfileRow | null): void {
-    if (!row) {
-      this.profile.empty();
-      return;
-    }
-    const editable = 'select' in row;
-    const tag = editable ? 'button' : 'div';
-    let element = this.profile.firstElementChild as HTMLElement | null;
-    if (element?.localName !== tag) {
-      this.profile.empty();
-      element = this.profile.createEl(tag, { cls: 'claudian-profile-row' });
-      element.createSpan({ text: t('settings.profiles.label') });
-      element.append(' ');
-      element.createSpan({ cls: 'claudian-profile-value' });
-      if (editable) {
-        element.setAttribute('type', 'button');
-        element.dataset.menuKey = 'profiles';
-        element.addEventListener('click', this.showProfiles);
-        setIcon(element.createSpan({ cls: 'claudian-toolbar-chip-chevron' }), 'chevron-right');
-      }
-    }
-    element.toggleClass('claudian-profile-row--active', !!row.current);
-    element.querySelector('.claudian-profile-value')!.textContent = row.current?.name ?? t('common.none');
   }
 
   set expanded(value: boolean) {

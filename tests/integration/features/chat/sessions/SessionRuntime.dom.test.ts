@@ -2732,7 +2732,7 @@ it('copies the parent session selections into a new side chat after another sess
   await sending;
   expect(configuration).toMatchObject({ permissionMode: 'manual', reasoning: 'low', serviceTier: 'fast' });
   expect(getChatSettingsSnapshot(h.plugin.settings, 'claude', 'claude-sonnet-4-5')).toMatchObject({
-    permissionMode: 'yolo', reasoning: 'high', serviceTier: 'default',
+    permissionMode: 'manual', reasoning: 'high', serviceTier: 'default',
   });
   await updateSessionProviderSettings(runtime, h.plugin, { selectedPermissionMode: 'normal', selectedServiceTier: 'default' });
   await updateSessionReasoning(runtime, h.plugin, 'high');

@@ -559,18 +559,41 @@ describe('letter for later', () => {
     name: 'Reviewer', description: '', prompt: 'Be strict', providerId: 'claude', model: sonnet.model, reasoning, permissionMode,
   });
 
+  it('keeps Mail open for a synced profile with an unregistered provider and lets the user replace it', async () => {
+    const view = await createView();
+    const reviewer = await saveProfile(view, 'low');
+    const remote = await view.plugin.profiles.save({ ...reviewer, id: undefined, name: 'Remote', providerId: 'unregistered' });
+    await view.plugin.profiles.setPreference('newChatProfileId', remote.id);
+    await compose(view);
+    await nextAnimationFrame();
+    name('Review');
+    write('Review the report');
+    const schedule = letter().getByRole<HTMLButtonElement>('button', { name: 'Schedule' });
+    expect(schedule.disabled).toBe(true);
+    expect(chip().textContent).toContain('Model unavailable');
+    expect(letter().queryByRole('button', { name: /^Permission mode/ })).toBeNull();
+    const picker = openPicker();
+    expect(picker.getByRole<HTMLButtonElement>('option', { name: /^Remote/, selected: true }).disabled).toBe(true);
+    expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
+    fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
+    await waitFor(() => expect(schedule.disabled).toBe(false));
+    fireEvent.click(schedule);
+    await screen.findByRole('dialog', { name: 'Scheduled' });
+    expect(saved(view)).toMatchObject([{ newSession: { profileId: reviewer.id }, message: { text: 'Review the report' } }]);
+    expect(view.plugin.settings.newChatProfileId).toBe(remote.id);
+  });
+
   it('starts with either a profile or a model, leaving the chat defaults alone', async () => {
     const view = await createView();
     const reviewer = await saveProfile(view, 'low');
     const defaults = structuredClone(view.plugin.settings);
     await edit(view, summarize);
     let picker = openPicker();
-    fireEvent.click(picker.getByRole('button', { name: /^Profile/ }));
     fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
-    // As in the composer, the button shows the profile's model and effort, and only the menu names the profile.
+    expect(picker.getByText('This schedule')).toBeTruthy();
     await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/^Model: .*low$/i));
     expect(chip().textContent).not.toContain('Reviewer');
-    expect(picker.getByRole('button', { name: /^Profile.*Reviewer/ })).toBeDefined();
+    expect(picker.getByRole('option', { name: /^Reviewer/, selected: true })).toBeDefined();
     expect(await axe(screen.getByRole('dialog', { name: EDITOR }))).toHaveNoViolations();
     expect((await save(view) as { newSession: unknown }).newSession).toEqual({ profileId: reviewer.id });
     await nextAnimationFrame();
@@ -581,8 +604,24 @@ describe('letter for later', () => {
     fireEvent.input(effort, { target: { value: '1' } });
     fireEvent.change(effort, { target: { value: '1' } });
     await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/high$/i));
-    expect((await save(view) as { newSession: unknown }).newSession).toEqual(sonnet);
+    expect((await save(view) as { newSession: unknown }).newSession).toEqual({ profileId: reviewer.id, reasoning: 'high' });
     expect(view.plugin.settings).toEqual(defaults);
+  });
+
+  it('keeps a scheduled effort override when another model supports it', async () => {
+    const view = await createView();
+    const reviewer = await saveProfile(view, 'high');
+    await edit(view, summarize);
+    const picker = openPicker();
+    fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
+    const effort = picker.getByRole('slider');
+    fireEvent.input(effort, { target: { value: '0' } });
+    fireEvent.change(effort, { target: { value: '0' } });
+    await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/low$/i));
+    fireEvent.click(picker.getByRole('button', { name: /^Change model/ }));
+    fireEvent.click(await picker.findByRole('option', { name: /opus/ }));
+    await waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/opus/));
+    expect(await save(view)).toMatchObject({ newSession: { profileId: reviewer.id, reasoning: 'low' } });
   });
 
   it('starts with another model picked for it', async () => {
@@ -615,7 +654,6 @@ describe('letter for later', () => {
 
     await openTask(view);
     const picker = openPicker();
-    fireEvent.click(picker.getByRole('button', { name: /^Profile/ }));
     fireEvent.click(picker.getByRole('option', { name: /^Reviewer/ }));
     await waitFor(() => expect(permission().textContent).toBe('Manual'));
     expect((await save(view) as { newSession: unknown }).newSession).toEqual({ profileId: reviewer.id });
@@ -914,11 +952,10 @@ describe('letter for later', () => {
     await view.plugin.profiles.remove(reviewer.id);
     await edit(view, { ...summarize, newSession: { profileId: reviewer.id } });
     expect(chip().textContent).toContain('Model unavailable');
-    expect(openPicker().getByRole('button', { name: /^Profile.*No longer available/ })).toBeDefined();
+    expect(openPicker().getByText('No longer available')).toBeDefined();
     write('Do it anyway');
-    fireEvent.click(letter().getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(Notice).toHaveBeenCalledWith(expect.stringContaining('could not be scheduled')));
-    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
+    expect(letter().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    expect(saved(view)[0]).toMatchObject({ newSession: { profileId: reviewer.id } });
   });
 
   it('saves the permission mode it shows after a deleted profile is replaced', async () => {

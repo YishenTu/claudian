@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
+import { resolveNewConversationModel } from '@/core/providers/conversationModel';
+import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { type Profile, type ProfileInput, type ProfileLookup, type ProfileMove, ProfileNameError, type Profiles } from '@/core/types/Profile';
-import type { ClaudianSettings } from '@/core/types/settings';
+import { type ClaudianSettings, SettingsPostCommitError } from '@/core/types/settings';
 import { SerialQueue } from '@/utils/SerialQueue';
 
 import type { SettingsCoordinator } from '../settings/SettingsCoordinator';
@@ -15,8 +19,42 @@ export class ProfileService implements Profiles {
     records: readonly Profile[],
     private readonly store: ProfileStore,
     private readonly settings: SettingsCoordinator<ClaudianSettings>,
+    private readonly onRemoved?: (id: string) => void,
   ) {
     for (const record of records) this.#records.set(record.id, record);
+  }
+
+  /** A saved preference may arrive before the profile during sync. Never replace it on startup. */
+  async initialize(settings: ClaudianSettings): Promise<boolean> {
+    if (settings.newChatProfileId) return false;
+    const initial = this.#ordered(settings.profileOrder)[0] ?? await this.#createDefault(settings.newChatProfileId === undefined, settings);
+    if (!initial) return false;
+    settings.newChatProfileId = initial.id;
+    return true;
+  }
+
+  async #createDefault(upgrade: boolean, settings: Readonly<ClaudianSettings>): Promise<Profile | undefined> {
+    const selection = resolveNewConversationModel(upgrade ? settings : { ...settings, lastSelectedChatModel: null });
+    if (!selection) return undefined;
+    const { providerId, model } = selection;
+    const setup = profileSetupFromChat(providerId, getChatSettingsSnapshot(settings, providerId, model));
+    const profile = {
+      ...setup, id: randomUUID(), name: 'Default', description: '', prompt: '',
+      permissionMode: upgrade ? setup.permissionMode : ProviderRegistry.getModelPolicy(providerId).permissionModes?.fallbackValue ?? null,
+    };
+    await this.store.save(profile);
+    this.#records.set(profile.id, profile);
+    return profile;
+  }
+
+  setPreference(key: 'newChatProfileId' | 'delegationFallbackProfileId', id: string | undefined): Promise<void> {
+    return this.#queue.run(async () => {
+      if (id === undefined ? key === 'newChatProfileId' : !this.get(id)) throw new Error('Unknown profile');
+      await this.settings.mutate(settings => {
+        if (id === undefined) delete settings.delegationFallbackProfileId;
+        else settings[key] = id;
+      });
+    });
   }
 
   list(): readonly Profile[] {
@@ -57,9 +95,37 @@ export class ProfileService implements Profiles {
 
   remove(id: string): Promise<void> {
     return this.#queue.run(async () => {
-      if (!this.get(id)) return;
+      const record = this.get(id);
+      if (!record) return;
       await this.store.remove(id);
       this.#records.delete(id);
+      const saved = this.settings.getCommittedSettings();
+      if (saved.newChatProfileId === id || saved.delegationFallbackProfileId === id) {
+        let replacement: Profile | undefined;
+        try {
+          await this.settings.mutate(async settings => {
+            if (settings.newChatProfileId === id) {
+              const next = this.#ordered(settings.profileOrder)[0];
+              if (!next) replacement = await this.#createDefault(false, settings);
+              settings.newChatProfileId = next?.id ?? replacement?.id ?? null;
+            }
+            if (settings.delegationFallbackProfileId === id) delete settings.delegationFallbackProfileId;
+          });
+        } catch (error) {
+          if (error instanceof SettingsPostCommitError) {
+            this.onRemoved?.(id);
+          } else {
+            await this.store.save(record);
+            this.#records.set(id, record);
+            if (replacement) {
+              await this.store.remove(replacement.id);
+              this.#records.delete(replacement.id);
+            }
+          }
+          throw error;
+        }
+      }
+      this.onRemoved?.(id);
     });
   }
 

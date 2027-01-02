@@ -1,6 +1,6 @@
 import { getInstallationKey } from '@/core/device/InstallationKey';
 import { grokModelPolicy } from '@/providers/grok/GrokModelPolicy';
-import { getGrokProviderSettings } from '@/providers/grok/settings';
+import { getGrokProviderSettings, updateGrokProviderSettings } from '@/providers/grok/settings';
 import { grokChatUIConfig } from '@/providers/grok/ui/GrokChatUIConfig';
 import { GROK_PROVIDER_ICON } from '@/shared/icons';
 
@@ -183,7 +183,7 @@ describe('GrokChatUIConfig', () => {
     ]);
     expect(grokChatUIConfig.getDefaultReasoningValue('grok/grok-4', settings)).toBe('high');
 
-    grokChatUIConfig.applyReasoningSelection?.('grok/grok-4', 'xhigh', settings);
+    updateGrokProviderSettings(settings, { preferredReasoningByModel: { 'grok-4': 'xhigh' } });
     expect(getGrokProviderSettings(settings).preferredReasoningByModel).toEqual({
       'grok-4': 'xhigh',
     });
@@ -253,12 +253,11 @@ describe('GrokChatUIConfig', () => {
         expect.objectContaining({ label: 'Maximum', value: 'max' }),
       ]));
     expect(grokChatUIConfig.getDefaultReasoningValue('grok/grok-future', settings)).toBe('high');
-    grokChatUIConfig.applyReasoningSelection?.('grok/grok-future', 'max', settings);
-    expect(getGrokProviderSettings(settings).preferredReasoningByModel)
-      .toEqual({ 'grok-future': 'max' });
+    updateGrokProviderSettings(settings, { preferredReasoningByModel: { 'grok-future': 'max' } });
+    expect(grokChatUIConfig.getDefaultReasoningValue('grok/grok-future', settings)).toBe('max');
   });
 
-  it('uses and persists the standard fallback for models without reasoning metadata', () => {
+  it('reads saved effort for models using the standard fallback without reasoning metadata', () => {
     const settings = makeSettings({
       providerConfigs: {
         grok: {
@@ -276,11 +275,9 @@ describe('GrokChatUIConfig', () => {
     ]);
     expect(grokChatUIConfig.getDefaultReasoningValue('grok/kimi-coding', settings)).toBe('high');
 
-    grokChatUIConfig.applyReasoningSelection?.('grok/kimi-coding', 'medium', settings);
-    expect(getGrokProviderSettings(settings).preferredReasoningByModel).toEqual({
-      'grok-4': 'high',
-      'kimi-coding': 'medium',
-    });
+    updateGrokProviderSettings(settings, { preferredReasoningByModel: { 'grok-4': 'high', 'kimi-coding': 'medium' } });
+    expect(grokChatUIConfig.getDefaultReasoningValue('grok/kimi-coding', settings)).toBe('medium');
+    expect(grokChatUIConfig.getDefaultReasoningValue('grok/grok-4', settings)).toBe('high');
   });
 
   it('keeps Low, Medium, and High for an enabled selection while catalog metadata reloads', () => {
@@ -334,7 +331,7 @@ describe('GrokChatUIConfig', () => {
     grokChatUIConfig.applyModelDefaults('grok/grok-4', settings);
     expect(settings.effortLevel).toBe('high');
 
-    grokChatUIConfig.applyReasoningSelection?.('grok/grok-4', 'xhigh', settings);
+    updateGrokProviderSettings(settings, { preferredReasoningByModel: { 'grok-4': 'xhigh' } });
     grokChatUIConfig.applyModelProjectionDefaults?.('grok/grok-4', settings);
     expect(settings.effortLevel).toBe('xhigh');
     expect(getGrokProviderSettings(settings).preferredReasoningByModel).toEqual({

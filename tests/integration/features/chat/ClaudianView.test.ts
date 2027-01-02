@@ -18,7 +18,6 @@ import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { Menu, Notice, Platform, Scope, TFile, Vault } from 'obsidian';
 
-import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { ClaudianViews } from '@/composition/ClaudianViews';
 import { BUILT_IN_COMMANDS } from '@/core/commands/builtInCommands';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -51,7 +50,6 @@ async function createView(options: {
   let publishStatus = (): void => undefined;
   const { plugin, pool } = await createSessionBrowserHost({ onSessionStatusChanged: () => publishStatus(), conversations: records.map(record => ({ ...record, messageCount: 0, preview: '' })), host: {
     fixture,
-    chatModelSelection: new ChatModelSelectionCoordinator(fixture.coordinator),
     executionPersistence: createExecutionHarness().repository,
     getConversationById: async id => records.find(record => record.id === id) ?? null,
     getConversationMetadata: id => records.find(record => record.id === id) ?? null,

@@ -1,11 +1,14 @@
 import { Notice } from 'obsidian';
 
 import { type InboxMessage, type InboxThread, lastInboxMessage, previewedHistory } from '@/core/messaging/InboxFiles';
+import type { NewSessionSetup } from '@/core/messaging/MailboxFile';
 import type { ConversationMeta } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { MarkdownContentRenderer } from '@/features/chat/rendering/markdown/MarkdownContentRenderer';
 import { getImagePreview } from '@/features/chat/rendering/markdown/previewableImages';
+import { LETTER_PICKER } from '@/features/chat/scheduled/letterEditor';
 import { LetterModal } from '@/features/chat/scheduled/LetterModal';
+import { NewSessionPicker } from '@/features/chat/scheduled/NewSessionPicker';
 import type { SessionSurfaceNavigation } from '@/features/chat/session-manager/SessionSurfaceShared';
 import type { InboxDestination } from '@/features/chat/session-messaging/ChatInbox';
 import { t } from '@/i18n/i18n';
@@ -27,6 +30,7 @@ export interface InboxDraft {
   text: string;
   time?: DeliveryTime;
   forwardTo?: InboxDestination;
+  setup?: NewSessionSetup;
   /** Captured on selecting a forward, independent of recipient and draft edits. */
   forwardIds?: readonly string[];
   messageId: string;
@@ -67,6 +71,7 @@ export class InboxReader extends LetterModal {
     });
     this.draft = task?.mail && task.mail.kind !== 'compose' ? {
       text: task.message.text, messageId: task.mail.ref.messageId, time: savedTime(task),
+      setup: 'newSession' in task ? task.newSession : undefined,
       destination: task.mail.kind === 'reply' ? 'reply' : savedDestination(host, task),
     } : drafts.get(thread.id) ?? { text: '', messageId: this.latest.id, destination: 'reply' };
   }
@@ -317,7 +322,9 @@ export class InboxReader extends LetterModal {
     if (mail.kind !== 'forward') return false;
     const saved = savedDestination(this.host, task);
     if (destination.kind === 'existing') return saved.kind === 'existing' && saved.sessionId === destination.sessionId;
-    return saved.kind === destination.kind && saved.projectId === destination.projectId && saved.taskFolderPath === destination.taskFolderPath;
+    // A picker edit replaces the immutable setup. Send now must never run the old saved version.
+    return 'newSession' in task && task.newSession === this.draft.setup
+      && saved.kind === destination.kind && saved.projectId === destination.projectId && saved.taskFolderPath === destination.taskFolderPath;
   }
 
   private renderComposer(focus = true) {
@@ -355,10 +362,25 @@ export class InboxReader extends LetterModal {
       update();
     });
     const showNote = createSendNote(top, picker, false);
+    const controls = box.createDiv({ cls: LETTER_PICKER });
+    let setup: NewSessionPicker | undefined;
+    const showSetup = () => {
+      const target = this.draft.destination;
+      const hidden = target === 'reply' || target.kind === 'existing';
+      controls.toggleClass('claudian-hidden', hidden);
+      if (hidden || setup) return;
+      setup = new NewSessionPicker(controls, this.host, this.menus, () => picker.immediate, this.draft.setup, value => {
+        this.draft.setup = value;
+        update();
+      });
+      // Pin the displayed profile through thread refreshes and switches to Reply.
+      if (this.host.settings.newChatProfileId) this.draft.setup ??= setup.value;
+    };
     if (!replying) {
       const address = box.createDiv({ cls: 'claudian-inbox-to claudian-mail-address' });
       renderForwardPicker(address, this.host, this.menus, this.chats, () => this.forwardDestination, next => {
         this.draft.destination = next;
+        showSetup();
         update();
       });
     }
@@ -373,12 +395,14 @@ export class InboxReader extends LetterModal {
         placeholder: t(!replying ? 'chat.inbox.instruction' : message.author.kind === 'user' ? 'chat.inbox.writeFollowUp' : 'chat.inbox.write') },
     });
     text.value = this.draft.text;
+    box.append(controls);
+    showSetup();
     const foot = box.createDiv({ cls: 'claudian-inbox-foot' });
     if (included.length) this.quote(foot, included, t(included.length === 1 ? 'chat.inbox.oneIncluded' : 'chat.inbox.included', { count: included.length }));
     const group = foot.createSpan({ cls: 'claudian-inbox-send-group' });
     const actions = this.task && this.unchanged(this.task) ? taskActions(group, this.host, this.task, () => this.close()) : null;
-    const archive = button(group, t('chat.inbox.sendArchive'), () => void this.send(true, ids));
-    const send = button(group, t('chat.inbox.send'), () => void this.send(false, ids));
+    const archive = button(group, t('chat.inbox.sendArchive'), () => void this.send(true, ids, setup));
+    const send = button(group, t('chat.inbox.send'), () => void this.send(false, ids, setup));
     send.addClass('claudian-inbox-send');
     if (actions) send.remove();
     const edited = () => {
@@ -395,7 +419,11 @@ export class InboxReader extends LetterModal {
       sync();
     };
     /** Runs as the user writes too, since the time can pass meanwhile. */
-    const sync = () => { send.disabled = archive.disabled = showNote() || blocked || !text.value.trim(); };
+    const sync = () => {
+      const target = this.draft.destination;
+      const missingProvider = target !== 'reply' && target.kind !== 'existing' && !setup?.provider;
+      send.disabled = archive.disabled = showNote() || blocked || missingProvider || !text.value.trim();
+    };
     update();
     const resize = () => {
       const stick = this.atBottom();
@@ -409,7 +437,7 @@ export class InboxReader extends LetterModal {
     text.addEventListener('keydown', event => {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
         event.preventDefault();
-        if (send.isConnected && !send.disabled) void this.send(event.shiftKey && archive.isConnected, ids);
+        if (send.isConnected && !send.disabled) void this.send(event.shiftKey && archive.isConnected, ids, setup);
       }
     });
     resize();
@@ -420,7 +448,7 @@ export class InboxReader extends LetterModal {
     if (follow) this.history.scrollTop = this.history.scrollHeight;
   }
 
-  private async send(archive: boolean, ids: readonly string[]) {
+  private async send(archive: boolean, ids: readonly string[], setup?: NewSessionPicker) {
     const { destination, text, messageId } = this.draft;
     if (this.phase !== 'ready' || !text.trim()) return;
     const picker = this.picker;
@@ -429,6 +457,9 @@ export class InboxReader extends LetterModal {
       new Notice(t('chat.scheduled.passed'));
       return;
     }
+    const immediate = picker.immediate && destination !== 'reply' && destination.kind !== 'existing'
+      ? setup?.forImmediateSend() : undefined;
+    if (immediate === null) return;
     picker.close(false);
     this.phase = 'sending';
     if (!this.task) this.drafts.delete(this.threadId);
@@ -440,7 +471,7 @@ export class InboxReader extends LetterModal {
       if (!picker.immediate) {
         const task = this.task;
         const target = destination === 'reply' ? { recipientId: this.thread.sessionId }
-          : scheduledTarget(this.host, destination, task && 'newSession' in task ? task.newSession : undefined);
+          : scheduledTarget(this.host, destination, this.draft.setup);
         const id = await this.host.scheduledPrompts.save({
           ...target, title: this.thread.subject, text, at: picker.at.toISOString(),
           mail: { kind: destination === 'reply' ? 'reply' : 'forward', ref },
@@ -451,7 +482,9 @@ export class InboxReader extends LetterModal {
         }
         return;
       }
-      const result = await (destination === 'reply' ? inbox.reply(ref, text) : inbox.forward(ref, text, destination, ids));
+      const recipient = destination === 'reply' || destination.kind === 'existing'
+        ? destination : { ...destination, ...immediate };
+      const result = await (recipient === 'reply' ? inbox.reply(ref, text) : inbox.forward(ref, text, recipient, ids));
       this.draft.text = '';
       this.draft = { text: '', destination: this.sender ? 'reply' : this.newChat(), messageId: this.latest.id };
       new Notice(t(result.historySaved ? 'chat.inbox.sent' : 'chat.inbox.historyFailed'));

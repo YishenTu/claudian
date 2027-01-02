@@ -759,7 +759,7 @@ export class ConversationRepository {
       if (safeUpdates.selectedModel && safeUpdates.selectedModel !== current.selectedModel
         && safeUpdates.selectedReasoning === undefined) {
         safeUpdates.selectedReasoning = getChatSettingsSnapshot(
-          this.deps.getSettings(), current.providerId, safeUpdates.selectedModel,
+          this.deps.getSettings(), current.providerId, safeUpdates.selectedModel, current,
         ).reasoning ?? undefined;
       }
       if (hasChosenTitle(current.titleGenerationStatus)) {

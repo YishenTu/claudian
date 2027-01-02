@@ -45,11 +45,11 @@ export class PermissionToggle {
     const current = options.find(option => option.value === mode);
     if (!this.visible || !current) {
       this.menu.close(false);
-      this.menu.anchorEl.addClass('claudian-hidden');
+      this.menu.anchorEl.hidden = true;
       return;
     }
 
-    this.menu.anchorEl.removeClass('claudian-hidden');
+    this.menu.anchorEl.hidden = false;
     const bypasses = current.bypassesApprovals === true;
     this.labelEl.setText(current.label);
     this.iconEl.empty();

@@ -1,10 +1,15 @@
+import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { DesktopVault } from '@test/helpers/core/DesktopVault';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@test/helpers/defaultSettings';
 
 import { ProfileService } from '@/app/profiles/ProfileService';
 import { ProfileStore } from '@/app/profiles/ProfileStore';
 import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
+import { registerProviderModules } from '@/core/providers/registerProviderModules';
 import type { ClaudianSettings } from '@/core/types';
+import { claudeProviderRegistration } from '@/providers/claude/registration';
+
+registerProviderModules([claudeProviderRegistration]);
 
 function createSettings(persist = async (_settings: ClaudianSettings) => {}) {
   return new SettingsCoordinator(structuredClone(DEFAULT_CLAUDIAN_SETTINGS), persist);
@@ -98,4 +103,64 @@ it('keeps the dragged order across reloads and lists later profiles after it', a
   } finally {
     await vault.dispose();
   }
+});
+
+it('initializes preferences once and repairs references only on explicit deletion', async () => {
+  const vault = await DesktopVault.create();
+  try {
+    const store = new ProfileStore(vault.files);
+    const settings = createSettings();
+    const service = new ProfileService([], store, settings);
+    await settings.mutateConditionally(draft => {
+      draft.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']);
+      return service.initialize(draft);
+    });
+    const [original] = service.list();
+    expect(original).toMatchObject({ name: 'Default', prompt: '', description: '' });
+    expect(settings.getCommittedSettings().newChatProfileId).toBe(original.id);
+    const second = await service.save({ ...original, id: undefined, name: 'Assistant' });
+    await service.setPreference('newChatProfileId', second.id);
+    await service.setPreference('delegationFallbackProfileId', original.id);
+    const restored = new ProfileService((await store.load()).records, store, settings);
+    await restored.move(original.id, { targetId: second.id, placement: 'before' });
+    await settings.mutateConditionally(draft => restored.initialize(draft));
+    expect(settings.getCommittedSettings()).toMatchObject({ newChatProfileId: second.id, delegationFallbackProfileId: original.id });
+    vi.spyOn(store, 'remove').mockRejectedValueOnce(new Error('Cannot delete'));
+    await expect(restored.remove(original.id)).rejects.toThrow('Cannot delete');
+    expect(settings.getCommittedSettings().delegationFallbackProfileId).toBe(original.id);
+    await restored.remove(original.id);
+    expect(settings.getCommittedSettings().delegationFallbackProfileId).toBeUndefined();
+    await restored.remove(second.id);
+    const [replacement] = (await store.load()).records;
+    expect(replacement).toMatchObject({ name: 'Default', permissionMode: 'manual', prompt: '' });
+    expect(replacement.id).not.toBe(original.id);
+    expect(settings.getCommittedSettings().newChatProfileId).toBe(replacement.id);
+    await settings.mutateConditionally(draft => new ProfileService([], store, settings).initialize(draft));
+    expect((await store.load()).records).toEqual([replacement]);
+  } finally {
+    await vault.dispose();
+  }
+});
+
+it('uses approval-safe defaults for a delayed replacement after restart', async () => {
+  const vault = await DesktopVault.create();
+  try {
+    const store = new ProfileStore(vault.files);
+    const settings = createSettings();
+    const service = new ProfileService([], store, settings);
+    const profile = await service.save({
+      name: 'Reviewer', description: '', prompt: '', providerId: 'claude', model: 'sonnet', reasoning: null, permissionMode: 'yolo',
+    });
+    await service.setPreference('newChatProfileId', profile.id);
+    await settings.mutate(draft => { draft.providerConfigs.claude = { enabled: false }; });
+    await service.remove(profile.id);
+    expect(service.list()).toHaveLength(0);
+    const restored = new ProfileService((await store.load()).records, store, settings);
+    await settings.mutateConditionally(draft => {
+      draft.permissionMode = 'yolo';
+      draft.providerConfigs.claude = { ...claudeCatalogFixture(), enabled: true, permissionMode: 'yolo' };
+      return restored.initialize(draft);
+    });
+    expect(restored.list()).toMatchObject([{ name: 'Default', permissionMode: 'manual' }]);
+  } finally { await vault.dispose(); }
 });

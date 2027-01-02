@@ -161,7 +161,6 @@ describe('decodeSessionToolCall', () => {
     ['part of a minute', { ...newTask, repeatMinutes: 0.5 }, /"repeatMinutes" must be a whole number/],
     ['both days and an interval', { ...newTask, repeatDays: 'mon', repeatMinutes: 60 }, /"repeatDays" cannot be combined/],
     ['a session and options for a new one', { ...newTask, sessionId: 'conv-1', permissionMode: 'yolo' }, /"sessionId" cannot be combined/],
-    ['a profile and a permission mode', { ...newTask, profile: 'Reviewer', permissionMode: 'yolo' }, /"profile" cannot be combined/],
     ['a provider alone', { ...newTask, provider: 'codex' }, /"provider" requires "model"/],
   ])('rejects a task with %s', (_label, args, error) => {
     expect(decodeSessionToolCall('claudian_manage_task', args)).toEqual({ ok: false, error: expect.stringMatching(error) });
@@ -238,9 +237,7 @@ describe('decodeSessionToolCall', () => {
     ['unknown creation intent', 'claudian_create_session', { text: 'Hi', intent: 'worker' }, /intent.*delegate.*new_chat.*quick_chat/],
     ['a creation intent on a send', 'claudian_send_message', { text: 'Hi', intent: 'quick_chat' }, /unexpected argument/i],
     ['a missing task', 'claudian_create_session', { profile: 'x' }, /text/],
-    ['a profile with a provider', 'claudian_create_session', { text: 'x', profile: 'x', provider: 'claude' }, /profile/],
-    ['a profile with a model', 'claudian_create_session', { text: 'x', profile: 'x', model: 'm' }, /profile/],
-    ['a profile with reasoning', 'claudian_create_session', { text: 'x', profile: 'x', reasoning: 'high' }, /profile/],
+    ['a profile with a provider', 'claudian_create_session', { text: 'x', profile: 'x', provider: 'claude' }, /requires "model"/],
     ['a profile on a send', 'claudian_send_message', { sessionId: 's', text: 'x', profile: 'x' }, /unexpected argument/i],
     ['a fractional limit', 'claudian_list_destinations', { limit: 2.5 }, /"limit" must be a positive integer/],
     ['a string limit', 'claudian_list_destinations', { limit: '10' }, /"limit" must be a positive integer/],

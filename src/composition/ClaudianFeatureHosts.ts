@@ -4,7 +4,6 @@ import type { ConversationRepository } from '@/app/conversations/ConversationRep
 import type { ConversationService } from '@/app/conversations/ConversationService';
 import type { ProfileService } from '@/app/profiles/ProfileService';
 import type { ProjectService } from '@/app/projects/ProjectService';
-import type { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import type { EnvironmentSettingsService } from '@/app/settings/EnvironmentSettingsService';
 import type { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import type { SharedAppStorage } from '@/core/bootstrap/storage';
@@ -58,7 +57,6 @@ export interface ChatFeatureHostDomains extends FeatureHostDomains {
   readonly sessionMessaging: SessionMessagingService;
   readonly conversations: ConversationService;
   readonly executionPersistence: ConversationRepository;
-  readonly chatModelSelection: ChatModelSelectionCoordinator;
   readonly conversationLifecycle: ConversationLifecycle;
   readonly zenMode: Pick<ZenModeController, 'register'>;
   readonly projects: ProjectService;
@@ -119,7 +117,6 @@ export class ClaudianFeatureHost implements FeatureHost {
 /** Chat capabilities: conversations, execution persistence, tab workspace state, and views. */
 export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements ChatFeatureHost {
   readonly sessionRuntimes: ChatSessionRuntimes;
-  readonly chatModelSelection: ChatModelSelectionCoordinator;
   readonly executionPersistence: ConversationRepository;
   readonly conversationLifecycle: ConversationLifecycle;
   readonly projects: ChatProjects;
@@ -130,7 +127,6 @@ export class ClaudianChatFeatureHost extends ClaudianFeatureHost implements Chat
   constructor(protected readonly domains: ChatFeatureHostDomains) {
     super(domains);
     this.sessionRuntimes = domains.sessionRuntimes;
-    this.chatModelSelection = domains.chatModelSelection;
     this.executionPersistence = domains.executionPersistence;
     this.conversationLifecycle = domains.conversationLifecycle;
     this.projects = domains.projects;

@@ -9,7 +9,6 @@ import type {
   ProjectMemoryOperations,
   ProjectMutations,
   ProjectReader,
-  StoredChatModelSelection,
 } from '@/core/types';
 import type { Profiles } from '@/core/types/Profile';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
@@ -28,15 +27,6 @@ export type TabId = string;
 
 /** An explicit Quick Chat bypasses the configured default for new drafts. */
 export type NewChatKind = 'default' | 'quick';
-
-export interface ChatModelSelectionPort {
-  beginIntent(): number;
-  commitIntent(
-    intent: number,
-    selection: StoredChatModelSelection,
-    isStillValid: () => boolean,
-  ): Promise<boolean>;
-}
 
 export interface ChatViewRefreshHost {
   notifyConversationListChanged(): void;
@@ -108,7 +98,6 @@ export interface ChatFeatureHost extends FeatureHost, ChatSessionHost {
   /** Advances when vault skills change, invalidating provider command caches. */
   getAgentSkillResourceGeneration(): number;
   readonly sessionRuntimes: ChatSessionRuntimes;
-  readonly chatModelSelection: ChatModelSelectionPort;
   assignConversationToCurrentDevice(id: string): Promise<boolean>;
   updateChatContext(id: string, change: ChatContextUpdate): Promise<void>;
   /** Removes a record without tab policy; only for rolling back a conversation the caller created. */

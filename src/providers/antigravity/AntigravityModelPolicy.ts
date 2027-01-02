@@ -17,7 +17,6 @@ import { ANTIGRAVITY_PERMISSION_MODE_POLICY } from './permissionModes';
 import {
   ANTIGRAVITY_PROVIDER_ID,
   getAntigravityProviderSettings,
-  updateAntigravityProviderSettings,
 } from './settings';
 
 export const antigravityModelPolicy: ProviderModelPolicy = {
@@ -88,24 +87,6 @@ export const antigravityModelPolicy: ProviderModelPolicy = {
       return;
     }
     settings.effortLevel = this.getDefaultReasoningValue(model, settings);
-  },
-
-  applyReasoningSelection(model, value, settings): void {
-    if (!isRecord(settings)) return;
-    const rawId = decodeAntigravityModelId(model);
-    if (!rawId) {
-      clearSavedEffortProjection(settings);
-      delete settings.effortLevel;
-      return;
-    }
-    const supported = new Set(getSelectedModel(model, settings)?.reasoningEfforts.map(effort => effort.value) ?? []);
-    const preferredReasoningByModel = { ...getAntigravityProviderSettings(settings).preferredReasoningByModel };
-    if (supported.has(value)) {
-      Object.defineProperty(preferredReasoningByModel, rawId, { value, enumerable: true, writable: true, configurable: true });
-    } else {
-      delete preferredReasoningByModel[rawId];
-    }
-    updateAntigravityProviderSettings(settings, { preferredReasoningByModel });
   },
 
   normalizeModelVariant(model): string {

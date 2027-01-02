@@ -10,7 +10,7 @@ import {
   getEnabledProviderForModel,
   getProviderForModel,
 } from '@/core/providers/modelRouting';
-import { profileSetupFromChat, resolveProfile } from '@/core/providers/ProfileResolution';
+import { resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ProviderChatUIConfig,
@@ -26,6 +26,7 @@ import { ImageContextManager } from '@/features/chat/composer/ImageContextManage
 import { MainChatComposerDropdown } from '@/features/chat/composer/MainChatComposerDropdown';
 import { installTextareaSizing } from '@/features/chat/composer/textareaSizing';
 import { createInputToolbar } from '@/features/chat/composer/toolbar/InputToolbar';
+import { profileRow } from '@/features/chat/composer/toolbar/profileRow';
 import { readEligibleActiveNote } from '@/features/chat/linked-content/activeNote';
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
@@ -41,12 +42,11 @@ import { TabModelSelectionCoordinator } from '@/features/chat/tabs/TabModelSelec
 import { syncTabProviderServices } from '@/features/chat/tabs/tabProviderLifecycle';
 import { applyProviderUIGating, refreshTabProviderUI, syncComposerDropdownForProvider, updateTabPermissionMode, updateTabServiceTier } from '@/features/chat/tabs/tabProviderUI';
 import type {
+  AssembledTabRuntime,
   ProviderCatalogInfo,
   TabUIComponents,
 } from '@/features/chat/tabs/types';
 import { t } from '@/i18n/i18n';
-import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
-import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 
 function buildContextManagers(
@@ -141,8 +141,18 @@ function buildInputToolbar(
     applyTarget: target => {
       const { providerId, model } = target;
       const switching = providerId !== core.providerId;
-      if ('id' in target) {
-        runtime.selectDraftProfile(target);
+      let selection = 'id' in target ? target : undefined;
+      if (!selection && !core.providerId) {
+        // Resolve a same-provider repair like a fresh draft. Effort discovery may still be pending.
+        const profile = plugin.profiles.get(conversation.context.profileId);
+        if (profile?.providerId === providerId) {
+          const repair = resolveProfile(plugin.settings, { ...profile, model });
+          if (repair.status !== 'available') throw new Error(t('chat.modelPicker.unavailable'));
+          selection = { ...repair.setup, id: profile.id };
+        }
+      }
+      if (selection) {
+        runtime.selectDraftProfile(selection);
         runtimeRef.requirePublished().ui.permissionToggle.updateDisplay();
       } else {
         runtime.selectDraft(providerId, model);
@@ -196,7 +206,7 @@ function buildInputToolbar(
   const selectBlank = async (choice: string | ProfileSelection): Promise<void> => {
     const tab = runtimeRef.requirePublished();
     const target = typeof choice === 'string'
-      ? { model: choice, providerId: getEnabledProviderForModel(choice, plugin.settings), intent: plugin.chatModelSelection.beginIntent() }
+      ? { model: choice, providerId: getEnabledProviderForModel(choice, plugin.settings) }
       : choice;
     const { model, providerId: newProvider } = target;
     const request = modelSelection.beginRequest();
@@ -206,7 +216,7 @@ function buildInputToolbar(
       return;
     }
     const result = await modelSelection.selectBlank(
-      request, 'intent' in target ? { providerId: newProvider, model } : target,
+      request, typeof choice === 'string' ? { providerId: newProvider, model } : choice,
     );
     if (result.status === 'superseded') return;
 
@@ -218,13 +228,6 @@ function buildInputToolbar(
       && tab.draftModel === model
     );
     if (!isSelectionTargetCurrent()) return;
-
-    if ('intent' in target) {
-      const didCommit = await plugin.chatModelSelection.commitIntent(
-        target.intent, { providerId: newProvider, model }, isSelectionTargetCurrent,
-      );
-      if (!didCommit || !isSelectionTargetCurrent()) return;
-    }
 
     const uiConfig = ProviderRegistry.getChatUIConfig(newProvider);
     syncComposerDropdownForProvider(tab, plugin, core.providerCatalogResolver);
@@ -240,45 +243,83 @@ function buildInputToolbar(
     applyProviderUIGating(tab, plugin);
   };
 
+  const selectBound = async (tab: AssembledTabRuntime, model: string, reset?: ProfileSelection): Promise<void> => {
+    if (!tab.conversationId || !tab.session.runtime.admitsConversationOperations) return;
+    const boundProvider = tab.providerId;
+    const modelProvider = getProviderForModel(model, plugin.settings);
+    if (!boundProvider || modelProvider !== boundProvider) {
+      new Notice('Cannot switch provider on a bound session. Start a new conversation instead.');
+      tab.ui.modelSelector.updateDisplay();
+      return;
+    }
+    const request = modelSelection.beginRequest();
+    const conversationId = tab.conversationId;
+
+    const uiConfig: ProviderChatUIConfig = getSessionChatUIConfig(tab, plugin);
+    const normalizedModel = normalizeProviderModelSelection(
+      boundProvider,
+      plugin.settings,
+      model,
+    ) ?? model;
+    const providerSettings = getChatSettingsSnapshot(
+      plugin.settings,
+      boundProvider,
+      normalizedModel,
+    ) as SessionSettingsSnapshot;
+
+    const isSelectionTargetCurrent = (): boolean => (
+      options.isRuntimeLive(tab)
+      && tab.conversationId === conversationId
+      && tab.providerId === boundProvider
+      && modelSelection.isCurrent(request)
+    );
+    if (!isSelectionTargetCurrent()) return;
+
+    // A bound conversation's model is its persisted selectedModel (also switched by session messages); blank-tab models change through session identity.
+    if (normalizedModel !== getSessionSelectedModel(tab, plugin)) tab.ui.promptSuggestion.discard();
+    await plugin.updateConversation(conversationId, {
+      selectedModel: normalizedModel,
+      ...(reset && { selectedReasoning: reset.reasoning ?? undefined }),
+    });
+    if (!isSelectionTargetCurrent()) return;
+
+    onUserModified();
+    await uiConfig.prepareModelMetadata?.(
+      normalizedModel,
+      providerSettings,
+      { plugin: plugin.providerHost },
+    );
+    if (!isSelectionTargetCurrent()) return;
+    tab.ui.modelSelector.updateDisplay();
+  };
+
   const toolbarComponents = createInputToolbar(inputToolbar, {
     accountUsageHost: plugin,
     getProviderId: () => getSessionProviderId(core, plugin),
     getProfileRow: () => {
       if (getSelectedSideChat()) return null;
       const { profileId, phase } = conversation.context;
-      const current = plugin.profiles.get(profileId);
-      if (phase !== 'editable') return current && { current };
-      const profiles = plugin.profiles.list();
-      if (!profiles.length) return null;
-      return {
-        current,
-        options: () => {
-          const models = profileModels(plugin.settings);
-          return profiles.map(profile => {
-            const { icon, detail, setup } = describeProfile(plugin.settings, profile, models);
-            return { id: profile.id, name: profile.name, providerId: profile.providerId, icon, detail, disabled: !setup };
-          });
-        },
-        select: async id => {
-          const tab = runtimeRef.requirePublished();
-          if (!options.isRuntimeLive(tab) || getSelectedSideChat() || conversation.context.phase !== 'editable') return;
-          if (!id) {
-            conversation.selectProfile(undefined);
-            onUserModified();
-            return;
-          }
-          const profile = plugin.profiles.get(id);
-          if (!profile) return;
-          const result = resolveProfile(plugin.settings, profile);
-          if (result.status === 'available') await selectBlank({ ...result.setup, id });
-        },
-        add: () => {
-          const snapshot = getSessionSettingsSnapshot(core.session.runtime, plugin);
-          const providerId = core.providerId;
-          new ProfileEditor(plugin, providerId && snapshot.model ? profileSetupFromChat(providerId, snapshot) : undefined).open();
-        },
-        manage: () => plugin.openSettings('profiles'),
+      const live = () => {
+        const tab = runtimeRef.requirePublished();
+        return options.isRuntimeLive(tab) && !getSelectedSideChat() ? tab : null;
       };
+      return profileRow(plugin, profileId, {
+        scope: 'chat',
+        lockedProvider: phase === 'editable' ? undefined : core.providerId,
+        select: phase === 'editable' ? async profile => {
+          if (live() && conversation.context.phase === 'editable') await selectBlank(profile);
+        } : undefined,
+        reset: async profile => {
+          const tab = live();
+          if (!tab || conversation.context.profileId !== profile.id) return;
+          if (conversation.context.phase === 'editable') {
+            const { permissionMode } = getSessionSettingsSnapshot(tab.session.runtime, plugin);
+            await selectBlank(profile.providerId === tab.providerId ? { ...profile, permissionMode } : profile);
+          } else {
+            await selectBound(tab, profile.model, profile);
+          }
+        },
+      });
     },
     getUIConfig: () => {
       if (core.conversationId === null) {
@@ -315,59 +356,7 @@ function buildInputToolbar(
         return;
       }
 
-      const boundProvider = tab.providerId;
-      const modelProvider = getProviderForModel(model, plugin.settings);
-      if (!boundProvider || modelProvider !== boundProvider) {
-        new Notice('Cannot switch provider on a bound session. Start a new conversation instead.');
-        tab.ui.modelSelector.updateDisplay();
-        return;
-      }
-      const selectionIntent = plugin.chatModelSelection.beginIntent();
-      const request = modelSelection.beginRequest();
-      const conversationId = tab.conversationId;
-
-      const uiConfig: ProviderChatUIConfig = getSessionChatUIConfig(tab, plugin);
-      const normalizedModel = normalizeProviderModelSelection(
-        boundProvider,
-        plugin.settings,
-        model,
-      ) ?? model;
-      const providerSettings = getChatSettingsSnapshot(
-        plugin.settings,
-        boundProvider,
-        normalizedModel,
-      ) as SessionSettingsSnapshot;
-
-      const isSelectionTargetCurrent = (): boolean => (
-        options.isRuntimeLive(tab)
-        && tab.conversationId === conversationId
-        && tab.providerId === boundProvider
-        && modelSelection.isCurrent(request)
-      );
-      if (!isSelectionTargetCurrent()) return;
-
-      // A bound conversation's model is its persisted selectedModel (also switched by session messages); blank-tab models change through session identity.
-      if (normalizedModel !== getSessionSelectedModel(tab, plugin)) tab.ui.promptSuggestion.discard();
-      await plugin.updateConversation(conversationId, {
-        selectedModel: normalizedModel,
-      });
-      if (!isSelectionTargetCurrent()) return;
-
-      onUserModified();
-      const didCommit = await plugin.chatModelSelection.commitIntent(
-        selectionIntent,
-        { providerId: boundProvider, model: normalizedModel },
-        isSelectionTargetCurrent,
-      );
-      if (!didCommit || !isSelectionTargetCurrent()) return;
-
-      await uiConfig.prepareModelMetadata?.(
-        normalizedModel,
-        providerSettings,
-        { plugin: plugin.providerHost },
-      );
-      if (!isSelectionTargetCurrent()) return;
-      tab.ui.modelSelector.updateDisplay();
+      await selectBound(tab, model);
     },
     onEffortLevelChange: async (effort: string) => {
       if (applySideSetting({ reasoning: effort })) return;

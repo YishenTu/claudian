@@ -48,11 +48,11 @@ it('keeps native model IDs and reasoning independent through discovery, selectio
     expect(opencodeModelPolicy.getModelOptions(plugin.settings).map(option => option.value))
       .toEqual(['opencode:test/one/high', 'opencode:test/high', 'opencode:test/one']);
     expect(opencodeModelPolicy.getDefaultModel?.(plugin.settings)).toBe('opencode:test/one/high');
+    updateOpencodeProviderSettings(plugin.settings, { preferredThinkingByModel: { 'test/one/high': 'low', 'test/high': 'max' } });
     for (const [id, effort] of [['test/one/high', 'low'], ['test/high', 'max']]) {
       const model = `opencode:${id}`;
       expect(() => assertOpencodeModelAvailable(host, model)).not.toThrow();
       expect(opencodeModelPolicy.normalizeModelVariant(model, plugin.settings)).toBe(model);
-      opencodeModelPolicy.applyReasoningSelection?.(model, effort, plugin.settings);
       opencodeModelPolicy.applyModelDefaults?.(model, plugin.settings);
       expect(plugin.settings.model).toBe(model);
       expect(plugin.settings.effortLevel).toBe(effort);

@@ -1,7 +1,8 @@
+import type { DraftProfile } from '@/core/bootstrap/tabManagerState';
 import type { ProviderBackgroundTask } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
 import type { ConversationSelections } from '@/core/types';
-import type { ProfileSelection } from '@/core/types/Profile';
+import type { ProfileSetup } from '@/core/types/Profile';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { SessionHistorySync } from '@/features/chat/sessions/SessionHistorySync';
@@ -17,15 +18,18 @@ export interface SessionIdentity {
   conversationId: string | null;
   providerId: ProviderId | null;
   draftModel: string | null;
+  draftProfile?: DraftProfile;
   /** A held draft session to reattach, while it has no conversation to be found by. */
   draftSessionKey?: string;
 }
 
-type DraftChoices = ConversationSelections & { selectedModel?: string };
-
-export class DraftSelections extends Map<ProviderId, DraftChoices> {
-  merge(providerId: ProviderId, choices: DraftChoices): void {
-    this.set(providerId, { ...this.get(providerId), ...choices });
+// Reading the toolbar caches provider defaults for the life of the draft. Only local
+// edits need to travel with a profileless draft across workspace restores.
+export class DraftSelections extends Map<ProviderId, ConversationSelections & { local?: boolean }> {
+  merge(providerId: ProviderId, choices: ConversationSelections): void {
+    const previous = this.get(providerId);
+    const local = previous?.local || choices.selectedReasoning !== undefined || choices.selectedPermissionMode !== undefined;
+    this.set(providerId, { ...previous, ...choices, local });
   }
 }
 
@@ -196,6 +200,14 @@ export class ChatSessionRuntime {
     return this.binding.phase === 'draft' ? this.binding.selections : undefined;
   }
   get draftModel(): string | null { return this.binding.phase === 'draft' ? this.binding.draftModel : null; }
+  get draftProfile(): DraftProfile | undefined {
+    if (this.binding.phase !== 'draft') return;
+    const id = this.peekModel?.conversationController.context.profileId;
+    const { providerId, selections } = this.binding;
+    const choices = providerId ? selections.get(providerId) : undefined;
+    if (!id && !choices?.local) return;
+    return { id: id ?? null, reasoning: choices?.selectedReasoning ?? null, permissionMode: choices?.selectedPermissionMode ?? null };
+  }
   get executionCoordinator(): ChatExecutionCoordinator { return this.coordinator; }
   get acceptsIntents(): boolean { return !this.disposal.started; }
   get identityRevision(): number { return this.identityRevisionValue; }
@@ -329,9 +341,9 @@ export class ChatSessionRuntime {
     this.replaceIdentity(conversationId, providerId, null);
   }
 
-  selectDraftProfile({ providerId, model, reasoning, permissionMode, id }: ProfileSelection): void {
+  selectDraftProfile({ providerId, model, reasoning, permissionMode, id }: ProfileSetup & { id: string | null }): void {
     this.draftSelections?.merge(providerId, {
-      selectedModel: model, selectedReasoning: reasoning ?? undefined,
+      selectedReasoning: reasoning ?? undefined,
       ...(permissionMode !== null && { selectedPermissionMode: permissionMode }),
     });
     this.selectDraft(providerId, model, id);

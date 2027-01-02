@@ -1,5 +1,6 @@
 import { TFolder } from 'obsidian';
 
+import { resolveProfile } from '@/core/providers/ProfileResolution';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
 import { formatComposerVaultMention } from '@/features/chat/composer/composerWikilinks';
 import type { ChatSessionRuntime } from '@/features/chat/sessions/ChatSessionRuntime';
@@ -21,10 +22,22 @@ export class DraftLifecycle {
   #wide: DraftSessionHold | null = null;
 
   constructor(
-    private readonly host: Pick<ChatFeatureHost, 'app' | 'settings' | 'sessionRuntimes' | 'projects'>,
+    private readonly host: Pick<ChatFeatureHost, 'app' | 'profiles' | 'settings' | 'sessionRuntimes' | 'projects'>,
     private readonly membership: TabMembership,
     private readonly callbacks: Pick<TabManagerCallbacks, 'onTabOrderChanged' | 'onTabConversationChanged'>,
   ) {}
+
+  /** Resolve before runtime assembly so the provider also owns the draft's commands and task results. */
+  withProfile(request: Extract<DraftRequest, { kind: 'new' }>, id = this.host.settings.newChatProfileId): Extract<DraftRequest, { kind: 'new' }> {
+    if (!id || request.draftModel || request.draftProfile) return request;
+    const profile = this.host.profiles.get(id);
+    const result = profile && resolveProfile(this.host.settings, profile);
+    if (result?.status !== 'available') {
+      return { ...request, providerId: null, draftModel: profile?.model, draftProfile: { id, reasoning: null, permissionMode: null } };
+    }
+    const { model, providerId, reasoning, permissionMode } = result.setup;
+    return { ...request, draftModel: model, providerId, draftProfile: { id, reasoning, permissionMode } };
+  }
 
   /** Applies a request's seed before publication. */
   prepare(tab: AssembledTabRuntime, request?: DraftRequest): void {
@@ -42,11 +55,17 @@ export class DraftLifecycle {
         refreshTabProviderUI(tab);
       } else if (choice?.reasoning) {
         tab.session.runtime.draftSelections?.merge(choice.providerId, {
-          selectedModel: choice.model, selectedReasoning: choice.reasoning,
+          selectedReasoning: choice.reasoning,
         });
         refreshTabProviderUI(tab);
       }
       if (text) tab.controllers.drafts.restore('main', { content: text });
+    }
+    if (request.kind === 'new' && request.draftProfile) {
+      const { providerId, draftModel, draftProfile } = request;
+      if (providerId && draftModel) tab.session.runtime.selectDraftProfile({ ...draftProfile, model: draftModel, providerId });
+      else tab.session.runtime.selectDraft(null, draftModel ?? null, draftProfile.id);
+      refreshTabProviderUI(tab);
     }
     const { conversationController, drafts } = tab.controllers;
     if (projectId !== undefined) conversationController.seedDraftProject(projectId);

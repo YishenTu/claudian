@@ -296,6 +296,7 @@ export class TabManager implements TabManagerInterface {
       new Notice(t('chat.sessionTools.sessionMissing'));
     }
 
+    if (!conversation && draft?.kind === 'new') draft = this.drafts.withProfile(draft);
     const draftSessionKey = draft?.kind === 'resume' ? draft.sessionKey : undefined;
     const { draftModel, providerId } = draft?.kind === 'fresh'
       ? { draftModel: draft.options.choice?.model, providerId: draft.options.choice?.providerId }
@@ -450,7 +451,7 @@ export class TabManager implements TabManagerInterface {
         activate: false,
         draft: held
           ? { kind: 'resume', sessionKey: held.sessionKey }
-          : { kind: 'new', draftModel: identity.draftModel ?? undefined, providerId: identity.providerId },
+          : { kind: 'new', draftModel: identity.draftModel ?? undefined, draftProfile: identity.draftProfile, providerId: identity.providerId },
       }, null, identity);
     } finally {
       this.membership.endReservation(identity.id);
@@ -499,7 +500,9 @@ export class TabManager implements TabManagerInterface {
     if (keepSource()) return openSeparately();
     const conversation = conversationId ? this.plugin.getConversationMetadata(conversationId) : null;
     if (conversationId && !conversation) return null;
+    const draft = conversation ? undefined : this.drafts.withProfile({ kind: 'new', seed: options.seed });
     const identity = createTabIdentity(this.plugin.settings, conversation, {
+      draftModel: draft?.draftModel, providerId: draft?.providerId, draftProfile: draft?.draftProfile,
       tabId: source.id, lifecycleState: source.lifecycleState === 'provisional' ? 'provisional' : 'open',
       ...(source.label ? { label: source.label } : {}),
     });
@@ -529,7 +532,7 @@ export class TabManager implements TabManagerInterface {
       // again: compact keeps no way back to a never-sent blank session, and a deleted conversation has none.
       const carriesDraft = !options.keepSourceDrafts
         && !(source.conversationId && this.plugin.getConversationMetadata(source.conversationId));
-      this.drafts.prepare(target, { kind: 'new', seed: options.seed });
+      this.drafts.prepare(target, draft);
       const wasActive = this.membership.getActiveTabId() === source.id;
       if (wasActive) deactivateTab(source);
       this.membership.install(target);
@@ -654,7 +657,8 @@ export class TabManager implements TabManagerInterface {
       } else {
         // An unloaded tab's held draft session owns its draft and is what reattaches.
         const held = this.drafts.compactRuntime(identity.id);
-        const selection = resolveBlankTabReselection(held ?? identity, this.plugin);
+        const profileId = held ? held.peekModel?.conversationController.context.profileId : identity.draftProfile?.id;
+        const selection = resolveBlankTabReselection(held ?? identity, this.plugin, profileId ?? undefined);
         if (selection) {
           held?.selectDraft(selection.providerId, selection.draftModel);
           membership.selectDraft(identity.id, selection);
@@ -670,7 +674,7 @@ export class TabManager implements TabManagerInterface {
     // A draft held solely for New has no compact identity in the loop above.
     const wide = this.drafts.wideDraft;
     if (wide && !this.drafts.compactOwner(wide)) {
-      const selection = resolveBlankTabReselection(wide, this.plugin);
+      const selection = resolveBlankTabReselection(wide, this.plugin, wide.peekModel?.conversationController.context.profileId);
       if (selection) wide.selectDraft(selection.providerId, selection.draftModel);
     }
   }
@@ -694,6 +698,7 @@ export class TabManager implements TabManagerInterface {
 
   #resetRestoredTab(identity: TabIdentity): TabIdentity {
     const blank = createTabIdentity(this.plugin.settings, null, {
+      ...this.drafts.withProfile({ kind: 'new' }),
       tabId: identity.id,
       lifecycleState: identity.lifecycleState,
       ...(identity.label ? { label: identity.label } : {}),
@@ -716,7 +721,7 @@ export class TabManager implements TabManagerInterface {
    * are never persisted; while one is active, the last active retained tab is saved.
    */
   getPersistedState(): AppTabManagerState {
-    return this.membership.getPersistedState();
+    return this.membership.getPersistedState(id => this.drafts.compactRuntime(id));
   }
 
   /** Retain the same inactive identity as restoration, without navigating or attaching a transcript. */
@@ -752,9 +757,10 @@ export class TabManager implements TabManagerInterface {
       }
       // A draft preview stays replaceable only where a viewer slot can replace it.
       const lifecycleState = tabState.preview && this.layoutPolicy.showsPreviews() ? 'provisional' : 'open';
-      const identity = createTabIdentity(this.plugin.settings,
-        conversation,
-        { ...tabState, lifecycleState });
+      // Sync may have supplied an unresolved profile since the workspace was saved.
+      const recovered = tabState.draftProfile?.id && !tabState.providerId
+        ? this.drafts.withProfile({ kind: 'new' }, tabState.draftProfile.id) : undefined;
+      const identity = createTabIdentity(this.plugin.settings, conversation, { ...tabState, ...recovered, lifecycleState });
       membership.addRestored(identity, groups.get(tabState.groupId ?? '') ?? null);
       this.providerPresence.startForTab(identity);
     }
@@ -1011,7 +1017,7 @@ export class TabManager implements TabManagerInterface {
 
   /** Seals the final identity snapshot so late runtime callbacks cannot mutate tab state. */
   sealShutdownSnapshot(): void {
-    this.membership.sealIdentities();
+    this.membership.sealIdentities(id => this.drafts.compactRuntime(id));
   }
 
   /** Joins navigation and draft promotion before capturing view identity. */

@@ -10,12 +10,8 @@ import {
   isPiModelSelectionId,
   PI_DEFAULT_THINKING_LEVEL,
   type PiDiscoveredModel,
-  type PiThinkingLevel,
 } from './models';
-import {
-  getPiProviderSettings,
-  updatePiProviderSettings,
-} from './settings';
+import { getPiProviderSettings } from './settings';
 
 const DEFAULT_PI_REASONING_LEVELS = getPiSupportedThinkingLevels({ reasoning: true });
 
@@ -73,34 +69,6 @@ export const piModelPolicy: ProviderModelPolicy = {
   applyModelDefaults: applyPiModelDefaults,
 
   applyModelProjectionDefaults: applyPiModelProjectionDefaults,
-
-  applyReasoningSelection(model: string, value: string, settings: unknown): void {
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-      return;
-    }
-
-    const settingsBag = settings as Record<string, unknown>;
-    const piModel = getCachedModel(model, settingsBag);
-    const encodedId = piModel?.encodedId ?? (decodePiModelId(model) ? model : '');
-    if (!encodedId) {
-      return;
-    }
-    const supportedLevels = piModel?.thinkingLevels ?? DEFAULT_PI_REASONING_LEVELS;
-
-    const nextPreferredThinkingByModel = {
-      ...getPiProviderSettings(settingsBag).preferredThinkingByModel,
-    };
-    const normalizedValue = value as PiThinkingLevel;
-    if (!supportedLevels.includes(normalizedValue)) {
-      delete nextPreferredThinkingByModel[encodedId];
-    } else {
-      nextPreferredThinkingByModel[encodedId] = normalizedValue;
-    }
-
-    updatePiProviderSettings(settingsBag, {
-      preferredThinkingByModel: nextPreferredThinkingByModel,
-    });
-  },
 
   normalizeAvailableModelSelection(model: string): string {
     return isPiModelSelectionId(model) ? model : `pi:${model}`;

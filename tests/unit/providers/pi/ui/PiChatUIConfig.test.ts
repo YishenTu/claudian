@@ -1,5 +1,4 @@
 import { getProviderConfig, setProviderConfig } from '@/core/providers/providerConfig';
-import { getPiProviderSettings } from '@/providers/pi/settings';
 import { piChatUIConfig } from '@/providers/pi/ui/PiChatUIConfig';
 
 const settings: Record<string, unknown> = {
@@ -170,9 +169,10 @@ describe('PiChatUIConfig', () => {
     ]);
     expect(piChatUIConfig.getDefaultReasoningValue('pi:custom/model', staleSettings)).toBe('high');
 
-    piChatUIConfig.applyReasoningSelection?.('pi:custom/model', 'high', staleSettings);
-    expect(getPiProviderSettings(staleSettings).preferredThinkingByModel).toEqual({
-      'pi:custom/model': 'high',
+    setProviderConfig(staleSettings, 'pi', {
+      ...getProviderConfig(staleSettings, 'pi'), preferredThinkingByModel: { 'pi:custom/model': 'low' },
     });
+    piChatUIConfig.applyModelProjectionDefaults?.('pi:custom/model', staleSettings);
+    expect(staleSettings.effortLevel).toBe('low');
   });
 });

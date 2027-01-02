@@ -24,6 +24,7 @@ export class TabSession {
   get providerId(): ProviderId | null { return (this.sealedIdentity ?? this.runtime).providerId; }
   get conversationId(): string | null { return (this.sealedIdentity ?? this.runtime).conversationId; }
   get draftModel(): string | null { return (this.sealedIdentity ?? this.runtime).draftModel; }
+  get draftProfile() { return (this.sealedIdentity ?? this.runtime).draftProfile; }
   get canNavigateConversation(): boolean { return this.runtime.canNavigateConversation; }
   get hasMainBackgroundWork(): boolean { return this.runtime.hasMainBackgroundWork; }
 
@@ -33,7 +34,8 @@ export class TabSession {
 
   /** Freezes the session identity this tab reports into the view's final shutdown snapshot. */
   sealIdentity(): void {
-    this.sealedIdentity = { conversationId: this.conversationId, providerId: this.providerId, draftModel: this.draftModel };
+    const { conversationId, providerId, draftModel, draftProfile } = this;
+    this.sealedIdentity = { conversationId, providerId, draftModel, draftProfile };
   }
   /** Labels and retention belong to the tab, never the conversation it displays. */
   setLabel(label: string | null): boolean {

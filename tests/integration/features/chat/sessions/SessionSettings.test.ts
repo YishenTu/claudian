@@ -287,7 +287,7 @@ it('reopens the session with its own choices after a different session changes d
   });
 });
 
-it('replaces effort on model switch while retaining the tier preference across reload', async () => {
+it('keeps compatible effort on model switch while retaining the tier preference across reload', async () => {
   const fixture = await createCodexFixture('priority', FAST_MODEL);
   onTestFinished(fixture.dispose);
   const { repository, chatHost, reopen, store } = fixture;
@@ -298,7 +298,7 @@ it('replaces effort on model switch while retaining the tier preference across r
   });
   await repository.update(id, { selectedModel: `openai-codex/${FAST_MODEL}` });
   expect(getSessionSettingsSnapshot(await reopen(id), chatHost)).toMatchObject({
-    reasoning: 'high', serviceTier: 'priority',
+    reasoning: 'medium', serviceTier: 'priority',
   });
 });
 
@@ -339,7 +339,7 @@ it('reads current defaults for legacy sessions without pinning them on load, hyd
     selectedPermissionMode: 'normal', selectedReasoning: 'low', selectedServiceTier: 'default',
   });
   expect(getSessionSettingsSnapshot(tab, chatHost)).toMatchObject({
-    permissionMode: 'normal', reasoning: 'low', serviceTier: 'default',
+    permissionMode: 'yolo', reasoning: 'high', serviceTier: 'default',
   });
   await chatHost.updateConversation(id, { title: 'Edited' });
   const edited = (await store.metadataReader.load(id))!.metadata;

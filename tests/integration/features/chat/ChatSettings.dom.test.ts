@@ -16,7 +16,6 @@ import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component, Notice } from 'obsidian';
 
 import { ConversationRepository } from '@/app/conversations/ConversationRepository';
-import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@/app/settings/defaultSettings';
 import { SettingsCoordinator } from '@/app/settings/SettingsCoordinator';
 import { ConversationPersistenceStore } from '@/app/storage/ConversationPersistenceStore';
@@ -117,7 +116,6 @@ async function createChatHarness(settings: ClaudianSettings, id: ProviderId, sel
     sessionRuntimes,
     app, settings,
     refreshModelControls: (id: ProviderId) => publisher.refreshModelSelector(id),
-    chatModelSelection: new ChatModelSelectionCoordinator(settingsCoordinator),
     executionPersistence: {
       registerExecutionBinding: () => undefined,
       releaseExecutionBinding: () => undefined,
@@ -274,6 +272,7 @@ it.each(['en', 'zh-CN'] as const)('defaults Codex to automatic review and persis
   const englishAutoReview = t('chat.permissionMode.current', { mode: labels[0] });
   const entry = modelCatalogCases.find(({ id }) => id === 'codex')!;
   const settings = createSettings(entry);
+  const savedMode = settings.savedProviderPermissionMode.codex;
   const initialPermissionMode = settings.permissionMode;
   const { createTab, sessions, tabs } = (await createChatHarness(settings, entry.id, entry.selected));
   try {
@@ -290,7 +289,7 @@ it.each(['en', 'zh-CN'] as const)('defaults Codex to automatic review and persis
       fireEvent.click(ui.getByRole('button', { name: buttonName(currentLabel) }));
       fireEvent.click(ui.getByRole('menuitemradio', { name: new RegExp(`^${label}`) }));
       await waitFor(() => expect(ui.getByRole('button', { name: buttonName(label) })).toBeDefined());
-      expect(settings.savedProviderPermissionMode.codex).toBe(mode);
+      expect(settings.savedProviderPermissionMode.codex).toBe(savedMode);
       currentLabel = label;
       await expectSubmission(tab, sessions, getChatSettingsSnapshot(settings, entry.id, entry.selected).model, 'high');
       expect(sessions.at(-1)?.requests.at(-1)?.configuration.permissionMode).toBe(mode);
@@ -329,6 +328,7 @@ it.each(['claude', 'codex', 'grok'] as const)('shows and submits the %s fail-clo
 it('keeps permission and service tier independent across sessions and parent model eviction', async () => {
   const entry = modelCatalogCases.find(({ id }) => id === 'codex')!;
   const { createTab, sessions, tabs, plugin } = (await createChatHarness(createSettings(entry), entry.id, entry.selected));
+  const saved = structuredClone(plugin.settings);
   try {
     const first = await createTab();
     const second = await createTab();
@@ -339,7 +339,7 @@ it('keeps permission and service tier independent across sessions and parent mod
     // An unrelated change commits only itself; the second session's own selections stay local.
     await updateSessionReasoning(second.session.runtime, plugin, 'low');
     expect(plugin.settings).toMatchObject({
-      savedProviderEffort: { codex: 'low' }, savedProviderPermissionMode: { codex: 'yolo' }, savedProviderServiceTier: { codex: 'fast' },
+      savedProviderEffort: saved.savedProviderEffort, savedProviderPermissionMode: saved.savedProviderPermissionMode, savedProviderServiceTier: { codex: 'fast' },
     });
     refreshTabProviderUI(second);
     await expectSubmission(second, sessions, model, 'low');
@@ -424,14 +424,14 @@ it.each(modelCatalogCases)('$id keeps displayed and submitted reasoning independ
     await expectSubmission(tabA, sessions, model, 'high');
     await expectSubmission(tabB, sessions, model, otherReasoning);
     const tabC = await createTab();
-    await expectSubmission(tabC, sessions, model, otherReasoning);
+    await expectSubmission(tabC, sessions, model, 'high');
     await selectReasoning(tabA, 'high');
     // Ordinary refreshes must not replace a tab's selection with the future-tab seed.
     refreshTabProviderUI(tabB);
     refreshTabProviderUI(tabC);
     await expectSubmission(tabA, sessions, model, 'high');
     await expectSubmission(tabB, sessions, model, otherReasoning);
-    await expectSubmission(tabC, sessions, model, otherReasoning);
+    await expectSubmission(tabC, sessions, model, 'high');
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
@@ -464,7 +464,7 @@ it('keeps the latest model choice when the previous conversation write is pendin
     expect(update).toHaveBeenCalledWith(tab.conversationId, { selectedModel: 'openai-codex/gpt-alternate' });
     fireEvent.click(ui.getByRole('option', { name: 'GPT-5.5', selected: true }));
     gate.resolve();
-    await waitFor(() => expect(plugin.settings.lastSelectedChatModel?.model).toBe('openai-codex/gpt-5.5'));
+    await Promise.all(update.mock.results.map(result => result.value));
     expect(plugin.getConversationSummary(tab.conversationId!)?.selectedModel).toBe('openai-codex/gpt-5.5');
     expect(ui.getByRole('button', { name: 'Change model (GPT-5.5)' })).toBe(document.activeElement);
   } finally {
@@ -534,16 +534,16 @@ it('keeps the displayed SDK report across model selection until the new model re
 it('keeps the previous tab effort and future-tab seed when saving a selection fails', async () => {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
   const settings = createSettings(entry);
-  const { createTab, sessions, tabs, persist } = (await createChatHarness(settings, entry.id, entry.selected));
+  const { createTab, sessions, tabs, plugin } = (await createChatHarness(settings, entry.id, entry.selected));
   try {
     const tab = await createTab();
     await selectReasoning(tab, 'medium');
-    persist.mockRejectedValueOnce(new Error('disk full'));
+    vi.spyOn(plugin, 'updateConversation').mockRejectedValueOnce(new Error('disk full'));
     chooseReasoning(tab, 'High');
     await waitFor(() => expect(Notice).toHaveBeenCalledWith('Failed to change effort level'));
     refreshTabProviderUI(tab);
     await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'medium');
-    await expectSubmission(await createTab(), sessions, 'openai-codex/gpt-5.5', 'medium');
+    await expectSubmission(await createTab(), sessions, 'openai-codex/gpt-5.5', 'high');
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
@@ -670,20 +670,21 @@ it.each([
 it.each([true, false])('seeds tabs from committed reasoning while a save is pending (succeeds: %s)', async (succeeds) => {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'codex')!;
   const settings = createSettings(entry);
-  const { createTab, sessions, tabs, persist, plugin } = (await createChatHarness(settings, entry.id, entry.selected));
+  const { createTab, sessions, tabs, plugin } = (await createChatHarness(settings, entry.id, entry.selected));
   let resolveSave!: (value: undefined) => void;
   let rejectSave!: (error: Error) => void;
   const save = new Promise<undefined>((resolve, reject) => {
     resolveSave = resolve;
     rejectSave = reject;
   });
-  const mutate = vi.spyOn(plugin, 'mutateSettings');
+  const update = plugin.updateConversation.bind(plugin);
+  const mutate = vi.spyOn(plugin, 'updateConversation');
   const saveError = new Error('disk full');
   try {
     const source = await createTab();
-    persist.mockImplementationOnce(() => save);
+    mutate.mockImplementationOnce(async (...args) => { await save; return update(...args); });
     chooseReasoning(source, 'Medium');
-    await waitFor(() => expect(persist).toHaveBeenCalled());
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
 
     const duringSave = await createTab();
     await expectSubmission(duringSave, sessions, 'openai-codex/gpt-5.5', 'high');
@@ -698,7 +699,7 @@ it.each([true, false])('seeds tabs from committed reasoning while a save is pend
       : { status: 'rejected', reason: saveError }]);
     refreshTabProviderUI(duringSave);
     await expectSubmission(duringSave, sessions, 'openai-codex/gpt-5.5', 'high');
-    await expectSubmission(await createTab(), sessions, 'openai-codex/gpt-5.5', succeeds ? 'medium' : 'high');
+    await expectSubmission(await createTab(), sessions, 'openai-codex/gpt-5.5', 'high');
   } finally {
     resolveSave(undefined);
     await mutate.mock.results[0]?.value.catch(() => undefined);
@@ -706,7 +707,7 @@ it.each([true, false])('seeds tabs from committed reasoning while a save is pend
   }
 });
 
-test.each(['provider switch', 'switch back', 'closing'] as const)('queued toolbar changes retain their session only across closing (%s)', async transition => {
+test.each(['provider switch', 'switch back', 'closing'] as const)('draft toolbar changes stay local (%s)', async transition => {
   const entry = modelCatalogCases.find(entry => entry.id === 'claude')!;
   const settings = createSettings(entry);
   const { plugin, createTab } = (await createChatHarness(settings, entry.id, entry.selected));
@@ -728,8 +729,8 @@ test.each(['provider switch', 'switch back', 'closing'] as const)('queued toolba
     release();
     await Promise.all([blocker, pending]);
     if (transition === 'provider switch') tab.session.selectDraft(entry.id, entry.selected);
-    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe(transition === 'closing' ? nextMode : beforeMode);
-    expect(transition === 'closing' || JSON.stringify(settings) === JSON.stringify(before)).toBe(true);
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe(nextMode);
+    expect(settings).toEqual(before);
   } finally { await destroyTab(tab); }
 });
 
@@ -752,39 +753,29 @@ it('promotes the draft choices even when another tab has since changed the defau
   }
 });
 
-it.each(['claude', 'codex'])('applies a pending %s mode only if the promoted draft still uses that provider', async provider => {
+it.each(['claude', 'codex'])('applies a draft %s mode only if the promoted draft still uses that provider', async provider => {
   const entry = modelCatalogCases.find(candidate => candidate.id === provider)!;
   const settings = createSettings(entry);
   if (provider === 'claude') modelCatalogCases.find(candidate => candidate.id === 'codex')!.populate(settings);
   settings.savedProviderPermissionMode = { claude: 'manual', codex: provider === 'claude' ? 'normal' : 'yolo' };
-  const { createTab, sessions, tabs, plugin, persist } = await createChatHarness(settings, entry.id, entry.selected);
+  const { createTab, sessions, tabs, plugin } = await createChatHarness(settings, entry.id, entry.selected);
   if (provider === 'claude') ProviderWorkspaceRegistry.register('codex', { initialize: async () => ({}) });
-  const saving = deferred();
-  const release = deferred();
   try {
     const draft = await createTab(true);
     const runtime = draft.session.runtime;
     const mode = provider === 'claude' ? 'yolo' : 'normal';
-    persist.mockImplementationOnce(async () => {
-      saving.resolve();
-      await release.promise;
-    });
-    const changing = updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: mode });
-    await saving.promise;
+    await updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: mode });
     if (provider === 'claude') {
       draft.session.selectDraft('codex', 'openai-codex/gpt-5.5');
       refreshTabProviderUI(draft);
     }
     await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
     expect(runtime.conversationId).not.toBeNull();
-    release.resolve();
-    await changing;
-    expect(settings.savedProviderPermissionMode[provider]).toBe(mode);
+    expect(settings.savedProviderPermissionMode[provider]).not.toBe(mode);
     expect(plugin.getConversationSummary(runtime.conversationId!)?.selectedPermissionMode).toBe('normal');
     await expectSubmission(draft, sessions, 'openai-codex/gpt-5.5', 'high');
     expect(sessions.at(-1)?.requests.at(-1)?.configuration.permissionMode).toBe('normal');
   } finally {
-    release.resolve();
     for (const tab of tabs) await destroyTab(tab);
   }
 });
@@ -813,7 +804,7 @@ it.each(['draft', 'started'])('keeps the new model’s effort when a previous sa
     });
     release.resolve();
     await changing;
-    expect(plugin.settings.savedProviderEffort.codex).toBe('low');
+    expect(plugin.settings.savedProviderEffort.codex).not.toBe('low');
     expect(getSessionSettingsSnapshot(runtime, plugin)).toMatchObject({
       model, reasoning: 'high', permissionMode: 'normal', serviceTier: 'priority',
     });
@@ -845,7 +836,7 @@ it.each(['opencode', 'deepseek'])('refreshes a legacy %s tab when only the model
     const ui = within(tab.dom.inputComposerEl);
     expect(ui.getByRole('button', { name: /Model: .*effort High/ })).toBeDefined();
     await updateSessionReasoning(other.session.runtime, plugin, 'low');
-    expect(ui.getByRole('button', { name: /Model: .*effort Low/ })).toBeDefined();
+    expect(ui.getByRole('button', { name: /Model: .*effort High/ })).toBeDefined();
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
@@ -897,20 +888,20 @@ it('shows live defaults across views until the first turn saves them for a legac
     fireEvent.click(source.getByRole('button', { name: 'Permission mode: Ask for approval' }));
     fireEvent.click(source.getByRole('menuitemradio', { name: /^Full access/ }));
     await source.findByRole('button', { name: 'Permission mode: Full access' });
-    expect((await axe(ui.getByRole('button', { name: 'Permission mode: Full access' }))).violations).toEqual([]);
+    expect((await axe(ui.getByRole('button', { name: 'Permission mode: Ask for approval' }))).violations).toEqual([]);
     await updateSessionProviderSettings(other.session.runtime, plugin, { selectedReasoning: 'low' });
-    expect(ui.getByRole('button', { name: /Model: .*effort Low/ })).toBeDefined();
+    expect(ui.getByRole('button', { name: /Model: .*effort High/ })).toBeDefined();
     await updateSessionProviderSettings(other.session.runtime, plugin, { selectedServiceTier: 'priority' });
-    expect(ui.getByRole('button', { name: /Model: .*effort Low, fast mode on/ })).toBeDefined();
-    await expectSubmission(tab, sessions, model, 'low');
-    expect(sessions.at(-1)?.requests.at(-1)?.configuration).toMatchObject({ permissionMode: 'yolo', serviceTier: 'priority' });
+    expect(ui.getByRole('button', { name: /Model: .*effort High, fast mode on/ })).toBeDefined();
+    await expectSubmission(tab, sessions, model, 'high');
+    expect(sessions.at(-1)?.requests.at(-1)?.configuration).toMatchObject({ permissionMode: 'normal', serviceTier: 'priority' });
     await updateSessionProviderSettings(other.session.runtime, plugin, {
       selectedPermissionMode: 'normal', selectedReasoning: 'high', selectedServiceTier: 'default',
     });
-    expect(ui.getByRole('button', { name: 'Permission mode: Full access' })).toBeDefined();
-    expect(ui.getByRole('button', { name: /Model: .*effort Low, fast mode on/ })).toBeDefined();
+    expect(ui.getByRole('button', { name: 'Permission mode: Ask for approval' })).toBeDefined();
+    expect(ui.getByRole('button', { name: /Model: .*effort High, fast mode on/ })).toBeDefined();
     expect(repository.getSummary('legacy')).toMatchObject({
-      selectedPermissionMode: 'yolo', selectedReasoning: 'low', selectedServiceTier: 'priority',
+      selectedPermissionMode: 'normal', selectedReasoning: 'high', selectedServiceTier: 'priority',
     });
   } finally {
     for (const tab of tabs) await destroyTab(tab);
@@ -930,12 +921,6 @@ async function createProfileHarness() {
   return { ...harness, settings, saveWriter };
 }
 
-function openProfiles(tab: AssembledTabRuntime) {
-  const ui = expandModel(tab);
-  fireEvent.click(ui.getByRole('button', { name: /^Profile / }));
-  return ui;
-}
-
 it('submits and locks the complete profile while its provider is still starting', async () => {
   const { createTab, tabs, plugin, onProviderChanged, sessions, saveWriter } = await createProfileHarness();
   const startup = deferred();
@@ -944,7 +929,7 @@ it('submits and locks the complete profile while its provider is still starting'
     const tab = await createTab(true);
     activateTab(tab);
     onProviderChanged.mockReturnValueOnce(startup.promise);
-    const ui = openProfiles(tab);
+    const ui = expandModel(tab);
     const { runtime } = tab.session;
     const published: (string | undefined)[] = [];
     const unsubscribe = runtime.subscribe(() => {
@@ -978,15 +963,15 @@ it('applies the second pick during shared startup and restores the previous prof
     const editor = await plugin.profiles.save({
       ...writer, id: undefined, name: 'Editor', providerId: 'claude', model: 'sonnet', permissionMode: 'manual',
     });
-    const ui = openProfiles(tab);
+    const ui = expandModel(tab);
     fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
-    await ui.findByRole('button', { name: 'Profile Writer' });
-    openProfiles(tab);
+    await ui.findByRole('option', { name: /^Writer/, selected: true });
     fireEvent.click(ui.getByRole('option', { name: /^Editor/ }));
-    await ui.findByRole('button', { name: 'Profile Editor' });
+    await ui.findByRole('option', { name: /^Editor/, selected: true });
     onProviderChanged.mockClear().mockReturnValueOnce(startup.promise);
-    openProfiles(tab);
     fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
+    // The checkmark moves optimistically. Start the second pick during actual provider startup.
+    await waitFor(() => expect(onProviderChanged).toHaveBeenCalledOnce());
     fireEvent.click(ui.getByRole('option', { name: /^Reviewer/ }));
     expect(onProviderChanged).toHaveBeenCalledOnce();
     expect(ui.getByRole('option', { name: /^Reviewer/, selected: true })).toBeDefined();
@@ -1026,11 +1011,11 @@ it('distinguishes upstreams in profile details and editor options without repeat
         reasoning: null, permissionMode: 'normal',
       });
     }
-    const ui = openProfiles(tab);
+    const ui = expandModel(tab);
     expect(ui.getByRole('option', { name: 'anthropic/sonnet, Anthropic/Sonnet · Ask' })).toBeDefined();
     expect(ui.getByRole('option', { name: 'openrouter/sonnet, OpenRouter/Sonnet · Ask' })).toBeDefined();
     expect(ui.getByRole('option', { name: 'openai/mini, OpenAI Mini · Ask' })).toBeDefined();
-    fireEvent.click(ui.getByRole('button', { name: 'Save current setup as a profile' }));
+    new ProfileEditor(plugin).open();
     const dialog = within(document.body).getByRole('dialog', { name: 'Add profile' });
     const model = within(dialog).getByRole('combobox', { name: 'Model' });
     try {
@@ -1087,13 +1072,13 @@ it.each(['low', null])('shows profile permission during OpenCode discovery and s
       name: 'Writer', description: '', prompt: '', providerId: entry.id, model: entry.selected,
       reasoning: 'low', permissionMode: 'yolo',
     });
-    const ui = openProfiles(tab);
+    const ui = expandModel(tab);
     fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
     await waitFor(() => expect(prepare).toHaveBeenCalled());
     expect(ui.getByRole('button', { name: 'Permission mode: YOLO' })).toBeDefined();
     config.thinkingOptionsByModel = expected ? levels : { 'anthropic/selected': [{ value: 'default', label: 'Default' }] };
     metadata.resolve();
-    await ui.findByRole('button', { name: 'Profile Writer' });
+    await ui.findByRole('option', { name: /^Writer/, selected: true });
     expect(await submitMessage(tab, sessions, 'low')).toMatchObject({ model: entry.selected, reasoning: expected });
   } finally {
     metadata.resolve();
@@ -1116,16 +1101,12 @@ it('applies a profile across providers to this draft only and locks its referenc
     await plugin.profiles.save({ ...profile, id: undefined, name: 'Offline', providerId: 'unregistered' });
     const before = structuredClone(settings);
     expandModel(tab);
-    const open = () => fireEvent.click(ui.getByRole('button', { name: /^Profile / }));
-    open();
     expect(ui.getByRole<HTMLButtonElement>('option', { name: /Offline.*disabled/i }).disabled).toBe(true);
-    const none = ui.getByRole('option', { name: /^None/ });
-    expect(document.activeElement).toBe(none);
-    fireEvent.keyDown(none, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(ui.getByRole('option', { name: 'Writer, GPT-5.5 · Low · Ask for approval' }));
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(document.activeElement).toBe(ui.getByRole('button', { name: 'Profile None' }));
-    open();
+    const writer = ui.getByRole('option', { name: 'Writer, GPT-5.5 · Low · Ask for approval' });
+    expect(writer.tabIndex).toBe(0);
+    writer.focus();
+    fireEvent.keyDown(writer, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(ui.getByRole('button', { name: /^Change model/ }));
     expect(ui.getByRole<HTMLButtonElement>('option', { name: /Missing.*unavailable/i }).disabled).toBe(true);
     expect((await axe(ui.getByRole('dialog'))).violations).toEqual([]);
     vi.mocked(Notice).mockClear();
@@ -1134,36 +1115,33 @@ it('applies a profile across providers to this draft only and locks its referenc
     await waitFor(() => expect(Notice).toHaveBeenCalledWith(t('chat.modelPicker.changeModelFailed')));
     expect(tab.providerId).toBe('claude');
     expect(ui.getByRole('button', { name: 'Model: Selected label' })).toBeDefined();
-    expect(ui.getByRole('option', { name: /^None/, selected: true })).toBeDefined();
+    expect(ui.queryByRole('option', { selected: true })).toBeNull();
     fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
-    await ui.findByRole('button', { name: 'Profile Writer' });
-    open();
-    fireEvent.click(ui.getByRole('option', { name: /^None/ }));
-    await ui.findByRole('button', { name: 'Profile None' });
+    await ui.findByRole('option', { name: /^Writer/, selected: true });
     expect(getSessionSettingsSnapshot(tab.session.runtime, plugin)).toMatchObject({
       model: 'openai-codex/gpt-5.5', reasoning: 'low', permissionMode: 'normal',
     });
-    open();
-    fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
-    await ui.findByRole('button', { name: 'Profile Writer' });
     expect(settings).toEqual(before);
     expect(persist).not.toHaveBeenCalled();
     fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+    const chip = ui.getByRole('button', { name: /^Model: GPT-5.5/ });
+    expect(chip.textContent).toContain('GPT-5.5');
+    expect(chip.textContent).not.toContain('Writer');
     await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'low');
     expect(plugin.getConversationSummary(tab.conversationId!)).toMatchObject({
       profileId: profile.id, selectedModel: 'openai-codex/gpt-5.5', selectedPermissionMode: 'normal', selectedReasoning: 'low',
     });
     expandModel(tab);
-    expect(ui.getByText('Writer')).toBeDefined();
-    expect(ui.queryByRole('button', { name: /^Profile / })).toBeNull();
+    expect(ui.getByText('Fixed for this chat')).toBeDefined();
+    expect(ui.queryByRole('option', { name: /^Writer/ })).toBeNull();
     const next = await createTab(true);
-    expect(expandModel(next).getByRole('button', { name: 'Profile None' })).toBeDefined();
+    expect(expandModel(next).getByRole('option', { name: /^Writer/, selected: false })).toBeDefined();
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }
 });
 
-it('saves the current Pi setup without a permission mode and leaves the draft permission alone on pick', async () => {
+it('saves a Pi setup without a permission mode and leaves the draft permission alone on pick', async () => {
   const entry = modelCatalogCases.find(candidate => candidate.id === 'pi')!;
   const settings = createSettings(entry);
   settings.permissionMode = 'manual';
@@ -1175,8 +1153,8 @@ it('saves the current Pi setup without a permission mode and leaves the draft pe
       name: 'Writer', description: '', prompt: '', providerId: 'pi', model: entry.selected,
       reasoning: 'off', permissionMode: null,
     });
-    const ui = openProfiles(tab);
-    fireEvent.click(ui.getByRole('button', { name: 'Save current setup as a profile' }));
+    const ui = expandModel(tab);
+    new ProfileEditor(plugin, { providerId: entry.id, model: entry.selected, reasoning: 'off', permissionMode: null }).open();
     const editor = within(within(document.body).getByRole('dialog', { name: 'Add profile' }));
     fireEvent.input(editor.getByRole('textbox', { name: 'Name' }), { target: { value: 'Review' } });
     fireEvent.click(editor.getByRole('button', { name: 'Save' }));
@@ -1188,9 +1166,9 @@ it('saves the current Pi setup without a permission mode and leaves the draft pe
     expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe('manual');
     settings.permissionMode = 'yolo';
     const before = structuredClone(settings);
-    openProfiles(tab);
+    expandModel(tab);
     fireEvent.click(ui.getByRole('option', { name: /^Writer/ }));
-    await ui.findByRole('button', { name: 'Profile Writer' });
+    await ui.findByRole('option', { name: /^Writer/, selected: true });
     expect(getSessionSettingsSnapshot(tab.session.runtime, plugin)).toMatchObject({
       reasoning: 'off', permissionMode: 'manual',
     });
@@ -1201,7 +1179,103 @@ it('saves the current Pi setup without a permission mode and leaves the draft pe
   }
 });
 
-it('keeps the profile on manual model changes and prefills the editor from the current draft', async () => {
+it('shows a lone Default profile inside the picker before and after the first send', async () => {
+  const { createTab, tabs, plugin, sessions } = await createTwoModelHarness();
+  try {
+    const profile = await plugin.profiles.save({
+      name: 'Default', description: '', prompt: '', providerId: 'codex', model: 'gpt-5.5',
+      reasoning: 'high', permissionMode: 'normal',
+    });
+    const tab = await createTab(true);
+    activateTab(tab);
+    tab.session.runtime.selectDraftProfile(profile);
+    const ui = expandModel(tab);
+    const chip = ui.getByRole('button', { name: /^Model: GPT-5.5/ });
+    expect(chip.textContent).not.toContain('Default');
+    const option = ui.getByRole('option', { name: /^Default, GPT-5.5/, selected: true });
+    const detail = within(option).getByText(/^GPT-5.5 · High/);
+    expect(detail.firstChild).toBe(option.querySelector('svg[data-provider="codex"]'));
+    expect((await axe(ui.getByRole('dialog'))).violations).toEqual([]);
+    fireEvent.click(chip);
+    await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'high');
+    expandModel(tab);
+    expect(ui.getByText('Default')).toBeDefined();
+    expect(ui.getByText('Fixed for this chat')).toBeDefined();
+    expect(ui.queryByRole('option', { name: /^Default/ })).toBeNull();
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('reveals the selected profile in a long list and preserves scrolling on refresh', async () => {
+  const { createTab, tabs, plugin } = await createTwoModelHarness();
+  const reveal = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+  try {
+    for (let i = 0; i < 8; i++) {
+      await plugin.profiles.save({
+        name: 'Agent ' + i, description: '', prompt: '', providerId: 'codex', model: 'gpt-5.5',
+        reasoning: 'high', permissionMode: 'normal',
+      });
+    }
+    const tab = await createTab(true);
+    activateTab(tab);
+    tab.session.runtime.selectDraftProfile(plugin.profiles.list().at(-1)!);
+    const ui = expandModel(tab);
+    const selected = ui.getByRole('option', { name: /^Agent 7/, selected: true });
+    await waitFor(() => expect(reveal.mock.contexts.includes(selected)).toBe(true));
+    const list = ui.getByRole('listbox', { name: 'Profiles' });
+    list.scrollTop = 40;
+    reveal.mockClear();
+    tab.ui.modelSelector.updateDisplay();
+    await Promise.resolve();
+    expect(reveal).not.toHaveBeenCalled();
+    expect(ui.getByRole('listbox', { name: 'Profiles' }).scrollTop).toBe(40);
+  } finally {
+    reveal.mockRestore();
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('resets model and effort independently of permissions before and after the first send', async () => {
+  const { createTab, tabs, plugin, sessions } = await createTwoModelHarness();
+  try {
+    const profile = await plugin.profiles.save({
+      name: 'Review', description: '', prompt: '', providerId: 'codex', model: 'gpt-5.5',
+      reasoning: 'low', permissionMode: 'normal',
+    });
+    const tab = await createTab(true);
+    activateTab(tab);
+    const runtime = tab.session.runtime;
+    runtime.selectDraftProfile(profile);
+    await updateSessionProviderSettings(runtime, plugin, { selectedPermissionMode: 'yolo' });
+    const discard = vi.spyOn(tab.ui.promptSuggestion, 'discard');
+    for (const bound of [false, true]) {
+      expect(!!runtime.conversationId).toBe(bound);
+      const alternate = 'openai-codex/gpt-alternate';
+      if (runtime.conversationId) await plugin.updateConversation(runtime.conversationId, { selectedModel: alternate });
+      else runtime.selectDraft('codex', alternate);
+      await updateSessionReasoning(runtime, plugin, 'high');
+      const ui = expandModel(tab);
+      discard.mockClear();
+      fireEvent.click(ui.getByRole('button', { name: /^Reset to GPT-5.5/ }));
+      await waitFor(() => expect(getSessionSettingsSnapshot(runtime, plugin)).toMatchObject({
+        model: 'openai-codex/gpt-5.5', reasoning: 'low', permissionMode: 'yolo',
+      }));
+      await ui.findByRole('button', { name: /^Model: GPT-5.5, effort Low/ });
+
+      fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
+      await expectSubmission(tab, sessions, 'openai-codex/gpt-5.5', 'low');
+    }
+    expect(discard).toHaveBeenCalled();
+    discard.mockRestore();
+    await plugin.profiles.remove(profile.id);
+    expect(expandModel(tab).queryByRole('button', { name: /^Reset to/ })).toBeNull();
+  } finally {
+    for (const tab of tabs) await destroyTab(tab);
+  }
+});
+
+it('keeps the profile on manual model changes and resets only model and effort', async () => {
   const { createTab, tabs, plugin } = await createTwoModelHarness();
   try {
     const tab = await createTab(true);
@@ -1211,20 +1285,19 @@ it('keeps the profile on manual model changes and prefills the editor from the c
       reasoning: 'retired', permissionMode: 'retired',
     });
     const ui = expandModel(tab);
-    fireEvent.click(ui.getByRole('button', { name: 'Profile None' }));
     fireEvent.click(ui.getByRole('option', { name: /^Review/ }));
-    await ui.findByRole('button', { name: 'Profile Review' });
+    await ui.findByRole('option', { name: /^Review/, selected: true });
     expect(getSessionSettingsSnapshot(tab.session.runtime, plugin)).toMatchObject({
       reasoning: 'high', permissionMode: 'normal', serviceTier: 'priority',
     });
+    const savedDefaults = structuredClone(plugin.settings);
     await selectModel(tab, 'Alternate');
-    fireEvent.click(ui.getByRole('button', { name: 'Profile Review' }));
-    fireEvent.click(ui.getByRole('button', { name: 'Save current setup as a profile' }));
-    const editor = within(within(document.body).getByRole('dialog', { name: 'Add profile' }));
-    expect(editor.getByRole('option', { name: /Alternate/, selected: true })).toBeDefined();
-    expect(editor.getByRole('option', { name: 'High', selected: true })).toBeDefined();
-    expect(editor.getByRole('option', { name: 'Ask for approval', selected: true })).toBeDefined();
-    fireEvent.click(editor.getByRole('button', { name: 'Cancel' }));
+    expect(plugin.settings).toEqual(savedDefaults);
+    expect(ui.getByRole('option', { name: /^Review/, selected: true })).toBeDefined();
+    fireEvent.click(ui.getByRole('button', { name: /^Reset to GPT-5.5/ }));
+    await waitFor(() => expect(getSessionSettingsSnapshot(tab.session.runtime, plugin)).toMatchObject({
+      model: 'openai-codex/gpt-5.5', reasoning: 'high', permissionMode: 'normal', serviceTier: 'priority',
+    }));
   } finally {
     for (const tab of tabs) await destroyTab(tab);
   }

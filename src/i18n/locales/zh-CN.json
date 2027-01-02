@@ -879,6 +879,7 @@
       "changeFailed": "无法更新收件箱。",
       "sendFailed": "发送失败。已保留草稿。",
       "historyFailed": "消息已提交，但无法保存收件箱记录。",
+      "setupChanged": "配置档已更改。请在发送前检查更新后的设置。",
       "quoteUnavailable": "无法加载引用的消息。",
       "forwardUnavailable": "只能转发已送达的消息。",
       "notDelivered": "未送达",
@@ -1246,6 +1247,11 @@
   "settings": {
     "profiles": {
       "label": "配置档",
+      "newChats": "新对话",
+      "fallback": "委派备用配置档",
+      "fallbackDesc": "委派任务时，如果没有指定配置档，也没有匹配的配置档，则使用此配置档。",
+      "sameAsNew": "与新对话相同",
+      "unavailable": "配置档不可用",
       "help": "可重复使用的聊天设置。在新聊天的模型选择器中选择配置档。",
       "add": "添加配置档",
       "edit": "编辑{name}",
@@ -1263,10 +1269,12 @@
       "duplicateName": "已存在同名配置档。",
       "failure": "无法更新配置档。",
       "disabled": "提供商已禁用",
-      "back": "返回",
-      "saveCurrent": "将当前设置保存为配置档",
       "manage": "管理配置档",
-      "none": "仅关闭配置档提示词"
+      "thisChat": "当前对话",
+      "thisSchedule": "当前计划",
+      "locked": "此对话已固定",
+      "reset": "重置为 {label}",
+      "otherProvider": "请新建对话以使用此配置档的提供商。"
     },
     "tabs": {
       "general": "通用",

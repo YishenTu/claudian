@@ -96,7 +96,7 @@ export class ViewerSlot {
         const held = saved && drafts.compactRuntime(saved.id);
         const request: DraftRequest = held
           ? { kind: 'resume', sessionKey: held.sessionKey }
-          : { kind: 'new', draftModel: saved?.draftModel ?? undefined, providerId: saved?.providerId };
+          : { kind: 'new', draftModel: saved?.draftModel ?? undefined, draftProfile: saved?.draftProfile, providerId: saved?.providerId };
         const draft = await this.presentDraft(request, isCurrent);
         if (saved && draft && !held && membership.isTabAlive(saved) && !membership.getTab(saved.id)) {
           drafts.holdCompact(saved.id, draft);

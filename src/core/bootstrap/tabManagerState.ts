@@ -14,12 +14,27 @@ export interface TabGroup {
   readonly collapsed: boolean;
 }
 
+/** Draft selections can predate profiles. A null id keeps such a draft unassociated. */
+export interface DraftProfile {
+  readonly id: string | null;
+  readonly reasoning: string | null;
+  readonly permissionMode: string | null;
+}
+
+function decodeDraftProfile(value: unknown): DraftProfile | undefined {
+  if (!isRecord(value)) return;
+  const { id, reasoning, permissionMode } = value;
+  if ((id === null || isNonBlankString(id)) && (reasoning === null || isNonBlankString(reasoning))
+    && (permissionMode === null || isNonBlankString(permissionMode))) return { id, reasoning, permissionMode };
+}
+
 /** Chat tab workspace state persisted per view across restarts. */
 export interface AppTabManagerState {
   openTabs: Array<{
     tabId: string;
     conversationId: string | null;
     draftModel?: string;
+    draftProfile?: DraftProfile;
     providerId?: ProviderId | null;
     /** User-chosen tab label; independent of the bound conversation's title. */
     label?: string;
@@ -124,7 +139,9 @@ export function decodeTabWorkspaceViewState(data: unknown): AppTabManagerState |
       return null;
     }
 
+    const draftProfile = tab.conversationId === null ? decodeDraftProfile(tab.draftProfile) : undefined;
     openTabs.push({
+      ...(draftProfile ? { draftProfile } : {}),
       tabId: tab.tabId,
       conversationId: tab.conversationId,
       ...(typeof tab.draftModel === 'string' ? { draftModel: tab.draftModel } : {}),

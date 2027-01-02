@@ -337,13 +337,13 @@ it.each(['constructor', 'toString', '__proto__'])('keeps the native Grok label w
   expect(typeof grokModelPolicy.getDefaultReasoningValue?.('grok/' + id, settings)).toBe('string');
 });
 
-it('persists the first explicit reasoning choice for a prototype-named Grok model', () => {
+it('round-trips saved effort for a prototype-named Grok model', () => {
   const settings: Record<string, unknown> = {};
   updateGrokProviderSettings(settings, { visibleModels: ['__proto__'] });
   writeGrokCatalog(settings, { fingerprint: 'prototype-id', refreshedAt: testDate().getTime(), defaultModelId: '__proto__', models: [
     { rawId: '__proto__', displayName: 'Gateway model', supportsReasoning: true, reasoningEfforts: [{ label: 'High', value: 'high' }], reasoningMetadataResolved: true },
   ] });
-  grokModelPolicy.applyReasoningSelection?.('grok/__proto__', 'high', settings);
+  updateGrokProviderSettings(settings, { preferredReasoningByModel: { ['__proto__']: 'high' } });
   expect(Object.entries(getGrokProviderSettings(JSON.parse(JSON.stringify(settings))).preferredReasoningByModel)).toEqual([['__proto__', 'high']]);
 });
 

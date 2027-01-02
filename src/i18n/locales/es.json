@@ -879,6 +879,7 @@
       "changeFailed": "No se pudo actualizar la bandeja de entrada.",
       "sendFailed": "No se pudo enviar. Se guardó el borrador.",
       "historyFailed": "Se envió el mensaje, pero no se pudo guardar el historial.",
+      "setupChanged": "El perfil cambió. Revisa los ajustes actualizados antes de enviar.",
       "quoteUnavailable": "No se pudieron cargar los mensajes citados.",
       "forwardUnavailable": "Solo se pueden reenviar mensajes entregados.",
       "notDelivered": "No entregado",
@@ -1246,6 +1247,11 @@
   "settings": {
     "profiles": {
       "label": "Perfil",
+      "newChats": "Nuevos chats",
+      "fallback": "Perfil de respaldo para delegar",
+      "fallbackDesc": "Se usa si no se solicita un perfil y ninguno coincide con la tarea delegada.",
+      "sameAsNew": "Igual que en los nuevos chats",
+      "unavailable": "Perfil no disponible",
       "help": "Configuraciones de chat reutilizables. Elige un perfil en el selector de modelos de un chat nuevo.",
       "add": "Añadir perfil",
       "edit": "Editar {name}",
@@ -1263,10 +1269,12 @@
       "duplicateName": "Ya existe un perfil con ese nombre.",
       "failure": "No se pudo actualizar el perfil.",
       "disabled": "Proveedor desactivado",
-      "back": "Volver",
-      "saveCurrent": "Guardar la configuración actual como perfil",
       "manage": "Gestionar perfiles",
-      "none": "Solo desactiva las instrucciones del perfil"
+      "thisChat": "Este chat",
+      "thisSchedule": "Esta programación",
+      "locked": "Fijo para este chat",
+      "reset": "Restablecer a {label}",
+      "otherProvider": "Inicia un chat nuevo para usar el proveedor de este perfil."
     },
     "tabs": {
       "general": "General",

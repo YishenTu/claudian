@@ -156,6 +156,10 @@ export type SessionToolTask = {
   readonly projectId?: string;
   /** Null when it was deleted. */
   readonly profile: string | null;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: string;
+  readonly permissionMode?: string;
 } | {
   readonly projectId?: string;
   readonly provider: string;
@@ -377,9 +381,9 @@ const CREATE_SESSION_PROPERTIES = {
       + '"quick_chat" starts an independent conversation for a self-contained request without dedicated task tracking or artifact organization.',
   },
   text: { type: 'string', description: 'Self-contained assignment or opening request. The new session cannot see this transcript. Include relevant paths and edit boundaries. If you need a reply, request it explicitly.' },
-  profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model or reasoning.` },
+  profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Use its saved setup unless the user explicitly requests a model or reasoning override.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
-  model: { type: 'string', description: `Model id for the specified or new-tab provider. ${LIST_OPTIONS_HINT}` },
+  model: { type: 'string', description: `Model override for this session. Without a provider, prefer the profile’s provider or a unique available match. ${LIST_OPTIONS_HINT}` },
   reasoning: { type: 'string', description: `Reasoning level for the chosen model. ${LIST_OPTIONS_HINT}` },
   projectId: { type: 'string', description: `Defaults to the caller's project. Use new_chat or quick_chat to start in another project. ${LIST_PROJECTS_HINT}` },
 } as const satisfies Record<string, SessionToolProperty>;
@@ -392,11 +396,11 @@ const MANAGE_TASK_PROPERTIES = {
   repeatDays: { type: 'string', description: `Weekdays to repeat on, comma-separated, such as "mon,wed,fri", or "${WEEKDAYS.join(',')}" for every day. "none" makes a repeating task run once. Cannot be combined with repeatMinutes.` },
   repeatMinutes: { type: 'integer', description: `Repeat every this many minutes, such as 120 for every 2 hours, day and night, counted from at: a whole number from 1 to ${MAX_REPEAT_MINUTES}. A task repeats either by weekday or at an interval, so this replaces its weekdays and repeatDays replaces this.` },
   sessionId: { type: 'string', description: `Existing session to continue. Find its ID with ${TOOL_CLAUDIAN_LIST_DESTINATIONS}, where self marks this session. A new task without sessionId starts a fresh ordinary session on every run. Omit new-session options when specifying a sessionId.` },
-  profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Cannot be combined with provider, model, reasoning or permissionMode.` },
+  profile: { type: 'string', description: `Profile name from ${TOOL_CLAUDIAN_LIST_PROFILES} or <context_profile>. Model, reasoning and permission overrides apply only to this schedule.` },
   provider: { type: 'string', description: `Provider id. Requires model. ${LIST_OPTIONS_HINT}` },
   model: { type: 'string', description: `Model id for the specified, current or default provider. ${LIST_OPTIONS_HINT}` },
   reasoning: { type: 'string', description: `Reasoning level for the model. ${LIST_OPTIONS_HINT}` },
-  permissionMode: { type: 'string', description: 'Permission mode id of the provider. Defaults to the user\'s own. In a mode that asks, a run can wait for the user\'s approval. An unknown id is rejected with the available ones.' },
+  permissionMode: { type: 'string', description: 'Permission mode id of the provider. Defaults to the selected profile’s mode. In a mode that asks, a run can wait for the user\'s approval. An unknown id is rejected with the available ones.' },
   projectId: { type: 'string', description: `Project a new session joins, or "none". A new task defaults to the caller's project, if any. ${LIST_PROJECTS_HINT}` },
 } as const satisfies Record<string, SessionToolProperty>;
 
@@ -420,7 +424,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       'sessions is a list of {sessionId, title, provider, status, active, lastActivityAt (ISO 8601), archived?, self?}, most recently active first and capped by limit; truncated is true when more exist.',
       'status is "idle", "running", or "awaiting-user"; active marks the session the user is viewing; self: true marks the calling session, which can be messaged only at a set time.',
       'With includeProviders: true, providers lists the enabled providers as {provider, default?, models: [{id, default?, reasoning?: {options, default}}]};',
-      'default marks what a new session uses when provider, model, or reasoning is omitted, and reasoning appears only for models with reasoning levels.',
+      'default marks the new-chat setup. Delegation can have a separate fallback profile, and reasoning appears only for models with reasoning levels.',
       'With includeProjects: true, projects lists the non-archived projects as {projectId, name, current?}; current marks the calling session\'s project.',
     ].join(' '),
     inputSchema: { type: 'object', properties: LIST_DESTINATIONS_PROPERTIES, additionalProperties: false },
@@ -474,13 +478,14 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       'Returns {profiles: [{name, description, provider, model, reasoning, permissionMode, unavailable?}]}.',
       'provider is the provider id. permissionMode is null when the provider has no permission modes.',
       'The unavailable field explains why a profile cannot be used.',
+      'Use descriptions only for matching. Skip blank descriptions when choosing automatically. A user can still name such a profile.',
     ].join(' '),
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: TOOL_CLAUDIAN_CREATE_SESSION,
     description: [
-      'Start a Claudian session with a task now. Use a profile or model options, or omit them for the new-tab model defaults.',
+      'Start a Claudian session now. For delegation, honor explicit choices or choose a matching profile by description. Omit the selection for the delegation fallback. Independent chats use the new-chat profile.',
       'Returns {sessionId, title, provider, status} on admission (started or queued), without waiting for a reply.',
       `The result stays in the new session, so request a reply in the task or read it later with ${TOOL_CLAUDIAN_READ_SESSION}.`,
     ].join(' '),
@@ -493,7 +498,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       `Obsidian must be open on this device for delivery. For a wait you decide on yourself, use ${TOOL_CLAUDIAN_SEND_MESSAGE} with at.`,
       'List returns each task’s taskId, title, text, state, next run in UTC, repetition and recipient settings.',
       'Each run sends a prompt as the user. The recipient does not automatically report back to you.',
-      'Updating replaces only the supplied fields. New-session options switch an existing recipient to new sessions. Explicit model settings replace a profile.',
+      'Updating replaces only the supplied fields. New-session options switch an existing recipient to new sessions. Model adjustments keep the profile and its instructions.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -604,10 +609,7 @@ export function decodeSessionListOptions(options: { [K in keyof SessionListFilte
   };
 }
 
-export function sessionChoiceError({ profile, provider, model, reasoning }: Pick<SessionToolCreateSessionArgs, 'profile' | 'provider' | 'model' | 'reasoning'>): string | undefined {
-  if (profile !== undefined && (provider !== undefined || model !== undefined || reasoning !== undefined)) {
-    return '"profile" cannot be combined with "provider", "model" or "reasoning".';
-  }
+export function sessionChoiceError({ provider, model }: Pick<SessionToolCreateSessionArgs, 'provider' | 'model'>): string | undefined {
   if (provider !== undefined && model === undefined) return '"provider" requires "model".';
 }
 
@@ -832,7 +834,7 @@ function decodeManageTask(record: Record<string, unknown>): SessionToolCallDecod
     if (typeof value !== 'string' || value.trim() === '') return { ok: false, error: `"${key}" must be a non-empty string.` };
     fields[key] = value;
   }
-  const { taskId, sessionId, profile, permissionMode } = fields;
+  const { taskId, sessionId } = fields;
   const missing = ['title', 'text', 'at'].filter(key => !given.includes(key));
   if (taskId === undefined && missing.length) return { ok: false, error: `A new task needs "${missing.join('", "')}". To change a task, pass "taskId".` };
   const state = TASK_STATES.find(item => item === record.state);
@@ -845,8 +847,7 @@ function decodeManageTask(record: Record<string, unknown>): SessionToolCallDecod
   if (sessionId !== undefined && ['profile', 'provider', 'model', 'reasoning', 'permissionMode', 'projectId'].some(key => given.includes(key))) {
     return { ok: false, error: '"sessionId" cannot be combined with options for a new session.' };
   }
-  const conflict = sessionChoiceError(fields)
-    ?? (profile !== undefined && permissionMode !== undefined ? '"profile" cannot be combined with "permissionMode".' : undefined);
+  const conflict = sessionChoiceError(fields);
   if (conflict) return { ok: false, error: conflict };
   const time = given.includes('at') ? decodeSendTime(record.at) : undefined;
   if (time && 'error' in time) return { ok: false, error: time.error };

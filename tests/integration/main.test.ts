@@ -2132,6 +2132,35 @@ describe('ClaudianPlugin', () => {
       expect(host.getConversationList()).toHaveLength(1);
     });
 
+    it('leaves an unavailable new-chat profile unresolved instead of silently switching providers', async () => {
+      const profile = {
+        id: 'offline', name: 'Review', prompt: '', description: '', providerId: 'opencode',
+        model: 'opencode:anthropic/unavailable', reasoning: null, permissionMode: null,
+      };
+      vi.spyOn(ProfileStore.prototype, 'load').mockResolvedValue({ records: [profile], invalidCount: 0 });
+      const { host, view } = await setupDraftView(400);
+      const draft = view.getTabManager()!.getActiveTab()!;
+      expect(host.settings.newChatProfileId).toBe(profile.id);
+      expect(draft.controllers.conversationController.context.profileId).toBe(profile.id);
+      expect(draft.providerId).toBeNull();
+    });
+
+    it('pauses only repeating starts for an explicitly removed profile', async () => {
+      vi.spyOn(ProfileStore.prototype, 'load').mockResolvedValue({ records: [], invalidCount: 0 });
+      vi.spyOn(ProfileStore.prototype, 'save').mockResolvedValue(undefined);
+      vi.spyOn(ProfileStore.prototype, 'remove').mockResolvedValue(undefined);
+      const { host } = await setupDraftView(400);
+      const profile = host.profiles.get(host.settings.newChatProfileId ?? undefined)!;
+      const repeat = { everyMinutes: 60, start: new Date(Date.now() + 3600000).toISOString() };
+      const draft = { title: 'Check', text: 'Start', repeat };
+      const scheduled = host.scheduledPrompts;
+      const id = await scheduled.save({ ...draft, newSession: { profileId: profile.id } });
+      const raw = await scheduled.save({ ...draft, newSession: { provider: 'claude', model: 'claude-sonnet-4-5' } });
+      await host.profiles.remove(profile.id);
+      expect(scheduled.list().find(task => task.id === id)?.at).toBeNull();
+      expect(scheduled.list().find(task => task.id === raw)?.at).toBe(repeat.start);
+    });
+
     it.each([['compact', 400], ['wide', 640]] as const)('opens an editable profile in a fresh %s draft and uses it on first send', async (layout, width) => {
       const profile = {
         id: 'profile-1', name: 'Reviewer', prompt: 'Check the evidence.', description: '', providerId: 'claude',
@@ -2140,7 +2169,9 @@ describe('ClaudianPlugin', () => {
       vi.spyOn(ProfileStore.prototype, 'load').mockResolvedValue({ records: [profile], invalidCount: 0 });
       const { view, plugin, host, backend, project } = await setupDraftView(width);
       const defaults = structuredClone(host.settings);
-      await plugin.api.openDraft({ text: 'Summarize', profile: 'reviewer', projectId: project.id });
+      expect(defaults.newChatProfileId).toBe(profile.id);
+      expect(view.getTabManager()!.getActiveTab()!.controllers.conversationController.context.profileId).toBe(profile.id);
+      await plugin.api.openDraft({ text: 'Summarize', projectId: project.id });
       const draft = view.getTabManager()!.getActiveTab()!;
       expect(draft.lifecycleState).toBe(layout === 'wide' ? 'provisional' : 'open');
       expect(host.getConversationList()).toHaveLength(0);
@@ -2148,7 +2179,6 @@ describe('ClaudianPlugin', () => {
       const ui = within(draft.dom.inputComposerEl);
       expect(ui.getByRole('button', { name: 'Permission mode: YOLO' })).toBeDefined();
       fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
-      fireEvent.click(ui.getByRole('button', { name: 'Profile Reviewer' }));
       expect(ui.getByRole('option', { name: /^Reviewer/, selected: true })).toBeDefined();
       fireEvent.click(ui.getByRole('button', { name: /^Model:/ }));
       expect(host.settings).toEqual(defaults);

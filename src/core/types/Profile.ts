@@ -32,6 +32,7 @@ export interface Profiles {
   list(): readonly Profile[];
   get(id: string | undefined): Profile | null;
   lookupByName(name: string): ProfileLookup;
+  setPreference(key: 'newChatProfileId' | 'delegationFallbackProfileId', id: string | undefined): Promise<void>;
   save(input: ProfileInput): Promise<Profile>;
   remove(id: string): Promise<void>;
   move(id: string, to: ProfileMove): Promise<void>;

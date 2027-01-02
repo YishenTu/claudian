@@ -2,6 +2,7 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
+import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { createProjectsFake, projectRecord } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBrowserTestHarness';
 import { createObsidianWorkspace } from '@test/helpers/ObsidianWorkspace';
@@ -52,7 +53,10 @@ async function setup(wide: boolean, { deleted = false, withDestinations = false,
         id: 'older', title: 'Kyoto budget', providerId: 'claude', createdAt: 1, lastActivityAt: 1, isArchived: true,
         projectId: 'travel', chatMembership: { phase: 'ready', role: 'orchestrator', orchestratorId: 'older', taskFolderPath: 'Japan' } as const,
       }] : [])],
-    host: { app, inbox, scheduledPrompts, settings: { enableExperimentalChat: withDestinations },
+    host: { app, inbox, scheduledPrompts, settings: {
+      enableExperimentalChat: withDestinations,
+      providerConfigs: { claude: claudeCatalogFixture(['claude-sonnet-4-5'], ['low', 'high']) },
+    },
       projects: createProjectsFake(withDestinations ? [projectRecord({ id: 'travel', name: 'Travel' })] : []) },
   });
   const surface = new SessionManagerSurface({
@@ -72,7 +76,7 @@ async function setup(wide: boolean, { deleted = false, withDestinations = false,
   const modal = await within(document.body).findByRole('dialog', { name: 'Hotel choice' });
   const popup = within(modal);
   await popup.findByText('Choose a hotel.');
-  return { app, inbox, modal, popup, threads, scheduledPrompts, list, surface };
+  return { app, plugin, inbox, modal, popup, threads, scheduledPrompts, list, surface };
 }
 
 /** Mail's own New button, which follows the sidebar's. */
@@ -113,13 +117,17 @@ it('uses the earlier reply target and retains input on failed delivery', async (
   expect(inbox.setArchived).not.toHaveBeenCalled();
 });
 
+const defaultMailSetup = {
+  provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'auto',
+};
+
 it('can still forward from a deleted session', async () => {
   const { inbox, popup } = await setup(false, { deleted: true });
   expect(popup.getByRole('button', { name: 'Reply', pressed: false })).toHaveProperty('disabled', true);
   fireEvent.input(popup.getByRole('textbox', { name: 'Forward' }), { target: { value: 'Review' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(inbox.forward).toHaveBeenCalledWith(
-    { threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat' }, ['a', 'b', 'c']));
+    { threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat', ...defaultMailSetup }, ['a', 'b', 'c']));
 });
 
 it('uses an accessible dot action to mark a thread unread and closes the reader', async () => {
@@ -217,6 +225,118 @@ it('schedules a reply through the selected message without repeating or deliveri
   expect(inbox.reply).not.toHaveBeenCalled();
 });
 
+it('blocks a forward with an unregistered provider until the user chooses a working destination', async () => {
+  const { plugin, popup, inbox } = await setup(true);
+  const remote = await plugin.profiles.save({
+    name: 'Remote', description: '', prompt: '', providerId: 'unregistered', model: 'other', reasoning: null, permissionMode: null,
+  });
+  await plugin.profiles.setPreference('newChatProfileId', remote.id);
+  fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  const text = popup.getByRole('textbox', { name: 'Forward' });
+  fireEvent.input(text, { target: { value: 'Check rates' } });
+  expect(popup.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', true);
+  fireEvent.keyDown(text, { key: 'Enter', ctrlKey: true });
+  expect(inbox.forward).not.toHaveBeenCalled();
+  fireEvent.click(popup.getByRole('button', { name: 'To New chat' }));
+  const search = popup.getByRole('combobox');
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  fireEvent.click(popup.getByRole('button', { name: 'Send' }));
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Check rates',
+    { kind: 'existing', sessionId: 'trip' }, ['a', 'b', 'c']);
+});
+
+it.each(['Forward', 'Message'])('requires review of a changed profile before an immediate %s', async action => {
+  const { plugin, inbox, popup, modal, list } = await setup(true);
+  const profile = await plugin.profiles.save({
+    name: 'Reviewer', description: '', prompt: '', providerId: 'claude',
+    model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual',
+  });
+  await plugin.profiles.setPreference('newChatProfileId', profile.id);
+  let ui = popup;
+  if (action === 'Forward') {
+    fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  } else {
+    fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
+    await waitFor(() => { if (modal.isConnected) throw new Error('Reader still open'); });
+    fireEvent.click(newLetter(list));
+    ui = within(within(document.body).getByRole('dialog', { name: 'New letter' }));
+    fireEvent.input(await ui.findByRole('textbox', { name: 'Subject' }), { target: { value: 'Trip' } });
+  }
+  const text = ui.getByRole('textbox', { name: action });
+  fireEvent.input(text, { target: { value: 'Check rates' } });
+  expect(ui.getByRole('button', { name: /^Permission mode.*Manual/ })).toBeTruthy();
+  await plugin.profiles.save({ ...profile, permissionMode: 'yolo' });
+  fireEvent.keyDown(text, { key: 'Enter', ctrlKey: true });
+  expect(inbox.forward).not.toHaveBeenCalled();
+  expect(inbox.compose).not.toHaveBeenCalled();
+  expect(ui.getByRole('button', { name: /^Permission mode.*YOLO/ })).toBeTruthy();
+  expect(text).toHaveProperty('value', 'Check rates');
+  fireEvent.click(ui.getByRole('button', { name: 'Send' }));
+  const destination = { kind: 'new_chat', ...defaultMailSetup, profileId: profile.id, permissionMode: 'yolo' };
+  const call = action === 'Forward' ? inbox.forward : inbox.compose;
+  await waitFor(() => expect(call).toHaveBeenCalledOnce());
+  expect(call.mock.calls[0]).toContainEqual(destination);
+});
+
+it('remembers the setup for a fresh forward across Reply without applying it to replies', async () => {
+  const { plugin, inbox, popup, modal } = await setup(true);
+  const reviewer = await plugin.profiles.save({
+    name: 'Reviewer', description: '', prompt: 'Check the facts', providerId: 'claude',
+    model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual',
+  });
+  const forward = () => fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  forward();
+  const model = () => popup.getByRole('button', { name: /^Model:/ });
+  fireEvent.click(model());
+  fireEvent.click(popup.getByRole('option', { name: /^Reviewer/ }));
+  await popup.findByRole('option', { name: /^Reviewer/, selected: true });
+  expect(popup.getByText('This chat')).toBeTruthy();
+  expect(await axe(modal)).toHaveNoViolations();
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  fireEvent.click(popup.getByRole('button', { name: /^Permission mode/ }));
+  fireEvent.click(popup.getByRole('menuitemradio', { name: /^YOLO/ }));
+  fireEvent.click(popup.getByRole('button', { name: 'Reply', pressed: false }));
+  expect(popup.getByRole('textbox', { name: 'Reply' })).toBeTruthy();
+  expect(popup.queryByRole('button', { name: /^Model:/ })).toBeNull();
+  forward();
+  expect(model().textContent).toContain('sonnet');
+  expect(model().textContent).not.toContain('Reviewer');
+  fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Check rates' } });
+  fireEvent.click(popup.getByRole('button', { name: 'Send' }));
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Check rates',
+    { kind: 'new_chat', ...defaultMailSetup, profileId: reviewer.id, permissionMode: 'yolo' }, ['a', 'b', 'c']);
+});
+
+it('edits a scheduled forward without sending the old setup or losing its quote', async () => {
+  const { plugin, list, modal, popup, scheduledPrompts } = await setup(true);
+  const reviewer = await plugin.profiles.save({
+    name: 'Reviewer', description: '', prompt: '', providerId: 'claude',
+    model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual',
+  });
+  const mail = { kind: 'forward', ref: { threadId: 'hotel', messageId: 'a' } } as const;
+  scheduledPrompts.list.mockReturnValue([{
+    id: 'later', at: testDate({ minutes: 60 }).toISOString(), title: 'Hotel choice',
+    message: { sender: { kind: 'user' }, text: 'Check rates' }, mail,
+    newSession: { chat: 'quick_chat', profileId: reviewer.id, reasoning: 'low', permissionMode: 'yolo' },
+  }]);
+  fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
+  await waitFor(() => expect(modal.isConnected).toBe(false));
+  fireEvent.click(list.getByRole('button', { name: 'Scheduled' }));
+  fireEvent.click(list.getByRole('button', { name: /Hotel choice/ }));
+  const edit = within(await within(document.body).findByRole('dialog', { name: 'Hotel choice' }));
+  expect(await edit.findByRole('button', { name: 'Send now' })).toBeTruthy();
+  fireEvent.click(edit.getByRole('button', { name: /^Model:/ }));
+  expect(edit.getByText('This schedule')).toBeTruthy();
+  fireEvent.click(edit.getByRole('button', { name: /^Reset to / }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(edit.queryByRole('button', { name: 'Send now' })).toBeNull();
+  fireEvent.click(edit.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(scheduledPrompts.save).toHaveBeenCalledWith(expect.objectContaining({
+    mail, newSession: { chat: 'quick_chat', profileId: reviewer.id, provider: 'claude', permissionMode: 'yolo' },
+  }), scheduledPrompts.list()[0]));
+});
+
 it.each(['new_chat', 'quick_chat'])('forwards to %s with the eligible placement and retains keyboard focus', async kind => {
   const { inbox, popup } = await setup(true, { withDestinations: true });
   fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
@@ -235,7 +355,7 @@ it.each(['new_chat', 'quick_chat'])('forwards to %s with the eligible placement 
   fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Check prices' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
   expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Check prices',
-    { kind, projectId: 'travel', ...(kind === 'new_chat' && { taskFolderPath: 'Japan' }) }, ['a', 'b', 'c']);
+    { kind, ...defaultMailSetup, projectId: 'travel', ...(kind === 'new_chat' && { taskFolderPath: 'Japan' }) }, ['a', 'b', 'c']);
 });
 
 it('searches by task and warns before composing to an archived chat', async () => {
@@ -591,7 +711,7 @@ it('does not extend the forward preview when a reply reaches handoff and the rea
   inbox.subscribe.mock.calls[0][0]();
   await popup.findByText('Update');
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
-  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat' }, ['a', 'c']);
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat', ...defaultMailSetup }, ['a', 'c']);
 });
 
 it('disables forwarding when the selected message was not delivered', async () => {

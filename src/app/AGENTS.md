@@ -8,5 +8,5 @@
 - Unscoped metadata stays writable until explicit assignment. Never auto-assign or copy between live authorities. Revalidate a startup scan before adoption. A device record synced during the scan supersedes an untouched unscoped shell, never a rebound record.
 - Do not add input copies or permanent assignment/deletion sidecars, except messages waiting in the mailbox, which are saved until handoff; rare stale sync conflicts are an accepted tradeoff of native-history ownership.
 - Serialize settings mutations through `SettingsCoordinator`. Keep edits private until persistence succeeds. A failed write leaves committed memory unchanged. A publication failure after commit must not roll back the change.
-- Explicit model-picker intent orders future-tab seed commits across the plugin. Revalidate runtime/conversation ownership at the serialized commit, not before an asynchronous provider switch. Automatic fallback/recovery must not seed future tabs.
+- Profile preferences reference saved IDs. Initialize them once and reassign only on explicit deletion. A missing synced profile can return.
 - Synced or older projects can share a memory file. Copy a shared file when one project changes paths. If saving that project fails, keep the original and try to remove only the new copy. Deleting a project keeps its member conversations and any shared memory file.

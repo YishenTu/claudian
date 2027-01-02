@@ -288,6 +288,7 @@ export default class ClaudianPlugin extends Plugin {
       providers: ProviderRegistry,
       providerSettings: ProviderSettingsCoordinator,
       isUnloading: () => this.isUnloading,
+      onProfileRemoved: id => this.sessionMessaging.pauseProfileSchedules(id),
       publishCommittedSettings: async (settings, previous) => this.chatViews.publishSettings(settings, previous),
       // No chat view can hold tabs before loading completes and assigns the lifecycle.
       onConversationDeleted: conversationId => this.conversationLifecycle.resetDeletedConversationTabs(conversationId),
@@ -415,7 +416,6 @@ export default class ClaudianPlugin extends Plugin {
       sessionMessaging: this.sessionMessaging,
       conversationLifecycle: this.conversationLifecycle,
       executionPersistence: domains.conversationRepository,
-      chatModelSelection: domains.chatModelSelection,
       zenMode: this.zenMode,
       projects: domains.projects,
       accountUsage: this.accountUsage,

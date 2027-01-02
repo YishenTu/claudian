@@ -879,6 +879,7 @@
       "changeFailed": "無法更新收件匣。",
       "sendFailed": "傳送失敗。已保留草稿。",
       "historyFailed": "訊息已提交，但無法儲存收件匣紀錄。",
+      "setupChanged": "設定檔已變更。請在傳送前確認更新後的設定。",
       "quoteUnavailable": "無法載入引用的訊息。",
       "forwardUnavailable": "只能轉寄已送達的訊息。",
       "notDelivered": "未送達",
@@ -1246,6 +1247,11 @@
   "settings": {
     "profiles": {
       "label": "設定檔",
+      "newChats": "新對話",
+      "fallback": "委派備用設定檔",
+      "fallbackDesc": "委派工作時，若未指定或配對到設定檔，則使用此設定檔。",
+      "sameAsNew": "與新對話相同",
+      "unavailable": "設定檔無法使用",
       "help": "可重複使用的聊天設定。在新聊天的模型選擇器中選取設定檔。",
       "add": "新增設定檔",
       "edit": "編輯{name}",
@@ -1263,10 +1269,12 @@
       "duplicateName": "已有同名設定檔。",
       "failure": "無法更新設定檔。",
       "disabled": "提供者已停用",
-      "back": "返回",
-      "saveCurrent": "將目前設定儲存為設定檔",
       "manage": "管理設定檔",
-      "none": "只停用設定檔提示詞"
+      "thisChat": "目前對話",
+      "thisSchedule": "目前排程",
+      "locked": "此對話已固定",
+      "reset": "重設為 {label}",
+      "otherProvider": "請建立新對話以使用此設定檔的供應商。"
     },
     "tabs": {
       "general": "一般",

@@ -97,7 +97,7 @@ export type HostnameCLIPaths = Record<string, string>;
 /** Opaque provider-owned settings bags keyed by provider id. */
 export type ProviderConfigMap = Partial<Record<string, Record<string, unknown>>>;
 
-/** Provider-qualified model explicitly selected in chat and used to seed future tabs. */
+/** Provider-qualified selection, retained for migration from the previous new-chat preference. */
 export interface StoredChatModelSelection {
   providerId: string;
   model: string;
@@ -204,6 +204,10 @@ export interface ClaudianSettings {
   projectOrder?: string[];
   /** Profile ids in the user's dragged order. Profiles missing from it follow, by name. */
   profileOrder?: string[];
+  /** Absent before migration. Null means deletion is awaiting an approval-safe replacement. */
+  newChatProfileId?: string | null;
+  /** Omitted means follow the new-chat preference, including later changes. */
+  delegationFallbackProfileId?: string;
   /** Project folders expanded in the session sidebar and compact history. */
   expandedProjectIds?: string[];
   pinnedLinkedContentPaths?: string[];

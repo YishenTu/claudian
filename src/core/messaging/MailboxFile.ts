@@ -18,7 +18,9 @@ interface ToSession {
 
 /** What a later session starts with, chosen when scheduling, so later changes to defaults do not affect it. */
 export type NewSessionSetup =
-  | { readonly profileId: string }
+  // The provider pins any overridden model or permission to its original provider.
+  | { readonly profileId: string; readonly provider?: string; readonly model?: string;
+      readonly reasoning?: string; readonly permissionMode?: string }
   | {
     readonly provider: string;
     readonly model: string;
@@ -171,8 +173,9 @@ export function isMailboxMessage(value: unknown): boolean {
 function isNewSession(value: unknown): boolean {
   return isRecord(value) && (value.chat === undefined || value.chat === 'quick_chat' || value.chat === 'new_chat')
     && (value.taskFolderPath === undefined || (value.chat === 'new_chat' && typeof value.taskFolderPath === 'string'))
-    && (typeof value.profileId === 'string'
-    || (typeof value.provider === 'string' && typeof value.model === 'string'));
+    && ['provider', 'model', 'reasoning', 'permissionMode'].every(key => value[key] === undefined || typeof value[key] === 'string')
+    && (value.profileId !== undefined ? typeof value.profileId === 'string' && !!value.profileId
+      : typeof value.provider === 'string' && typeof value.model === 'string');
 }
 
 function isSender(value: unknown): boolean {

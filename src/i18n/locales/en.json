@@ -879,6 +879,7 @@
       "changeFailed": "Could not update the inbox.",
       "sendFailed": "Message could not be sent. Your draft is saved.",
       "historyFailed": "Message submitted, but the inbox history could not be saved.",
+      "setupChanged": "The profile changed. Review the updated settings before sending.",
       "quoteUnavailable": "The quoted messages could not be loaded.",
       "forwardUnavailable": "Only delivered messages can be forwarded.",
       "notDelivered": "Not delivered",
@@ -1246,6 +1247,11 @@
   "settings": {
     "profiles": {
       "label": "Profile",
+      "newChats": "New chats",
+      "fallback": "Delegation fallback",
+      "fallbackDesc": "Used when no profile is requested or matched for delegated work.",
+      "sameAsNew": "Same as new chats",
+      "unavailable": "Profile unavailable",
       "help": "Reusable chat setups. Choose a profile from the model picker in a new chat.",
       "add": "Add profile",
       "edit": "Edit {name}",
@@ -1263,10 +1269,12 @@
       "duplicateName": "A profile with this name already exists.",
       "failure": "Could not update the profile.",
       "disabled": "Provider disabled",
-      "back": "Back",
-      "saveCurrent": "Save current setup as a profile",
       "manage": "Manage profiles",
-      "none": "Turns off the profile prompt only"
+      "thisChat": "This chat",
+      "thisSchedule": "This schedule",
+      "locked": "Fixed for this chat",
+      "reset": "Reset to {label}",
+      "otherProvider": "Start a new chat to use this profile’s provider."
     },
     "tabs": {
       "general": "General",

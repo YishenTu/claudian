@@ -150,6 +150,7 @@
   max-width: 280px;
 }
 
+.claudian-toolbar-chip-anchor[hidden],
 .claudian-toolbar-popover[hidden],
 .claudian-model-column[hidden] {
   display: none;
@@ -413,94 +414,102 @@
 }
 
 .claudian-model-popover--config.claudian-model-popover--profile {
-  height: min(60vh, calc((118px + 38 * var(--claudian-font-px)) * var(--claudian-config-scale)));
+  height: auto;
 }
 
-.claudian-model-popover--profile .claudian-config-header {
-  margin-top: 7px;
+.claudian-profile-options {
+  /* Two scaled text lines, a 1px gap and 4px of padding on each side. */
+  --claudian-profile-row-height: max(28px, calc(9px + 30 * var(--claudian-font-px)));
+
+  max-height: min(30vh, calc(4 * var(--claudian-profile-row-height)));
+  overflow-y: auto;
 }
 
-.claudian-model-config .claudian-profile-row,
-.claudian-model-config button.claudian-profile-row:is(:hover, :focus, :active, :disabled) {
-  appearance: none;
+.claudian-profile-options button.claudian-toolbar-popover-option:is(button, :hover, :focus, :active, :disabled) {
+  height: var(--claudian-profile-row-height);
+}
+
+.claudian-profile-header,
+.claudian-profile-current {
   display: flex;
   align-items: center;
+  gap: 6px;
   justify-content: space-between;
-  gap: 7px;
-  width: 100%;
-  height: 32px;
-  margin: 2px 0 0;
-  padding: 0 8px 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
+}
+
+.claudian-profile-current,
+.claudian-profile-hint {
+  padding: 4px 8px;
   font-size: calc(13 * var(--claudian-font-px));
-  font-weight: normal;
+  overflow-wrap: anywhere;
 }
 
-.claudian-model-config button.claudian-profile-row:hover {
-  background: var(--background-modifier-hover);
-  cursor: pointer;
+.claudian-profile-current span,
+.claudian-profile-hint {
+  color: var(--text-muted);
+  font-size: calc(12 * var(--claudian-font-px));
 }
 
-.claudian-profile-value {
+.claudian-profile-current span:first-child {
   margin-inline-start: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.claudian-profile-row--active .claudian-profile-value {
-  color: var(--text-normal);
-  font-weight: 500;
+.claudian-model-column .claudian-profile-scope {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--background-modifier-border);
 }
 
-.claudian-profile-header {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.claudian-profile-header span {
-  flex: 1;
-}
-
-.claudian-profile-header button,
-.claudian-profile-header button:is(:hover, :focus, :active, :disabled) {
+.claudian-model-column :is(.claudian-profile-header button, button.claudian-profile-reset):is(button, :hover, :focus, :active, :disabled) {
   appearance: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 16px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
   padding: 0;
+  height: auto;
+  min-height: 22px;
   border: 0;
+  border-radius: var(--claudian-row-radius);
   background: transparent;
   box-shadow: none;
-  color: var(--text-faint);
+  font-size: calc(12 * var(--claudian-font-px));
+  font-weight: normal;
+  color: var(--text-muted);
+  white-space: normal;
+  text-transform: none;
   cursor: pointer;
 }
 
-.claudian-profile-header button:hover {
+.claudian-model-column button.claudian-profile-reset:is(button, :hover, :focus, :active) {
+  padding: 3px 4px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.claudian-model-column :is(.claudian-profile-header button, button.claudian-profile-reset):hover:enabled {
   color: var(--text-normal);
 }
 
-.claudian-profile-header svg {
-  width: 13px;
-  height: 13px;
+.claudian-model-column button.claudian-profile-reset:hover:enabled {
+  background: var(--background-modifier-hover);
 }
 
-.claudian-profile-header button:focus-visible,
-.claudian-model-config button.claudian-profile-row:focus-visible {
+.claudian-model-column :is(.claudian-profile-header button, button.claudian-profile-reset):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
 
-.claudian-profile-provider {
-  display: flex;
-  flex: 0 0 14px;
-  justify-content: center;
+.claudian-model-column :is(.claudian-profile-header, .claudian-profile-current, .claudian-profile-reset) svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.claudian-profile-options .claudian-profile-icon {
+  display: inline-block;
+  vertical-align: -0.12em;
+  margin-inline-end: 4px;
 }
 
 .claudian-toolbar-popover button.claudian-model-option:disabled {

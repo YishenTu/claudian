@@ -19,7 +19,6 @@ import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component } from 'obsidian';
 
-import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import type { ProviderCommandDiscoveryResult } from '@/core/providers/commands/ProviderCommandDiscoveryResult';
 import { ProviderCommandDiscoveryStore } from '@/core/providers/commands/ProviderCommandDiscoveryStore';
 import type { ProviderCommandEntry } from '@/core/providers/commands/ProviderCommandEntry';
@@ -91,7 +90,6 @@ async function createView(provisional = false, options: { managed?: boolean; dra
     getConversationById: async (id: string) => conversations.get(id) ?? null,
     getConversationList: () => [{ ...conversation, messageCount: conversation.messages.length, preview: '' }], renameConversation: async () => {},
     updateConversation: async (_id, patch) => { saved.push(structuredClone(patch)); },
-    chatModelSelection: new ChatModelSelectionCoordinator(fixture.coordinator),
   });
   const component = new Component();
   const containerEl = document.body.createDiv();

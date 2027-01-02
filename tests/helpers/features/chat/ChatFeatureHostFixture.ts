@@ -25,7 +25,6 @@ Promise<ChatFeatureHost & { settings: ClaudianSettings }> {
     settings: fixture.settings,
     getAgentSkillResourceGeneration: () => fixture.agentSkills.getGeneration(),
     get sessionRuntimes() { return unconfiguredCapability(); },
-    get chatModelSelection() { return unconfiguredCapability(); },
     get conversationLifecycle() { return unconfiguredCapability(); },
     get executionPersistence() { return unconfiguredCapability(); },
     openSettings: unconfiguredCapability,

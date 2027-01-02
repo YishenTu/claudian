@@ -4,7 +4,7 @@ import type { ProviderModelPolicy } from '@/core/providers/types';
 import { findDeepSeekModel, isDeepSeekModelSelectable } from './config';
 import { decodeDeepSeekModelId } from './models';
 import { DEEPSEEK_PERMISSION_MODE_POLICY } from './permissionModes';
-import { getDeepSeekProviderSettings, updateDeepSeekProviderSettings } from './settings';
+import { getDeepSeekProviderSettings } from './settings';
 
 export const deepseekModelPolicy: ProviderModelPolicy = {
   permissionModes: DEEPSEEK_PERMISSION_MODE_POLICY,
@@ -55,13 +55,6 @@ export const deepseekModelPolicy: ProviderModelPolicy = {
     const bag = settings as Record<string, unknown>;
     const value = getDeepSeekProviderSettings(bag).preferredReasoningByModel[model];
     if (value) bag.effortLevel = value;
-  },
-  applyReasoningSelection(model, value, settings) {
-    if (!settings || typeof settings !== 'object' || !decodeDeepSeekModelId(model)) return;
-    const bag = settings as Record<string, unknown>;
-    updateDeepSeekProviderSettings(bag, {
-      preferredReasoningByModel: { ...getDeepSeekProviderSettings(bag).preferredReasoningByModel, [model]: value },
-    });
   },
   normalizeModelVariant: model => model,
 };

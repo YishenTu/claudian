@@ -38,6 +38,7 @@ import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
 import type { Profile } from '@/core/types/Profile';
 import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
+import { NewSessionPicker } from '@/features/chat/scheduled/NewSessionPicker';
 import { createClaudianAPI, type OpenSessionOptions } from '@/features/chat/session-messaging/ClaudianAPI';
 import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -45,6 +46,7 @@ import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime'
 import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import { VaultContentEvents } from '@/features/chat/workspace/VaultContentEvents';
 import { setLocale } from '@/i18n/i18n';
+import { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
 interface SignalEntry { readonly sessionId: string; readonly signal: SessionSignal }
 const isProgress = (entry: SignalEntry) => entry.signal.type === 'progress';
@@ -894,6 +896,79 @@ async function setupReviewer(options: Parameters<typeof setup>[0] = {}) {
   return { h, profile, setupOptions };
 }
 
+it.each(['delegate', 'new_chat', 'quick_chat'] as const)('uses the designated profile for %s, retaining instructions on a model override', async intent => {
+  const { h, profile } = await setupReviewer({ experimental: true });
+  const worker = await h.host.profiles.save({ ...profile, id: undefined, name: 'Assistant', description: '', prompt: 'Private worker rules' });
+  await h.host.mutateSettings(settings => {
+    settings.newChatProfileId = profile.id;
+    settings.delegationFallbackProfileId = worker.id;
+  });
+  vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+  const first = h.backend.nextRequest(() => true);
+  const { sessionId } = await h.binding.port.create({ text: 'Check', intent, model: 'claude-haiku-4-5' }, signal());
+  const selected = intent === 'delegate' ? worker : profile;
+  expect(h.saveMetadata.mock.calls[0][0]).toMatchObject({ profileId: selected.id, selectedPermissionMode: 'yolo' });
+  const request = await first;
+  h.backend.latest.complete();
+  await h.pool.get(sessionId)!.turns.drain();
+  expect(request.configuration.model).toContain('haiku');
+  const prompt = request.configuration.systemInstructions.instructions;
+  expect(prompt).toContain(selected.prompt);
+  expect(prompt).not.toContain(profile.description);
+  expect(prompt).not.toContain('## Delegation profiles');
+  expect(prompt).toContain('claudian_list_profiles');
+  expect(prompt.includes(profile.prompt)).toBe(intent !== 'delegate');
+});
+
+it('honors a model-only request on another enabled provider while keeping the preferred profile', async () => {
+  const { h, profile } = await setupReviewer();
+  await h.host.profiles.setPreference('newChatProfileId', profile.id);
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'opencode')!;
+  await h.host.mutateSettings(settings => entry.populate(settings));
+  const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+  await api.openDraft({ model: entry.selected });
+  expect(h.views.openDraft).toHaveBeenCalledWith(expect.objectContaining({
+    choice: expect.objectContaining({ id: profile.id, providerId: entry.id, model: entry.selected }),
+  }));
+});
+
+it('allows an available model override for a saved profile whose model retired', async () => {
+  const { h, profile } = await setupReviewer();
+  await h.host.profiles.save({ ...profile, model: 'gone' });
+  const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
+  await api.openDraft({ profile: profile.name, model: profile.model });
+  expect(h.views.openDraft).toHaveBeenCalledWith(expect.objectContaining({
+    choice: expect.objectContaining({ id: profile.id, model: profile.model, permissionMode: profile.permissionMode }),
+  }));
+});
+
+it.each([true, false])('reports the profile effort for compatible alternative models (original available: %s)', async available => {
+  const { h, profile } = await setupReviewer();
+  await h.host.profiles.setPreference('newChatProfileId', profile.id);
+  await h.host.mutateSettings(settings => {
+    settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5', 'claude-opus-4-5'], ['low', 'high']);
+  });
+  if (!available) await h.host.profiles.save({ ...profile, model: 'retired' });
+  const { providers } = await h.service.listSessionOptions();
+  const alternative = providers.find(provider => provider.provider === 'claude')?.models.find(model => model.id.includes('opus'));
+  expect(alternative?.reasoning?.default).toBe('low');
+});
+
+it('reports inaccessible schedules without failing an already committed profile removal', async () => {
+  const h = await setup();
+  vi.spyOn(h.host.storage.repeatingTasks, 'read').mockImplementationOnce(() => { throw new Error('Locked'); });
+  expect(() => h.service.pauseProfileSchedules('removed')).not.toThrow();
+  expect(Notice).toHaveBeenCalledWith(expect.stringContaining('cannot be read or changed'));
+});
+
+it('reports the new-chat profile as the default in model discovery', async () => {
+  const { h, profile } = await setupReviewer();
+  await h.host.profiles.setPreference('newChatProfileId', profile.id);
+  const { providers } = await h.service.listSessionOptions();
+  expect(providers.find(provider => provider.default)?.models.find(model => model.default))
+    .toMatchObject({ id: profile.model, reasoning: { default: profile.reasoning } });
+});
+
 it('lists public profile choices and rejects unusable names before opening a draft or starting a session', async () => {
   const { h, profile, setupOptions } = await setupReviewer();
   const pi = modelCatalogCases.find(entry => entry.id === 'pi')!;
@@ -1569,7 +1644,7 @@ it.each(['tool', 'plugin'])('applies the profile in the first write and turn thr
   vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
   const defaults = structuredClone(h.host.settings);
   const first = h.backend.nextRequest(() => true);
-  const options = { profile: 'REVIEWER', text: 'Check' };
+  const options = { profile: 'REVIEWER', reasoning: 'high', text: 'Check' };
   const createFromTool = async () => {
     const result = await invokeSessionTool('claudian_create_session', options, {
       port: h.binding.port, signal: signal(), toolPolicy: { kind: 'provider-default' },
@@ -1583,14 +1658,14 @@ it.each(['tool', 'plugin'])('applies the profile in the first write and turn thr
   expect(status).toBe('started');
   const saved = h.saveMetadata.mock.calls[0][0];
   expect(saved).toMatchObject({
-    id: sessionId, selectedModel: setupOptions.model, selectedReasoning: 'low', selectedPermissionMode: 'yolo', profileId: profile.id,
+    id: sessionId, selectedModel: setupOptions.model, selectedReasoning: 'high', selectedPermissionMode: 'yolo', profileId: profile.id,
   });
   expect(saved.origin).toEqual(route === 'tool' ? { kind: 'session-tool', conversationId: 'sender' } : undefined);
   expect(saved).not.toHaveProperty('collaborationRole');
   const request = await first;
   h.backend.latest.complete();
   await h.pool.get(sessionId)!.turns.drain();
-  expect(request.configuration).toMatchObject({ ...setupOptions, systemInstructions: { instructions: expect.stringContaining(profile.prompt) } });
+  expect(request.configuration).toMatchObject({ ...setupOptions, reasoning: 'high', systemInstructions: { instructions: expect.stringContaining(profile.prompt) } });
   expect(request.configuration.systemInstructions.instructions).not.toContain('## Role & Working Model');
   expect(h.backend.sessions[0].requests).toHaveLength(1);
   expect(requestText(request)).toMatch(route === 'plugin' ? /^Check$/ : /Check/);
@@ -1836,9 +1911,9 @@ describe('outside-client API', () => {
   it.each([
     [{ profile: ' ' }, /profile.*non-empty/],
     [{ profile: 42 as unknown as string }, /profile.*non-empty/],
-    [{ profile: 'Writer', provider: 'claude' }, /profile.*cannot be combined/],
-    [{ profile: 'Writer', model: 'claude-sonnet-4-5' }, /profile.*cannot be combined/],
-    [{ profile: 'Writer', reasoning: 'low' }, /profile.*cannot be combined/],
+    [{ profile: 'Writer', provider: 'claude' }, /requires "model"/],
+    [{ profile: 'Writer', model: 'claude-sonnet-4-5' }, /Unknown profile/],
+    [{ profile: 'Writer', reasoning: 'low' }, /Unknown profile/],
   ] as const)('rejects invalid profile options %j before creating or focusing anything', async (options, error) => {
     const h = await setup();
     const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
@@ -2923,6 +2998,57 @@ describe('messages sent at a set time', () => {
       expect(h.host.storage.mailbox.scheduled).toEqual([]);
     });
 
+    it.each([false, true])('keeps scheduled overrides only for the same profile ID (switch: %s)', async change => {
+      const { h, profile } = await setupReviewer();
+      const saved = await h.binding.port.manageTask({
+        title: 'Task', text: 'Later', at, profile: profile.name, reasoning: 'high', permissionMode: 'manual',
+      }, signal());
+      const renamed = await h.host.profiles.save({ ...profile, name: 'Critic' });
+      const replacement = await h.host.profiles.save({ ...profile, id: undefined });
+      await h.binding.port.manageTask({
+        taskId: saved.taskId, text: 'Edited', profile: change ? replacement.name : renamed.name.toLowerCase(),
+      }, signal());
+      await untilSent(h);
+      expect(created(h)).toMatchObject([change
+        ? { profileId: replacement.id, selectedPermissionMode: 'yolo', selectedReasoning: 'low' }
+        : { profileId: renamed.id, selectedPermissionMode: 'manual', selectedReasoning: 'high' }]);
+    });
+
+    it('drops a scheduled permission override if its profile switches providers before delivery', async () => {
+      const { h, profile } = await setupReviewer();
+      const codex = modelCatalogCases.find(entry => entry.id === 'codex')!;
+      await h.host.mutateSettings(settings => codex.populate(settings));
+      await h.service.scheduledPrompts.save({
+        title: 'Check', text: 'Review', at, newSession: { profileId: profile.id, permissionMode: 'yolo' },
+      });
+      await h.host.profiles.save({ ...profile, providerId: 'codex', model: codex.selected, permissionMode: 'normal' });
+      vi.mocked(Notice).mockClear();
+      await vi.advanceTimersByTimeAsync(90 * 60_000);
+      expect(created(h)).toEqual([]);
+      expect(Notice).toHaveBeenCalledOnce();
+    });
+
+    it('rejects an unsupported permission override before saving a profiled letter', async () => {
+      const { h, profile } = await setupReviewer();
+      await expect(h.service.scheduledPrompts.save({
+        title: 'Check', text: 'Review', at, mail: { kind: 'compose' },
+        newSession: { profileId: profile.id, permissionMode: 'obsolete' },
+      })).rejects.toThrow(/Unknown permissionMode/);
+      expect(h.service.scheduledPrompts.list()).toEqual([]);
+    });
+
+    it('pins the new-chat preference when scheduling and keeps explicit overrides at delivery', async () => {
+      const { h, profile } = await setupReviewer();
+      const other = await h.host.profiles.save({ ...profile, id: undefined, name: 'Other' });
+      await h.host.profiles.setPreference('newChatProfileId', profile.id);
+      await h.host.profiles.setPreference('delegationFallbackProfileId', other.id);
+      await h.binding.port.manageTask({ title: 'Task', text: 'Review', at, reasoning: 'high' }, signal());
+      await h.host.profiles.setPreference('newChatProfileId', other.id);
+      await h.host.profiles.save({ ...profile, permissionMode: 'manual' });
+      await untilSent(h);
+      expect(created(h)).toMatchObject([{ profileId: profile.id, selectedReasoning: 'high', selectedPermissionMode: 'manual' }]);
+    });
+
     it('follows the chosen profile through a rename and uses its settings at the time', async () => {
       const { h, profile, setupOptions } = await setupReviewer();
       await h.binding.port.manageTask({ title: 'Task', text: 'Review', at, profile: 'Reviewer' }, signal());
@@ -3432,18 +3558,41 @@ describe('tasks an agent manages', () => {
     expect(await manage({ taskId, title: 'Again' })).toEqual({ error: expect.stringContaining('may have run or been deleted') });
   });
 
-  it('keeps effort and permission mode when only the model changes, leaving a profile too', async () => {
+  it.each(['manual', 'yolo'])('drops the old %s override when moving a scheduled profile to Codex', async permissionMode => {
+    const { h, manage } = await setupTools();
+    const codex = modelCatalogCases.find(entry => entry.id === 'codex')!;
+    await h.host.mutateSettings(settings => codex.populate(settings));
+    await h.host.profiles.save({
+      name: 'Careful', description: '', prompt: '', providerId: 'claude', model: sonnet.model, reasoning: 'low', permissionMode: 'manual',
+    });
+    const { taskId } = await manage({ ...digest, profile: 'Careful', permissionMode });
+    const changed = await manage({ taskId, provider: 'codex', model: codex.selected });
+    expect(changed).toMatchObject({ profile: 'Careful', provider: 'codex' });
+    expect(changed).not.toHaveProperty('permissionMode');
+  });
+
+  it('keeps a compatible explicit effort when editing the scheduled model', async () => {
+    const { h, manage } = await setupTools();
+    await h.host.profiles.save({
+      name: 'Careful', description: '', prompt: '', providerId: 'claude', model: sonnet.model, reasoning: 'high', permissionMode: 'manual',
+    });
+    const { taskId } = await manage({ ...digest, profile: 'Careful', reasoning: 'low' });
+    expect(await manage({ taskId, model: sonnet.model })).toMatchObject({ profile: 'Careful', reasoning: 'low' });
+    expect(await manage({ taskId, model: 'claude-haiku-4-5' })).not.toHaveProperty('reasoning');
+  });
+
+  it('keeps a scheduled profile when only the model changes', async () => {
     const { h, manage } = await setupTools();
     await h.host.profiles.save({
       name: 'Careful', description: '', prompt: 'Be strict', providerId: 'claude', model: sonnet.model, reasoning: 'low', permissionMode: 'yolo',
     });
-    const kept = { ...sonnet, reasoning: 'low', permissionMode: 'yolo' };
+    const kept = { profile: 'Careful', model: sonnet.model };
     const { taskId } = await manage({ ...digest, profile: 'Careful' });
     expect(await manage({ taskId, provider: 'claude', model: sonnet.model })).toMatchObject(kept);
     expect(await manage({ taskId, model: sonnet.model })).toMatchObject(kept);
     // Haiku has no effort levels.
     const haiku = await manage({ taskId, model: 'claude-haiku-4-5' });
-    expect(haiku).toMatchObject({ model: 'claude-code/claude-haiku-4-5', permissionMode: 'yolo' });
+    expect(haiku).toMatchObject({ model: 'claude-code/claude-haiku-4-5', profile: 'Careful' });
     expect(haiku).not.toHaveProperty('reasoning');
   });
 
@@ -3464,14 +3613,15 @@ describe('tasks an agent manages', () => {
     });
     const { provider: _provider, model: _model, reasoning: _reasoning, permissionMode: _mode, ...rest } = await manage({ taskId, profile: 'reviewer' });
     expect(rest).toEqual({ taskId, ...digest, state: 'active', profile: 'Reviewer', projectId: 'project-1' });
-    // Leaving the profile starts from what it held.
-    expect(await manage({ taskId, permissionMode: 'manual' })).toEqual({ taskId, ...digest, state: 'active', ...sonnet, reasoning: 'low', projectId: 'project-1' });
+    // An override keeps the profile and its instructions.
+    expect(await manage({ taskId, permissionMode: 'manual' })).toEqual({ taskId, ...digest, state: 'active', profile: 'Reviewer', permissionMode: 'manual', projectId: 'project-1' });
     await manage({ taskId, profile: 'Reviewer' });
     await h.host.profiles.remove(reviewer.id);
     expect(await manage({ taskId, title: 'Later' })).toEqual({ error: 'The profile no longer exists.' });
-    expect(await manage({ taskId, provider: 'claude', model: sonnet.model })).toMatchObject(sonnet);
+    await h.host.profiles.save({ ...reviewer, id: undefined, name: 'New', permissionMode: 'manual' });
+    expect(await manage({ taskId, profile: 'New', provider: 'claude', model: sonnet.model })).toMatchObject({ profile: 'New', model: sonnet.model });
     const outside = await manage({ taskId, projectId: 'none' });
-    expect(outside).toMatchObject({ taskId, ...sonnet });
+    expect(outside).toMatchObject({ taskId, profile: 'New' });
     expect(outside).not.toHaveProperty('projectId');
     // From a new session to an existing one and back.
     expect(await manage({ taskId, sessionId: 'recipient' })).toEqual({ taskId, ...digest, state: 'active', sessionId: 'recipient' });
@@ -4007,6 +4157,33 @@ describe('human inbox', () => {
       unavailableCount: 1, unreadCount: 1, threads: [{ id: valid.threadId }],
     });
     expect(await files.read(path)).toBe('{"messages":[]}');
+  });
+
+  it.each([
+    { forward: true, known: false }, { forward: false, known: false }, { forward: true, known: true },
+  ])('delivers a reviewed profile with effort metadata known=$known (forward=$forward)', async ({ forward, known }) => {
+    const { h, profile } = await setupReviewer({ experimental: true });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+    const post = await sendPost(h.binding.port, { text: 'Question' });
+    if (!known) await h.host.mutateSettings(settings => {
+      settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5']);
+    });
+    const menus = new ToolbarMenuGroup();
+    const controls = document.body.createDiv();
+    onTestFinished(() => { menus.destroy(); controls.remove(); });
+    const picker = new NewSessionPicker(controls, h.host, menus, () => true, { profileId: profile.id });
+    const target = { kind: 'new_chat' as const, ...picker.forImmediateSend()! };
+    await h.host.profiles.save({ ...profile, permissionMode: 'manual' });
+    const result = forward
+      ? await h.service.inbox.forward(post, 'Check', target, [post.messageId])
+      : await h.service.inbox.compose(target, 'Review', 'Check');
+    expect(vi.mocked(h.host.createConversation).mock.calls[0][0]).toMatchObject({
+      profileId: profile.id, selectedModel: profile.model, selectedPermissionMode: 'yolo',
+    });
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    expect(h.backend.latest.requests[0].configuration.reasoning).toBe(known ? 'low' : null);
+    h.backend.latest.complete();
+    await h.pool.get(result.sessionId)!.turns.drain();
   });
 
   it.each(['new_chat', 'quick_chat'] as const)('keeps deleted senders forwardable to %s', async kind => {

@@ -96,9 +96,9 @@ export class NewLetter extends LetterModal {
       const blocked = archived && (!isMail || (!saved && !!picker.repeat));
       restore.toggleClass('claudian-hidden', !archived);
       restore.setText(t(blocked ? 'chat.scheduled.activeRequired' : 'chat.inbox.restores'));
-      send.disabled = showNote() || !!blocked || !draft.subject.trim() || !draft.text.trim();
+      const missingProvider = to.kind !== 'existing' && !this.setup?.provider;
+      send.disabled = showNote() || !!blocked || missingProvider || !draft.subject.trim() || !draft.text.trim();
     };
-    sync(!!task);
     if (this.last) {
       const last = this.last;
       button(timeRow, t('chat.inbox.lastSent') + ' · ' + sentAt(last.messages[0].at), () => {
@@ -110,14 +110,15 @@ export class NewLetter extends LetterModal {
       const { destination } = draft;
       const existing = destination.kind === 'existing';
       controls.toggleClass('claudian-hidden', existing);
-      if (!existing && !this.setup) this.setup = new NewSessionPicker(controls, host, this.menus, draft.setup, update);
+      if (!existing && !this.setup) this.setup = new NewSessionPicker(controls, host, this.menus, () => picker.immediate, draft.setup, update);
     };
     renderForwardPicker(address, host, this.menus, chats, () => draft.destination, next => {
       draft.destination = next;
-      update();
       show();
+      update();
     }, task && !task.mail ? startKind(host, undefined, false) : undefined);
     show();
+    sync(!!task);
     const edit = () => {
       draft.subject = subject.value;
       draft.text = text.value;
@@ -143,12 +144,14 @@ export class NewLetter extends LetterModal {
       new Notice(t('chat.scheduled.passed'));
       return;
     }
+    const setup = destination.kind === 'existing' ? undefined
+      : picker.immediate ? this.setup?.forImmediateSend() : this.setup?.value;
+    if (setup === null) return;
     this.phase = 'sending';
     box.disabled = true;
     picker.close(false);
     let show: (() => void) | undefined;
     try {
-      const setup = destination.kind === 'existing' ? undefined : this.setup?.value;
       if (picker.immediate) {
         const result = await host.inbox.compose({ ...destination, ...setup }, subject, text);
         if (result.historySaved) show = () => this.mail.sent(result.threadId);

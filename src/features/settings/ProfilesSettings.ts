@@ -1,6 +1,7 @@
 import { Notice, setIcon } from 'obsidian';
 
-import type { ProfileMove } from '@/core/types/Profile';
+import type { SettingsControls } from '@/core/providers/types';
+import type { Profile, ProfileMove } from '@/core/types/Profile';
 import { SettingsPostCommitError } from '@/core/types/settings';
 import type { SettingsFeatureHost } from '@/features/settings/ClaudianSettings';
 import { t } from '@/i18n/i18n';
@@ -9,6 +10,7 @@ import { createProviderIconSvg } from '@/shared/icons';
 import { confirmDelete } from '@/shared/modals/ConfirmModal';
 import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
 import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
+import { AccessibleSetting } from '@/shared/settings/AccessibleSetting';
 import { isRTL } from '@/utils/textDirection';
 
 function action(parent: HTMLElement, icon: string, label: string, run: () => void | Promise<void>): void {
@@ -24,7 +26,39 @@ export interface ProfilesSettings {
   dispose(): void;
 }
 
-export function createProfilesSettings(container: HTMLElement, host: SettingsFeatureHost): ProfilesSettings {
+export function createProfilesSettings(container: HTMLElement, host: SettingsFeatureHost, controls: SettingsControls): ProfilesSettings {
+  const preferences = container.createDiv({ cls: 'claudian-settings-group-body' });
+  const refreshMenus: ((profiles: readonly Profile[]) => void)[] = [];
+  for (const key of ['newChatProfileId', 'delegationFallbackProfileId'] as const) {
+    const fallback = key === 'delegationFallbackProfileId';
+    const setting = new AccessibleSetting(preferences)
+      .setName(t(fallback ? 'settings.profiles.fallback' : 'settings.profiles.newChats'));
+    if (fallback) setting.setDesc(t('settings.profiles.fallbackDesc'));
+    setting.addDropdown(dropdown => {
+      const value = () => host.settings[key] ?? '';
+      const control = controls.bind(dropdown, value, async id => {
+        try {
+          await host.profiles.setPreference(key, id || undefined);
+        } catch (error) {
+          new Notice(t(error instanceof SettingsPostCommitError ? 'settings.refreshFailed' : 'settings.profiles.failure'));
+        }
+      });
+      refreshMenus.push(profiles => {
+        const selected = value();
+        dropdown.selectEl.replaceChildren();
+        if (fallback) dropdown.addOption('', t('settings.profiles.sameAsNew'));
+        if ((!fallback || selected) && !host.profiles.get(selected)) {
+          dropdown.addOption(selected, t('settings.profiles.unavailable'));
+          dropdown.selectEl.options[dropdown.selectEl.options.length - 1].disabled = true;
+        }
+        for (const profile of profiles) dropdown.addOption(profile.id, profile.name);
+        control.refresh();
+      });
+    });
+  }
+  container.createDiv({ cls: 'claudian-profile-help', text: t('settings.profiles.help') });
+  const list = container.createDiv({ cls: 'claudian-profile-list' });
+
   const move = async (id: string, to: ProfileMove): Promise<void> => {
     try {
       await host.profiles.move(id, to);
@@ -47,11 +81,11 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
     // Synced profiles can share a name, and so their buttons' labels.
     const profileId = active?.closest('[data-profile-id]')?.getAttribute('data-profile-id');
     sorter.beginRender();
-    container.empty();
-    container.createDiv({ cls: 'claudian-profile-help', text: t('settings.profiles.help') });
-    const list = container.createDiv({ cls: 'claudian-profile-list' });
+    list.empty();
+    const profiles = host.profiles.list();
+    for (const refresh of refreshMenus) refresh(profiles);
     const models = profileModels(host.settings);
-    for (const profile of host.profiles.list()) {
+    for (const profile of profiles) {
       const { name, description } = profile;
       const item = list.createDiv({
         cls: 'claudian-profile-item',
@@ -90,9 +124,8 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
         if (!await confirmDelete(host.app, t('settings.profiles.confirm', { name }))) return;
         try {
           await host.profiles.remove(profile.id);
-        } catch {
-          new Notice(t('settings.profiles.failure'));
-          return;
+        } catch (error) {
+          new Notice(t(error instanceof SettingsPostCommitError ? 'settings.refreshFailed' : 'settings.profiles.failure'));
         }
         render();
       });

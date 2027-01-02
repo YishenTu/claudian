@@ -18,9 +18,11 @@ Open **Mail** in the sidebar, or select the envelope above the composer in a nar
 
 ## Write a letter
 
-Open **Mail** and select **New** to the left of Inbox. In **Scheduled**, a new letter starts at tomorrow morning instead of Now. Pick an existing chat or start a new one. The session title, project and task folder help distinguish chats with similar names. For a new chat, you can choose a [project](projects.md) and either a [profile](profiles.md) or a model, effort and permission mode. With Experimental Chat enabled, you can also choose a task folder.
+Open **Mail** and select **New** to the left of Inbox. In **Scheduled**, a new letter starts at tomorrow morning instead of Now. Pick an existing chat or start a new one. The session title, project and task folder help distinguish chats with similar names. For a new chat, you can choose a [project](projects.md) and a [profile](profiles.md), then adjust model, effort and permission mode for that letter. With Experimental Chat enabled, you can also choose a task folder.
 
-Explicit settings stay with a scheduled letter when your defaults change. A profile uses its current settings when the chat starts, even if you renamed it. A permission mode that requires approval can leave unattended work waiting for you.
+Forwarding to a new chat offers the same profile picker as writing a new letter. Switching to Reply and back keeps your forwarding choices. Replies and forwards to an existing chat use that chat’s settings.
+
+Scheduling a new chat saves the profile by ID and any explicit overrides. **Reset** removes the model and effort overrides so future runs follow the profile again. Changing your new-chat preference leaves existing schedules alone. Deleting a profile on this device pauses repeating starts that use it. Schedules continuing existing chats keep running. A profile uses its current settings when the chat starts, even if you renamed it. A permission mode that requires approval can leave unattended work waiting for you.
 
 Enter a subject and message. The agent receives both. Select **Send** for immediate delivery, or click **Now** or the stamp to [choose a delivery time](#delivery-times). The stamp shows the time of day. A postmark shows when a letter was sent or received.
 
@@ -129,12 +131,13 @@ For example, `{"action":"create","title":"Weekly review","text":"Summarize the w
 | `repeatDays` | Weekdays such as `mon,wed,fri`. `none` makes a repeating task run once. |
 | `repeatMinutes` | A whole number from 1 to 525600, counted from `at`. For example, `120` repeats every two hours. Use either `repeatMinutes` or `repeatDays`. Setting one replaces the other. |
 | `sessionId` | The session to continue, which can be the agent's own. A new task without it starts a new session for every run. |
-| `profile`, or `provider`, `model`, `reasoning` and `permissionMode` | What a new session starts with. Without a choice, a new task uses your defaults. |
+| `profile`, `provider`, `model`, `reasoning` and `permissionMode` | What a new session starts with. Without a choice, a new task uses your defaults. |
 | `projectId` | The project a new session joins, or `none`. A new task defaults to the agent's own project. |
 
 - Changing any option for a new session on a task that continues a session makes it start new sessions instead.
-- Changing the model, effort or permission mode of a task with a profile takes it off the profile, keeping the profile's other settings but not its prompt.
-- Changing the provider uses your default effort and permission mode for that provider, unless the agent chooses them.
+- Repeating the same profile name keeps the task’s overrides. Choosing a different profile starts from that profile’s settings.
+- Changing the model, effort or permission mode applies to this task alone. The profile’s prompt still applies.
+- Changing the provider uses your default effort and permission mode for that provider, unless the agent chooses them. Permission overrides stay with their original provider. If the profile changes providers and a saved permission override no longer applies, the run is skipped.
 
 The session, profile, model options and project are checked when the task is saved. The agent can choose any permission mode the provider offers, including one that skips approvals.
 

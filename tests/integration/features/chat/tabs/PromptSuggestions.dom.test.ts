@@ -75,7 +75,6 @@ async function createView(fakeBackend?: FakeSideBackend) {
       const stored = conversations.get(id);
       if (stored) Object.assign(stored, patch);
     },
-    chatModelSelection: { beginIntent: () => 1, commitIntent: async () => true },
   });
   vi.spyOn(plugin.providerHost, 'getResolvedProviderCliPath').mockResolvedValue('/bin/claude');
   let tab = await createTabRuntime({
