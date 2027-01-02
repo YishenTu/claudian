@@ -171,14 +171,14 @@
 .claudian-letter-modes {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 2px 14px;
   padding-bottom: 7px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .claudian-letter .claudian-letter-popover button:is(button, :hover, :focus, :active) {
   height: auto;
-  padding: 3px 8px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -193,10 +193,13 @@
   color: var(--text-normal);
 }
 
+.claudian-letter-mode {
+  min-height: 24px;
+}
+
 .claudian-letter .claudian-letter-popover .claudian-letter-mode[aria-pressed="true"]:is(button, :hover, :focus, :active) {
-  background: var(--background-modifier-hover);
   color: var(--text-normal);
-  font-weight: 600;
+  -webkit-text-stroke: 0.4px currentcolor;
 }
 
 .claudian-letter-days {
