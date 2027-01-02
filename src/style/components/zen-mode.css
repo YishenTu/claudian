@@ -24,7 +24,9 @@
   position: absolute;
   left: calc(50% + var(--claudian-zen-offset-x, 0px));
   bottom: calc(var(--claudian-zen-inset) + var(--claudian-zen-offset-y, 0px));
-  z-index: 2;
+
+  /* Obsidian's split resize handles sit on the cover layer; stay above them and below its sidedock and status bar. */
+  z-index: calc(var(--layer-cover) + 2);
   display: flex;
   flex-direction: column;
   width: min(var(--claudian-zen-max-width), calc(100% - 2 * var(--claudian-zen-inset)));
@@ -127,7 +129,7 @@
   position: absolute;
   left: 50%;
   bottom: var(--claudian-zen-inset);
-  z-index: 1;
+  z-index: calc(var(--layer-cover) + 1);
   pointer-events: none;
   transform: translateX(-50%);
 }
