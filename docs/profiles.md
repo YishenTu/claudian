@@ -21,14 +21,14 @@ Profiles are stored one per file in `.claudian/profiles/<id>.json`. Claudian rea
 
 The model button shows the model and effort. Open it to see the selected profile or choose another one before the first message. Choosing a profile applies its model, effort and permission mode, changing provider if needed. Claudian initially uses the first profile in your saved order for new chats and Quick Chats. If you have none, it creates an editable **Default** from your previous new-chat settings. Reordering profiles later leaves this choice alone.
 
-Delegation follows the new-chat preference unless a separate fallback profile is selected. Deleting that fallback restores the link to the new-chat preference. Deleting the new-chat profile selects the first remaining profile. Deleting the last one creates a fresh Default when a model is available.
+In **Settings → Profiles**, choose **New chats** to set the starting profile for new chats and Quick Chats. **Delegation fallback** applies when no profile is requested or matched. Choose **Same as new chats** to follow future changes to the new-chat profile, or select a specific profile to keep delegation independent.
+
+Deleting the fallback restores the link to the new-chat preference. Deleting the new-chat profile selects the first remaining profile. Deleting the last one creates a fresh Default when a model is available.
 
 - Changing model, effort or permission mode in the composer affects this chat alone, including when you reopen it. The profile stays selected and its prompt still applies. Edit saved profiles in Settings.
 - Use the left chevron beside the effort level to open the model list. **Reset** restores the profile’s model and effort and keeps this provider’s permission mode. Once you’ve sent a message, switching providers requires a new chat.
 - The profile is fixed once you send the first message. The model picker and the session's hover panel in the session list then show its name.
 - A profile whose provider is disabled or whose model is unavailable stays in the list with the reason, but cannot be picked.
-
-![The model button and the open picker with Default selected](../assets/profile-picker.png)
 
 ## The profile's prompt
 

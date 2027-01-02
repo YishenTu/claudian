@@ -1246,6 +1246,11 @@
   "settings": {
     "profiles": {
       "label": "Profil",
+      "newChats": "Nouvelles discussions",
+      "fallback": "Profil de secours pour la délégation",
+      "fallbackDesc": "Utilisé si aucun profil n’est demandé et qu’aucun ne correspond à la tâche déléguée.",
+      "sameAsNew": "Comme les nouvelles discussions",
+      "unavailable": "Profil indisponible",
       "help": "Configurations de discussion réutilisables. Choisissez un profil dans le sélecteur de modèle d’une nouvelle discussion.",
       "add": "Ajouter un profil",
       "edit": "Modifier {name}",

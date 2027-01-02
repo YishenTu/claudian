@@ -417,8 +417,15 @@
 }
 
 .claudian-profile-options {
-  max-height: min(30vh, calc(4 * var(--claudian-model-row-height)));
+  /* Two scaled text lines, a 1px gap and 4px of padding on each side. */
+  --claudian-profile-row-height: max(28px, calc(9px + 30 * var(--claudian-font-px)));
+
+  max-height: min(30vh, calc(4 * var(--claudian-profile-row-height)));
   overflow-y: auto;
+}
+
+.claudian-profile-options button.claudian-toolbar-popover-option:is(button, :hover, :focus, :active, :disabled) {
+  height: var(--claudian-profile-row-height);
 }
 
 .claudian-profile-header,
@@ -458,7 +465,7 @@
   justify-content: center;
   align-items: center;
   gap: 4px;
-  padding: 3px 4px;
+  padding: 0;
   height: auto;
   min-height: 22px;
   border: 0;
@@ -473,14 +480,18 @@
   cursor: pointer;
 }
 
-.claudian-model-column button.claudian-profile-reset {
+.claudian-model-column button.claudian-profile-reset:is(button, :hover, :focus, :active) {
+  padding: 3px 4px;
   width: 100%;
   margin-top: 6px;
 }
 
 .claudian-model-column :is(.claudian-profile-header button, button.claudian-profile-reset):hover:enabled {
-  background: var(--background-modifier-hover);
   color: var(--text-normal);
+}
+
+.claudian-model-column button.claudian-profile-reset:hover:enabled {
+  background: var(--background-modifier-hover);
 }
 
 .claudian-model-column :is(.claudian-profile-header button, button.claudian-profile-reset):focus-visible {

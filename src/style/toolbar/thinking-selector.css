@@ -95,8 +95,11 @@
 }
 
 .claudian-model-config button.claudian-config-button:hover:enabled {
-  background: var(--background-modifier-hover);
   color: var(--text-normal);
+}
+
+.claudian-config-controls button.claudian-config-button:hover:enabled {
+  background: var(--background-modifier-hover);
 }
 
 .claudian-model-config button.claudian-config-button:disabled {

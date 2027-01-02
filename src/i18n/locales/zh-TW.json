@@ -1246,6 +1246,11 @@
   "settings": {
     "profiles": {
       "label": "設定檔",
+      "newChats": "新對話",
+      "fallback": "委派備用設定檔",
+      "fallbackDesc": "委派工作時，若未指定或配對到設定檔，則使用此設定檔。",
+      "sameAsNew": "與新對話相同",
+      "unavailable": "設定檔無法使用",
       "help": "可重複使用的聊天設定。在新聊天的模型選擇器中選取設定檔。",
       "add": "新增設定檔",
       "edit": "編輯{name}",

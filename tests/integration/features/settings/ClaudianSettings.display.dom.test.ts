@@ -171,35 +171,76 @@ describe('profile order', () => {
     return {
       ...h, ui,
       edit: (name: string) => ui.getByRole('button', { name: `Edit ${name}` }),
+      cardName: (name: string) => within(ui.getByRole('group', { name })).getByText(name),
       shown: () => ui.getAllByRole('button', { name: /^Edit / }).map(button => button.getAttribute('aria-label')!.slice(5)),
       saved: () => h.host.profiles.list().map(profile => profile.name),
       failNextSave: () => { failure = new Error('write failed'); },
     };
   }
 
+  it('saves new chat and delegation preferences independently and can link them again', async () => {
+    const h = await openProfiles();
+    const [editor, planner, writer] = h.host.profiles.list();
+    const chats = h.ui.getByRole<HTMLSelectElement>('combobox', { name: 'New chats' });
+    const fallback = h.ui.getByRole<HTMLSelectElement>('combobox', { name: 'Delegation fallback' });
+    expect(fallback.selectedOptions[0].textContent).toBe('Same as new chats');
+    fireEvent.change(chats, { target: { value: planner.id } });
+    fireEvent.change(fallback, { target: { value: writer.id } });
+    await Promise.all([controlChangeSettled(chats), controlChangeSettled(fallback)]);
+    expect(await h.storage.load()).toMatchObject({ newChatProfileId: planner.id, delegationFallbackProfileId: writer.id });
+    fireEvent.change(chats, { target: { value: editor.id } });
+    await controlChangeSettled(chats);
+    expect(fallback.value).toBe(writer.id);
+    h.failNextSave();
+    fireEvent.change(fallback, { target: { value: '' } });
+    await controlChangeSettled(fallback);
+    expect(fallback.value).toBe(writer.id);
+    fireEvent.change(fallback, { target: { value: '' } });
+    await controlChangeSettled(fallback);
+    expect((await h.storage.load()).delegationFallbackProfileId).toBeUndefined();
+    expect((await h.storage.load()).newChatProfileId).toBe(editor.id);
+    expect(await axe(h.container)).toHaveNoViolations();
+  });
+
+  it('shows both preferences with a single profile and preserves a missing synced choice', async () => {
+    const h = await createSettings({ newChatProfileId: 'pending', delegationFallbackProfileId: 'other' });
+    const profile = await h.host.profiles.save({
+      name: 'Default', description: '', providerId: 'claude', model: 'sonnet', permissionMode: null, reasoning: null, prompt: '',
+    });
+    const ui = within(h.container);
+    fireEvent.click(ui.getByRole('button', { name: 'Profiles' }));
+    const chats = ui.getByRole<HTMLSelectElement>('combobox', { name: 'New chats' });
+    expect(chats.value).toBe('pending');
+    expect(chats.selectedOptions[0].disabled).toBe(true);
+    fireEvent.change(chats, { target: { value: profile.id } });
+    await controlChangeSettled(chats);
+    expect(await h.storage.load()).toMatchObject({ newChatProfileId: profile.id, delegationFallbackProfileId: 'other' });
+    expect(ui.getByRole<HTMLSelectElement>('combobox', { name: 'Delegation fallback' }).value).toBe('other');
+  });
+
   it('drags a profile across rows and columns, leaving its action buttons alone', async () => {
     const h = await openProfiles();
-    const card = (name: string) => h.ui.getByText(name).closest<HTMLElement>('.claudian-profile-item')!;
+    const card = (name: string) => h.ui.getByRole('group', { name });
     expect(h.shown()).toEqual(['Editor', 'Planner', 'Writer']);
     // Editor and Planner share the first row; Writer starts the second.
     drag(h.ui.getByRole('button', { name: 'Duplicate Writer' }), [50, 150], [150, 50]);
     expect(h.shown()).toEqual(['Editor', 'Planner', 'Writer']);
 
-    firePointer('pointerDown', h.ui.getByText('Writer'), 150, 50);
+    firePointer('pointerDown', h.cardName('Writer'), 150, 50);
     firePointer('pointerMove', document, 60, 140);
     expect(card('Writer').style.transform).toBe('translate(90px, -90px)');
     expect(card('Planner').style.transform).toBe('translate(-100px, 100px)');
     expect(card('Editor').style.transform).toBe('');
     firePointer('pointerUp', document, 60, 140);
     // The browser's click for that release does not open the card.
-    fireEvent.click(h.ui.getByText('Writer'));
+    fireEvent.click(h.cardName('Writer'));
     expect(within(document.body).queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(h.shown()).toEqual(['Editor', 'Writer', 'Planner']));
     expect(h.saved()).toEqual(['Editor', 'Writer', 'Planner']);
     expect(card('Writer').style.transform).toBe('');
 
     // A sideways drag sorts within a row.
-    drag(h.ui.getByText('Editor'), [50, 50], [150, 50]);
+    drag(h.cardName('Editor'), [50, 50], [150, 50]);
     await waitFor(() => expect(h.shown()).toEqual(['Writer', 'Editor', 'Planner']));
     expect(await axe(h.container)).toHaveNoViolations();
   });
@@ -207,7 +248,7 @@ describe('profile order', () => {
   it('keeps a lifted card under the pointer while the settings pane scrolls', async () => {
     const h = await openProfiles();
     const card = h.ui.getByRole('group', { name: 'Editor' });
-    firePointer('pointerDown', h.ui.getByText('Editor'), 50, 50);
+    firePointer('pointerDown', h.cardName('Editor'), 50, 50);
     firePointer('pointerMove', document, 60, 50);
     expect(card.style.transform).toBe('translate(0px, 10px)');
     // The pane scrolls most of a row with the pointer held still, bringing Writer's slot under it.
@@ -271,7 +312,7 @@ describe('profile order', () => {
     const h = await openProfiles();
     h.failNextSave();
     vi.mocked(Notice).mockClear();
-    drag(h.ui.getByText('Writer'), [50, 150], [50, 50]);
+    drag(h.cardName('Writer'), [50, 150], [50, 50]);
     await waitFor(() => expect(Notice).toHaveBeenCalledWith('Could not update the profile.'));
     expect(h.shown()).toEqual(['Editor', 'Planner', 'Writer']);
     expect(h.saved()).toEqual(['Editor', 'Planner', 'Writer']);
@@ -279,7 +320,7 @@ describe('profile order', () => {
 
   it('drops a held drag when settings close', async () => {
     const h = await openProfiles();
-    firePointer('pointerDown', h.ui.getByText('Writer'), 150, 50);
+    firePointer('pointerDown', h.cardName('Writer'), 150, 50);
     firePointer('pointerMove', document, 0);
     h.dispose();
     firePointer('pointerUp', document, 0);

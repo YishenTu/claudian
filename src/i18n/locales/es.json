@@ -1246,6 +1246,11 @@
   "settings": {
     "profiles": {
       "label": "Perfil",
+      "newChats": "Nuevos chats",
+      "fallback": "Perfil de respaldo para delegar",
+      "fallbackDesc": "Se usa si no se solicita un perfil y ninguno coincide con la tarea delegada.",
+      "sameAsNew": "Igual que en los nuevos chats",
+      "unavailable": "Perfil no disponible",
       "help": "Configuraciones de chat reutilizables. Elige un perfil en el selector de modelos de un chat nuevo.",
       "add": "Añadir perfil",
       "edit": "Editar {name}",

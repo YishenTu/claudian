@@ -1246,6 +1246,11 @@
   "settings": {
     "profiles": {
       "label": "Profil",
+      "newChats": "Neue Chats",
+      "fallback": "Ersatzprofil für delegierte Aufgaben",
+      "fallbackDesc": "Wird verwendet, wenn kein Profil angegeben ist und keines zur Aufgabe passt.",
+      "sameAsNew": "Wie bei neuen Chats",
+      "unavailable": "Profil nicht verfügbar",
       "help": "Wiederverwendbare Chat-Einstellungen. Wähle im Modellmenü eines neuen Chats ein Profil aus.",
       "add": "Profil hinzufügen",
       "edit": "{name} bearbeiten",

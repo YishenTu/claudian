@@ -47,15 +47,12 @@ export class ProfileService implements Profiles {
     return profile;
   }
 
-  setPreferences(newChatProfileId: string, delegationFallbackProfileId?: string): Promise<void> {
+  setPreference(key: 'newChatProfileId' | 'delegationFallbackProfileId', id: string | undefined): Promise<void> {
     return this.#queue.run(async () => {
-      if (!this.get(newChatProfileId) || (delegationFallbackProfileId !== undefined && !this.get(delegationFallbackProfileId))) {
-        throw new Error('Unknown profile');
-      }
+      if (id === undefined ? key === 'newChatProfileId' : !this.get(id)) throw new Error('Unknown profile');
       await this.settings.mutate(settings => {
-        settings.newChatProfileId = newChatProfileId;
-        if (delegationFallbackProfileId) settings.delegationFallbackProfileId = delegationFallbackProfileId;
-        else delete settings.delegationFallbackProfileId;
+        if (id === undefined) delete settings.delegationFallbackProfileId;
+        else settings[key] = id;
       });
     });
   }

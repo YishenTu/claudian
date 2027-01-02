@@ -119,7 +119,8 @@ it('initializes preferences once and repairs references only on explicit deletio
     expect(original).toMatchObject({ name: 'Default', prompt: '', description: '' });
     expect(settings.getCommittedSettings().newChatProfileId).toBe(original.id);
     const second = await service.save({ ...original, id: undefined, name: 'Assistant' });
-    await service.setPreferences(second.id, original.id);
+    await service.setPreference('newChatProfileId', second.id);
+    await service.setPreference('delegationFallbackProfileId', original.id);
     const restored = new ProfileService((await store.load()).records, store, settings);
     await restored.move(original.id, { targetId: second.id, placement: 'before' });
     await settings.mutateConditionally(draft => restored.initialize(draft));
@@ -150,7 +151,7 @@ it('uses approval-safe defaults for a delayed replacement after restart', async 
     const profile = await service.save({
       name: 'Reviewer', description: '', prompt: '', providerId: 'claude', model: 'sonnet', reasoning: null, permissionMode: 'yolo',
     });
-    await service.setPreferences(profile.id);
+    await service.setPreference('newChatProfileId', profile.id);
     await settings.mutate(draft => { draft.providerConfigs.claude = { enabled: false }; });
     await service.remove(profile.id);
     expect(service.list()).toHaveLength(0);

@@ -918,7 +918,7 @@ it.each(['delegate', 'new_chat', 'quick_chat'] as const)('uses the designated pr
 
 it('honors a model-only request on another enabled provider while keeping the preferred profile', async () => {
   const { h, profile } = await setupReviewer();
-  await h.host.profiles.setPreferences(profile.id);
+  await h.host.profiles.setPreference('newChatProfileId', profile.id);
   const entry = modelCatalogCases.find(candidate => candidate.id === 'opencode')!;
   await h.host.mutateSettings(settings => entry.populate(settings));
   const api = createClaudianAPI(h.service, h.views, () => h.host.settings);
@@ -940,7 +940,7 @@ it('allows an available model override for a saved profile whose model retired',
 
 it.each([true, false])('reports the profile effort for compatible alternative models (original available: %s)', async available => {
   const { h, profile } = await setupReviewer();
-  await h.host.profiles.setPreferences(profile.id);
+  await h.host.profiles.setPreference('newChatProfileId', profile.id);
   await h.host.mutateSettings(settings => {
     settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5', 'claude-opus-4-5'], ['low', 'high']);
   });
@@ -959,7 +959,7 @@ it('reports inaccessible schedules without failing an already committed profile 
 
 it('reports the new-chat profile as the default in model discovery', async () => {
   const { h, profile } = await setupReviewer();
-  await h.host.profiles.setPreferences(profile.id);
+  await h.host.profiles.setPreference('newChatProfileId', profile.id);
   const { providers } = await h.service.listSessionOptions();
   expect(providers.find(provider => provider.default)?.models.find(model => model.default))
     .toMatchObject({ id: profile.model, reasoning: { default: profile.reasoning } });
@@ -3020,9 +3020,10 @@ describe('messages sent at a set time', () => {
     it('pins the new-chat preference when scheduling and keeps explicit overrides at delivery', async () => {
       const { h, profile } = await setupReviewer();
       const other = await h.host.profiles.save({ ...profile, id: undefined, name: 'Other' });
-      await h.host.profiles.setPreferences(profile.id, other.id);
+      await h.host.profiles.setPreference('newChatProfileId', profile.id);
+      await h.host.profiles.setPreference('delegationFallbackProfileId', other.id);
       await h.binding.port.manageTask({ title: 'Task', text: 'Review', at, reasoning: 'high' }, signal());
-      await h.host.profiles.setPreferences(other.id);
+      await h.host.profiles.setPreference('newChatProfileId', other.id);
       await h.host.profiles.save({ ...profile, permissionMode: 'manual' });
       await untilSent(h);
       expect(created(h)).toMatchObject([{ profileId: profile.id, selectedReasoning: 'high', selectedPermissionMode: 'manual' }]);

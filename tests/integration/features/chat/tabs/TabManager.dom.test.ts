@@ -248,7 +248,7 @@ it('initializes provider services for the preferred profile on a fresh tab', asy
       name: 'Review', description: '', prompt: '', providerId: entry.id, model: entry.selected,
       reasoning: null, permissionMode: null,
     });
-    await plugin.profiles.setPreferences(profile.id);
+    await plugin.profiles.setPreference('newChatProfileId', profile.id);
     const interpreter = vi.spyOn(ProviderRegistry, 'getTaskResultInterpreter');
     const tab = (await manager.createTab(null))!;
     expect(tab.providerId).toBe(entry.id);
@@ -262,7 +262,7 @@ it('restores the unsent profile and local settings from the workspace without co
     name: 'Review', description: '', prompt: 'Private instructions', providerId: 'claude',
     model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual',
   });
-  await plugin.profiles.setPreferences(profile.id);
+  await plugin.profiles.setPreference('newChatProfileId', profile.id);
   try {
     const tab = (await manager.createTab(null))!;
     tab.session.runtime.draftSelections!.merge('claude', { selectedReasoning: 'low', selectedPermissionMode: 'yolo' });
@@ -538,7 +538,7 @@ it('persists the whole wide draft under its retained narrow tab', async () => {
   const { manager, plugin } = await setup();
   try {
     const original = await plugin.profiles.save(reviewProfile);
-    await plugin.profiles.setPreferences(original.id);
+    await plugin.profiles.setPreference('newChatProfileId', original.id);
     const tab = (await manager.createTab())!;
     await manager.viewerSlot.enter();
     const other = await plugin.profiles.save({
@@ -584,7 +584,7 @@ it('recovers the original profile of an unresolved draft after sync and restart'
   const { manager, plugin } = await setup();
   try {
     const profile = await plugin.profiles.save({ ...reviewProfile, model: 'offline' });
-    await plugin.profiles.setPreferences(profile.id);
+    await plugin.profiles.setPreference('newChatProfileId', profile.id);
     const tab = (await manager.createTab(null))!;
     expect(tab.providerId).toBeNull();
     manager.reconcileProviderAvailability();
@@ -596,7 +596,7 @@ it('recovers the original profile of an unresolved draft after sync and restart'
     expect(manager.getTab(tab.id)).toBeFalsy();
     await plugin.profiles.save({ ...reviewProfile, id: profile.id });
     const other = await plugin.profiles.save({ ...reviewProfile, name: 'Other' });
-    await plugin.profiles.setPreferences(other.id);
+    await plugin.profiles.setPreference('newChatProfileId', other.id);
     expect(plugin.profiles.get(profile.id)?.model).toBe(reviewProfile.model);
     await manager.restoreState(saved);
     expect(manager.getActiveTab()?.id).toBe(tab.id);
@@ -610,7 +610,7 @@ it('keeps a profiled draft on its chosen model when the catalog changes', async 
   const { manager, plugin } = await setup();
   try {
     const profile = await plugin.profiles.save(reviewProfile);
-    await plugin.profiles.setPreferences(profile.id);
+    await plugin.profiles.setPreference('newChatProfileId', profile.id);
     const tab = (await manager.createTab(null))!;
     await plugin.mutateSettings(settings => {
       settings.providerConfigs.claude = claudeCatalogFixture(['claude-haiku-4-5']);
@@ -624,7 +624,7 @@ it('seeds the replacement for a deleted inactive chat with the new-chat profile'
   const { manager, plugin } = await setup();
   try {
     const profile = await plugin.profiles.save(reviewProfile);
-    await plugin.profiles.setPreferences(profile.id);
+    await plugin.profiles.setPreference('newChatProfileId', profile.id);
     await manager.restoreState({ activeTabId: 'a', openTabs: [
       { tabId: 'a', conversationId: 'conversation' }, { tabId: 'b', conversationId: 'second' },
     ] });

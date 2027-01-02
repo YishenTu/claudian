@@ -1246,6 +1246,11 @@
   "settings": {
     "profiles": {
       "label": "프로필",
+      "newChats": "새 채팅",
+      "fallback": "위임 기본 프로필",
+      "fallbackDesc": "위임한 작업에 지정되거나 일치하는 프로필이 없을 때 사용합니다.",
+      "sameAsNew": "새 채팅과 동일",
+      "unavailable": "프로필을 사용할 수 없음",
       "help": "다시 쓸 수 있는 채팅 설정입니다. 새 채팅의 모델 선택기에서 프로필을 선택하세요.",
       "add": "프로필 추가",
       "edit": "{name} 편집",

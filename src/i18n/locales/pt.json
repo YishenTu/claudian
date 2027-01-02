@@ -1246,6 +1246,11 @@
   "settings": {
     "profiles": {
       "label": "Perfil",
+      "newChats": "Novas conversas",
+      "fallback": "Perfil alternativo para delegação",
+      "fallbackDesc": "Usado quando nenhum perfil é solicitado e nenhum corresponde à tarefa delegada.",
+      "sameAsNew": "Igual ao das novas conversas",
+      "unavailable": "Perfil indisponível",
       "help": "Configurações de conversa reutilizáveis. Escolha um perfil no seletor de modelos de uma nova conversa.",
       "add": "Adicionar perfil",
       "edit": "Editar {name}",

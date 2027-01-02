@@ -1,5 +1,5 @@
 .claudian-profile-help {
-  margin-bottom: 14px;
+  margin-block: 16px 14px;
   font-size: var(--font-ui-small);
   color: var(--text-muted);
 }
