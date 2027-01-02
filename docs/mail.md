@@ -18,9 +18,13 @@ Open **Mail & Schedule** in the sidebar, or select the envelope above the compos
 
 ## Write a letter
 
-Select **New mail** on the sidebar’s **New** row. In a narrow pane, open the envelope and select **New** beside the Mail and Schedule tabs. To start with delivery set to tomorrow morning, select **New scheduled task** at the top of **Schedule**. Pick an existing chat or start a new one. The session title, project and task folder help distinguish chats with similar names. For a new chat, you can choose a [project](projects.md) and a [profile](profiles.md), then adjust model, effort and permission mode for that letter. With Experimental Chat enabled, you can also choose a task folder.
+Select **New mail** on the sidebar’s **New** row. In a narrow pane, open the envelope and select **New** beside the Mail and Schedule tabs. **New scheduled task** at the top of **Schedule** starts a fresh draft for tomorrow morning.
 
-Forwarding to a new chat offers the same profile picker as writing a new letter. Switching to Reply and back keeps your forwarding choices. Replies and forwards to an existing chat use that chat’s settings.
+Both entry points reopen the same unfinished draft and keep its delivery time. If it says **Now**, sending delivers it immediately, even when you reopened it from **Schedule**. Choose **Later** to set a delivery time.
+
+Pick an existing chat or start a new one. The session title, project and task folder help distinguish chats with similar names. For a new chat, you can choose a [project](projects.md) and a [profile](profiles.md), then adjust model, effort and permission mode for that letter. With Experimental Chat enabled, you can also choose a task folder.
+
+Forwarding to a new chat offers the same profile picker as writing a new letter. Switching to Reply and back keeps your forwarding choices. If the profile’s model, effort or permissions change while you write, Mail shows the updated settings and asks you to review them before sending immediately. Replies and forwards to an existing chat use that chat’s settings.
 
 Scheduling a new chat saves the profile by ID and any explicit overrides. **Reset** removes the model and effort overrides so future runs follow the profile again. Changing your new-chat preference leaves existing schedules alone. Deleting a profile on this device pauses repeating starts that use it. Schedules continuing existing chats keep running. A profile uses its current settings when the chat starts, even if you renamed it. A permission mode that requires approval can leave unattended work waiting for you.
 

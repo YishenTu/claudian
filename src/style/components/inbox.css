@@ -607,6 +607,17 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
   color: var(--text-accent);
 }
 
+/* Let the draft and quote share the height left below the subject. */
+.claudian-inbox-modal:not(.claudian-mail-editor) .modal-content {
+  container: claudian-thread / size;
+}
+
+.modal.claudian-inbox-modal:not(.claudian-mail-editor) {
+  /* Very short windows and wrapped controls can still exceed the available height. */
+  overflow-y: auto;
+  container-type: size;
+}
+
 /* The thread */
 .claudian-inbox-modal .modal-content {
   display: flex;
@@ -759,8 +770,7 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
 }
 
 .claudian-inbox-foot .claudian-inbox-quote ol {
-  /* Leave room for the expanded text field and wrapped send controls in short windows. */
-  max-height: clamp(60px, 65vh - 320px, 160px);
+  max-height: clamp(40px, 45cqh - 110px, 160px);
   margin: 3px 0 6px 2px;
   padding: 0 12px;
   overscroll-behavior: contain;
@@ -1270,5 +1280,38 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
 
   .claudian-letter-recipient .claudian-toolbar-chip .claudian-inbox-context > span:last-child {
     width: 0;
+  }
+}
+
+@container claudian-inbox (max-height: 540px) {
+  .claudian-inbox-modal:not(.claudian-mail-editor) .modal-title {
+    min-height: 0;
+    padding: 12px 86px 8px 18px;
+  }
+
+  .claudian-inbox-modal .modal-title h2 {
+    margin-top: 5px;
+    -webkit-line-clamp: 1;
+  }
+
+  .claudian-mail-stamp {
+    top: 40px;
+    inset-inline-end: 12px;
+    width: 66px;
+  }
+
+  .claudian-inbox-from {
+    padding-inline-end: 24px;
+  }
+
+  .claudian-mail-byline {
+    margin-top: 3px;
+  }
+}
+
+@container claudian-thread (max-height: 480px) {
+  .claudian-mail-reply textarea:is(textarea, :hover, :active, :focus, :focus-visible, :disabled) {
+    min-height: calc(23 * var(--claudian-font-px) + 14px);
+    max-height: max(38px, 40cqh - 80px);
   }
 }

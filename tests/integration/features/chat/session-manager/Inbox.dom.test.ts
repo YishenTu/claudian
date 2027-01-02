@@ -1,5 +1,8 @@
+// @test-ci {"inputs":["src/style/components/inbox.css"]}
 /** @vitest-environment jsdom */
 import '@/providers';
+
+import { readFileSync } from 'node:fs';
 
 import { axe } from '@test/helpers/accessibility';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
@@ -260,7 +263,7 @@ it.each(['Forward', 'Message'])('requires review of a changed profile before an 
   } else {
     fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
     await waitFor(() => { if (modal.isConnected) throw new Error('Reader still open'); });
-    fireEvent.click(newLetter(list));
+    composeMail(list, true);
     ui = within(within(document.body).getByRole('dialog', { name: 'New letter' }));
     fireEvent.input(await ui.findByRole('textbox', { name: 'Subject' }), { target: { value: 'Trip' } });
   }
@@ -650,6 +653,18 @@ it('keeps focus on the folder when new mail arrives', async () => {
   expect(document.activeElement).toBe(list.getByRole('button', { name: 'Mail' }));
 });
 
+it('allows scrolling to the send controls when even the compact forward exceeds the sheet', async () => {
+  const { popup, modal } = await setup(true);
+  const style = document.head.createEl('style', { text: readFileSync('src/style/components/inbox.css', 'utf8') });
+  onTestFinished(() => style.remove());
+  fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Line of text\n'.repeat(12) } });
+  fireEvent.click(popup.getByText('Includes 3 messages'));
+  await popup.findByRole('list');
+  expect(popup.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', false);
+  expect(getComputedStyle(modal).overflowY).toBe('auto');
+});
+
 it.each(['Reply', 'Forward'])('keeps included messages open while editing a %s and collapses them on Escape', async mode => {
   const { popup, modal } = await setup(true);
   if (mode === 'Forward') fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
@@ -791,27 +806,37 @@ it('opens a rendered wikilink in the vault from Mail', async () => {
   expect(app.workspace.openLinkText).toHaveBeenCalledWith('Itinerary.md', '', expect.anything());
 });
 
-it('keeps scheduled delivery on a resumed letter draft', async () => {
-  const { list, popup, modal, inbox, scheduledPrompts } = await setup(true);
+it.each([
+  { wide: true, later: true }, { wide: true, later: false }, { wide: false, later: false },
+])('retains the delivery time when switching entry points (wide $wide, scheduled $later)', async ({ wide, later }) => {
+  const { list, popup, modal, inbox, scheduledPrompts } = await setup(wide);
   fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
   await waitFor(() => expect(modal.isConnected).toBe(false));
-  fireEvent.click(list.getByRole('button', { name: 'Schedule' }));
-  fireEvent.click(list.getByRole('button', { name: 'New scheduled task' }));
-  const sheet = within(document.body).getByRole('dialog', { name: 'New letter' });
+  const open = (schedule: boolean) => {
+    if (schedule) {
+      fireEvent.click(list.getByRole('button', { name: 'Schedule' }));
+      fireEvent.click(list.getByRole('button', { name: 'New scheduled task' }));
+    } else {
+      if (later) fireEvent.click(list.getByRole('button', { name: 'Mail' }));
+      composeMail(list, wide);
+    }
+    return within(document.body).getByRole('dialog', { name: 'New letter' });
+  };
+  const sheet = open(later);
   const ui = within(sheet);
-  await ui.findByRole('button', { name: /^Send time Tomorrow/ });
+  const time = later ? /^Send time Tomorrow/ : /^Send time Now/;
+  await ui.findByRole('button', { name: time });
   fireEvent.input(ui.getByRole('textbox', { name: 'Subject' }), { target: { value: 'Trip' } });
   fireEvent.input(ui.getByRole('textbox', { name: 'Message' }), { target: { value: 'Find hotels' } });
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   await waitFor(() => expect(sheet.isConnected).toBe(false));
-  fireEvent.click(list.getByRole('button', { name: 'Mail' }));
-  composeMail(list, true);
-  const reopened = within(within(document.body).getByRole('dialog', { name: 'New letter' }));
+  const reopened = within(open(!later));
   const input = await reopened.findByRole('textbox', { name: 'Message' });
   expect(input).toHaveProperty('value', 'Find hotels');
+  expect(reopened.getByRole('button', { name: time })).toBeTruthy();
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
-  await waitFor(() => expect(scheduledPrompts.save).toHaveBeenCalledOnce());
-  expect(inbox.compose).not.toHaveBeenCalled();
+  await waitFor(() => expect(later ? scheduledPrompts.save : inbox.compose).toHaveBeenCalledOnce());
+  expect(later ? inbox.compose : scheduledPrompts.save).not.toHaveBeenCalled();
 });
 
 it('shortcut does not submit a hidden save for stale scheduled replies', async () => {
