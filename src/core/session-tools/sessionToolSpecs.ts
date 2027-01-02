@@ -478,6 +478,7 @@ export const SESSION_TOOL_SPECS: readonly SessionToolSpec[] = [
       'Returns {profiles: [{name, description, provider, model, reasoning, permissionMode, unavailable?}]}.',
       'provider is the provider id. permissionMode is null when the provider has no permission modes.',
       'The unavailable field explains why a profile cannot be used.',
+      'Use descriptions only for matching. Skip blank descriptions when choosing automatically. A user can still name such a profile.',
     ].join(' '),
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },

@@ -9,11 +9,11 @@ Open **Settings → Profiles** and click **Add profile**. The same tab edits, du
 | Field | Notes |
 |---|---|
 | Name | Required. Two profiles cannot share a name, ignoring case. |
-| Description | Describe when an agent should choose this profile for a delegated task. Leave it blank to exclude it from automatic matching. You can still use it by name or as a default. |
+| Description | Describe when an agent should choose this profile for delegated work. A blank description keeps it in the lookup results but tells agents to skip it for automatic matching. You can still use it by name or as a default. |
 | Model | Any available model from your enabled providers. |
 | Effort | Shown when the model has effort levels. |
 | Permission mode | Shown when the provider has permission modes. |
-| Prompt | Extra instructions for chats that use the profile. Leave it empty to switch only the settings above. Agents choosing a profile never see it. |
+| Prompt | Extra instructions for chats that use the profile. Leave it empty to switch only the settings above. The profile lookup omits this text. |
 
 Profiles are stored one per file in `.claudian/profiles/<id>.json`. Claudian reads them when it starts, so profiles synced from another device appear after a reload.
 
@@ -32,7 +32,7 @@ Deleting the fallback restores the link to the new-chat preference. Deleting the
 
 ## The profile's prompt
 
-The prompt is added to the system prompt after your Custom Instructions and before any [project](projects.md) instructions.
+Claudian adds the active profile’s prompt after your Custom Instructions and before any [project](projects.md) instructions. An empty prompt adds no profile section. The system prompt contains no profile catalog.
 
 - Editing the prompt applies to chats that use the profile from their next turn. Editing the model, effort or permission mode affects only chats you start later.
 - Deleting a profile removes its prompt from the chats that used it. They keep their model, effort and permission mode.
@@ -40,11 +40,13 @@ The prompt is added to the system prompt after your Custom Instructions and befo
 
 ## Starting a session with a profile
 
-Type `@` in the composer and pick a profile, then say what it should do. The agent receives the profile's name and description and can start a new session with it. The current chat keeps its own setup. You can also ask by name without a mention; the agent can look up your profiles.
+In Quick Chat and Experimental Chat, agents use `claudian_list_profiles` to look up profiles on demand. When delegating, they follow your explicit profile or model choice. Otherwise, they use descriptions to choose the most specific available match. If none fits, Claudian uses your **Delegation fallback**.
 
-- The new session uses the profile's setup. An explicit model or effort request adjusts that session and keeps the profile prompt. It does not see the current conversation, so the agent has to include what the session needs in its task.
+To choose a profile yourself, type `@` in the composer, pick a profile and describe the task. Claudian includes its name and description with your message. You can also ask by name. The current chat keeps its own setup.
+
+- The new session uses the profile's setup. A model or effort override keeps the profile’s instructions. If you specify only a model for a delegate, the override applies to the fallback profile. The agent includes the context the new session needs in its assignment.
 - The result stays in the new session. If you want it back in the current chat, ask for a reply in the task or ask the agent to read the new session later with `claudian_read_session`.
-- **Approvals:** if the profile skips approvals, the new session does too, even when the chat that starts it asks for them.
-- An unknown or unavailable profile is rejected before a session is created, and the agent is told which profiles it can use. The same happens when two profiles share a name, which can occur after syncing between devices; rename one of them.
+- A delegate uses its own permission mode, even if the parent chat requires approval. Switching providers uses the new provider’s permission default.
+- An unknown or ambiguous profile name prevents creation. If two profiles share a name after syncing, rename one of them. If a profile’s saved model is unavailable, you can request an available replacement model.
 
 See [Cross-session messaging](cross-session-messaging.md) for the tools agents use and the providers that support them. Other Obsidian plugins can list profiles and start sessions with them through the [Plugin API](plugin-api.md).

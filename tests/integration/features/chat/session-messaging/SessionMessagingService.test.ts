@@ -895,7 +895,7 @@ async function setupReviewer(options: Parameters<typeof setup>[0] = {}) {
 }
 
 it.each(['delegate', 'new_chat', 'quick_chat'] as const)('uses the designated profile for %s, retaining instructions on a model override', async intent => {
-  const { h, profile } = await setupReviewer();
+  const { h, profile } = await setupReviewer({ experimental: true });
   const worker = await h.host.profiles.save({ ...profile, id: undefined, name: 'Assistant', description: '', prompt: 'Private worker rules' });
   await h.host.mutateSettings(settings => {
     settings.newChatProfileId = profile.id;
@@ -912,7 +912,9 @@ it.each(['delegate', 'new_chat', 'quick_chat'] as const)('uses the designated pr
   expect(request.configuration.model).toContain('haiku');
   const prompt = request.configuration.systemInstructions.instructions;
   expect(prompt).toContain(selected.prompt);
-  expect(prompt).toContain('Reviews notes');
+  expect(prompt).not.toContain(profile.description);
+  expect(prompt).not.toContain('## Delegation profiles');
+  expect(prompt).toContain('claudian_list_profiles');
   expect(prompt.includes(profile.prompt)).toBe(intent !== 'delegate');
 });
 

@@ -9,7 +9,6 @@ export interface SystemPromptSettings {
   attachmentFolder?: AttachmentFolder;
   customPrompt?: string;
   profilePrompt?: string;
-  delegationProfiles?: readonly { name: string; description: string }[];
   vaultPath?: string;
   platformFamily: ExecutionPlatformFamily;
   userName?: string;
@@ -88,11 +87,6 @@ export function buildSystemPrompt(settings: SystemPromptSettings): string {
   const profile = settings.profilePrompt?.trim();
   return [
     chatRole ? renderExperimentalChatInstructions(chatRole, name) : quickChat(name ? `**${name}**` : 'the user'),
-    settings.delegationProfiles?.length && [
-      '## Delegation profiles',
-      'When delegating, honor explicit profile or model requests. Otherwise choose the most specific matching profile by description and use its saved setup. If none fits, omit the selection to use the delegation fallback. Do not ask the user to pick a model routinely. These descriptions are for selection only.',
-      JSON.stringify(settings.delegationProfiles),
-    ].join('\n\n'),
     technicalReference(settings),
     getWidgetInstructions(vaultPath),
     custom && `## Custom Instructions\n\n${custom}`,

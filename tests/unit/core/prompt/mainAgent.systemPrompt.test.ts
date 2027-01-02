@@ -40,6 +40,8 @@ describe('shared prompt', () => {
     const prompt = buildSystemPrompt({ ...unix, chatRole, userName: '  Bob  ', vaultPath: '/vault/', customPrompt: 'Be brief.' });
     expect(prompt).toContain('**Bob**');
     expect(prompt.match(/prefer Claudian sessions for delegation/g)).toHaveLength(1);
+    expect(prompt).toContain('check `claudian_list_profiles`');
+    expect(prompt).toContain('delegation fallback');
     expect(prompt).toContain('Reserve native subagents, if any, for quick lookups and operations that require them.');
     expect(prompt).not.toMatch(/<claudian_overrides>|Antigravity/);
     expect(prompt).toContain('Decode XML escapes in context attributes exactly once');
@@ -86,7 +88,7 @@ it.each(['orchestrator', 'worker'] as const)('puts the %s role first and leaves 
   ]);
   expect(prompt).toContain('Brief exchanges need no setup');
   expect(prompt).toMatch(/For ongoing work, .*check `claudian_context` first\. Then read the relevant artifacts/);
-  expect(prompt.match(/claudian_\w+/g)).toEqual(['claudian_context']);
+  expect(prompt.match(/claudian_\w+/g)).toEqual(['claudian_context', 'claudian_list_profiles']);
   expect(prompt).not.toMatch(/linked_content|set_folder|new_chat|session_id|threadId/);
   expect(prompt).toContain('your direction’s **State**');
   expect(prompt).toContain('Re-read shared files when resuming');

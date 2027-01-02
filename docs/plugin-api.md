@@ -140,7 +140,7 @@ For an idle session, `review` matches the tab badge. An unseen reply or a sessio
 
 ### `listProfiles`
 
-Returns the user's [profiles](profiles.md) as an array sorted by name. Each row includes the description, provider, model, reasoning level and permission mode. Models without a reasoning control have `reasoning: null`. Providers without permission modes have `permissionMode: null`. The optional `unavailable` field explains why a profile cannot be selected. The response never includes profile prompts.
+Returns the user's [profiles](profiles.md) as an array sorted by name. Each row includes the description, provider, model, reasoning level and permission mode. Models without a reasoning control have `reasoning: null`. Providers without permission modes have `permissionMode: null`. The optional `unavailable` field explains why the saved setup cannot be used as is. The response never includes profile prompts.
 
 ### `listSessionOptions`
 
@@ -168,7 +168,7 @@ await api.openSession(sessionId, { focus: true });
 - Supply nonblank `text`. Claudian reads the options when you call `createSession`. As with `send`, the call skips live selections, session and profile mention expansion and composer command handling. The execution layer still recognizes `/compact` and omits linked content on that turn.
 - Pass a nonblank `title` to name the session at creation. Claudian trims surrounding whitespace, skips automatic first-turn naming and keeps the title out of the prompt. The session menu also hides **Generate title** for a supplied title. Omit it for the usual automatic naming. Only `createSession` accepts `title`.
 - Pass a nonblank `profile` name from `listProfiles()` to use its model, reasoning level, permission mode and prompt from the first turn. Names are case-insensitive. If a name is unknown or ambiguous, Claudian rejects the call before creating a session and lists the usable names in the error. A model or reasoning override applies to this session and preserves the profile prompt. If the saved model is unavailable, supply an available replacement model.
-- Omit `profile` to use the new-chat profile. An unavailable profile rejects the request. An explicit provider requires a model. A model alone prefers the profile’s provider, then a unique match on another enabled provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
+- Omit `profile` to use the new-chat profile. The same replacement-model rule applies to this default. An explicit provider requires a model. A model alone prefers the profile’s provider, then a unique match on another enabled provider. An explicit `reasoning` must be supported by that model. Choices apply to this session and leave saved defaults unchanged.
 - Pass a live `projectId` to use its instructions and memory. Pass an existing vault-relative file or folder as `linkedContentPath` to include it on the first turn. By default the new session has no project, parent session or linked note.
 - Invalid options reject before creation. If delivery fails after creation, the error carries the created `sessionId` and original `cause`. If the project is archived during creation and the session loses its membership, Claudian rejects the call without sending the prompt.
 - A session can appear in `listSessions` while creation is still in progress. Calls to `send` for that session wait for the initial prompt to be accepted. If the initial submission fails, those waiting calls reject too.

@@ -1,6 +1,5 @@
 import type { SystemPromptSettings } from '@/core/prompt/mainAgent';
 import { renderProjectMemberInstructions } from '@/core/prompt/projectPrompt';
-import { resolveProfile } from '@/core/providers/ProfileResolution';
 import type { Conversation, ConversationContext, ConversationSummary } from '@/core/types';
 import type { ChatSessionHost } from '@/features/chat/ChatSessionHost';
 import { t } from '@/i18n/i18n';
@@ -8,7 +7,7 @@ import { readAttachmentFolder } from '@/utils/AttachmentFolder';
 
 import { ChatHistoryUnavailableError } from './ChatExecutionCoordinator';
 
-export type SessionInstructions = Pick<SystemPromptSettings, 'attachmentFolder' | 'profilePrompt' | 'delegationProfiles' | 'chatRole' | 'sessionInstructions'>;
+export type SessionInstructions = Pick<SystemPromptSettings, 'attachmentFolder' | 'profilePrompt' | 'chatRole' | 'sessionInstructions'>;
 
 /** Only a pending worker needs I/O. Turns and forks each decide how to report a failed retry. */
 export async function reloadWorkerContext<T extends ConversationContext>(
@@ -33,7 +32,7 @@ export async function resolveSessionForExecution(host: ChatSessionHost, id: stri
 
 /** Main turns resolve live records each turn. A side chat captures its parent's sections once. */
 export function resolveSessionInstructions(
-  host: Pick<ChatSessionHost, 'app' | 'projects' | 'profiles' | 'settings'>,
+  host: Pick<ChatSessionHost, 'app' | 'projects' | 'profiles'>,
   conversation: Pick<Conversation, 'projectId' | 'profileId' | 'chatMembership'> | null | undefined,
 ): SessionInstructions {
   const profilePrompt = conversation?.profileId ? host.profiles.get(conversation.profileId)?.prompt : undefined;
@@ -43,10 +42,6 @@ export function resolveSessionInstructions(
   return {
     attachmentFolder: readAttachmentFolder(host.app.vault),
     profilePrompt,
-    delegationProfiles: host.profiles.list()
-      .filter(profile => profile.description.trim() && host.profiles.lookupByName(profile.name).status === 'found'
-        && resolveProfile(host.settings, profile).status === 'available')
-      .map(({ name, description }) => ({ name, description })),
     chatRole,
     sessionInstructions: project
       ? renderProjectMemberInstructions(project, chatRole ? 'experimental-chat' : 'chat') : undefined,
