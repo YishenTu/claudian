@@ -461,3 +461,26 @@ button.claudian-tab-undo-close:focus-visible {
     animation: none;
   }
 }
+
+.claudian-note-history {
+  flex-wrap: wrap;
+  max-height: 88px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 8px 4px;
+  padding: 3px 2px 6px;
+}
+
+.claudian-note-history button.claudian-tab-badge {
+  display: block;
+  max-width: min(100%, 16em);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.claudian-note-history button[aria-current="true"],
+button.claudian-input-nav-btn[aria-pressed="true"] {
+  color: var(--text-accent);
+  border-color: var(--interactive-accent);
+}

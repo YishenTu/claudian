@@ -852,6 +852,8 @@
       "emptyDirectory": "Aucun prompt utilisateur dans cette conversation"
     },
     "tabNavigation": {
+      "followNote": "Suivre la note active",
+      "noteConversations": "Conversations de la note",
       "tabName": "Nom de l’onglet",
       "renameTab": "Renommer l’onglet…",
       "resetName": "Réinitialiser le nom de l’onglet",

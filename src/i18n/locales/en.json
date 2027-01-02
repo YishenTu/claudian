@@ -852,6 +852,8 @@
       "emptyDirectory": "No user prompts in this conversation"
     },
     "tabNavigation": {
+      "followNote": "Follow active note",
+      "noteConversations": "Note conversations",
       "tabName": "Tab name",
       "renameTab": "Rename tab…",
       "resetName": "Reset tab name",

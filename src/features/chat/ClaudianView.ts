@@ -6,6 +6,8 @@ import { getHiddenCommandSet } from '@/core/providers/commands/hiddenCommands';
 import { DEFAULT_CHAT_PROVIDER_ID, type ProviderId } from '@/core/providers/types';
 import { VIEW_TYPE_CLAUDIAN } from '@/core/types';
 import type { ChatFeatureHost, TabId } from '@/features/chat/ChatFeatureHost';
+import { NoteHistory } from '@/features/chat/session-manager/NoteHistory';
+import { noteConversations } from '@/features/chat/session-manager/SessionListOrganizer';
 import { createFooterButton, SessionManagerSurface, setControlAvailability } from '@/features/chat/session-manager/SessionManagerSurface';
 import { SessionNavigation } from '@/features/chat/session-manager/SessionNavigation';
 import type { ResolvedDraftOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
@@ -49,6 +51,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   // The navigation controls mount before persistence finishes preparing the tab manager.
   private nav: {
     tabBar: TabBar;
+    noteHistory: NoteHistory;
     tabBarContainerEl: HTMLElement;
     newTabButtonEl: HTMLButtonElement;
     tabCloseUndo: TabCloseUndo;
@@ -472,6 +475,12 @@ export class ClaudianView extends ItemView implements ZenModeSource {
     });
 
     const navActionsEl = wrapper.createDiv({ cls: 'claudian-input-nav-actions' });
+    const noteHistory = new NoteHistory(navActionsEl, () => {
+      this.updateTabBarVisibility();
+      this.followActiveNote();
+    }, id => {
+      void this.openSession(id).catch(() => new Notice(t('chat.tabNavigation.switchFailed')));
+    });
     const tabCloseUndo = new TabCloseUndo(navActionsEl, {
       plugin: this.plugin,
       getTabs: () => this.getCompactTabManager(),
@@ -495,7 +504,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
     this.sessions.mountHistoryControl(navActionsEl);
 
-    this.nav = { tabBar, tabBarContainerEl, tabCloseUndo, newTabButtonEl };
+    this.nav = { tabBar, noteHistory, tabBarContainerEl, tabCloseUndo, newTabButtonEl };
     return wrapper;
   }
 
@@ -552,7 +561,7 @@ export class ClaudianView extends ItemView implements ZenModeSource {
 
   /** The compact tab bar shows once the view holds two tabs, restored tabs included. */
   isTabBarVisible(): boolean {
-    return !this.layout.isWide && (this.tabManager?.getTabCount() ?? 0) >= 2;
+    return !this.layout.isWide && !this.followedNote() && (this.tabManager?.getTabCount() ?? 0) >= 2;
   }
 
   canToggleSessionSidebar(): boolean {
@@ -635,6 +644,11 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   private updateTabBarVisibility(): void {
     if (!this.nav || !this.tabManager) return;
 
+    const path = this.followedNote();
+    this.nav.noteHistory.render(
+      path ? noteConversations(this.plugin.getConversationList(), path) : [],
+      this.tabManager.getActiveTab()?.conversationId ?? null,
+    );
     this.nav.tabBarContainerEl.toggleClass('claudian-hidden', !this.isTabBarVisible());
     this.presentation.updateChip();
     this.updateNewTabButtonVisibility();
@@ -666,11 +680,36 @@ export class ClaudianView extends ItemView implements ZenModeSource {
   // Linked content events
   // ============================================
 
+  private followedNote(): string | null {
+    if (!this.nav?.noteHistory.enabled || this.layout.isWide || this.presentation.isZenAttached) return null;
+    const controller = this.tabManager?.getActiveTab()?.ui.linkedContentController;
+    return controller?.eligibleActiveFilePath(this.app.workspace.getActiveFile()) ?? null;
+  }
+
+  private followActiveNote(): void {
+    const path = this.followedNote();
+    const manager = this.tabManager;
+    if (!path || !manager || !this.tabWorkspace.isReady) return;
+    void manager.followNote(async () => {
+      const records = await this.plugin.loadConversationList();
+      return noteConversations(records, path).find(record => !record.isArchived)?.id ?? null;
+    }, () => manager === this.tabManager && this.followedNote() === path)
+      .then(() => this.updateTabBar())
+      .catch(() => new Notice(t('chat.tabNavigation.switchFailed')));
+  }
+
   private handleWorkspaceFileOpen(file: TFile | null): void {
+    if (this.nav?.noteHistory.enabled && !this.layout.isWide) {
+      this.updateTabBar();
+      this.followActiveNote();
+      if (!this.tabManager?.getActiveTab()?.controllers.drafts.isEmpty) return;
+    }
     this.tabManager?.getActiveTab()?.linkedContent.handleActiveFileChanged(file, true);
   }
 
   private handleLinkedContentMetadataChanged(file: TFile | null): void {
+    if (this.nav?.noteHistory.enabled && !this.layout.isWide
+      && !this.tabManager?.getActiveTab()?.controllers.drafts.isEmpty) return;
     this.tabManager?.getActiveTab()?.linkedContent.handleActiveFileMetadataChanged(file);
   }
 

@@ -852,6 +852,8 @@
       "emptyDirectory": "この会話にはユーザープロンプトがありません"
     },
     "tabNavigation": {
+      "followNote": "アクティブなノートに追従",
+      "noteConversations": "ノートの会話",
       "tabName": "タブ名",
       "renameTab": "タブ名を変更…",
       "resetName": "タブ名をリセット",

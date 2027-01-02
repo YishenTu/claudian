@@ -949,6 +949,31 @@ export class TabManager implements TabManagerInterface {
   // Conversation Management
   // ============================================
 
+  /** Automatic navigation must not carry drafts, reveal another view, or focus the composer. */
+  async followNote(
+    resolveTarget: () => Promise<string | null>,
+    stillFollowing: () => boolean,
+  ): Promise<void> {
+    const source = this.getActiveTab();
+    if (!source) return;
+    await this.navigation.enqueue(source, async isCurrent => {
+      const canSwitch = () => isCurrent() && stillFollowing() && this.getActiveTab() === source
+        && !this.isTabWorking(source.id) && source.controllers.drafts.isEmpty
+        && !source.controllers.conversationController.hasBranchDraft;
+      const id = await resolveTarget();
+      if (!canSwitch() || source.conversationId === id) return;
+      if (id) {
+        const existing = this.getTabIdentities().find(tab => tab.conversationId === id);
+        if (existing) {
+          await this.switchToTab(existing.id);
+          return;
+        }
+        if (this.plugin.findConversationAcrossViews(id)) return;
+      }
+      await this.rebindTab(source, id, canSwitch);
+    });
+  }
+
   /** History and /sessions share placement. Only a pick from the composer transfers its focus. */
   async openConversation(
     conversationId: string,

@@ -852,6 +852,8 @@
       "emptyDirectory": "No hay prompts de usuario en esta conversación"
     },
     "tabNavigation": {
+      "followNote": "Seguir la nota activa",
+      "noteConversations": "Conversaciones de la nota",
       "tabName": "Nombre de la pestaña",
       "renameTab": "Cambiar nombre de la pestaña…",
       "resetName": "Restablecer nombre de la pestaña",

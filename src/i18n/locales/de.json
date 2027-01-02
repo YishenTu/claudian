@@ -852,6 +852,8 @@
       "emptyDirectory": "Keine Benutzer-Prompts in dieser Unterhaltung"
     },
     "tabNavigation": {
+      "followNote": "Aktiver Notiz folgen",
+      "noteConversations": "Unterhaltungen zur Notiz",
       "tabName": "Tab-Name",
       "renameTab": "Tab umbenennen…",
       "resetName": "Tab-Namen zurücksetzen",

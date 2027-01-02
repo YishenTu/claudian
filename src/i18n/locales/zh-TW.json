@@ -852,6 +852,8 @@
       "emptyDirectory": "此對話中尚無使用者提示詞"
     },
     "tabNavigation": {
+      "followNote": "跟隨目前筆記",
+      "noteConversations": "筆記對話",
       "tabName": "分頁名稱",
       "renameTab": "重新命名分頁…",
       "resetName": "重設分頁名稱",

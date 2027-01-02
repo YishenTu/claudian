@@ -119,7 +119,7 @@ export class LinkedContentController {
 
   resetAutoDraft(): void {
     this.#assertLive();
-    this.state = { mode: 'auto-draft', path: this.#eligibleActiveFilePath(this.app.workspace.getActiveFile()) };
+    this.state = { mode: 'auto-draft', path: this.eligibleActiveFilePath(this.app.workspace.getActiveFile()) };
     this.publish();
   }
 
@@ -317,13 +317,13 @@ export class LinkedContentController {
   }
 
   #reconcileAutoDraftPath(file: TFile | null): void {
-    const nextPath = this.#eligibleActiveFilePath(file);
+    const nextPath = this.eligibleActiveFilePath(file);
     if (nextPath === this.path) return;
     this.state = { mode: 'auto-draft', path: nextPath };
     this.publish();
   }
 
-  #eligibleActiveFilePath(file: TFile | null): string | null {
+  eligibleActiveFilePath(file: TFile | null): string | null {
     if (
       !file
       || file.extension.toLocaleLowerCase() !== 'md'
