@@ -66,9 +66,6 @@ export class InboxReader extends LetterModal {
     });
     this.renderer = new MarkdownContentRenderer(this.app, this.markdown, this.history, () => host.settings);
     this.composer = this.contentEl.createEl('fieldset', { cls: 'claudian-inbox-compose claudian-mail-reply claudian-letter' });
-    this.modalEl.addEventListener('pointerdown', event => {
-      if (!this.preview?.contains(event.target as Node)) this.closePreview();
-    });
     this.draft = task?.mail && task.mail.kind !== 'compose' ? {
       text: task.message.text, messageId: task.mail.ref.messageId, time: savedTime(task),
       setup: 'newSession' in task ? task.newSession : undefined,
@@ -274,23 +271,12 @@ export class InboxReader extends LetterModal {
     });
   }
 
-  /** The quote opened over the letter to check what a reply includes. */
-  private get preview() {
-    return this.composer.querySelector<HTMLDetailsElement>('.claudian-inbox-quote[open]');
-  }
-
-  private closePreview(): boolean {
-    const { preview } = this;
-    if (!preview) return false;
-    preview.open = false;
-    return true;
-  }
-
   protected override backOut(): boolean {
     if (super.backOut()) return true;
-    const summary = this.preview?.querySelector('summary');
-    if (!this.closePreview()) return false;
-    summary?.focus();
+    const quote = this.composer.querySelector<HTMLDetailsElement>('.claudian-inbox-quote[open]');
+    if (!quote) return false;
+    quote.open = false;
+    quote.querySelector('summary')?.focus();
     return true;
   }
 
@@ -362,12 +348,15 @@ export class InboxReader extends LetterModal {
       update();
     });
     const showNote = createSendNote(top, picker, false);
-    const controls = box.createDiv({ cls: LETTER_PICKER });
+    const foot = box.createDiv({ cls: 'claudian-inbox-foot' });
+    if (included.length) this.quote(foot, included, t(included.length === 1 ? 'chat.inbox.oneIncluded' : 'chat.inbox.included', { count: included.length }));
+    const controls = foot.createDiv({ cls: LETTER_PICKER });
     let setup: NewSessionPicker | undefined;
     const showSetup = () => {
       const target = this.draft.destination;
       const hidden = target === 'reply' || target.kind === 'existing';
       controls.toggleClass('claudian-hidden', hidden);
+      foot.toggleClass('claudian-inbox-foot--picker', !hidden);
       if (hidden || setup) return;
       setup = new NewSessionPicker(controls, this.host, this.menus, () => picker.immediate, this.draft.setup, value => {
         this.draft.setup = value;
@@ -395,10 +384,8 @@ export class InboxReader extends LetterModal {
         placeholder: t(!replying ? 'chat.inbox.instruction' : message.author.kind === 'user' ? 'chat.inbox.writeFollowUp' : 'chat.inbox.write') },
     });
     text.value = this.draft.text;
-    box.append(controls);
+    box.append(foot);
     showSetup();
-    const foot = box.createDiv({ cls: 'claudian-inbox-foot' });
-    if (included.length) this.quote(foot, included, t(included.length === 1 ? 'chat.inbox.oneIncluded' : 'chat.inbox.included', { count: included.length }));
     const group = foot.createSpan({ cls: 'claudian-inbox-send-group' });
     const actions = this.task && this.unchanged(this.task) ? taskActions(group, this.host, this.task, () => this.close()) : null;
     const archive = button(group, t('chat.inbox.sendArchive'), () => void this.send(true, ids, setup));

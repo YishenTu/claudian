@@ -22,7 +22,7 @@
   cursor: pointer;
 }
 
-.claudian-letter .claudian-letter-field:is(:hover, [aria-expanded="true"]) {
+.claudian-letter .claudian-letter-field:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--text-normal);
 }
 
@@ -55,6 +55,10 @@
 .claudian-letter .claudian-letter-picker button.claudian-toolbar-chip {
   height: 26px;
   font-size: calc(13 * var(--claudian-font-px));
+}
+
+.claudian-letter-picker .claudian-model-column button.claudian-profile-reset:hover:enabled {
+  background: transparent;
 }
 
 .claudian-letter-picker .claudian-permission-toggle .claudian-toolbar-chip-chevron {
@@ -167,14 +171,14 @@
 .claudian-letter-modes {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 2px 14px;
   padding-bottom: 7px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .claudian-letter .claudian-letter-popover button:is(button, :hover, :focus, :active) {
   height: auto;
-  padding: 3px 8px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -185,14 +189,17 @@
   cursor: pointer;
 }
 
-.claudian-letter .claudian-letter-popover button:hover:enabled {
+.claudian-letter .claudian-letter-popover button:is(:hover, :focus-visible):enabled {
   color: var(--text-normal);
 }
 
+.claudian-letter-mode {
+  min-height: 24px;
+}
+
 .claudian-letter .claudian-letter-popover .claudian-letter-mode[aria-pressed="true"]:is(button, :hover, :focus, :active) {
-  background: var(--background-modifier-hover);
   color: var(--text-normal);
-  font-weight: 600;
+  -webkit-text-stroke: 0.4px currentcolor;
 }
 
 .claudian-letter-days {
@@ -223,10 +230,6 @@
 
 .claudian-letter .claudian-letter-popover .claudian-letter-day.claudian-letter-day--weekly {
   font-size: calc(12 * var(--claudian-font-px));
-}
-
-.claudian-letter .claudian-letter-popover :is(.claudian-letter-day, .claudian-letter-interval-button, .claudian-letter-calendar button):hover:enabled {
-  background: var(--background-modifier-hover);
 }
 
 /* Tinted rather than filled, so the letter's own button stays the strongest. */
