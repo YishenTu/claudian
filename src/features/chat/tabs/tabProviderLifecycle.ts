@@ -16,7 +16,7 @@ export function syncTabProviderServices(
 
 export function onProviderAvailabilityChanged(tab: AssembledTabRuntime, plugin: ChatFeatureHost): boolean {
   if (tab.conversationId !== null) return false;
-  const selection = resolveBlankTabReselection(tab, plugin);
+  const selection = resolveBlankTabReselection(tab, plugin, tab.session.runtime.peekModel?.conversationController.context.profileId);
   if (selection) tab.session.selectDraft(selection.providerId, selection.draftModel);
   syncTabProviderServices(tab, tab.services);
   if (selection) {

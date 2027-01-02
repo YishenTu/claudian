@@ -996,11 +996,15 @@ it('accepts a terminal conversation binding until the shutdown snapshot is seale
   const { manager } = await createManager(await createPlugin(), { onTabConversationChanged });
   const tab = (await manager.createTab())!;
   const unbound = (await manager.createTab())!;
+  unbound.session.runtime.selectDraftProfile({
+    id: 'review', providerId: 'claude', model: 'claude-default', reasoning: 'low', permissionMode: 'manual',
+  });
   manager.beginShutdown();
   tab.state.currentConversationId = 'created-during-shutdown';
   expect(tab.conversationId).toBe('created-during-shutdown');
   expect(onTabConversationChanged.mock.calls).toEqual([[tab.id, 'created-during-shutdown']]);
   const snapshot = manager.getPersistedState();
+  expect(snapshot.openTabs[1].draftProfile).toEqual({ id: 'review', reasoning: 'low', permissionMode: 'manual' });
   manager.sealShutdownSnapshot();
   tab.session.runtime.publish('conversation');
   unbound.state.currentConversationId = 'created-after-seal';

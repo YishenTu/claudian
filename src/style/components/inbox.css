@@ -1137,7 +1137,7 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
   margin-bottom: 12px;
 }
 
-.claudian-mail-editor .claudian-letter-picker.claudian-hidden {
+.claudian-inbox-modal .claudian-letter-picker.claudian-hidden {
   display: none;
 }
 

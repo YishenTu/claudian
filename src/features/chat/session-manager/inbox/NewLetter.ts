@@ -110,7 +110,7 @@ export class NewLetter extends LetterModal {
       const { destination } = draft;
       const existing = destination.kind === 'existing';
       controls.toggleClass('claudian-hidden', existing);
-      if (!existing && !this.setup) this.setup = new NewSessionPicker(controls, host, this.menus, draft.setup, update);
+      if (!existing && !this.setup) this.setup = new NewSessionPicker(controls, host, this.menus, () => picker.immediate, draft.setup, update);
     };
     renderForwardPicker(address, host, this.menus, chats, () => draft.destination, next => {
       draft.destination = next;

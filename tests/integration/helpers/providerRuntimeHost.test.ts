@@ -4,7 +4,6 @@ import { createFeatureHostFixture } from '@test/helpers/FeatureHostFixture';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
 import { createProviderHostFixture } from '@test/helpers/providerRuntimeHost';
 
-import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { CLAUDIAN_SETTINGS_PATH } from '@/core/bootstrap/storagePaths';
 
 it('publishes chat mutations through an existing feature fixture settings owner', async () => {
@@ -25,10 +24,9 @@ it('preserves assertion diagnostics while unsupported chat capabilities still th
   expect(() => expect(null).toBe(expectedRuntime)).toThrow('Object.is equality');
   expect(() => host.conversationLifecycle).toThrow('Supply the ChatFeatureHost capability');
 
-  const selection = new ChatModelSelectionCoordinator(fixture.coordinator);
-  const configured = await createChatFeatureHost({ fixture, chatModelSelection: selection });
-  expect(Object.keys(configured)).toContain('chatModelSelection');
-  expect(configured.chatModelSelection).toBe(selection);
+  const configured = await createChatFeatureHost({ fixture, profiles: host.profiles });
+  expect(Object.keys(configured)).toContain('profiles');
+  expect(configured.profiles).toBe(host.profiles);
 });
 
 it('shares one durable settings transaction between the feature, provider and runtime hosts', async () => {

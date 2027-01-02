@@ -8,7 +8,6 @@ import { createSessionBrowserHost } from '@test/helpers/features/chat/SessionBro
 import { createFile, createFolder } from '@test/helpers/vaultEntries';
 import type { TFile, TFolder } from 'obsidian';
 
-import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import type { ChatMembership, ClaudianSettings, Conversation, ConversationMeta } from '@/core/types';
 import type { ChatViewHost } from '@/features/chat/ChatFeatureHost';
 import type { ClaudianView } from '@/features/chat/ClaudianView';
@@ -94,7 +93,6 @@ export async function openContextView(options: {
     host: {
       fixture,
       projects,
-      chatModelSelection: new ChatModelSelectionCoordinator(fixture.coordinator),
       executionPersistence: createExecutionHarness().repository,
       getConversationList: () => chats,
       getConversationById: async id => find(id),

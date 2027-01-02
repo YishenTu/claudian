@@ -36,7 +36,8 @@ export function scheduledTarget(
   if (destination.kind === 'existing') return { recipientId: destination.sessionId };
   const chosen = setup ?? readDefaultSetup(host);
   const base = 'profileId' in chosen
-    ? { profileId: chosen.profileId, projectId: destination.projectId }
+    ? { profileId: chosen.profileId, provider: chosen.provider, model: chosen.model, reasoning: chosen.reasoning,
+      permissionMode: chosen.permissionMode, projectId: destination.projectId }
     : { provider: chosen.provider, model: chosen.model, reasoning: chosen.reasoning,
       permissionMode: chosen.permissionMode, projectId: destination.projectId };
   if (!isMail) return { newSession: base };

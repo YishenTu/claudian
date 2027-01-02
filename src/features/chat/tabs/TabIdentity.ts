@@ -1,3 +1,4 @@
+import type { DraftProfile } from '@/core/bootstrap/tabManagerState';
 import {
   findProviderModelOption,
   resolveNewConversationModel,
@@ -19,6 +20,8 @@ export interface TabIdentity {
   id: TabId;
   conversationId: string | null;
   draftModel: string | null;
+  /** Only while a restored identity has no runtime. */
+  draftProfile?: DraftProfile;
   providerId: ProviderId | null;
   lifecycleState: TabLifecycleState;
   /** The user's name for the tab; it stays with the tab, not the conversation it shows. */
@@ -43,6 +46,7 @@ export function createTabIdentity(
   options: {
     tabId: string;
     draftModel?: string | null;
+    draftProfile?: DraftProfile;
     providerId?: ProviderId | null;
     lifecycleState?: TabLifecycleState;
     label?: string;
@@ -52,7 +56,7 @@ export function createTabIdentity(
   const restoredDraftModel = typeof options.draftModel === 'string'
     ? options.draftModel.trim()
     : '';
-  const newConversationModel = !isBound && !restoredDraftModel
+  const newConversationModel = !isBound && !restoredDraftModel && !options.draftProfile
     ? resolveNewConversationModel(settings)
     : null;
   const draftModel = isBound
@@ -66,11 +70,12 @@ export function createTabIdentity(
     ?? (draftModel
       ? restoredProviderId && ProviderRegistry.getRegisteredProviderIds().includes(restoredProviderId)
         ? restoredProviderId : null
-      : DEFAULT_CHAT_PROVIDER_ID);
+      : options.draftProfile ? null : DEFAULT_CHAT_PROVIDER_ID);
   return {
     id: options.tabId,
     lifecycleState: options.lifecycleState ?? 'open',
     draftModel,
+    ...(!isBound && options.draftProfile && { draftProfile: options.draftProfile }),
     providerId: initialProviderId,
     conversationId: conversation?.id ?? null,
     ...(options.label ? { label: options.label } : {}),
@@ -103,8 +108,10 @@ function resolveBlankTabFallback(
 export function resolveBlankTabReselection(
   tab: Readonly<Pick<TabIdentity, 'conversationId' | 'providerId' | 'draftModel'>>,
   plugin: ChatFeatureHost,
+  profileId: string | undefined,
 ): BlankTabSelection | null {
-  if (tab.conversationId !== null) return null;
+  // A profile and any explicit overrides must never silently switch to a fallback.
+  if (tab.conversationId !== null || profileId) return null;
 
   const settingsSnapshot = plugin.settings as unknown as Record<string, unknown>;
   const enabledProviderIds = ProviderRegistry.getEnabledProviderIds(settingsSnapshot);

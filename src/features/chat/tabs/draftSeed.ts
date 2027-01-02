@@ -1,5 +1,6 @@
 import type { App } from 'obsidian';
 
+import type { DraftProfile } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { ClaudianSettings, ProjectReader } from '@/core/types';
 import type { NewChatKind } from '@/features/chat/ChatFeatureHost';
@@ -13,7 +14,7 @@ import { defaultChatSeed } from '@/features/chat/utils/chatCreation';
  * Quick Chat. New for a note can prefill a mention, and a fresh draft can supply text.
  */
 export type DraftRequest =
-  | { kind: 'new'; seed?: DraftSeed; draftModel?: string; providerId?: ProviderId | null }
+  | { kind: 'new'; seed?: DraftSeed; draftModel?: string; draftProfile?: DraftProfile; providerId?: ProviderId | null }
   | { kind: 'fresh'; options: ResolvedDraftOptions; isCurrent: NavigationRequestCheck }
   | { kind: 'resume'; sessionKey: string; relink?: 'active-note' };
 

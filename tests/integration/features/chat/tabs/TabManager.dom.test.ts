@@ -8,10 +8,12 @@ import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHo
 import { createProjectsFake } from '@test/helpers/features/chat/ProjectsFake';
 import { createSessionRuntimePool } from '@test/helpers/features/chat/SessionRuntimePoolHarness';
 import { FakeSideBackend } from '@test/helpers/features/chat/SideChatSessionHarness';
+import { modelCatalogCases } from '@test/helpers/providerModelCatalogs';
 import { testDate } from '@test/helpers/testClock';
 import { fireEvent, waitFor, within } from '@testing-library/dom';
 import { App, Component } from 'obsidian';
 
+import { decodeTabWorkspaceViewState, TAB_WORKSPACE_VIEW_STATE_VERSION } from '@/core/bootstrap/tabManagerState';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import { ProviderWorkspaceRegistry } from '@/core/providers/ProviderWorkspaceRegistry';
 import type { ClaudianSettings, Conversation } from '@/core/types';
@@ -235,6 +237,49 @@ it('keeps execution alive across tab rebind and close, restoring the owner and u
     await sending;
     await manager.destroy();
   }
+});
+
+it('initializes provider services for the preferred profile on a fresh tab', async () => {
+  const { manager, plugin } = await setup();
+  try {
+    const entry = modelCatalogCases.find(candidate => candidate.id === 'opencode')!;
+    await plugin.mutateSettings(settings => entry.populate(settings));
+    const profile = await plugin.profiles.save({
+      name: 'Review', description: '', prompt: '', providerId: entry.id, model: entry.selected,
+      reasoning: null, permissionMode: null,
+    });
+    await plugin.profiles.setPreferences(profile.id);
+    const interpreter = vi.spyOn(ProviderRegistry, 'getTaskResultInterpreter');
+    const tab = (await manager.createTab(null))!;
+    expect(tab.providerId).toBe(entry.id);
+    expect(interpreter).toHaveBeenCalledWith(entry.id);
+  } finally { await manager.destroy(); }
+});
+
+it('restores the unsent profile and local settings from the workspace without copying its prompt', async () => {
+  const { manager, plugin } = await setup();
+  const profile = await plugin.profiles.save({
+    name: 'Review', description: '', prompt: 'Private instructions', providerId: 'claude',
+    model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual',
+  });
+  await plugin.profiles.setPreferences(profile.id);
+  try {
+    const tab = (await manager.createTab(null))!;
+    tab.session.runtime.draftSelections!.merge('claude', { selectedReasoning: 'low', selectedPermissionMode: 'yolo' });
+    const state = manager.getPersistedState();
+    expect(JSON.stringify(state)).not.toContain(profile.prompt);
+    const saved = decodeTabWorkspaceViewState({ version: TAB_WORKSPACE_VIEW_STATE_VERSION, ...state })!;
+    expect(saved.openTabs[0]).toMatchObject({ draftProfile: { id: profile.id, reasoning: 'low', permissionMode: 'yolo' } });
+    await manager.createTab('conversation');
+    await manager.closeTab(tab.id);
+    expect(manager.getTab(tab.id)).toBeFalsy();
+    await manager.restoreState(saved);
+    const restored = manager.getActiveTab()!;
+    expect(restored.controllers.conversationController.context.profileId).toBe(profile.id);
+    expect(restored.session.runtime.draftSelections!.get('claude')).toMatchObject({
+      selectedReasoning: 'low', selectedPermissionMode: 'yolo',
+    });
+  } finally { await manager.destroy(); }
 });
 
 it('restores cold identities with only the active runtime and hydrates another only when selected', async () => {
@@ -482,4 +527,110 @@ it.each(['running', 'idle'] as const)('uses the target session runtime to guard 
     await sending;
     await manager.destroy();
   }
+});
+
+const reviewProfile = {
+  name: 'Review', description: '', prompt: 'Review only', providerId: 'claude',
+  model: 'claude-code/claude-sonnet-4-5', reasoning: 'low', permissionMode: 'manual',
+};
+
+it('persists the whole wide draft under its retained narrow tab', async () => {
+  const { manager, plugin } = await setup();
+  try {
+    const original = await plugin.profiles.save(reviewProfile);
+    await plugin.profiles.setPreferences(original.id);
+    const tab = (await manager.createTab())!;
+    await manager.viewerSlot.enter();
+    const other = await plugin.profiles.save({
+      ...reviewProfile, name: 'Writer', providerId: 'codex', model: 'openai-codex/gpt-5.5', permissionMode: 'normal',
+    });
+    const wide = manager.getActiveTab()!;
+    expect(wide.session.runtime).toBe(tab.session.runtime);
+    wide.session.runtime.selectDraftProfile(other);
+    const saved = decodeTabWorkspaceViewState({ version: TAB_WORKSPACE_VIEW_STATE_VERSION, ...manager.getPersistedState() })!;
+    expect(saved.openTabs.find(entry => entry.tabId === tab.id)).toMatchObject({
+      providerId: other.providerId, draftModel: other.model,
+      draftProfile: { id: other.id, reasoning: other.reasoning, permissionMode: other.permissionMode },
+    });
+    manager.beginShutdown();
+    const snapshot = manager.getPersistedState();
+    manager.sealShutdownSnapshot();
+    wide.state.currentConversationId = 'created-after-seal';
+    expect(wide.session.runtime.conversationId).toBe('created-after-seal');
+    expect(manager.getPersistedState()).toEqual(snapshot);
+  } finally { await manager.destroy(); }
+});
+
+it('keeps the draft unresolved while its profile has not synced', async () => {
+  const { manager, plugin } = await setup();
+  try {
+    await plugin.mutateSettings(settings => { settings.newChatProfileId = 'pending'; });
+    const tab = (await manager.createTab(null))!;
+    manager.reconcileProviderAvailability();
+    expect(tab.providerId).toBeNull();
+    expect(tab.draftModel).toBeFalsy();
+    const saved = decodeTabWorkspaceViewState({ version: TAB_WORKSPACE_VIEW_STATE_VERSION, ...manager.getPersistedState() })!;
+    expect(saved.openTabs[0].draftProfile?.id).toBe('pending');
+    await manager.createTab('conversation');
+    await manager.closeTab(tab.id);
+    await manager.restoreState(saved);
+    expect(manager.getActiveTab()?.providerId).toBeNull();
+    expect(manager.getActiveTab()?.draftModel).toBeFalsy();
+    expect(manager.getActiveTab()?.controllers.conversationController.context.profileId).toBe('pending');
+  } finally { await manager.destroy(); }
+});
+
+it('recovers the original profile of an unresolved draft after sync and restart', async () => {
+  const { manager, plugin } = await setup();
+  try {
+    const profile = await plugin.profiles.save({ ...reviewProfile, model: 'offline' });
+    await plugin.profiles.setPreferences(profile.id);
+    const tab = (await manager.createTab(null))!;
+    expect(tab.providerId).toBeNull();
+    manager.reconcileProviderAvailability();
+    const saved = decodeTabWorkspaceViewState({ version: TAB_WORKSPACE_VIEW_STATE_VERSION, ...manager.getPersistedState() })!;
+    expect(saved.openTabs[0].draftProfile?.id).toBe(profile.id);
+    expect(saved.openTabs[0].providerId).toBeNull();
+    await manager.createTab('conversation');
+    await manager.closeTab(tab.id);
+    expect(manager.getTab(tab.id)).toBeFalsy();
+    await plugin.profiles.save({ ...reviewProfile, id: profile.id });
+    const other = await plugin.profiles.save({ ...reviewProfile, name: 'Other' });
+    await plugin.profiles.setPreferences(other.id);
+    expect(plugin.profiles.get(profile.id)?.model).toBe(reviewProfile.model);
+    await manager.restoreState(saved);
+    expect(manager.getActiveTab()?.id).toBe(tab.id);
+    expect(manager.getActiveTab()?.controllers.conversationController.context.profileId).toBe(profile.id);
+    expect(manager.getActiveTab()?.draftModel).toBe(reviewProfile.model);
+    expect(manager.getActiveTab()?.providerId).toBe('claude');
+  } finally { await manager.destroy(); }
+});
+
+it('keeps a profiled draft on its chosen model when the catalog changes', async () => {
+  const { manager, plugin } = await setup();
+  try {
+    const profile = await plugin.profiles.save(reviewProfile);
+    await plugin.profiles.setPreferences(profile.id);
+    const tab = (await manager.createTab(null))!;
+    await plugin.mutateSettings(settings => {
+      settings.providerConfigs.claude = claudeCatalogFixture(['claude-haiku-4-5']);
+    });
+    manager.reconcileProviderAvailability();
+    expect(tab.draftModel).toBe(reviewProfile.model);
+  } finally { await manager.destroy(); }
+});
+
+it('seeds the replacement for a deleted inactive chat with the new-chat profile', async () => {
+  const { manager, plugin } = await setup();
+  try {
+    const profile = await plugin.profiles.save(reviewProfile);
+    await plugin.profiles.setPreferences(profile.id);
+    await manager.restoreState({ activeTabId: 'a', openTabs: [
+      { tabId: 'a', conversationId: 'conversation' }, { tabId: 'b', conversationId: 'second' },
+    ] });
+    expect(manager.getTab('b')).toBeFalsy();
+    await manager.resetConversationTabs('second');
+    await manager.switchToTab('b');
+    expect(manager.getActiveTab()?.controllers.conversationController.context.profileId).toBe(profile.id);
+  } finally { await manager.destroy(); }
 });

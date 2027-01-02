@@ -2,24 +2,19 @@ import { type NewSessionSetup, newSessionSetup } from '@/core/messaging/MailboxF
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { resolveNewConversationModel } from '@/core/providers/conversationModel';
 import { getEnabledProviderForModel } from '@/core/providers/modelRouting';
-import { profileSetupFromChat, resolveProfile } from '@/core/providers/ProfileResolution';
+import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProfileSetup } from '@/core/types/Profile';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import { PermissionToggle } from '@/features/chat/composer/toolbar/PermissionToggle';
-import { t } from '@/i18n/i18n';
-import { ProfileEditor } from '@/shared/profiles/ProfileEditor';
-import { describeProfile, profileModels } from '@/shared/profiles/profileOptions';
+import { profileRow } from '@/features/chat/composer/toolbar/profileRow';
+import { compatibleEffort, resolveProfileChoice } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 import type { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 import type { ProfileRow } from '@/shared/toolbar/types';
 
-/**
- * The chat's model picker and permission control for a session that starts later. They hold either a profile or a
- * model with its effort and permission mode, and changing one of these leaves the profile. Nothing here changes the
- * user's defaults.
- */
+/** Store only explicit adjustments alongside a profile so later edits reach future runs. */
 export class NewSessionPicker {
   private readonly selector: ModelSelector;
   private readonly permissionToggle: PermissionToggle;
@@ -29,8 +24,9 @@ export class NewSessionPicker {
     private readonly el: HTMLElement,
     private readonly host: ChatFeatureHost,
     menus: ToolbarMenuGroup,
+    private readonly immediate: () => boolean,
     private setup: NewSessionSetup = readDefaultSetup(host),
-    private readonly onChange?: () => void,
+    private readonly onChange?: (setup: NewSessionSetup) => void,
   ) {
     const callbacks = {
       getProfileRow: () => this.readProfileRow(),
@@ -46,11 +42,27 @@ export class NewSessionPicker {
         if (!providerId) throw new Error(`Model "${model}" is unavailable`);
         const defaults = readDefaults(host, providerId, model);
         const current = this.readChoice();
+        if ('profileId' in this.setup && host.profiles.get(this.setup.profileId)) {
+          const { profileId, permissionMode } = this.setup;
+          const sameProvider = providerId === current.providerId;
+          const reasoning = sameProvider && compatibleEffort(host, providerId, model, this.setup.reasoning);
+          this.select({
+            profileId, provider: providerId, model,
+            ...(reasoning && { reasoning }),
+            ...(sameProvider && permissionMode && { permissionMode }),
+          });
+          return;
+        }
         // Another provider's mode means nothing to this one.
         this.select(newSessionSetup(providerId === current.providerId ? { ...defaults, permissionMode: current.permissionMode } : defaults));
       },
-      onEffortLevelChange: async (reasoning: string) => this.select(newSessionSetup({ ...this.readChoice(), reasoning })),
-      onPermissionModeChange: async (permissionMode: string) => this.select(newSessionSetup({ ...this.readChoice(), permissionMode })),
+      onEffortLevelChange: async (reasoning: string) => this.select('profileId' in this.setup ? { ...this.setup, reasoning } : newSessionSetup({ ...this.readChoice(), reasoning })),
+      onPermissionModeChange: async (permissionMode: string) => {
+        const current = this.readChoice();
+        this.select('profileId' in this.setup
+          ? { ...this.setup, provider: current.providerId, permissionMode }
+          : newSessionSetup({ ...current, permissionMode }));
+      },
     };
     this.selector = new ModelSelector(el, callbacks, menus);
     this.permissionToggle = new PermissionToggle(el, callbacks, menus);
@@ -65,7 +77,7 @@ export class NewSessionPicker {
 
   private select(setup: NewSessionSetup): void {
     this.setup = setup;
-    this.onChange?.();
+    this.onChange?.(this.value);
     this.present();
   }
 
@@ -87,8 +99,14 @@ export class NewSessionPicker {
     if (!profile) {
       return { providerId: ProviderRegistry.getRegisteredProviderIds()[0], model: setup.profileId, reasoning: null, permissionMode: null };
     }
-    const result = resolveProfile(host.settings, profile);
-    return result.status === 'available' ? result.setup : profile;
+    try {
+      const choice = resolveProfileChoice(host, setup, 'saved')!;
+      return { ...choice, permissionMode: setup.permissionMode ?? choice.permissionMode };
+    } catch {
+      // Keep unavailable choices visible for repair. Saving validates them again.
+      return { providerId: setup.provider ?? profile.providerId, model: setup.model ?? profile.model,
+        reasoning: setup.reasoning ?? profile.reasoning, permissionMode: setup.permissionMode ?? profile.permissionMode };
+    }
   }
 
   private readSettings() {
@@ -101,28 +119,18 @@ export class NewSessionPicker {
   }
 
   private readProfileRow(): ProfileRow | null {
-    const { host, setup } = this;
-    const profiles = host.profiles.list();
-    const current = 'profileId' in setup
-      ? host.profiles.get(setup.profileId) ?? { id: setup.profileId, name: t('chat.scheduled.unavailable') }
-      : null;
-    if (!profiles.length && !current) return null;
-    return {
-      current,
-      options: () => {
-        const models = profileModels(host.settings);
-        return profiles.map((profile) => {
-          const { icon, detail, setup: usable } = describeProfile(host.settings, profile, models);
-          return { id: profile.id, name: profile.name, providerId: profile.providerId, icon, detail, disabled: !usable };
-        });
+    const { setup } = this;
+    const selected = 'profileId' in setup ? setup : undefined;
+    return profileRow(this.host, selected?.profileId, {
+      scope: this.immediate() ? 'chat' : 'schedule',
+      select: async profile => this.select({ profileId: profile.id }),
+      adjusted: !!(selected?.model || selected?.reasoning),
+      reset: async profile => {
+        const permissionMode = selected?.provider && selected.provider !== profile.providerId
+          ? undefined : selected?.permissionMode;
+        this.select({ profileId: profile.id, ...(permissionMode && { provider: profile.providerId, permissionMode }) });
       },
-      select: async id => this.select(id ? { profileId: id } : newSessionSetup(this.readChoice())),
-      add: () => {
-        const { providerId } = this.readChoice();
-        new ProfileEditor(host, profileSetupFromChat(providerId, this.readSettings()), () => this.present()).open();
-      },
-      manage: () => host.openSettings('profiles'),
-    };
+    });
   }
 }
 
@@ -132,6 +140,7 @@ function readDefaults(host: ChatFeatureHost, providerId: string, model: string):
 
 /** What a new chat would start with. */
 export function readDefaultSetup(host: ChatFeatureHost): NewSessionSetup {
+  if (host.settings.newChatProfileId) return { profileId: host.settings.newChatProfileId };
   const selection = resolveNewConversationModel(host.settings);
   if (!selection) return { provider: ProviderRegistry.getRegisteredProviderIds()[0], model: '' };
   return newSessionSetup(readDefaults(host, selection.providerId, selection.model));

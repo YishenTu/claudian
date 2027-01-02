@@ -8,7 +8,6 @@ import { createSessionRuntimePool, type RuntimePoolFixtureOptions } from '@test/
 export { conversationRecord } from '@test/helpers/features/chat/ConversationFixture';
 import { Component, WorkspaceLeaf } from 'obsidian';
 
-import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import type { Conversation } from '@/core/types';
 import type { ChatFeatureHost, ChatViewHost } from '@/features/chat/ChatFeatureHost';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -37,11 +36,9 @@ export async function createPlugin(overrides: ChatFeatureHostOptions = {}, poolO
   const messaging = new SessionMessagingService({
     getHost: () => plugin, getActiveConversationId: () => null, refreshModelControls: () => undefined,
   });
-  const chatModelSelection = new ChatModelSelectionCoordinator(fixture.coordinator);
   const ports = {
     sessionRuntimes: pool,
     bindSessionTools: (id: string) => messaging.bindSessionTools(id),
-    chatModelSelection,
     projects: createProjectsFake([projectRecord({ id: 'project-1' }), projectRecord({ id: 'project-2' })]),
     createConversation: vi.fn<ChatFeatureHost['createConversation']>(async () => conversationRecord('forked')),
     deleteConversation: vi.fn<ChatFeatureHost['deleteConversation']>(async () => undefined),

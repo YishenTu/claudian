@@ -2,12 +2,11 @@ import { type NewSessionRecipient, newSessionSetup } from '@/core/messaging/Mail
 import { dayOf, nextRun, type RepeatRule, timeOfDay } from '@/core/messaging/RepeatRule';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { profileSetupFromChat } from '@/core/providers/ProfileResolution';
-import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { SessionToolManageTaskArgs, SessionToolTask } from '@/core/session-tools/sessionToolSpecs';
 import type { ConversationContext } from '@/core/types';
 import type { ChatFeatureHost } from '@/features/chat/ChatFeatureHost';
 import type { ListedTask, ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
-import { assertResolvedOwner, resolveNewSessionOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
+import { assertResolvedOwner, assertSessionPermission, compatibleEffort, resolveNewSessionOptions } from '@/features/chat/session-messaging/sessionOptionResolution';
 
 /** A task as an agent reads it, in the fields it would pass back to change it. */
 export function describeTask(host: ChatFeatureHost, task: ListedTask): SessionToolTask {
@@ -18,8 +17,8 @@ export function describeTask(host: ChatFeatureHost, task: ListedTask): SessionTo
   if ('recipientId' in task) return { ...base, sessionId: task.recipientId };
   const { newSession } = task;
   if (!('profileId' in newSession)) return { ...base, ...newSession };
-  const { profileId, ...rest } = newSession;
-  return { ...base, ...rest, profile: host.profiles.get(profileId)?.name ?? null };
+  const { profileId, provider, ...rest } = newSession;
+  return { ...base, ...rest, ...(rest.model && { provider }), profile: host.profiles.get(profileId)?.name ?? null };
 }
 
 /** What a task becomes: what it was, with the given fields replaced. A new one takes on the caller's project. */
@@ -76,30 +75,32 @@ function resolveRecipient(
 
 /** Saved with the task, so later changes to the defaults do not affect it. */
 function resolveSetup(host: ChatFeatureHost, args: SessionToolManageTaskArgs, saved: NewSessionRecipient | undefined) {
-  const previous = saved && args.profile === undefined ? readSetup(host, saved, args.provider) : undefined;
-  const resolved = resolveNewSessionOptions(host, {
-    profile: args.profile, provider: args.provider ?? previous?.provider, model: args.model ?? previous?.model,
-    reasoning: args.reasoning,
-  });
-  if ('profileId' in resolved) return { profileId: resolved.profileId };
+  const previous = args.profile === undefined ? saved : undefined;
+  const keepModel = args.model === undefined;
+  const profileId = previous && 'profileId' in previous ? previous.profileId : undefined;
+  const options = {
+    profile: args.profile, profileId,
+    provider: args.provider ?? (keepModel || !profileId ? previous?.provider : undefined),
+    model: args.model ?? previous?.model,
+    reasoning: args.reasoning ?? (keepModel ? previous?.reasoning : undefined),
+  };
+  const resolved = resolveNewSessionOptions(host, options, previous ? 'saved' : 'new');
   const { providerId, selectedModel, selectedReasoning } = resolved;
-  const modes = ProviderRegistry.getModelPolicy(providerId).permissionModes?.values ?? [];
-  if (args.permissionMode !== undefined && !modes.includes(args.permissionMode)) {
-    throw new Error(`Unknown permissionMode "${args.permissionMode}" for ${providerId}. Available: ${modes.join(', ') || 'none'}`);
+  const sameProvider = providerId === (previous?.provider ?? host.profiles.get(profileId)?.providerId);
+  const permissionMode = args.permissionMode ?? (sameProvider ? previous?.permissionMode : undefined);
+  assertSessionPermission(providerId, permissionMode);
+  if ('profileId' in resolved) {
+    const reasoning = options.reasoning ?? (sameProvider ? compatibleEffort(host, providerId, selectedModel, previous?.reasoning) : undefined);
+    return {
+      profileId: resolved.profileId,
+      ...((options.model || permissionMode) && { provider: providerId }),
+      ...(options.model && { model: selectedModel }),
+      ...(reasoning && { reasoning }),
+      ...(permissionMode && { permissionMode }),
+    };
   }
-  // An effort the model does not offer becomes its default.
   return newSessionSetup(profileSetupFromChat(providerId, getChatSettingsSnapshot(host.settings, providerId, selectedModel, {
-    selectedReasoning: args.reasoning ?? previous?.reasoning ?? selectedReasoning,
-    selectedPermissionMode: args.permissionMode ?? previous?.permissionMode,
+    selectedReasoning: args.reasoning ?? (sameProvider ? previous?.reasoning : undefined) ?? selectedReasoning,
+    selectedPermissionMode: permissionMode,
   })));
-}
-
-/** The setup a change starts from; none when the change names another provider. */
-function readSetup(host: ChatFeatureHost, saved: NewSessionRecipient, provider: string | undefined) {
-  if (!('profileId' in saved)) return provider === undefined || provider === saved.provider ? saved : undefined;
-  const profile = host.profiles.get(saved.profileId);
-  if (!profile && provider === undefined) throw new Error('The profile no longer exists. Choose another, or a provider and model.');
-  if (!profile || (provider !== undefined && provider !== profile.providerId)) return undefined;
-  const { providerId, model, reasoning, permissionMode } = profile;
-  return { provider: providerId, model, reasoning: reasoning ?? undefined, permissionMode: permissionMode ?? undefined };
 }

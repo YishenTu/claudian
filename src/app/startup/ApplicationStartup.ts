@@ -15,7 +15,6 @@ import { NativeSessionArchiveSync } from '../conversations/NativeSessionArchiveS
 import { SessionMetadataLoader } from '../conversations/SessionMetadataLoader';
 import { ProfileService } from '../profiles/ProfileService';
 import { ProjectService } from '../projects/ProjectService';
-import { ChatModelSelectionCoordinator } from '../settings/ChatModelSelectionCoordinator';
 import { PinnedLinkedContentPathCoordinator } from '../settings/PinnedLinkedContentPathCoordinator';
 import { RuntimeSettingsCoordinator } from '../settings/RuntimeSettingsCoordinator';
 import { SettingsCoordinator } from '../settings/SettingsCoordinator';
@@ -46,6 +45,7 @@ export interface ApplicationStartupOptions {
   readonly providers: StartupProviderCatalog;
   readonly providerSettings: StartupProviderSettings;
   isUnloading(): boolean;
+  readonly onProfileRemoved?: (id: string) => void;
   publishCommittedSettings(
     settings: Readonly<ClaudianSettings>,
     previous: Readonly<ClaudianSettings>,
@@ -63,7 +63,6 @@ export interface ApplicationStartupOptions {
 export interface ApplicationDomains {
   readonly storage: SharedStorageService;
   readonly settings: SettingsCoordinator<ClaudianSettings>;
-  readonly chatModelSelection: ChatModelSelectionCoordinator;
   readonly conversationRepository: ConversationRepository;
   readonly conversations: ConversationService;
   readonly nativeSessionArchives: NativeSessionArchiveSync;
@@ -99,16 +98,19 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
     ...structuredClone(options.defaultSettings),
     ...claudian,
   };
+  const canInitializeProfiles = !loadedProfiles.invalidCount || loadedProfiles.records.length > 0;
   const settingsCoordinator = new SettingsCoordinator(
     settings,
     async (next) => {
       providerSettings.normalizeProviderSelection(next);
       providerSettings.persistProjectedProviderState(next);
+      // First install may have no usable model until the provider publishes its catalog.
+      if (canInitializeProfiles && !settings.newChatProfileId && !next.newChatProfileId) await profiles.initialize(next);
       await storage.saveClaudianSettings(next);
     },
     (next, previous) => options.publishCommittedSettings(next, previous),
   );
-  const chatModelSelection = new ChatModelSelectionCoordinator(settingsCoordinator);
+  const profiles: ProfileService = new ProfileService(loadedProfiles.records, storage.profiles, settingsCoordinator, options.onProfileRemoved);
   const pinnedLinkedContentPaths = new PinnedLinkedContentPathCoordinator(settingsCoordinator);
   const projects = new ProjectService(loadedProjects.records, {
     store: storage.projects,
@@ -173,13 +175,16 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
 
   providerSettings.projectActiveProviderState(settings);
 
+  const initializedProfiles = canInitializeProfiles && await profiles.initialize(settings);
   if (
-    reconciliation.changed
+    initializedProfiles
+    || reconciliation.changed
     || didNormalizeModelVariants
     || didNormalizeProviderSelection
   ) {
     await settingsCoordinator.persistCurrent();
   }
+
   // Settles after load, off the load path; a failed save keeps the stored fingerprints for the next startup.
   const deferredReconciliation = reconciliation.deferredProviderIds.length > 0
     ? runtimeSettings.reconcileDeferred(reconciliation.deferredProviderIds, () => options.isUnloading())
@@ -189,13 +194,12 @@ export async function startApplication(options: ApplicationStartupOptions): Prom
   return {
     storage,
     settings: settingsCoordinator,
-    chatModelSelection,
     conversationRepository,
     conversations,
     nativeSessionArchives,
     runtimeSettings,
     sessionMetadata,
-    profiles: new ProfileService(loadedProfiles.records, storage.profiles, settingsCoordinator),
+    profiles,
     projects,
     deferredReconciliation,
   };

@@ -39,8 +39,9 @@ export function describeProfile(
   const effort = setup.efforts.find(item => item.value === setup.reasoning);
   const mode = setup.modes.find(item => item.value === setup.permissionMode);
   const label = option ? profileModelLabel(option) : model;
-  const choices = [effort?.ariaLabel ?? effort?.label, mode?.label].filter(Boolean).join(' · ');
-  return { icon, detail: [label, choices].filter(Boolean).join(' · '), model: label, choices, setup };
+  const effortLabel = effort?.ariaLabel ?? effort?.label;
+  const choices = [effortLabel, mode?.label].filter(Boolean).join(' · ');
+  return { icon, detail: [label, choices].filter(Boolean).join(' · '), model: label, effort: effortLabel, choices, setup };
 }
 
 export function profileChoices(

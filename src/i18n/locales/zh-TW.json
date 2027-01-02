@@ -1263,10 +1263,12 @@
       "duplicateName": "已有同名設定檔。",
       "failure": "無法更新設定檔。",
       "disabled": "提供者已停用",
-      "back": "返回",
-      "saveCurrent": "將目前設定儲存為設定檔",
       "manage": "管理設定檔",
-      "none": "只停用設定檔提示詞"
+      "thisChat": "目前對話",
+      "thisSchedule": "目前排程",
+      "locked": "此對話已固定",
+      "reset": "重設為 {label}",
+      "otherProvider": "請建立新對話以使用此設定檔的供應商。"
     },
     "tabs": {
       "general": "一般",

@@ -36,6 +36,7 @@ import { isMissed, missedBefore, ScheduledMessages } from '@/features/chat/sessi
 import { assertCurrentTask, type ScheduledPromptDraft, type ScheduledPrompts, ScheduledTasks } from '@/features/chat/session-messaging/ScheduledTasks';
 import {
   assertResolvedOwner,
+  assertSessionPermission,
   assertSessionProject,
   listProjectDestinations,
   listProviderDestinations,
@@ -137,9 +138,9 @@ export class SessionMessagingService {
   readonly scheduledPrompts: ScheduledPrompts = {
     list: () => this.tasks.list(),
     save: (draft, original) => this.track(this.shutdown.signal, async signal => {
-      await this.checkTaskRecipient(draft, signal);
+      const checked = await this.checkTaskRecipient(draft, signal);
       if (original) assertCurrentTask(this.tasks, original);
-      return this.tasks.save(draft, original?.id);
+      return this.tasks.save(checked, original?.id);
     }),
     sendNow: id => this.tasks.sendNow(id),
     setPaused: (id, paused) => this.tasks.setPaused(id, paused),
@@ -191,7 +192,7 @@ export class SessionMessagingService {
   listSessionOptions(): Promise<ClientSessionOptions> {
     return this.track(this.shutdown.signal, async () => {
       const host = this.deps.getHost();
-      return { providers: listProviderDestinations(host.settings), projects: listProjectDestinations(host) };
+      return { providers: listProviderDestinations(host), projects: listProjectDestinations(host) };
     });
   }
 
@@ -234,6 +235,21 @@ export class SessionMessagingService {
     });
   }
 
+  /** Only a confirmed deletion pauses a series. An unavailable synced record can return by the next run. */
+  pauseProfileSchedules(id: string): void {
+    try {
+      for (const task of this.tasks.list()) {
+        if (task.repeat && task.at && 'newSession' in task && 'profileId' in task.newSession && task.newSession.profileId === id) {
+          this.tasks.setPaused(task.id, true);
+          new Notice(task.title + ' · ' + t('chat.scheduled.paused'));
+        }
+      }
+    } catch {
+      // Removal has committed. Delivery still rejects the missing profile.
+      new Notice(t('chat.scheduled.unreadable'));
+    }
+  }
+
   renameMailFolders(oldPath: string, newPath: string): void {
     this.tasks.renameMailFolders(oldPath, newPath);
   }
@@ -265,7 +281,7 @@ export class SessionMessagingService {
   }
 
   /** Refuses a recipient that is unavailable now, whoever saves the task. */
-  private async checkTaskRecipient(draft: ScheduledPromptDraft, signal: AbortSignal): Promise<void> {
+  private async checkTaskRecipient(draft: ScheduledPromptDraft, signal: AbortSignal): Promise<ScheduledPromptDraft> {
     const host = this.deps.getHost();
     if (draft.mail) {
       if (!draft.title.trim() || !draft.text.trim()) throw new Error('Enter a subject and message.');
@@ -276,13 +292,18 @@ export class SessionMessagingService {
       if (draft.mail && !draft.repeat) {
         await host.ensureConversationMetadataLoaded([draft.recipientId]);
         throwIfAborted(signal, 'Scheduling cancelled');
-        if (host.getConversationSummary(draft.recipientId)?.isArchived) return;
+        if (host.getConversationSummary(draft.recipientId)?.isArchived) return draft;
       }
       await this.resolveRecipient(draft.recipientId, signal);
     } else {
       if (draft.mail) this.assertMailFolder(draft.newSession.chat ?? 'new_chat', draft.newSession.taskFolderPath);
-      resolveNewSessionOptions(host, draft.newSession);
+      const choice = resolveNewSessionOptions(host, draft.newSession, 'saved');
+      assertSessionPermission(choice.providerId, draft.newSession.permissionMode);
+      if ('profileId' in draft.newSession && draft.newSession.permissionMode && !draft.newSession.provider) {
+        return { ...draft, newSession: { ...draft.newSession, provider: choice.providerId } };
+      }
     }
+    return draft;
   }
 
   /** The caller only helps with a task, which is the user's and carries nothing about the caller. */
@@ -501,7 +522,7 @@ export class SessionMessagingService {
     return {
       sessions,
       ...(truncated ? { truncated } : {}),
-      ...(args.includeProviders ? { providers: listProviderDestinations(host.settings) } : {}),
+      ...(args.includeProviders ? { providers: listProviderDestinations(host) } : {}),
       ...(args.includeProjects ? { projects: listProjectDestinations(host, caller?.projectId) } : {}),
     } satisfies SessionToolDestinations;
   }
@@ -629,7 +650,10 @@ export class SessionMessagingService {
     const { text, projectId } = options;
     if (typeof text !== 'string' || !text.trim()) throw new Error('"text" must be a non-empty string.');
     const host = this.deps.getHost();
-    const choice = resolveNewSessionOptions(host, options);
+    const purpose = request.kind === 'session-tool' && request.seed.origin?.kind === 'session-tool' ? 'delegate'
+      : request.kind === 'scheduled' || (request.kind === 'inbox' && options.model !== undefined) ? 'saved' : 'new';
+    const choice = resolveNewSessionOptions(host, options, purpose);
+    if ('permissionMode' in request) assertSessionPermission(choice.providerId, request.permissionMode);
     throwIfAborted(signal, 'Session tool call was cancelled');
     if (request.kind === 'inbox') this.assertMailFolder(request.chat, request.taskFolderPath);
     const created = await host.createConversation({

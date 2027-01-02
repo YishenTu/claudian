@@ -1,8 +1,11 @@
 import type { AppTabManagerState, TabGroup } from '@/core/bootstrap/tabManagerState';
 import type { ProviderId } from '@/core/providers/types';
 import type { TabId } from '@/features/chat/ChatFeatureHost';
+import type { SessionIdentity } from '@/features/chat/sessions/ChatSessionRuntime';
 import type { BlankTabSelection, TabIdentity } from '@/features/chat/tabs/TabIdentity';
 import type { AssembledTabRuntime, TabMembershipView } from '@/features/chat/tabs/types';
+
+type HeldDraft = (id: TabId) => SessionIdentity | undefined;
 
 /** A restored tab not yet assembled, or an assembled runtime. */
 export type TabMember =
@@ -354,9 +357,19 @@ export class TabMembership implements TabMembershipView {
   }
 
   /** Seals every identity for the final shutdown snapshot. */
-  sealIdentities(): void {
+  sealIdentities(heldDraft: HeldDraft): void {
+    if (this.#shutdown === 'sealed') return;
     this.#shutdown = 'sealed';
-    for (const tab of this.getAllTabs()) tab.session.sealIdentity();
+    for (const member of this.#members()) {
+      if (member.kind === 'assembled') {
+        member.runtime.session.sealIdentity();
+      } else if (!member.identity.conversationId) {
+        const draft = heldDraft(member.identity.id);
+        if (!draft) continue;
+        const { providerId, draftModel, draftProfile } = draft;
+        Object.assign(member.identity, { providerId, draftModel, draftProfile });
+      }
+    }
   }
 
   clear(): void {
@@ -395,19 +408,23 @@ export class TabMembership implements TabMembershipView {
    * Every retained tab identity without runtime lifecycle state. A preview persists only while
    * active, so the wide viewer's selection (a session or a new draft) survives reload.
    */
-  getPersistedState(): AppTabManagerState {
+  getPersistedState(heldDraft: HeldDraft): AppTabManagerState {
     const activePreviewId = this.#activePreviewId();
     const openTabs: AppTabManagerState['openTabs'] = [];
     for (const [tabId, record] of this.#records) {
       const isActivePreview = tabId === activePreviewId;
       if (record.phase !== 'admitted' || (!isActivePreview && !this.#isRetained(record.member))) continue;
       const tab = memberIdentity(record.member);
+      // Mounted tabs own their sealed shutdown snapshot. A parked draft may still be edited in the wide viewer.
+      const draft = tab.conversationId !== null ? undefined
+        : record.member.kind === 'assembled' ? record.member.runtime.session
+        : this.#shutdown === 'sealed' ? tab : heldDraft(tabId) ?? tab;
+      const draftProfile = draft?.draftProfile;
       openTabs.push({
         tabId: tab.id,
         conversationId: tab.conversationId,
-        ...(tab.conversationId === null && tab.draftModel
-          ? { draftModel: tab.draftModel, providerId: tab.providerId }
-          : {}),
+        ...(draft?.draftModel && { draftModel: draft.draftModel, providerId: draft.providerId }),
+        ...(draftProfile && { draftProfile }),
         ...(tab.label ? { label: tab.label } : {}),
         ...(isActivePreview ? { preview: true as const } : {}),
         ...(record.groupId === undefined ? {} : { groupId: record.groupId }),

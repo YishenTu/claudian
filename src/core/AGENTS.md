@@ -30,7 +30,7 @@
 
 - The shared model catalog owns selection policy. Providers retain discovery, native metadata and persistence. Persist only selected models. At startup, fill missing reasoning metadata through native discovery. Do not hardcode effort migrations.
 - Explicit selected-model order is durable user preference, including a full-list order. Never collapse it to legacy null/native-default ordering. Preserve it across chat options, the toolbar, settings and default resolution.
-- Keep unavailable stored selections visible on started conversations. For a blank draft or new-session default whose provider is still enabled, replace an unavailable model with that provider's first enabled model. Keep the selection if the provider has none.
+- Keep unavailable stored selections visible on started conversations. For a required profile, preserve its ID and report unavailability. For a blank draft without a profile whose provider is still enabled, replace an unavailable model with that provider's first enabled model. Keep the selection if the provider has none.
 - Alias canonicalization cannot choose a fallback. When choosing among providers for a blank tab, use the registry's explicit display order, independent of registration order, alphabetic order and the current settings projection.
 - Title generation uses the global title-model selection independently from chat. Auxiliary continuation remains provider-owned even when core owns orchestration/parsing.
 

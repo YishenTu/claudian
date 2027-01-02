@@ -1263,10 +1263,12 @@
       "duplicateName": "같은 이름의 프로필이 이미 있습니다.",
       "failure": "프로필을 업데이트하지 못했습니다.",
       "disabled": "제공업체 비활성화됨",
-      "back": "뒤로",
-      "saveCurrent": "현재 설정을 프로필로 저장",
       "manage": "프로필 관리",
-      "none": "프로필 프롬프트만 끕니다"
+      "thisChat": "이 채팅",
+      "thisSchedule": "이 일정",
+      "locked": "이 채팅에 고정됨",
+      "reset": "{label}(으)로 재설정",
+      "otherProvider": "이 프로필의 제공업체를 사용하려면 새 채팅을 시작하세요."
     },
     "tabs": {
       "general": "일반",

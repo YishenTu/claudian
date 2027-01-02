@@ -74,7 +74,6 @@ async function emitSessionEvent(event: ProviderSessionEvent, index = 0): Promise
 }
 
 async function createPlugin(overrides: Omit<NonNullable<Parameters<typeof createChatFeatureHost>[0]>, 'fixture'> = {}) {
-  let nextModelSelectionIntent = 0;
   const pool = new SessionRuntimePool({
     createRuntime: (identity, claim) => {
       const runtime = createChatSessionRuntime(plugin, identity, claim);
@@ -99,13 +98,6 @@ async function createPlugin(overrides: Omit<NonNullable<Parameters<typeof create
       persistExecutionSnapshot: async () => true, recordConversationActivity: async () => undefined,
     },
     projects: createProjectsFake([]),
-    chatModelSelection: {
-      beginIntent: vi.fn(() => ++nextModelSelectionIntent),
-      commitIntent: vi.fn<ChatFeatureHost['chatModelSelection']['commitIntent']>(async (_intent, selection) => {
-        plugin.settings.lastSelectedChatModel = selection;
-        return true;
-      }),
-    },
     getActiveEnvironmentVariables: vi.fn().mockReturnValue({}),
     getConversationById: vi.fn().mockResolvedValue(null),
     updateConversation: vi.fn().mockResolvedValue(undefined),
@@ -1083,7 +1075,7 @@ describe('Tab provider execution ownership', () => {
     expect(tab.providerId).toBe('claude');
   });
 
-  it('records an explicit blank-tab model choice as the future-tab seed', async () => {
+  it('keeps an explicit blank-tab model choice local', async () => {
     const plugin = await createPlugin();
     const onDraftModelChanged = vi.fn();
     const tab = await createTestTab({
@@ -1104,10 +1096,7 @@ describe('Tab provider execution ownership', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
 
     expect(tab.draftModel).toBe('claude-alternate');
-    expect(plugin.settings.lastSelectedChatModel).toEqual({
-      providerId: 'claude',
-      model: 'claude-alternate',
-    });
+    expect(plugin.settings.lastSelectedChatModel).toBeNull();
     expect(onDraftModelChanged).toHaveBeenCalledWith(tab, 'claude-alternate');
   });
 
@@ -1181,42 +1170,6 @@ describe('Tab provider execution ownership', () => {
     }
   });
 
-  it('does not seed a blank-tab model choice after its commit loses runtime ownership', async () => {
-    const commitGate = deferred<void>();
-    const plugin = await createPlugin();
-    plugin.chatModelSelection.commitIntent = vi.fn(async (
-      _intent: number,
-      selection: Parameters<ChatFeatureHost['chatModelSelection']['commitIntent']>[1],
-      isStillValid?: () => boolean,
-    ) => {
-      await commitGate.promise;
-      if (isStillValid && !isStillValid()) return false;
-      plugin.settings.lastSelectedChatModel = selection;
-      return true;
-    });
-    const tab = await createTestTab({ plugin, containerEl: document.createElement('div') });
-    const modelOptions = Array.from(
-      [...tab.dom.inputWrapper.querySelectorAll<HTMLElement>(
-        '.claudian-model-option',
-      )] as HTMLElement[],
-    );
-    const alternate = modelOptions.find(option =>
-      Array.from(option.children).some(child => child.textContent === 'Claude Alternate')
-    );
-
-    (alternate as HTMLElement | undefined)?.click();
-    for (let attempt = 0;
-      attempt < 10 && plugin.chatModelSelection.commitIntent.mock.calls.length === 0;
-      attempt += 1) {
-      await Promise.resolve();
-    }
-    tab.session.beginClose();
-    commitGate.resolve(undefined);
-    await new Promise<void>(resolve => setImmediate(resolve));
-
-    expect(plugin.settings.lastSelectedChatModel).toBeNull();
-  });
-
   it('keeps the last pick across provider tabs while the first provider switch is pending', async () => {
     const startup = deferred();
     const plugin = await createPlugin({ settings: { providerConfigs: { codex: { enabled: true } } } });
@@ -1237,11 +1190,10 @@ describe('Tab provider execution ownership', () => {
     } finally {
       startup.resolve();
     }
-    await waitFor(() => expect(plugin.settings.lastSelectedChatModel).toEqual({
-      providerId: 'codex', model: 'codex-default',
-    }));
+    await waitFor(() => expect(tab.draftModel).toBe('codex-default'));
+    expect(plugin.settings.lastSelectedChatModel).toBeNull();
     expect(tab.providerId).toBe('codex');
-    expect(ui.getByRole('button', { name: /^Change model \(Codex\)/ })).toBe(document.activeElement);
+    await waitFor(() => expect(ui.getByRole('button', { name: /^Change model \(Codex\)/ })).toBe(document.activeElement));
   });
 
   it('does not seed an uninitialized provider after overlapping same-provider choices fail', async () => {
@@ -1311,54 +1263,8 @@ describe('Tab provider execution ownership', () => {
     expect(plugin.updateConversation).toHaveBeenCalledWith(conversation.id, {
       selectedModel: 'claude-alternate',
     });
-    expect(plugin.settings.lastSelectedChatModel).toEqual({
-      providerId: 'claude',
-      model: 'claude-alternate',
-    });
-    expect(tab.providerId).toBe('claude');
-  });
-
-  it('does not seed a bound model choice after its commit loses runtime ownership', async () => {
-    const commitGate = deferred<void>();
-    const conversation = createConversation();
-    const plugin = await createPlugin({
-      updateConversation: vi.fn().mockResolvedValue(undefined),
-    });
-    plugin.chatModelSelection.commitIntent = vi.fn(async (
-      _intent: number,
-      selection: Parameters<ChatFeatureHost['chatModelSelection']['commitIntent']>[1],
-      isStillValid?: () => boolean,
-    ) => {
-      await commitGate.promise;
-      if (isStillValid && !isStillValid()) return false;
-      plugin.settings.lastSelectedChatModel = selection;
-      return true;
-    });
-    const tab = await createTestTab({
-      plugin,
-      containerEl: document.createElement('div'),
-      conversation,
-    });
-    const modelOptions = Array.from(
-      [...tab.dom.inputWrapper.querySelectorAll<HTMLElement>(
-        '.claudian-model-option',
-      )] as HTMLElement[],
-    );
-    const alternate = modelOptions.find(option =>
-      Array.from(option.children).some(child => child.textContent === 'Claude Alternate')
-    );
-
-    (alternate as HTMLElement | undefined)?.click();
-    for (let attempt = 0;
-      attempt < 10 && plugin.chatModelSelection.commitIntent.mock.calls.length === 0;
-      attempt += 1) {
-      await Promise.resolve();
-    }
-    tab.session.beginClose();
-    commitGate.resolve(undefined);
-    await new Promise<void>(resolve => setImmediate(resolve));
-
     expect(plugin.settings.lastSelectedChatModel).toBeNull();
+    expect(tab.providerId).toBe('claude');
   });
 
   it('does not publish a detached tab model choice after persistence', async () => {
@@ -1394,7 +1300,6 @@ describe('Tab provider execution ownership', () => {
     expect(plugin.updateConversation).toHaveBeenCalledWith(conversation.id, {
       selectedModel: 'claude-alternate',
     });
-    expect(plugin.chatModelSelection.commitIntent).not.toHaveBeenCalled();
     expect(plugin.settings.lastSelectedChatModel).toBeNull();
   });
 
@@ -2227,7 +2132,7 @@ describe('Tab provider execution ownership', () => {
 
   it.each(['normal', 'yolo'] as const)('applies normalized %s permission events to tab settings', async (permissionMode) => {
     const plugin = await createPlugin();
-    await createTestTab({ plugin, containerEl: document.createElement('div') });
+    const tab = await createTestTab({ plugin, containerEl: document.createElement('div') });
     plugin.settings.permissionMode = permissionMode === 'normal' ? 'yolo' : 'normal';
 
     await emitSessionEvent({
@@ -2238,16 +2143,17 @@ describe('Tab provider execution ownership', () => {
     });
 
     // The retired Safe value fails closed.
-    expect(plugin.settings.permissionMode).toBe(permissionMode === 'normal' ? 'manual' : 'yolo');
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe(permissionMode === 'normal' ? 'manual' : 'yolo');
   });
 
   it('keeps the saved default when a native event repeats a tab\'s own mode', async () => {
     const plugin = await createPlugin();
+    const savedMode = plugin.settings.permissionMode;
     const yoloTab = await createTestTab({ plugin, containerEl: document.createElement('div') });
     const manualTab = await createTestTab({ plugin, containerEl: document.createElement('div') });
     await updateTabPermissionMode(yoloTab, plugin, 'yolo');
     await updateTabPermissionMode(manualTab, plugin, 'manual');
-    expect(plugin.settings.permissionMode).toBe('manual');
+    expect(plugin.settings.permissionMode).toBe(savedMode);
 
     await emitSessionEvent({
       type: 'permission_mode_changed',
@@ -2256,7 +2162,7 @@ describe('Tab provider execution ownership', () => {
       snapshot: { providerId: 'claude', revision: 1, status: 'idle' },
     });
 
-    expect(plugin.settings.permissionMode).toBe('manual');
+    expect(plugin.settings.permissionMode).toBe(savedMode);
     expect(getSessionSettingsSnapshot(yoloTab.session.runtime, plugin).permissionMode).toBe('yolo');
   });
 
@@ -2269,6 +2175,7 @@ describe('Tab provider execution ownership', () => {
 
     await updateTabPermissionMode(tab, plugin, 'normal');
 
-    expect(plugin.settings.permissionMode).toBe('manual');
+    expect(plugin.settings.permissionMode).toBe('yolo');
+    expect(getSessionSettingsSnapshot(tab.session.runtime, plugin).permissionMode).toBe('manual');
   });
 });

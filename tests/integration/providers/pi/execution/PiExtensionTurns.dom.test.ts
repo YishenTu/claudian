@@ -158,7 +158,6 @@ async function createPiView() {
     getConversationList: () => [{ ...conversation, messageCount: 0, preview: '' }],
     renameConversation: async () => {},
     updateConversation: async () => {},
-    chatModelSelection: { beginIntent: () => 1, commitIntent: async () => true },
   });
   vi.spyOn(plugin.providerHost, 'getResolvedProviderCliPath').mockResolvedValue('/bin/pi');
   const kernels: ScriptedPiKernel[] = [];

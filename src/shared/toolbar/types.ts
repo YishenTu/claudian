@@ -12,18 +12,21 @@ export interface ProfileOption {
   providerId: string;
   detail: string;
   icon?: ProviderIconSvg | null;
-  disabled: boolean;
+  selected: boolean;
+  select?: () => Promise<void>;
 }
 
-export interface ProfilePicker {
-  current: { id: string; name: string } | null;
-  options(): ProfileOption[];
-  select(id?: string): Promise<void>;
-  add(): void;
+export interface ProfileRow {
+  name?: string;
+  scope: 'chat' | 'schedule';
   manage(): void;
+  panel(settings: ModelPickerSettings): {
+    locked: boolean;
+    options: ProfileOption[];
+    reset?: { label: string; run(): Promise<void> };
+    hint?: string;
+  };
 }
-
-export type ProfileRow = ProfilePicker | { current: { id: string; name: string } };
 
 export interface ModelPickerCallbacks {
   getProfileRow?: () => ProfileRow | null;

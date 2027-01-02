@@ -1263,10 +1263,12 @@
       "duplicateName": "Un profil porte déjà ce nom.",
       "failure": "Impossible de mettre à jour le profil.",
       "disabled": "Fournisseur désactivé",
-      "back": "Retour",
-      "saveCurrent": "Enregistrer la configuration actuelle comme profil",
       "manage": "Gérer les profils",
-      "none": "Désactive uniquement les instructions du profil"
+      "thisChat": "Cette discussion",
+      "thisSchedule": "Cette planification",
+      "locked": "Fixé pour cette discussion",
+      "reset": "Rétablir {label}",
+      "otherProvider": "Ouvrez une nouvelle discussion pour utiliser le fournisseur de ce profil."
     },
     "tabs": {
       "general": "Général",

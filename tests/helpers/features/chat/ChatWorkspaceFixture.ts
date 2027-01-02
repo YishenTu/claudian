@@ -14,7 +14,6 @@ import { testDate } from '@test/helpers/testClock';
 import { waitFor as waitForDOM } from '@testing-library/dom';
 import { App, Component } from 'obsidian';
 
-import { ChatModelSelectionCoordinator } from '@/app/settings/ChatModelSelectionCoordinator';
 import { DEFAULT_CLAUDIAN_SETTINGS } from '@/app/settings/defaultSettings';
 import { ClaudianViews } from '@/composition/ClaudianViews';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
@@ -253,7 +252,6 @@ export async function createChatWorkspaceFixture(options: { enabled?: boolean; r
     bindSessionTools: id => messaging.bindSessionTools(id),
     projects,
     conversationLifecycle,
-    chatModelSelection: new ChatModelSelectionCoordinator(settingsCoordinator),
     executionPersistence: {
       registerExecutionBinding: () => undefined,
       releaseExecutionBinding: () => undefined,

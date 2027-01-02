@@ -5,7 +5,7 @@ import {
   resolveConversationModel,
   resolveNewConversationModel,
 } from '@/core/providers/conversationModel';
-import { resolveProfile } from '@/core/providers/ProfileResolution';
+import { profileSetupFromChat, resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { ProviderId } from '@/core/providers/types';
 import {
@@ -48,7 +48,9 @@ export interface ResolvedDraftOptions extends Pick<OpenDraftOptions, 'text' | 'p
   readonly choice?: SessionChoice | ProfileSelection;
 }
 
-function resolveSessionProfile(host: ChatFeatureHost, name: string) {
+function resolveSessionProfile(host: ChatFeatureHost, name: string):
+  | ReturnType<typeof resolveProfileSetup>
+  | { profile?: never; setup?: never; unavailable: string } {
   const match = host.profiles.lookupByName(name);
   if (match.status === 'missing') return { unavailable: `Unknown profile "${name}".` };
   if (match.status === 'ambiguous') {
@@ -60,7 +62,7 @@ function resolveSessionProfile(host: ChatFeatureHost, name: string) {
 function resolveProfileSetup(host: ChatFeatureHost, profile: Profile) {
   const result = resolveProfile(host.settings, profile);
   if (result.status === 'unavailable') {
-    return { unavailable: result.reason === 'provider-disabled'
+    return { profile, unavailable: result.reason === 'provider-disabled'
       ? `Provider "${profile.providerId}" is disabled.`
       : `Model "${profile.model}" is unavailable.` };
   }
@@ -78,26 +80,73 @@ export function listSessionProfiles(host: ChatFeatureHost): SessionToolProfile[]
   });
 }
 
-function requireSessionProfile(host: ChatFeatureHost, name: string): ProfileSelection {
-  const match = resolveSessionProfile(host, name);
-  if (!match.setup) {
-    const usable = listSessionProfiles(host).filter(item => !item.unavailable).map(item => item.name);
-    throw new Error(`${match.unavailable} Available: ${formatOptions(usable)}`);
+export type ProfilePurpose = 'new' | 'delegate' | 'saved';
+
+/** Saved raw setups predate profiles or were explicitly scheduled without one. Never adopt a later preference. */
+function sessionProfile(host: ChatFeatureHost, args: NewSessionOptions, purpose: ProfilePurpose) {
+  const { newChatProfileId, delegationFallbackProfileId } = host.settings;
+  const id = args.profileId ?? (purpose === 'saved' ? undefined
+    : purpose === 'delegate' ? delegationFallbackProfileId ?? newChatProfileId : newChatProfileId);
+  const saved = id && args.profile === undefined ? host.profiles.get(id) : undefined;
+  const match = args.profile !== undefined ? resolveSessionProfile(host, args.profile)
+    : saved ? resolveProfileSetup(host, saved) : undefined;
+  if (!match) {
+    if (id) throw new Error('The profile no longer exists.');
+    return undefined;
   }
-  return { ...match.setup, id: match.profile.id };
+  // An explicit replacement is validated below even if the saved model is unavailable.
+  if (match.profile && args.model) return match.profile;
+  if (match.setup) return { ...match.setup, id: match.profile.id };
+  if (args.profile === undefined) throw new Error(match.unavailable);
+  const usable = listSessionProfiles(host).filter(item => !item.unavailable).map(item => item.name);
+  throw new Error(`${match.unavailable} Available: ${formatOptions(usable)}`);
 }
 
-function requireSavedProfile(host: ChatFeatureHost, id: string): ProfileSelection {
-  const profile = host.profiles.get(id);
-  const { setup, unavailable } = profile ? resolveProfileSetup(host, profile) : { unavailable: 'The profile no longer exists.' };
-  if (!setup) throw new Error(unavailable);
-  return { ...setup, id };
+function providerForOverride(host: ChatFeatureHost, preferred: ProviderId, model: string): ProviderId {
+  const { settings } = host;
+  const enabled = ProviderRegistry.getEnabledProviderIds(settings);
+  if (enabled.includes(preferred) && findProviderModelOption(preferred, model, settings)) return preferred;
+  const matches = enabled.filter(id => findProviderModelOption(id, model, settings));
+  if (matches.length > 1) throw new Error('Specify a provider for this model. Available: ' + formatOptions(matches));
+  return matches[0] ?? preferred;
 }
 
-export function resolveNewSessionOptions(host: ChatFeatureHost, args: NewSessionOptions) {
-  validateSessionOptions(args);
-  const profile = args.profileId !== undefined ? requireSavedProfile(host, args.profileId)
-    : args.profile !== undefined ? requireSessionProfile(host, args.profile) : undefined;
+export function resolveProfileChoice(
+  host: ChatFeatureHost, args: NewSessionOptions, purpose: ProfilePurpose,
+): ProfileSelection | undefined {
+  const profile = sessionProfile(host, args, purpose);
+  // A saved permission-only override pins its provider, never the profile's current model.
+  if (args.profileId && args.provider && !args.model && args.provider !== profile?.providerId) {
+    throw new Error('The saved permission mode belongs to another provider.');
+  }
+  if (!profile || (args.model === undefined && args.reasoning === undefined)) return profile;
+  const { providerId, model } = resolveSessionChoice({
+    provider: args.provider ?? (args.model ? providerForOverride(host, profile.providerId, args.model) : profile.providerId),
+    model: args.model ?? profile.model, reasoning: args.reasoning,
+  }, host.settings);
+  const sameProvider = providerId === profile.providerId;
+  const snapshot = getChatSettingsSnapshot(host.settings, providerId, model, {
+    selectedReasoning: args.reasoning ?? (sameProvider ? profile.reasoning ?? undefined : undefined),
+    selectedPermissionMode: sameProvider ? profile.permissionMode ?? undefined : undefined,
+  });
+  return { ...profileSetupFromChat(providerId, snapshot), id: profile.id };
+}
+
+/** A model edit keeps an explicit effort only while the new model offers it. */
+export function compatibleEffort(host: ChatFeatureHost, provider: string, model: string, effort?: string) {
+  return effort && resolveReasoningDestination(provider, model, host.settings)?.options.includes(effort) ? effort : undefined;
+}
+
+export function assertSessionPermission(providerId: ProviderId, permissionMode?: string): void {
+  const modes = ProviderRegistry.getModelPolicy(providerId).permissionModes?.values ?? [];
+  if (permissionMode !== undefined && !modes.includes(permissionMode)) {
+    throw new Error(`Unknown permissionMode "${permissionMode}" for ${providerId}. Available: ${modes.join(', ')}`);
+  }
+}
+
+export function resolveNewSessionOptions(host: ChatFeatureHost, args: NewSessionOptions, purpose: ProfilePurpose = 'new') {
+  validateSessionOptions(args.profileId && !args.model ? { ...args, provider: undefined } : args);
+  const profile = resolveProfileChoice(host, args, purpose);
   if (profile) {
     const { providerId, model, reasoning, permissionMode, id } = profile;
     return {
@@ -109,12 +158,11 @@ export function resolveNewSessionOptions(host: ChatFeatureHost, args: NewSession
   return { providerId, selectedModel: model, selectedReasoning: reasoning, ...resolveContext(host, args) };
 }
 
-/** Without an explicit selection, use the same defaults as a new blank tab, even with an empty catalog. */
 export function resolveDraftOptions(host: ChatFeatureHost, args: OpenDraftOptions): ResolvedDraftOptions {
   if (args.text !== undefined && typeof args.text !== 'string') throw new Error('"text" must be a string.');
   validateSessionOptions(args);
-  const choice = args.profile !== undefined ? requireSessionProfile(host, args.profile)
-    : args.model !== undefined || args.reasoning !== undefined ? resolveSessionChoice(args, host.settings) : undefined;
+  const choice = resolveProfileChoice(host, args, 'new') ?? (
+    args.model !== undefined || args.reasoning !== undefined ? resolveSessionChoice(args, host.settings) : undefined);
   return { choice, projectId: args.projectId, ...resolveContext(host, args), text: args.text };
 }
 
@@ -157,9 +205,10 @@ function resolveReasoningDestination(
   providerId: ProviderId,
   model: string,
   settings: Record<string, unknown>,
+  preferred?: string | null,
 ): SessionToolReasoningDestination | null {
   if (ProviderRegistry.getCapabilities(providerId).reasoningControl === 'none') return null;
-  const snapshot = getChatSettingsSnapshot(settings, providerId, model);
+  const snapshot = getChatSettingsSnapshot(settings, providerId, model, { selectedReasoning: preferred ?? undefined });
   if (snapshot.reasoning === null) return null;
   const options = ProviderRegistry.getModelPolicy(providerId).getReasoningOptions(snapshot.model, snapshot);
   return { options: options.map(option => option.value), default: snapshot.reasoning };
@@ -179,12 +228,15 @@ function sessionModels(
   return { ids, defaultModel };
 }
 
-export function listProviderDestinations(settings: Record<string, unknown>): SessionToolProviderDestination[] {
-  const defaults = resolveNewConversationModel(settings);
+export function listProviderDestinations(host: ChatFeatureHost): SessionToolProviderDestination[] {
+  const { settings } = host;
+  const profile = host.profiles.get(settings.newChatProfileId ?? undefined);
+  const setup = profile && resolveProfileSetup(host, profile).setup;
+  const defaults = settings.newChatProfileId ? setup ?? null : resolveNewConversationModel(settings);
   return ProviderRegistry.getEnabledProviderIds(settings).map(providerId => {
     const { ids, defaultModel } = sessionModels(providerId, settings, defaults);
     const models = ids.map(id => {
-      const reasoning = resolveReasoningDestination(providerId, id, settings);
+      const reasoning = resolveReasoningDestination(providerId, id, settings, profile?.providerId === providerId ? profile.reasoning : null);
       return {
         id,
         ...(id === defaultModel ? { default: true as const } : {}),

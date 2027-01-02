@@ -74,7 +74,6 @@ async function createView() {
     getConversationById: async id => conversations.get(id) ?? null,
     getConversationList: () => [{ ...conversation, messageCount: 0, preview: '' }],
     renameConversation: async () => {}, updateConversation: async () => {},
-    chatModelSelection: { beginIntent: () => 1, commitIntent: async () => true },
   });
   plugin.providerHost.getResolvedProviderCliPath = async () => '/bin/claude';
   const component = new Component();

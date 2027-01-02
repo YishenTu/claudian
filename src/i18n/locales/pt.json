@@ -1263,10 +1263,12 @@
       "duplicateName": "Já existe um perfil com esse nome.",
       "failure": "Não foi possível atualizar o perfil.",
       "disabled": "Provedor desativado",
-      "back": "Voltar",
-      "saveCurrent": "Salvar configuração atual como perfil",
       "manage": "Gerenciar perfis",
-      "none": "Desativa apenas as instruções do perfil"
+      "thisChat": "Este chat",
+      "thisSchedule": "Este agendamento",
+      "locked": "Fixo para este chat",
+      "reset": "Restaurar {label}",
+      "otherProvider": "Inicie um novo chat para usar o provedor deste perfil."
     },
     "tabs": {
       "general": "Geral",

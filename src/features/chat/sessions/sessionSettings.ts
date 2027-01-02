@@ -71,7 +71,7 @@ export function getSessionSettingsSnapshot(
   if (!providerId) return { ...settings, model: tab.draftModel ?? '', reasoning: null };
   const model = getSessionSelectedModel(tab, plugin, settings, conversation);
   const draft = tab.draftSelections?.get(providerId);
-  const selectedReasoning = draft?.selectedModel === model ? draft.selectedReasoning : undefined;
+  const selectedReasoning = draft?.selectedReasoning;
   const snapshot = getChatSettingsSnapshot(settings, providerId, model, conversation ?? { ...draft, selectedReasoning });
   // A read before discovery must not erase this model's draft choice. Submit only the validated snapshot.
   tab.draftSelections?.set(providerId, {
@@ -120,25 +120,18 @@ export async function updateSessionProviderSettings(
   const conversationId = tab.conversationId;
   const revision = tab.identityRevision;
   const model = getSessionSelectedModel(tab, plugin);
-  let committed = false;
-  await plugin.mutateSettings((settings) => {
-    if (!tab.admitsConversationOperations || tab.identityRevision !== revision
-      || tab.conversationId !== conversationId
-      || getSessionProviderId(tab, plugin) !== providerId
-      || getSessionSelectedModel(tab, plugin) !== model) return;
-    // Change only the requested defaults. Other selections belong to this conversation.
-    const before = getChatSettingsSnapshot(settings, providerId, model);
-    const saved = structuredClone(before);
-    if (patch.selectedPermissionMode !== undefined) saved.permissionMode = patch.selectedPermissionMode;
-    if (patch.selectedServiceTier !== undefined) saved.serviceTier = patch.selectedServiceTier;
-    if (patch.selectedReasoning !== undefined) {
-      saved.effortLevel = patch.selectedReasoning;
-      ProviderRegistry.getChatUIConfig(providerId).applyReasoningSelection?.(before.model, patch.selectedReasoning, saved);
-    }
-    ProviderSettingsCoordinator.commitProviderSettingsChange(settings, providerId, before, saved);
-    committed = true;
-  });
-  if (!committed) return;
+  if (!tab.admitsConversationOperations) return;
+  // Service tier is an independent provider preference. Profile choices belong to the conversation.
+  if (patch.selectedServiceTier !== undefined) {
+    await plugin.mutateSettings(settings => {
+      if (!tab.admitsConversationOperations || tab.identityRevision !== revision || tab.conversationId !== conversationId) return;
+      const before = getChatSettingsSnapshot(settings, providerId, model);
+      ProviderSettingsCoordinator.commitProviderSettingsChange(settings, providerId, before, {
+        ...before, serviceTier: patch.selectedServiceTier,
+      });
+    });
+    if (!tab.admitsConversationOperations) return;
+  }
   try {
     if (getSessionProviderId(tab, plugin) !== providerId) return;
     const changes = { ...patch };
@@ -156,7 +149,7 @@ export async function updateSessionProviderSettings(
       });
     }
   } finally {
-    // Conversations without their own saved choices show these defaults. Wait for this one's write, or it shows its old choice.
-    try { plugin.refreshModelControls(providerId); } catch { /* The defaults are already saved. */ }
+    // Publish only once the destination owns the new selection.
+    try { plugin.refreshModelControls(providerId); } catch { /* The selection is already committed. */ }
   }
 }

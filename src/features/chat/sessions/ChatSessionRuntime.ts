@@ -1,3 +1,4 @@
+import type { DraftProfile } from '@/core/bootstrap/tabManagerState';
 import type { ProviderBackgroundTask } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
 import type { ConversationSelections } from '@/core/types';
@@ -17,6 +18,7 @@ export interface SessionIdentity {
   conversationId: string | null;
   providerId: ProviderId | null;
   draftModel: string | null;
+  draftProfile?: DraftProfile;
   /** A held draft session to reattach, while it has no conversation to be found by. */
   draftSessionKey?: string;
 }
@@ -196,6 +198,14 @@ export class ChatSessionRuntime {
     return this.binding.phase === 'draft' ? this.binding.selections : undefined;
   }
   get draftModel(): string | null { return this.binding.phase === 'draft' ? this.binding.draftModel : null; }
+  get draftProfile(): DraftProfile | undefined {
+    if (this.binding.phase !== 'draft') return;
+    const id = this.peekModel?.conversationController.context.profileId;
+    if (!id) return;
+    const { providerId, selections } = this.binding;
+    const choices = providerId ? selections.get(providerId) : undefined;
+    return { id, reasoning: choices?.selectedReasoning ?? null, permissionMode: choices?.selectedPermissionMode ?? null };
+  }
   get executionCoordinator(): ChatExecutionCoordinator { return this.coordinator; }
   get acceptsIntents(): boolean { return !this.disposal.started; }
   get identityRevision(): number { return this.identityRevisionValue; }

@@ -12,7 +12,7 @@ For other Obsidian plugins that want to send prompts to sessions, see the [Plugi
 |---|---|
 | `claudian_list_destinations` | Finds sessions and optionally lists projects, enabled providers, available models and reasoning levels. |
 | `claudian_list_profiles` | Lists [profile](profiles.md) names, descriptions, provider ids, models, effort and permission modes, with a reason for unavailable profiles. `permissionMode` is `null` for providers without permission modes. Profile prompts stay private. |
-| `claudian_create_session` | Starts a session with a task, using a profile, explicit model options or new-tab defaults. |
+| `claudian_create_session` | Starts a session with a task, using a profile with optional model or effort adjustments. |
 | `claudian_send_message` | Sends a message to an existing session, now or at a set time. |
 | `claudian_inbox` | Sends you an [inbox message](mail.md#the-inbox-tool) and lets the calling session list and read its own threads. |
 | `claudian_schedule` | Lists, creates, updates, pauses, resumes and deletes [scheduled tasks](mail.md#the-schedule-tool) on this device. It cannot access private mail. |
@@ -77,9 +77,9 @@ All three start in the background. The first message identifies the sender so th
 
 Omit `projectId` to inherit the caller's current project. To start independent work in another project, supply its `projectId` with `new_chat` or `quick_chat`. The first turn uses that project's instructions and memory. Claudian rejects unknown or archived projects and attempts to place a worker outside its task's project.
 
-An agent can pass a [`profile`](profiles.md) by name, ignoring case. The new session uses that profile's model, effort, permission mode and prompt, even if the caller asks for approval and the profile skips it. An unknown or unavailable profile, or a name shared by several profiles, is rejected before creation with the usable names listed. `profile` cannot be combined with `provider`, `model` or `reasoning`.
+An agent can pass a [`profile`](profiles.md) by name, ignoring case. The new session uses that profile's model, effort, permission mode and prompt, even if the caller asks for approval and the profile skips it. An unknown or unavailable profile, or a name shared by several profiles, is rejected before creation with the usable names listed. An explicit model or effort override keeps the profile instructions.
 
-Without a profile, omitted choices follow your new-tab defaults. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed.
+For delegated work the agent sees the names and descriptions of available specialists. It can choose the closest match. Omitting the profile uses the delegation fallback for delegates and the new-chat preference for independent sessions. An agent can pick a `provider` (which then needs a `model`), a `model`, and a `reasoning` level. Invalid choices are rejected with the valid options listed.
 
 In Quick Chat and Experimental Chat, the sidebar groups all delegates under the original chat. If a chat delegates to a reviewer and the reviewer delegates to a fact-checker, select the small chevron and count beside the original chat to see both in one list. **Open parent session** on the fact-checker still takes you to the reviewer.
 
