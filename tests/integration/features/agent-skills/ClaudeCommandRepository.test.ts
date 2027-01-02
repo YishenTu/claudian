@@ -127,6 +127,35 @@ describe('ClaudeCommandRepository', () => {
     });
   });
 
+  it('keeps folded descriptions and nested metadata next to an unquoted argument hint', async () => {
+    await addCommand('review.md', `---
+description: >-
+  Review a change
+  and report risks.
+argument-hint: [pr-number] [priority]
+hooks:
+  PreToolUse:
+    - matcher: Bash
+      hooks:
+        - type: command
+          command: "./check.sh"
+---
+Review $1.`);
+    const repository = new ClaudeCommandRepository(files);
+    const [loaded] = (await repository.list()).commands;
+    expect(loaded.description).toBe('Review a change and report risks.');
+
+    await repository.update(loaded.name, loaded.revision, {
+      name: loaded.name, description: loaded.description, instructions: 'Updated body.',
+    });
+    const [reloaded] = (await repository.list()).commands;
+    expect(reloaded.frontmatter).toEqual({
+      description: loaded.description,
+      'argument-hint': '[pr-number] [priority]',
+      hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './check.sh' }] }] },
+    });
+  });
+
   it('keeps unedited frontmatter under the preserve policy', async () => {
     await addCommand('review.md', REVIEW_COMMAND);
     const repository = new ClaudeCommandRepository(files);
