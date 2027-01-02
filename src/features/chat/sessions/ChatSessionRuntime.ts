@@ -23,10 +23,8 @@ export interface SessionIdentity {
   draftSessionKey?: string;
 }
 
-type DraftChoices = ConversationSelections & { selectedModel?: string };
-
-export class DraftSelections extends Map<ProviderId, DraftChoices> {
-  merge(providerId: ProviderId, choices: DraftChoices): void {
+export class DraftSelections extends Map<ProviderId, ConversationSelections> {
+  merge(providerId: ProviderId, choices: ConversationSelections): void {
     this.set(providerId, { ...this.get(providerId), ...choices });
   }
 }
@@ -341,7 +339,7 @@ export class ChatSessionRuntime {
 
   selectDraftProfile({ providerId, model, reasoning, permissionMode, id }: ProfileSelection): void {
     this.draftSelections?.merge(providerId, {
-      selectedModel: model, selectedReasoning: reasoning ?? undefined,
+      selectedReasoning: reasoning ?? undefined,
       ...(permissionMode !== null && { selectedPermissionMode: permissionMode }),
     });
     this.selectDraft(providerId, model, id);

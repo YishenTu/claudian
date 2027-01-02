@@ -15,10 +15,7 @@ import {
   resolveGrokDefaultReasoningEffort,
 } from './models';
 import { GROK_PERMISSION_MODE_POLICY } from './permissionModes';
-import {
-  getGrokProviderSettings,
-  updateGrokProviderSettings,
-} from './settings';
+import { getGrokProviderSettings } from './settings';
 
 export const grokModelPolicy: ProviderModelPolicy = {
   permissionModes: GROK_PERMISSION_MODE_POLICY,
@@ -108,29 +105,6 @@ export const grokModelPolicy: ProviderModelPolicy = {
       return;
     }
     settings.effortLevel = this.getDefaultReasoningValue(model, settings);
-  },
-
-  applyReasoningSelection(model, value, settings): void {
-    if (!isRecord(settings)) {
-      return;
-    }
-    const rawId = decodeGrokModelId(model);
-    if (!rawId) {
-      clearSavedGrokEffortProjection(settings);
-      delete settings.effortLevel;
-      return;
-    }
-    const grokSettings = getGrokProviderSettings(settings);
-    const supportedValues = new Set(getGrokAvailableReasoningEfforts(
-      getExplicitlySelectedGrokModel(model, settings),
-    ).map(option => option.value));
-    const preferredReasoningByModel = { ...grokSettings.preferredReasoningByModel };
-    if (supportedValues.has(value)) {
-      Object.defineProperty(preferredReasoningByModel, rawId, { value, enumerable: true, writable: true, configurable: true });
-    } else {
-      delete preferredReasoningByModel[rawId];
-    }
-    updateGrokProviderSettings(settings, { preferredReasoningByModel });
   },
 
   normalizeModelVariant(model): string {

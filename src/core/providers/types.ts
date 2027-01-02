@@ -290,9 +290,6 @@ export interface ProviderModelPolicy {
     context: { plugin: ProviderHost },
   ): Promise<void>;
 
-  /** Optional hook when the toolbar changes a reasoning selection. */
-  applyReasoningSelection?(model: string, value: string, settings: unknown): void;
-
   /** Normalize model variant based on visibility flags. Provider extracts what it needs from the settings bag. */
   normalizeModelVariant(model: string, settings: Record<string, unknown>): string;
 

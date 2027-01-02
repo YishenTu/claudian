@@ -55,7 +55,7 @@ export class DraftLifecycle {
         refreshTabProviderUI(tab);
       } else if (choice?.reasoning) {
         tab.session.runtime.draftSelections?.merge(choice.providerId, {
-          selectedModel: choice.model, selectedReasoning: choice.reasoning,
+          selectedReasoning: choice.reasoning,
         });
         refreshTabProviderUI(tab);
       }

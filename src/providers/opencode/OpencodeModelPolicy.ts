@@ -14,7 +14,7 @@ import {
   splitOpencodeModelLabel,
 } from './models';
 import { OPENCODE_PERMISSION_MODE_POLICY } from './permissionModes';
-import { getOpencodeProviderSettings, updateOpencodeProviderSettings } from './settings';
+import { getOpencodeProviderSettings } from './settings';
 
 
 export const opencodeModelPolicy: ProviderModelPolicy = {
@@ -83,36 +83,6 @@ export const opencodeModelPolicy: ProviderModelPolicy = {
   applyModelDefaults: applyOpencodeModelDefaults,
 
   applyModelProjectionDefaults: applyOpencodeModelDefaults,
-
-  applyReasoningSelection(model: string, value: string, settings: unknown): void {
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-      return;
-    }
-
-    const settingsBag = settings as Record<string, unknown>;
-    const rawModelId = decodeOpencodeModelId(model);
-    if (!rawModelId) {
-      return;
-    }
-
-    const opencodeSettings = getOpencodeProviderSettings(settingsBag);
-    const supportedValues = new Set(
-      (Object.hasOwn(opencodeSettings.thinkingOptionsByModel, rawModelId) ? opencodeSettings.thinkingOptionsByModel[rawModelId] : []).map((variant) => variant.value),
-    );
-    const nextPreferredThinkingByModel = {
-      ...opencodeSettings.preferredThinkingByModel,
-    };
-
-    if (!value || !supportedValues.has(value)) {
-      delete nextPreferredThinkingByModel[rawModelId];
-    } else {
-      Object.defineProperty(nextPreferredThinkingByModel, rawModelId, { value, enumerable: true, writable: true, configurable: true });
-    }
-
-    updateOpencodeProviderSettings(settingsBag, {
-      preferredThinkingByModel: nextPreferredThinkingByModel,
-    });
-  },
 
   normalizeAvailableModelSelection(model: string): string {
     return isOpencodeModelSelectionId(model)

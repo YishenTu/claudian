@@ -13,7 +13,7 @@ import { normalizeGrokSessionModelMetadata, normalizeGrokSetModelMetadata } from
 import { grokProviderRegistration } from '@/providers/grok/registration';
 import { GrokModelCatalogCoordinator } from '@/providers/grok/runtime/GrokModelCatalogCoordinator';
 import { createGrokModels } from '@/providers/grok/runtime/GrokModels';
-import { getGrokProviderSettings, projectGrokModelSettings } from '@/providers/grok/settings';
+import { getGrokProviderSettings, projectGrokModelSettings, updateGrokProviderSettings } from '@/providers/grok/settings';
 import { grokChatUIConfig } from '@/providers/grok/ui/GrokChatUIConfig';
 
 registerProviderModules([claudeProviderRegistration, grokProviderRegistration]);
@@ -54,7 +54,7 @@ it('retains discovered effort choices through selection, persistence, and reload
 it.each(['session', 'set-model'] as const)('preserves discovered efforts when %s metadata omits reasoning', async source => {
   const { settings, coordinator, catalog } = (await makeCatalog(['grok-4.6']));
   await catalog.refresh();
-  grokChatUIConfig.applyReasoningSelection?.('grok/grok-4.6', 'xhigh', settings);
+  updateGrokProviderSettings(settings, { preferredReasoningByModel: { 'grok-4.6': 'xhigh' } });
   const metadata = { totalContextTokens: 500_000, agentType: 'grok-build-plan' };
   const models = source === 'session'
     ? normalizeGrokSessionModelMetadata({ models: {
@@ -96,7 +96,7 @@ it.each([undefined, 'low'])('projects the selected model default or preference (
     savedProviderModel: { grok: 'grok/grok-4.5' },
     savedProviderEffort: { grok: 'medium' },
   });
-  if (preferred) grokChatUIConfig.applyReasoningSelection?.('grok/grok-4.7', preferred, settings);
+  if (preferred) updateGrokProviderSettings(settings, { preferredReasoningByModel: { 'grok-4.7': preferred } });
 
   expect(ProviderSettingsCoordinator.getProviderSettingsSnapshot(settings, 'grok').effortLevel).toBe('medium');
   const projected = getProviderSettingsSnapshotWithModel(settings, 'grok', 'grok/grok-4.7');
