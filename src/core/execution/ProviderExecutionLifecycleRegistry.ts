@@ -92,6 +92,8 @@ export class ProviderExecutionRegistryDisposedError extends Error {
 interface ProviderLifecycleState {
   generation: number;
   transitionReservations: number;
+  /** Released when the last reservation ends. */
+  readonly transitionWaiters: Set<() => void>;
   readonly leases: Set<ProviderExecutionSessionLeaseImpl>;
   readonly hooks: Set<ProviderExecutionTransitionHook>;
   readonly lock: AsyncLock;
@@ -238,6 +240,13 @@ export class ProviderExecutionLifecycleRegistry {
 
   getProviderGeneration(providerId: ProviderId): number {
     return this.states.get(providerId)?.generation ?? 0;
+  }
+
+  /** Settles once no transition refuses sessions for this provider; null when none does now. */
+  whenTransitionEnds(providerId: ProviderId): Promise<void> | null {
+    const state = this.states.get(providerId);
+    if (!state?.transitionReservations) return null;
+    return new Promise(resolve => state.transitionWaiters.add(resolve));
   }
 
   /** A probe blocked during a transition cannot populate the cache for its released generation. */
@@ -387,6 +396,9 @@ export class ProviderExecutionLifecycleRegistry {
     } finally {
       for (const { state } of states) {
         state.transitionReservations -= 1;
+        if (state.transitionReservations > 0) continue;
+        for (const release of state.transitionWaiters) release();
+        state.transitionWaiters.clear();
       }
       for (let index = releaseLocks.length - 1; index >= 0; index -= 1) {
         releaseLocks[index]();
@@ -464,6 +476,7 @@ export class ProviderExecutionLifecycleRegistry {
       state = {
         generation: 0,
         transitionReservations: 0,
+        transitionWaiters: new Set(),
         leases: new Set(),
         hooks: new Set(),
         lock: new AsyncLock(),

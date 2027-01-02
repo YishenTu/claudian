@@ -282,6 +282,11 @@ export class ChatExecutionCoordinator {
     return this.#binding.phase === 'bound' ? this.#binding.value : null;
   }
 
+  /** A provider session is bound, so it can still report output, including turns it starts itself. */
+  get hasProviderSession(): boolean {
+    return this.#sessionBinding !== null;
+  }
+
   get state(): ChatExecutionCoordinatorState {
     if (this.#disposal.started) return 'disposed';
     if (this.#activeExecution) return 'active';
@@ -321,6 +326,11 @@ export class ChatExecutionCoordinator {
       throw new Error('This session cannot stop background tasks.');
     }
     await binding.session.stopBackgroundTask(taskId);
+  }
+
+  /** Settles once the provider accepts sessions again; null unless a transition refuses them now. */
+  whenProviderTransitionEnds(providerId: ProviderId): Promise<void> | null {
+    return this.deps.lifecycleRegistry.whenTransitionEnds(providerId);
   }
 
   get blocksSessionMessage(): boolean {

@@ -276,8 +276,8 @@ export class MainTurnExecution {
     let reviewReporter: (() => void) | null = null;
     let scheduledContinuation = false;
 
-    const rollbackUnstartedTurn = (): void => {
-      restoreUnsentInput(admittedTurnRequest);
+    const rollbackUnstartedTurn = (disposition?: UnsentMessageDisposition): void => {
+      restoreUnsentInput(admittedTurnRequest, disposition);
       rollbackFailedTurn(assistantMsg);
       this.responseStream.clear();
       this.reportDeferredReview();
@@ -288,6 +288,11 @@ export class MainTurnExecution {
     if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id)) || restoreCancelledInput(assistantMsg)) return;
     if (!ready) {
       if ((turn.origin === 'user' && this.#retainUnsentTurnOnClose(signal, assistantMsg.id))) return;
+      // A provider transition that began after this message was picked refuses it only until the transition ends.
+      if (turn.origin === 'mailbox' && this.deps.getExecutionCoordinator()?.whenProviderTransitionEnds(this.deps.getProviderId())) {
+        rollbackUnstartedTurn('deferred');
+        return;
+      }
       new Notice(t('chat.executionNotices.initializeFailed'));
       rollbackUnstartedTurn();
       return;

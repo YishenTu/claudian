@@ -19,6 +19,7 @@ export function createChatSessionRuntime(
   claimConversation: (id: string) => void,
   readRevision?: (id: string) => Promise<string | null>,
 ): ChatSessionRuntime {
+  let reportedError: unknown;
   const coordinator = new ChatExecutionCoordinator({
     lifecycleRegistry: plugin.providerHost.executionLifecycleRegistry,
     resolveBackend: providerId => ProviderRegistry.createExecutionBackend(plugin.providerHost, providerId),
@@ -56,9 +57,18 @@ export function createChatSessionRuntime(
     onBackgroundWorkChanged: () => runtime.publish('work'),
     onBackgroundTurnSettled: () => runtime.mailbox?.wake(),
     // An evicted model took its automatic turns with it; a held one must not keep waiting on them.
-    onBindingReleased: bindingId => runtime.peekModel?.events.discardBinding(bindingId),
+    onBindingReleased: bindingId => {
+      runtime.peekModel?.events.discardBinding(bindingId);
+      // Only the pool hears this: waking the mailbox here would dispatch while a provider transition refuses sessions.
+      runtime.signal({ type: 'provider-released' });
+    },
     onBackgroundTasksChanged: () => runtime.publish('tasks'),
-    onError: error => { new Notice(error instanceof Error ? error.message : 'Provider execution failed.'); },
+    onError: error => {
+      // Every event waiting on one history load rejects with that load's error.
+      if (error === reportedError) return;
+      reportedError = error;
+      new Notice(error instanceof Error ? error.message : 'Provider execution failed.');
+    },
     idleReleaseMs: 30 * 60_000,
     isOwnerIdle: () => runtime.isIdle,
     onIdleRelease: () => runtime.publish('commands'),

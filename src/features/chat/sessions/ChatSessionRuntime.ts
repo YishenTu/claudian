@@ -39,8 +39,11 @@ export type SessionSignal =
   | { readonly type: 'progress'; readonly progress: ResponseProgress }
   | { readonly type: 'interaction'; readonly interactionId: string; readonly pending: boolean };
 
-/** The pool observes native completions that can arrive outside a foreground turn. */
-type RuntimeSignal = SessionSignal | { readonly type: 'automatic-reply' };
+/**
+ * The pool observes native completions that can arrive outside a foreground turn, and the end of the live provider
+ * session that kept a detached model loaded.
+ */
+type RuntimeSignal = SessionSignal | { readonly type: 'automatic-reply' } | { readonly type: 'provider-released' };
 
 let nextSessionKey = 0;
 

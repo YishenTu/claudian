@@ -172,8 +172,14 @@ export class SessionRuntimePool {
       this.deps.onError(error);
     });
     await record.eviction;
-    // Nothing cached remains to be stale; the next presentation hydrates afresh and reads a new baseline.
-    if (!record.runtime.peekModel) record.runtime.history.evicted();
+    if (record.runtime.peekModel) return;
+    // Nothing cached remains to be stale; the next load reads a new baseline.
+    record.runtime.history.evicted();
+    // A native task can keep the provider session, whose next output must find the history loaded.
+    // A failed load stays with the model, and its next user loads it again.
+    if (record.runtime.executionCoordinator.hasProviderSession) {
+      await record.runtime.withModel(async () => undefined).catch(() => undefined);
+    }
   }
 
   /** Drops the cached history under its presentation; true when it did, so the model loads it again. */
@@ -223,6 +229,10 @@ export class SessionRuntimePool {
       if (signal.type === 'automatic-reply') {
         // Several automatic replies can finish rendering in one uninterrupted busy period.
         record.pendingTurnEnds++;
+        return;
+      }
+      if (signal.type === 'provider-released') {
+        this.scheduleEviction(record);
         return;
       }
       const conversationId = runtime.conversationId;
@@ -333,8 +343,13 @@ export class SessionRuntimePool {
       && runtime.isIdle && (!runtime.peekModel || runtime.peekModel.canEvict);
   }
 
-  /** Among loaded, evictable conversation sessions, only the most recently viewed keep their history. */
+  /**
+   * A live provider session can start a turn at any time. Its history stays loaded to receive that output: a load
+   * started by the output would read some of it from native history too, with no shared identity to tell the copies
+   * apart. Among other loaded, evictable conversation sessions, only the most recently viewed keep their history.
+   */
   private isRetained(record: SessionRecord): boolean {
+    if (record.runtime.executionCoordinator.hasProviderSession) return true;
     const limit = this.deps.retainedDetachedSessions ?? 0;
     if (limit <= 0 || record.viewedAt === 0 || !record.runtime.conversationId || !record.runtime.peekModel) return false;
     let newer = 0;

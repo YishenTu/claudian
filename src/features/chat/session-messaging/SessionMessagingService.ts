@@ -491,6 +491,9 @@ export class SessionMessagingService {
     // Ids can come from earlier messages, before the deferred metadata scan admits them.
     await host.ensureConversationMetadataLoaded([id]);
     throwIfAborted(signal, 'Session tool call was cancelled');
+    // An idle session no view shows can keep history that changed outside Claudian since.
+    await host.sessionRuntimes.revalidate(id);
+    throwIfAborted(signal, 'Session tool call was cancelled');
     const conversation = await host.getConversationById(id);
     throwIfAborted(signal, 'Session tool call was cancelled');
     if (!conversation) throw new Error('The session does not exist');

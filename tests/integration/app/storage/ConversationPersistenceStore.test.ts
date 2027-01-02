@@ -690,7 +690,7 @@ test.each(['corrected', 'promoted'] as const)('preserves a %s binding during a t
     source: change === 'promoted' ? 'device' : 'unscoped',
     metadata: { sessionId: 'new-session', isPinned: true, title: 'Renamed after sync' },
   });
-  expect(result).toBeNull();
+  expect(result).toMatchObject({ sessionId: 'new-session' });
 });
 
 test('a session joining an in-flight history read owns the binding during sync', async () => {

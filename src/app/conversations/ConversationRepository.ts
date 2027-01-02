@@ -1,3 +1,4 @@
+import { t } from '@/i18n/i18n';
 import { asError } from '@/utils/error';
 import { equalPlainData, trimmedString } from '@/utils/plainData';
 
@@ -51,6 +52,9 @@ import type {
   ConversationProviderSettings,
   ConversationRecordFence,
 } from './ConversationRecordFence';
+
+/** Each attempt reads the whole transcript, so a binding that keeps changing must not be followed forever. */
+const MAX_HISTORY_LOAD_ATTEMPTS = 3;
 
 export interface ConversationRepositoryDeps {
   ensureProviderWorkspace?: (providerId: ProviderId) => Promise<void>;
@@ -961,8 +965,18 @@ export class ConversationRepository {
    * Reads history from native storage, together with a seed no session has saved yet. The repository keeps no
    * copy: the caller owns the returned messages. Only a load `forSession` keeps its reconcile check for later
    * binding reads; another reader's check, and a model it could not recover, are not reused.
+   * Null means the conversation is gone. A read its binding outran starts over, and fails if that keeps happening.
    */
   async loadHistory(id: string, options: { forSession?: boolean } = {}): Promise<Conversation | null> {
+    for (let attempt = 0; attempt < MAX_HISTORY_LOAD_ATTEMPTS; attempt++) {
+      const loaded = await this.#loadCurrentHistory(id, options);
+      if (loaded || !this.#getRecord(id)) return loaded;
+    }
+    throw new Error(t('chat.sessions.loadFailed'));
+  }
+
+  /** One read, shared with callers under the same binding; null when the conversation is gone or its binding changed. */
+  async #loadCurrentHistory(id: string, options: { forSession?: boolean }): Promise<Conversation | null> {
     const generation = this.#getConversationGeneration(id);
     let load = this.historyLoads.get(id);
     const joined = load?.generation === generation;
@@ -1298,7 +1312,8 @@ export class ConversationRepository {
     const { messages: _messages, ...patch } = changes ?? {};
     const isCurrent = (): boolean => (
       this.#isConversationCurrent(conversation, generation)
-      && fields.every((field, index) => conversation[field] === before[index])
+      // By content: each provider snapshot replaces these objects, usually without changing the binding.
+      && fields.every((field, index) => equalPlainData(conversation[field], before[index]))
       && this.historySeeds.get(conversation.id) === seed
     );
     if (!isCurrent()) return { current: false };

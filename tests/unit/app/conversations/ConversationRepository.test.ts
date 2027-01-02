@@ -724,9 +724,61 @@ describe('ConversationRepository hydration', () => {
     await repository.update(conversation.id, { sessionId: 'session-2' });
     releaseFirstHydration();
 
-    await expect(staleHydration).resolves.toBeNull();
-    await expect(repository.loadHistory(conversation.id)).resolves.toMatchObject({ id: conversation.id });
+    await expect(staleHydration).resolves.toMatchObject({ sessionId: 'session-2', messages: [] });
     expect(hydrateConversationHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a history read when a provider snapshot repeats the binding, and reads again when it changes it', async () => {
+    const reads: Array<{ sessionId: string | null; finish: () => void }> = [];
+    let onRead!: () => void;
+    const nextRead = () => new Promise<void>(resolve => { onRead = resolve; });
+    vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
+      ...historyService,
+      hydrateConversationHistory: async ({ sessionId }) => {
+        await new Promise<void>(finish => { reads.push({ sessionId, finish }); onRead(); });
+        return { messages: [{ id: 'reply', role: 'assistant', content: `From ${sessionId}`, timestamp: 1 }] };
+      },
+    });
+    const conversation = { ...createConversation(), providerState: { cursor: { entry: 1 } } };
+    const { repository } = createRepository(conversation);
+    repository.registerExecutionBinding(conversation.id, 'binding-1', 1);
+    const snapshot = (revision: number, providerSessionId: string) => repository.persistExecutionSnapshot(
+      conversation.id, 'binding-1', 1,
+      { providerId: 'claude', revision, status: 'idle', providerSessionId, providerState: { cursor: { entry: 1 } } },
+    );
+
+    let reading = nextRead();
+    const unchanged = repository.loadHistory(conversation.id, { forSession: true });
+    await reading;
+    await expect(snapshot(1, 'session-1')).resolves.toBe(true);
+    reads[0].finish();
+    await expect(unchanged).resolves.toMatchObject({ messages: [{ content: 'From session-1' }] });
+    expect(reads).toHaveLength(1);
+
+    reading = nextRead();
+    const changed = repository.loadHistory(conversation.id, { forSession: true });
+    await reading;
+    await expect(snapshot(2, 'session-2')).resolves.toBe(true);
+    reading = nextRead();
+    reads[1].finish();
+    await Promise.race([reading, changed]);
+    reads[2]?.finish();
+    await expect(changed).resolves.toMatchObject({ sessionId: 'session-2', messages: [{ content: 'From session-2' }] });
+  });
+
+  it('reports a load failure, not a missing conversation, when the binding changes during every read', async () => {
+    let session = 1;
+    vi.spyOn(ProviderRegistry, 'getConversationHistoryService').mockReturnValue({
+      ...historyService,
+      hydrateConversationHistory: async () => {
+        await repository.update('conversation-1', { sessionId: `session-${++session}` });
+        return {};
+      },
+    });
+    const { repository } = createRepository();
+
+    await expect(repository.loadHistory('conversation-1')).rejects.toThrow('Failed to load conversation');
+    expect(repository.getMetadataSync('conversation-1')).not.toBeNull();
   });
 
   it('merges mixed metadata authority once in stable order and admits duplicate IDs once', async () => {
@@ -1020,11 +1072,11 @@ describe('ConversationRepository transcript ownership', () => {
     const stale = repository.loadHistory('conversation-1');
     await firstCheck;
     await repository.update('conversation-1', { sessionId: 'session-2' });
-    const current = repository.loadHistory('conversation-1');
-    finishFirst();
+    // The obsolete operation is still held, so this caller cannot have joined it.
+    await expect(repository.loadHistory('conversation-1')).resolves.toMatchObject({ sessionId: 'session-2' });
 
-    await expect(stale).resolves.toBeNull();
-    await expect(current).resolves.toMatchObject({ sessionId: 'session-2' });
+    finishFirst();
+    await expect(stale).resolves.toMatchObject({ sessionId: 'session-2' });
   });
 
   it('does not keep a reconcile made for a reader whose history read failed', async () => {
@@ -1081,10 +1133,10 @@ describe('ConversationRepository transcript ownership', () => {
     const stale = repository.loadHistory('conversation-1');
     await firstRead;
     await repository.update('conversation-1', { sessionId: 'session-2' });
-    const current = repository.loadHistory('conversation-1');
-    finishFirst();
+    // The obsolete operation is still held, so this caller cannot have joined it.
+    await expect(repository.loadHistory('conversation-1')).resolves.toMatchObject({ sessionId: 'session-2' });
 
-    await expect(stale).resolves.toBeNull();
-    await expect(current).resolves.toMatchObject({ sessionId: 'session-2' });
+    finishFirst();
+    await expect(stale).resolves.toMatchObject({ sessionId: 'session-2' });
   });
 });
