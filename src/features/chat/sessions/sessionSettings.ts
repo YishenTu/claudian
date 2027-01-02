@@ -75,6 +75,7 @@ export function getSessionSettingsSnapshot(
   // A read before discovery must not erase this model's draft choice. Submit only the validated snapshot.
   tab.draftSelections?.set(providerId, {
     ...conversationSelections(snapshot),
+    local: draft?.local,
     selectedReasoning: snapshot.reasoning ?? draft?.selectedReasoning,
   });
   return snapshot;
