@@ -10,6 +10,7 @@ import {
   getEnabledProviderForModel,
   getProviderForModel,
 } from '@/core/providers/modelRouting';
+import { resolveProfile } from '@/core/providers/ProfileResolution';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type {
   ProviderChatUIConfig,
@@ -29,7 +30,6 @@ import { profileRow } from '@/features/chat/composer/toolbar/profileRow';
 import { readEligibleActiveNote } from '@/features/chat/linked-content/activeNote';
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
-import { resolveProfileChoice } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -141,12 +141,16 @@ function buildInputToolbar(
     applyTarget: target => {
       const { providerId, model } = target;
       const switching = providerId !== core.providerId;
-      // Repair an unresolved profile with the same provider-scoped choices as a new session.
-      const profileId = conversation.context.profileId;
-      const selection = 'id' in target ? target
-        : !core.providerId && profileId && plugin.profiles.get(profileId)
-          ? resolveProfileChoice(plugin, { profileId, provider: providerId, model }, 'saved')
-          : undefined;
+      let selection = 'id' in target ? target : undefined;
+      if (!selection && !core.providerId) {
+        // Resolve a same-provider repair like a fresh draft. Effort discovery may still be pending.
+        const profile = plugin.profiles.get(conversation.context.profileId);
+        if (profile?.providerId === providerId) {
+          const repair = resolveProfile(plugin.settings, { ...profile, model });
+          if (repair.status !== 'available') throw new Error(t('chat.modelPicker.unavailable'));
+          selection = { ...repair.setup, id: profile.id };
+        }
+      }
       if (selection) {
         runtime.selectDraftProfile(selection);
         runtimeRef.requirePublished().ui.permissionToggle.updateDisplay();

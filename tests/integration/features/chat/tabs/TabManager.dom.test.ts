@@ -2,6 +2,7 @@
 import '@/providers';
 
 import { axe } from '@test/helpers/accessibility';
+import { deferred } from '@test/helpers/async';
 import { claudeCatalogFixture } from '@test/helpers/claudeModels';
 import { approvalDecisionOptions } from '@test/helpers/features/chat/approvalDecisionOptions';
 import { createChatFeatureHost } from '@test/helpers/features/chat/ChatFeatureHostFixture';
@@ -562,6 +563,42 @@ it.each(['claude', 'codex'])('repairs a retired %s profile using the selected Cl
     expect(created).toMatchObject({ profileId: profile.id, selectedPermissionMode: permissionMode, selectedReasoning: reasoning });
     expect(displayed).toMatchObject({ permissionMode, reasoning });
   } finally { await manager.destroy(); }
+});
+
+it('preserves a retired profile’s effort while its replacement discovers available levels', async () => {
+  const { manager, plugin } = await setup();
+  const entry = modelCatalogCases.find(candidate => candidate.id === 'opencode')!;
+  const metadata = deferred();
+  try {
+    ProviderWorkspaceRegistry.register(entry.id, { initialize: async () => ({}) });
+    await plugin.mutateSettings(settings => {
+      entry.populate(settings);
+      settings.providerConfigs.opencode!.preferredThinkingByModel = { 'anthropic/selected': 'high' };
+    });
+    const profile = await plugin.profiles.save({ ...reviewProfile, providerId: entry.id, model: 'retired', permissionMode: 'normal' });
+    await plugin.profiles.setPreference('newChatProfileId', profile.id);
+    const tab = (await manager.createTab())!;
+    const prepare = vi.spyOn(ProviderRegistry.getChatUIConfig(entry.id), 'prepareModelMetadata').mockReturnValue(metadata.promise);
+    const ui = within(tab.dom.inputComposerEl);
+    fireEvent.click(ui.getByRole('button', { name: 'Model unavailable' }));
+    fireEvent.click(ui.getByRole('button', { name: /^Change model/ }));
+    fireEvent.click(ui.getByRole('tab', { name: /OpenCode/i }));
+    fireEvent.click(ui.getByRole('option', { name: /Selected label/ }));
+    await waitFor(() => expect(prepare).toHaveBeenCalled());
+    await plugin.mutateSettings(settings => {
+      settings.providerConfigs.opencode!.thinkingOptionsByModel = {
+        'anthropic/selected': [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }],
+      };
+    });
+    metadata.resolve();
+    await ui.findByRole('button', { name: /Model:.*effort/i });
+    expect(await captureCreation(plugin, tab)).toMatchObject({
+      profileId: profile.id, selectedModel: entry.selected, selectedPermissionMode: 'normal', selectedReasoning: 'low',
+    });
+  } finally {
+    metadata.resolve();
+    await manager.destroy();
+  }
 });
 
 it('restores local permissions and effort for a legacy blank tab without assigning a profile', async () => {

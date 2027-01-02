@@ -38,6 +38,7 @@ import { invokeSessionTool } from '@/core/session-tools/invokeSessionTool';
 import type { ClaudianSettings, Conversation, ConversationMutablePatch } from '@/core/types';
 import type { Profile } from '@/core/types/Profile';
 import { ConversationLifecycle } from '@/features/chat/conversation/ConversationLifecycle';
+import { NewSessionPicker } from '@/features/chat/scheduled/NewSessionPicker';
 import { createClaudianAPI, type OpenSessionOptions } from '@/features/chat/session-messaging/ClaudianAPI';
 import type { ScheduledPromptDraft } from '@/features/chat/session-messaging/ScheduledTasks';
 import { SessionMessagingService } from '@/features/chat/session-messaging/SessionMessagingService';
@@ -45,6 +46,7 @@ import type { SessionSignal } from '@/features/chat/sessions/ChatSessionRuntime'
 import { getSessionSettingsSnapshot } from '@/features/chat/sessions/sessionSettings';
 import { VaultContentEvents } from '@/features/chat/workspace/VaultContentEvents';
 import { setLocale } from '@/i18n/i18n';
+import { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
 
 interface SignalEntry { readonly sessionId: string; readonly signal: SessionSignal }
 const isProgress = (entry: SignalEntry) => entry.signal.type === 'progress';
@@ -4155,6 +4157,33 @@ describe('human inbox', () => {
       unavailableCount: 1, unreadCount: 1, threads: [{ id: valid.threadId }],
     });
     expect(await files.read(path)).toBe('{"messages":[]}');
+  });
+
+  it.each([
+    { forward: true, known: false }, { forward: false, known: false }, { forward: true, known: true },
+  ])('delivers a reviewed profile with effort metadata known=$known (forward=$forward)', async ({ forward, known }) => {
+    const { h, profile } = await setupReviewer({ experimental: true });
+    vi.mocked(h.host.createConversation).mockImplementation(options => h.repository.create(options));
+    const post = await sendPost(h.binding.port, { text: 'Question' });
+    if (!known) await h.host.mutateSettings(settings => {
+      settings.providerConfigs.claude = claudeCatalogFixture(['claude-sonnet-4-5']);
+    });
+    const menus = new ToolbarMenuGroup();
+    const controls = document.body.createDiv();
+    onTestFinished(() => { menus.destroy(); controls.remove(); });
+    const picker = new NewSessionPicker(controls, h.host, menus, () => true, { profileId: profile.id });
+    const target = { kind: 'new_chat' as const, ...picker.forImmediateSend()! };
+    await h.host.profiles.save({ ...profile, permissionMode: 'manual' });
+    const result = forward
+      ? await h.service.inbox.forward(post, 'Check', target, [post.messageId])
+      : await h.service.inbox.compose(target, 'Review', 'Check');
+    expect(vi.mocked(h.host.createConversation).mock.calls[0][0]).toMatchObject({
+      profileId: profile.id, selectedModel: profile.model, selectedPermissionMode: 'yolo',
+    });
+    await waitFor(() => expect(h.backend.sessions[0]?.requests).toHaveLength(1));
+    expect(h.backend.latest.requests[0].configuration.reasoning).toBe(known ? 'low' : null);
+    h.backend.latest.complete();
+    await h.pool.get(result.sessionId)!.turns.drain();
   });
 
   it.each(['new_chat', 'quick_chat'] as const)('keeps deleted senders forwardable to %s', async kind => {
