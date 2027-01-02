@@ -43,6 +43,7 @@ async function createSettings(
   overrides: Partial<ClaudianSettings> = {},
   beforePersist = async () => {},
   onCommit = (_settings: Readonly<ClaudianSettings>) => {},
+  afterPublish?: () => void,
 ) {
   const persist = vi.fn(beforePersist);
   const fixture = await createFeatureHostFixture({
@@ -53,7 +54,7 @@ async function createSettings(
         codex: { enabled: true, visibleModels: ['gpt-5.5'], discoveredModels: structuredClone(TEST_CODEX_CATALOG), ...overrides.providerConfigs?.codex },
       },
     },
-    beforePersist: persist,
+    beforePersist: persist, afterPublish,
   });
   const { host, settings, coordinator, vault } = fixture;
   const getAdapter = vi.spyOn(fixture.storage, 'getAdapter');
@@ -154,13 +155,13 @@ describe('profile order', () => {
     firePointer('pointerUp', document, endY, endX);
   }
 
-  async function openProfiles() {
+  async function openProfiles(afterPublish?: () => void) {
     let failure: Error | undefined;
     const h = await createSettings({}, async () => {
       const error = failure;
       failure = undefined;
       if (error) throw error;
-    });
+    }, undefined, afterPublish);
     for (const name of ['Editor', 'Planner', 'Writer']) {
       await h.host.profiles.save({
         name, description: '', providerId: 'claude', model: 'sonnet', permissionMode: null, reasoning: null, prompt: '',
@@ -306,6 +307,24 @@ describe('profile order', () => {
     fireEvent.keyDown(h.edit('Editor'), { key: 'ArrowRight' });
     fireEvent.keyDown(h.edit('Editor'), { key: 'ArrowRight' });
     await waitFor(() => expect(h.shown()).toEqual(['Planner', 'Writer', 'Editor']));
+  });
+
+  it.each(['persistence', 'publication'])('shows the committed profile list after a deletion fails during %s', async failure => {
+    let failPublication = false;
+    const h = await openProfiles(() => { if (failPublication) throw new Error('Refresh failed'); });
+    const [editor, planner] = h.host.profiles.list();
+    const chats = h.ui.getByRole<HTMLSelectElement>('combobox', { name: 'New chats' });
+    fireEvent.change(chats, { target: { value: editor.id } });
+    await controlChangeSettled(chats);
+    failPublication = failure === 'publication';
+    if (!failPublication) h.failNextSave();
+    vi.mocked(Notice).mockClear();
+    fireEvent.click(h.ui.getByRole('button', { name: 'Delete Editor' }));
+    fireEvent.click(within(document.body).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(Notice).toHaveBeenCalled());
+    expect(h.shown()).toEqual(failPublication ? ['Planner', 'Writer'] : ['Editor', 'Planner', 'Writer']);
+    expect(chats.value).toBe(failPublication ? planner.id : editor.id);
+    expect(Notice).toHaveBeenCalledWith(t(failPublication ? 'settings.refreshFailed' : 'settings.profiles.failure'));
   });
 
   it('restores the order and reports a failed save', async () => {

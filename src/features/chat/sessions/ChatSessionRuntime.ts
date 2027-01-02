@@ -2,7 +2,7 @@ import type { DraftProfile } from '@/core/bootstrap/tabManagerState';
 import type { ProviderBackgroundTask } from '@/core/execution';
 import type { ProviderId } from '@/core/providers/types';
 import type { ConversationSelections } from '@/core/types';
-import type { ProfileSelection } from '@/core/types/Profile';
+import type { ProfileSetup } from '@/core/types/Profile';
 import { ComposerDraftController } from '@/features/chat/composer/ComposerDraftController';
 import type { ChatExecutionCoordinator } from '@/features/chat/execution/ChatExecutionCoordinator';
 import { SessionHistorySync } from '@/features/chat/sessions/SessionHistorySync';
@@ -199,10 +199,10 @@ export class ChatSessionRuntime {
   get draftProfile(): DraftProfile | undefined {
     if (this.binding.phase !== 'draft') return;
     const id = this.peekModel?.conversationController.context.profileId;
-    if (!id) return;
     const { providerId, selections } = this.binding;
     const choices = providerId ? selections.get(providerId) : undefined;
-    return { id, reasoning: choices?.selectedReasoning ?? null, permissionMode: choices?.selectedPermissionMode ?? null };
+    if (!id && !choices) return;
+    return { id: id ?? null, reasoning: choices?.selectedReasoning ?? null, permissionMode: choices?.selectedPermissionMode ?? null };
   }
   get executionCoordinator(): ChatExecutionCoordinator { return this.coordinator; }
   get acceptsIntents(): boolean { return !this.disposal.started; }
@@ -337,7 +337,7 @@ export class ChatSessionRuntime {
     this.replaceIdentity(conversationId, providerId, null);
   }
 
-  selectDraftProfile({ providerId, model, reasoning, permissionMode, id }: ProfileSelection): void {
+  selectDraftProfile({ providerId, model, reasoning, permissionMode, id }: ProfileSetup & { id: string | null }): void {
     this.draftSelections?.merge(providerId, {
       selectedReasoning: reasoning ?? undefined,
       ...(permissionMode !== null && { selectedPermissionMode: permissionMode }),

@@ -233,6 +233,7 @@ export class TabMembership implements TabMembershipView {
     if (member?.kind === 'assembled') {
       member.runtime.session.selectDraft(selection.providerId, selection.draftModel);
     } else if (member && this.#shutdown !== 'sealed') {
+      if (member.identity.providerId !== selection.providerId) delete member.identity.draftProfile;
       member.identity.providerId = selection.providerId;
       member.identity.draftModel = selection.draftModel;
     }

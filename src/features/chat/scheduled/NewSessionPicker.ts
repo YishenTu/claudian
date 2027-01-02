@@ -1,3 +1,5 @@
+import { Notice } from 'obsidian';
+
 import { type NewSessionSetup, newSessionSetup } from '@/core/messaging/MailboxFile';
 import { getChatSettingsSnapshot } from '@/core/providers/ChatSettings';
 import { resolveNewConversationModel } from '@/core/providers/conversationModel';
@@ -10,6 +12,7 @@ import { PermissionToggle } from '@/features/chat/composer/toolbar/PermissionTog
 import { profileRow } from '@/features/chat/composer/toolbar/profileRow';
 import { profiledSessionSetup, resolveProfileChoice } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { UNRESOLVED_CAPABILITIES, UNRESOLVED_UI } from '@/features/chat/sessions/sessionSettings';
+import { t } from '@/i18n/i18n';
 import { ModelSelector } from '@/shared/toolbar/ModelSelector';
 import { getProviderPickerModelOptions } from '@/shared/toolbar/providerPickerModelOptions';
 import type { ToolbarMenuGroup } from '@/shared/toolbar/ToolbarMenu';
@@ -17,6 +20,7 @@ import type { ProfileRow } from '@/shared/toolbar/types';
 
 /** Store only explicit adjustments alongside a profile so later edits reach future runs. */
 export class NewSessionPicker {
+  private displayed: ProfileSetup | null = null;
   private readonly selector: ModelSelector;
   private readonly permissionToggle: PermissionToggle;
   private readonly effortReturnPoints = new Map<string, string>();
@@ -89,6 +93,27 @@ export class NewSessionPicker {
     return newSessionSetup(profileSetupFromChat(this.setup.provider, this.readSettings()));
   }
 
+  /** Pin the reviewed settings across asynchronous delivery. Future runs keep their profile reference. */
+  forImmediateSend(): NewSessionSetup | null {
+    const { setup, displayed } = this;
+    if (!('profileId' in setup)) return this.value;
+    let current: ProfileSetup;
+    try {
+      current = this.resolveChoice(setup);
+    } catch {
+      this.present();
+      new Notice(t('chat.inbox.sendFailed'));
+      return null;
+    }
+    if (!displayed || current.providerId !== displayed.providerId || current.model !== displayed.model
+      || current.reasoning !== displayed.reasoning || current.permissionMode !== displayed.permissionMode) {
+      this.present();
+      new Notice(t('chat.inbox.setupChanged'));
+      return null;
+    }
+    return { profileId: setup.profileId, ...newSessionSetup(current) };
+  }
+
   private select(setup: NewSessionSetup): void {
     this.setup = setup;
     this.onChange?.(this.value);
@@ -96,9 +121,15 @@ export class NewSessionPicker {
   }
 
   private present(): void {
+    this.displayed = this.readChoice();
     this.el.dataset.provider = this.provider ?? '';
     this.selector.updateDisplay();
     this.permissionToggle.updateDisplay();
+  }
+
+  private resolveChoice(setup: Extract<NewSessionSetup, { profileId: string }>): ProfileSetup {
+    const choice = resolveProfileChoice(this.host, setup, 'saved')!;
+    return { ...choice, permissionMode: setup.permissionMode ?? choice.permissionMode };
   }
 
   /** What the session starts with; a profile's own setup when one is chosen. */
@@ -112,8 +143,7 @@ export class NewSessionPicker {
     const profile = host.profiles.get(setup.profileId);
     if (!profile) return null;
     try {
-      const choice = resolveProfileChoice(host, setup, 'saved')!;
-      return { ...choice, permissionMode: setup.permissionMode ?? choice.permissionMode };
+      return this.resolveChoice(setup);
     } catch {
       // Keep unavailable choices visible for repair. Saving validates them again.
       return { providerId: setup.provider ?? profile.providerId, model: setup.model ?? profile.model,

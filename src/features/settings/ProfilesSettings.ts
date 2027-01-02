@@ -124,9 +124,8 @@ export function createProfilesSettings(container: HTMLElement, host: SettingsFea
         if (!await confirmDelete(host.app, t('settings.profiles.confirm', { name }))) return;
         try {
           await host.profiles.remove(profile.id);
-        } catch {
-          new Notice(t('settings.profiles.failure'));
-          return;
+        } catch (error) {
+          new Notice(t(error instanceof SettingsPostCommitError ? 'settings.refreshFailed' : 'settings.profiles.failure'));
         }
         render();
       });

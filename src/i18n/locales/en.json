@@ -882,6 +882,7 @@
       "changeFailed": "Could not update the inbox.",
       "sendFailed": "Message could not be sent. Your draft is saved.",
       "historyFailed": "Message submitted, but the inbox history could not be saved.",
+      "setupChanged": "The profile changed. Review the updated settings before sending.",
       "quoteUnavailable": "The quoted messages could not be loaded.",
       "forwardUnavailable": "Only delivered messages can be forwarded.",
       "notDelivered": "Not delivered",

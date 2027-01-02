@@ -882,6 +882,7 @@
       "changeFailed": "받은 편지함을 업데이트할 수 없습니다.",
       "sendFailed": "메시지를 보내지 못했습니다. 임시 저장했습니다.",
       "historyFailed": "메시지를 제출했지만 기록을 저장하지 못했습니다.",
+      "setupChanged": "프로필이 변경되었습니다. 보내기 전에 변경된 설정을 확인하세요.",
       "quoteUnavailable": "인용한 메시지를 불러올 수 없습니다.",
       "forwardUnavailable": "전달이 완료된 메시지만 전달할 수 있습니다.",
       "notDelivered": "전송 실패",

@@ -658,7 +658,7 @@ export class TabManager implements TabManagerInterface {
         // An unloaded tab's held draft session owns its draft and is what reattaches.
         const held = this.drafts.compactRuntime(identity.id);
         const profileId = held ? held.peekModel?.conversationController.context.profileId : identity.draftProfile?.id;
-        const selection = resolveBlankTabReselection(held ?? identity, this.plugin, profileId);
+        const selection = resolveBlankTabReselection(held ?? identity, this.plugin, profileId ?? undefined);
         if (selection) {
           held?.selectDraft(selection.providerId, selection.draftModel);
           membership.selectDraft(identity.id, selection);
@@ -758,7 +758,7 @@ export class TabManager implements TabManagerInterface {
       // A draft preview stays replaceable only where a viewer slot can replace it.
       const lifecycleState = tabState.preview && this.layoutPolicy.showsPreviews() ? 'provisional' : 'open';
       // Sync may have supplied an unresolved profile since the workspace was saved.
-      const recovered = tabState.draftProfile && !tabState.providerId
+      const recovered = tabState.draftProfile?.id && !tabState.providerId
         ? this.drafts.withProfile({ kind: 'new' }, tabState.draftProfile.id) : undefined;
       const identity = createTabIdentity(this.plugin.settings, conversation, { ...tabState, ...recovered, lifecycleState });
       membership.addRestored(identity, groups.get(tabState.groupId ?? '') ?? null);

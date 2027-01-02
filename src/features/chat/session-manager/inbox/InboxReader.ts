@@ -388,8 +388,8 @@ export class InboxReader extends LetterModal {
     showSetup();
     const group = foot.createSpan({ cls: 'claudian-inbox-send-group' });
     const actions = this.task && this.unchanged(this.task) ? taskActions(group, this.host, this.task, () => this.close()) : null;
-    const archive = button(group, t('chat.inbox.sendArchive'), () => void this.send(true, ids));
-    const send = button(group, t('chat.inbox.send'), () => void this.send(false, ids));
+    const archive = button(group, t('chat.inbox.sendArchive'), () => void this.send(true, ids, setup));
+    const send = button(group, t('chat.inbox.send'), () => void this.send(false, ids, setup));
     send.addClass('claudian-inbox-send');
     if (actions) send.remove();
     const edited = () => {
@@ -424,7 +424,7 @@ export class InboxReader extends LetterModal {
     text.addEventListener('keydown', event => {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
         event.preventDefault();
-        if (send.isConnected && !send.disabled) void this.send(event.shiftKey && archive.isConnected, ids);
+        if (send.isConnected && !send.disabled) void this.send(event.shiftKey && archive.isConnected, ids, setup);
       }
     });
     resize();
@@ -435,7 +435,7 @@ export class InboxReader extends LetterModal {
     if (follow) this.history.scrollTop = this.history.scrollHeight;
   }
 
-  private async send(archive: boolean, ids: readonly string[]) {
+  private async send(archive: boolean, ids: readonly string[], setup?: NewSessionPicker) {
     const { destination, text, messageId } = this.draft;
     if (this.phase !== 'ready' || !text.trim()) return;
     const picker = this.picker;
@@ -444,6 +444,9 @@ export class InboxReader extends LetterModal {
       new Notice(t('chat.scheduled.passed'));
       return;
     }
+    const immediate = picker.immediate && destination !== 'reply' && destination.kind !== 'existing'
+      ? setup?.forImmediateSend() : undefined;
+    if (immediate === null) return;
     picker.close(false);
     this.phase = 'sending';
     if (!this.task) this.drafts.delete(this.threadId);
@@ -467,7 +470,7 @@ export class InboxReader extends LetterModal {
         return;
       }
       const recipient = destination === 'reply' || destination.kind === 'existing'
-        ? destination : { ...destination, ...this.draft.setup };
+        ? destination : { ...destination, ...immediate };
       const result = await (recipient === 'reply' ? inbox.reply(ref, text) : inbox.forward(ref, text, recipient, ids));
       this.draft.text = '';
       this.draft = { text: '', destination: this.sender ? 'reply' : this.newChat(), messageId: this.latest.id };

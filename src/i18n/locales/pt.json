@@ -882,6 +882,7 @@
       "changeFailed": "Não foi possível atualizar a caixa de entrada.",
       "sendFailed": "Falha no envio. Rascunho salvo.",
       "historyFailed": "Mensagem enviada, mas não foi possível salvar o histórico.",
+      "setupChanged": "O perfil mudou. Confira as configurações atualizadas antes de enviar.",
       "quoteUnavailable": "Não foi possível carregar as mensagens citadas.",
       "forwardUnavailable": "Só é possível encaminhar mensagens entregues.",
       "notDelivered": "Não entregue",

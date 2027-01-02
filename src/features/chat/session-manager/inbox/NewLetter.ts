@@ -144,12 +144,14 @@ export class NewLetter extends LetterModal {
       new Notice(t('chat.scheduled.passed'));
       return;
     }
+    const setup = destination.kind === 'existing' ? undefined
+      : picker.immediate ? this.setup?.forImmediateSend() : this.setup?.value;
+    if (setup === null) return;
     this.phase = 'sending';
     box.disabled = true;
     picker.close(false);
     let show: (() => void) | undefined;
     try {
-      const setup = destination.kind === 'existing' ? undefined : this.setup?.value;
       if (picker.immediate) {
         const result = await host.inbox.compose({ ...destination, ...setup }, subject, text);
         if (result.historySaved) show = () => this.mail.sent(result.threadId);

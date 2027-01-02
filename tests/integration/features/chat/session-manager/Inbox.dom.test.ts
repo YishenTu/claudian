@@ -118,13 +118,17 @@ it('uses the earlier reply target and retains input on failed delivery', async (
   expect(inbox.setArchived).not.toHaveBeenCalled();
 });
 
+const defaultMailSetup = {
+  provider: 'claude', model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'auto',
+};
+
 it('can still forward from a deleted session', async () => {
   const { inbox, popup } = await setup(false, { deleted: true });
   expect(popup.getByRole('button', { name: 'Reply', pressed: false })).toHaveProperty('disabled', true);
   fireEvent.input(popup.getByRole('textbox', { name: 'Forward' }), { target: { value: 'Review' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(inbox.forward).toHaveBeenCalledWith(
-    { threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat' }, ['a', 'b', 'c']));
+    { threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat', ...defaultMailSetup }, ['a', 'b', 'c']));
 });
 
 it('uses an accessible dot action to mark a thread unread and closes the reader', async () => {
@@ -243,6 +247,39 @@ it('blocks a forward with an unregistered provider until the user chooses a work
     { kind: 'existing', sessionId: 'trip' }, ['a', 'b', 'c']);
 });
 
+it.each(['Forward', 'Message'])('requires review of a changed profile before an immediate %s', async action => {
+  const { plugin, inbox, popup, modal, list } = await setup(true);
+  const profile = await plugin.profiles.save({
+    name: 'Reviewer', description: '', prompt: '', providerId: 'claude',
+    model: 'claude-code/claude-sonnet-4-5', reasoning: 'high', permissionMode: 'manual',
+  });
+  await plugin.profiles.setPreference('newChatProfileId', profile.id);
+  let ui = popup;
+  if (action === 'Forward') {
+    fireEvent.click(popup.getByRole('button', { name: 'Forward', pressed: false }));
+  } else {
+    fireEvent.click(popup.getByRole('button', { name: 'Mark as unread' }));
+    await waitFor(() => { if (modal.isConnected) throw new Error('Reader still open'); });
+    fireEvent.click(newLetter(list));
+    ui = within(within(document.body).getByRole('dialog', { name: 'New letter' }));
+    fireEvent.input(await ui.findByRole('textbox', { name: 'Subject' }), { target: { value: 'Trip' } });
+  }
+  const text = ui.getByRole('textbox', { name: action });
+  fireEvent.input(text, { target: { value: 'Check rates' } });
+  expect(ui.getByRole('button', { name: /^Permission mode.*Manual/ })).toBeTruthy();
+  await plugin.profiles.save({ ...profile, permissionMode: 'yolo' });
+  fireEvent.keyDown(text, { key: 'Enter', ctrlKey: true });
+  expect(inbox.forward).not.toHaveBeenCalled();
+  expect(inbox.compose).not.toHaveBeenCalled();
+  expect(ui.getByRole('button', { name: /^Permission mode.*YOLO/ })).toBeTruthy();
+  expect(text).toHaveProperty('value', 'Check rates');
+  fireEvent.click(ui.getByRole('button', { name: 'Send' }));
+  const destination = { kind: 'new_chat', ...defaultMailSetup, profileId: profile.id, permissionMode: 'yolo' };
+  const call = action === 'Forward' ? inbox.forward : inbox.compose;
+  await waitFor(() => expect(call).toHaveBeenCalledOnce());
+  expect(call.mock.calls[0]).toContainEqual(destination);
+});
+
 it('remembers the setup for a fresh forward across Reply without applying it to replies', async () => {
   const { plugin, inbox, popup, modal } = await setup(true);
   const reviewer = await plugin.profiles.save({
@@ -279,7 +316,7 @@ it('remembers the setup for a fresh forward across Reply without applying it to 
   fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Check rates' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
   expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Check rates',
-    { kind: 'new_chat', profileId: reviewer.id, provider: 'claude', permissionMode: 'yolo' }, ['a', 'b', 'c']);
+    { kind: 'new_chat', ...defaultMailSetup, profileId: reviewer.id, permissionMode: 'yolo' }, ['a', 'b', 'c']);
 });
 
 it('edits a scheduled forward without sending the old setup or losing its quote', async () => {
@@ -329,7 +366,7 @@ it.each(['new_chat', 'quick_chat'])('forwards to %s with the eligible placement 
   fireEvent.input(popup.getByRole('textbox'), { target: { value: 'Check prices' } });
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
   expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Check prices',
-    { kind, projectId: 'travel', ...(kind === 'new_chat' && { taskFolderPath: 'Japan' }) }, ['a', 'b', 'c']);
+    { kind, ...defaultMailSetup, projectId: 'travel', ...(kind === 'new_chat' && { taskFolderPath: 'Japan' }) }, ['a', 'b', 'c']);
 });
 
 it('searches by task and warns before composing to an archived chat', async () => {
@@ -702,7 +739,7 @@ it('does not extend the forward preview when a reply reaches handoff and the rea
   inbox.subscribe.mock.calls[0][0]();
   await popup.findByText('Update');
   fireEvent.click(popup.getByRole('button', { name: 'Send' }));
-  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat' }, ['a', 'c']);
+  expect(inbox.forward).toHaveBeenCalledWith({ threadId: 'hotel', messageId: 'c' }, 'Review', { kind: 'new_chat', ...defaultMailSetup }, ['a', 'c']);
 });
 
 it('disables forwarding when the selected message was not delivered', async () => {

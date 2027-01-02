@@ -29,6 +29,7 @@ import { profileRow } from '@/features/chat/composer/toolbar/profileRow';
 import { readEligibleActiveNote } from '@/features/chat/linked-content/activeNote';
 import { LinkedContentPickerSource } from '@/features/chat/linked-content/LinkedContentPickerSource';
 import { NavigationSidebar } from '@/features/chat/navigation/NavigationSidebar';
+import { resolveProfileChoice } from '@/features/chat/session-messaging/sessionOptionResolution';
 import { getSessionProviderId } from '@/features/chat/sessions/sessionProvider';
 import { getSessionCapabilities, getSessionChatUIConfig, getSessionSelectedModel, getSessionSettingsSnapshot, type SessionSettingsSnapshot, updateSessionReasoning } from '@/features/chat/sessions/sessionSettings';
 import type { SideChatController } from '@/features/chat/side-chat/SideChatController';
@@ -140,8 +141,14 @@ function buildInputToolbar(
     applyTarget: target => {
       const { providerId, model } = target;
       const switching = providerId !== core.providerId;
-      if ('id' in target) {
-        runtime.selectDraftProfile(target);
+      // Repair an unresolved profile with the same provider-scoped choices as a new session.
+      const profileId = conversation.context.profileId;
+      const selection = 'id' in target ? target
+        : !core.providerId && profileId && plugin.profiles.get(profileId)
+          ? resolveProfileChoice(plugin, { profileId, provider: providerId, model }, 'saved')
+          : undefined;
+      if (selection) {
+        runtime.selectDraftProfile(selection);
         runtimeRef.requirePublished().ui.permissionToggle.updateDisplay();
       } else {
         runtime.selectDraft(providerId, model);
