@@ -102,7 +102,7 @@
 
 .claudian-composer-dropdown-item.is-vault-entry .claudian-composer-dropdown-copy {
   display: flex;
-  column-gap: 8px;
+  gap: 0 8px;
   align-items: baseline;
 }
 
