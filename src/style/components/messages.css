@@ -429,6 +429,22 @@
   overflow-x: auto;
 }
 
+/* Set on inline formulas wider than their text block (#2592). */
+.claudian-message-content .claudian-math-scrollable {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  /* A scrolling inline block otherwise sits on its bottom edge instead of the text baseline. */
+  baseline-source: last;
+}
+
+/* MathJax hides the excess length of stretched braces and arrows, but it would still widen the scroll area. */
+.claudian-message-content mjx-stretchy-h {
+  overflow-x: clip;
+}
+
 /* Full-width tables */
 .claudian-message-content table {
   width: 100%;
