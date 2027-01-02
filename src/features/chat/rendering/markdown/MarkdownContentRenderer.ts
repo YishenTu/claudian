@@ -12,6 +12,7 @@ import { escapeRawHTMLTags } from '@/features/chat/rendering/markdown/markdownHT
 import { renderMermaidDiagrams } from '@/features/chat/rendering/markdown/MermaidRenderer';
 import { makeImagesPreviewable } from '@/features/chat/rendering/markdown/previewableImages';
 import { renderCapturingMath } from '@/features/chat/rendering/markdown/renderedMath';
+import { scrollWideInlineMath } from '@/features/chat/rendering/markdown/wideInlineMath';
 import { WidgetFrameHost } from '@/features/chat/rendering/widgets/WidgetFrameHost';
 import {
   isWidgetFence,
@@ -433,6 +434,7 @@ export class MarkdownContentRenderer {
     }
     el.querySelectorAll('pre').forEach(enhanceRenderedCodeFence);
     makeImagesPreviewable(el);
+    scrollWideInlineMath(el, scope);
     if (!options?.deferDiagrams && fences.some(fence => fence.originalLanguage.toLowerCase() === 'mermaid')) {
       await renderMermaidDiagrams(el, isCurrent);
     }
