@@ -861,6 +861,9 @@
       "followUp": "追加で送信",
       "received": "受信",
       "mail": "メール",
+      "folders": "メールフォルダ",
+      "mailAndSchedule": "メールとスケジュール",
+      "newMail": "新規メール",
       "newLetter": "新しい手紙",
       "subject": "件名",
       "message": "メッセージ",
@@ -869,7 +872,7 @@
       "includeLatest": "最新のメッセージを含める",
       "title": "受信トレイ",
       "unread": "未読",
-      "unreadTitle": "メール、未読 {count} 件",
+      "unreadTitle": "メールとスケジュール、未読 {count} 件",
       "readLater": "未読にする",
       "archived": "アーカイブ済み",
       "restore": "受信トレイに移動",
@@ -908,6 +911,8 @@
       "search": "チャット、プロジェクト、タスクを検索"
     },
     "scheduled": {
+      "tab": "スケジュール",
+      "newSchedule": "スケジュールタスクを作成",
       "title": "予約済み",
       "empty": "予約はありません",
       "emptyHint": "後で送る手紙を書くか、エージェントにタスクの予約を頼んでください。",

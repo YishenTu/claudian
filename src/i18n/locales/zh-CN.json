@@ -861,6 +861,9 @@
       "followUp": "追问",
       "received": "已收到",
       "mail": "邮件",
+      "folders": "邮件文件夹",
+      "mailAndSchedule": "邮件与计划",
+      "newMail": "新邮件",
       "newLetter": "新邮件",
       "subject": "主题",
       "message": "正文",
@@ -869,7 +872,7 @@
       "includeLatest": "包含最新消息",
       "title": "收件箱",
       "unread": "未读",
-      "unreadTitle": "邮件，{count} 个未读话题",
+      "unreadTitle": "邮件与计划，{count} 个未读话题",
       "readLater": "标为未读",
       "archived": "已归档",
       "restore": "移至收件箱",
@@ -908,6 +911,8 @@
       "search": "搜索聊天、项目或任务"
     },
     "scheduled": {
+      "tab": "计划",
+      "newSchedule": "新建计划任务",
       "title": "已计划",
       "empty": "没有已计划的提示词",
       "emptyHint": "写一封稍后发送的邮件，或让智能体安排一项任务。",

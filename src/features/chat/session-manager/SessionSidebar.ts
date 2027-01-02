@@ -276,7 +276,7 @@ export class SessionSidebar {
   private renderList(container: HTMLElement, signal: AbortSignal): void {
     const { navigation, plugin, shared } = this.deps;
     if (shared.getView() === 'inbox') {
-      shared.inbox.render(container, signal);
+      shared.inbox.render(container, signal, 'sidebar');
       return;
     }
     const isArchiveView = shared.getView() === 'archived';
@@ -363,6 +363,11 @@ export class SessionSidebar {
       shared.setView('sessions');
       this.deps.requestQuickChat();
     });
+    const mailControl = newRowEl.createEl('button', {
+      attr: { type: 'button', 'aria-label': t('chat.inbox.newMail') },
+    });
+    setIcon(mailControl, 'mail-plus');
+    mailControl.addEventListener('click', () => shared.inbox.compose('now'));
     const searchControl = createNavControl(
       'claudian-session-search-control',
       'search',

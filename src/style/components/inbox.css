@@ -68,6 +68,9 @@ button.claudian-session-inbox-control:is(button, :hover, :focus, :active) {
   height: auto;
   margin: 1px 0 12px;
   padding: 8px var(--claudian-session-inline-inset);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
   border: 0;
   border-radius: var(--claudian-row-radius);
   background: transparent;
@@ -83,6 +86,7 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
 }
 
 .claudian-mail-count {
+  flex: none;
   box-sizing: border-box;
   min-width: calc(18 * var(--claudian-font-px));
   margin-inline-start: auto;
@@ -131,13 +135,13 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
   container: claudian-mail-list / inline-size;
 }
 
-/* What can be made, and the folders, on one line that starts and ends with the rows below. */
 .claudian-mail-tabs {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   flex: none;
   gap: 8px;
   align-items: center;
-  justify-content: space-between;
   margin: 0 var(--claudian-session-inline-inset) 4px;
 }
 
@@ -179,11 +183,24 @@ button.claudian-session-inbox-control:is(:hover, :focus-visible, [aria-pressed="
 }
 
 .claudian-mail-folders {
-  flex: 0 1 auto;
+  justify-content: center;
+  min-width: 0;
 }
 
-.claudian-mail-folders .claudian-toolbar-chip-chevron {
-  display: none;
+.claudian-mail-folders > button[aria-pressed="true"] {
+  width: 100%;
+}
+
+/* Keep the chevron in the same place when it becomes a separate button. */
+.claudian-mail-folders > button[aria-pressed="false"] + button {
+  flex: 0 0 22px;
+  margin-inline-end: -5px;
+}
+
+.claudian-inbox-list > button.claudian-new-schedule:is(button, :hover, :focus, :active) {
+  flex: none;
+  width: 100%;
+  min-height: 32px;
 }
 
 .claudian-mail-folders .claudian-toolbar-popover {

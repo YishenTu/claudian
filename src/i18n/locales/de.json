@@ -861,6 +861,9 @@
       "followUp": "Nachfassen",
       "received": "Empfangen",
       "mail": "Mail",
+      "folders": "Mailordner",
+      "mailAndSchedule": "Mail & Zeitplan",
+      "newMail": "Neue Mail",
       "newLetter": "Neuer Brief",
       "subject": "Betreff",
       "message": "Nachricht",
@@ -869,7 +872,7 @@
       "includeLatest": "Neueste einschließen",
       "title": "Posteingang",
       "unread": "Ungelesen",
-      "unreadTitle": "Mail, {count} ungelesen",
+      "unreadTitle": "Mail & Zeitplan, {count} ungelesen",
       "readLater": "Als ungelesen markieren",
       "archived": "Archiviert",
       "restore": "In den Posteingang verschieben",
@@ -908,6 +911,8 @@
       "search": "Chats, Projekte oder Aufgaben suchen"
     },
     "scheduled": {
+      "tab": "Zeitplan",
+      "newSchedule": "Neue geplante Aufgabe",
       "title": "Geplant",
       "empty": "Nichts geplant",
       "emptyHint": "Schreibe einen Brief für später oder bitte einen Agenten, eine Aufgabe zu planen.",

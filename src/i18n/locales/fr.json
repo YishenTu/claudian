@@ -861,6 +861,9 @@
       "followUp": "Relancer",
       "received": "Reçu",
       "mail": "Courrier",
+      "folders": "Dossiers de courrier",
+      "mailAndSchedule": "Courrier et planning",
+      "newMail": "Nouveau courrier",
       "newLetter": "Nouvelle lettre",
       "subject": "Objet",
       "message": "Message",
@@ -869,7 +872,7 @@
       "includeLatest": "Inclure le dernier",
       "title": "Réception",
       "unread": "Non lu",
-      "unreadTitle": "Courrier, {count} non lus",
+      "unreadTitle": "Courrier et planning, {count} non lus",
       "readLater": "Marquer comme non lu",
       "archived": "Archives",
       "restore": "Déplacer vers la boîte de réception",
@@ -908,6 +911,8 @@
       "search": "Rechercher des discussions, projets ou tâches"
     },
     "scheduled": {
+      "tab": "Planning",
+      "newSchedule": "Nouvelle tâche planifiée",
       "title": "Planifiés",
       "empty": "Rien de planifié",
       "emptyHint": "Écrivez une lettre à envoyer plus tard, ou demandez à un agent de planifier une tâche.",

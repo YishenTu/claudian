@@ -861,6 +861,9 @@
       "followUp": "추가 메시지",
       "received": "받음",
       "mail": "메일",
+      "folders": "메일 폴더",
+      "mailAndSchedule": "메일 및 일정",
+      "newMail": "새 메일",
       "newLetter": "새 편지",
       "subject": "제목",
       "message": "메시지",
@@ -869,7 +872,7 @@
       "includeLatest": "최신 메시지 포함",
       "title": "받은 편지함",
       "unread": "읽지 않음",
-      "unreadTitle": "메일, 읽지 않은 대화 {count}개",
+      "unreadTitle": "메일 및 일정, 읽지 않은 대화 {count}개",
       "readLater": "읽지 않음으로 표시",
       "archived": "보관됨",
       "restore": "받은 편지함으로 이동",
@@ -908,6 +911,8 @@
       "search": "채팅, 프로젝트 또는 작업 검색"
     },
     "scheduled": {
+      "tab": "일정",
+      "newSchedule": "새 예약 작업",
       "title": "예약됨",
       "empty": "예약된 항목 없음",
       "emptyHint": "나중에 보낼 편지를 쓰거나 에이전트에게 작업 예약을 요청하세요.",

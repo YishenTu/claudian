@@ -49,7 +49,7 @@ export class InboxPanel {
   /** An icon marks unread mail with a dot. A `labeled` control names itself in text and counts the threads. */
   bind(control: HTMLElement, labeled = false): void {
     if (labeled) {
-      control.createSpan({ text: t('chat.inbox.mail') });
+      control.createSpan({ text: t('chat.inbox.mailAndSchedule') });
       this.controls.set(control, {
         countEl: control.createSpan({ cls: 'claudian-mail-count' }),
         nameEl: control.createSpan({ cls: 'claudian-hidden', attr: { id: `claudian-mail-name-${nextNameId++}` } }),
@@ -77,7 +77,7 @@ export class InboxPanel {
     const labels = this.controls.get(control);
     if (!labels) {
       control.toggleClass('claudian-inbox-unread', count > 0);
-      control.setAttribute('aria-label', count ? t('chat.inbox.unreadTitle', { count }) : t('chat.inbox.mail'));
+      control.setAttribute('aria-label', count ? t('chat.inbox.unreadTitle', { count }) : t('chat.inbox.mailAndSchedule'));
       return;
     }
     const { countEl, nameEl } = labels;
@@ -131,12 +131,13 @@ export class InboxPanel {
     }
   }
 
-  compose(task?: ListedTask): void {
+  compose(target: 'now' | 'later' | ListedTask): void {
     if (this.letter || this.reader) return;
+    const task = typeof target === 'string' ? undefined : target;
     const last = task?.repeat && this.snapshot?.threads
       .filter(thread => thread.messages[0].scheduleId === task.id)
       .sort((a, b) => b.messages[0].at - a.messages[0].at)[0];
-    this.letter = new NewLetter(this.host, task, task ? undefined : this.unsent, this.folder === 'scheduled', this.mail, last, draft => {
+    this.letter = new NewLetter(this.host, task, task ? undefined : this.unsent, target === 'later', this.mail, last, draft => {
       if (!task) this.unsent = draft;
       this.letter = undefined;
       this.refreshList();
@@ -152,7 +153,7 @@ export class InboxPanel {
     else new Notice(t('chat.inbox.unavailable'));
   }
 
-  render(container: HTMLElement, signal: AbortSignal): void {
+  render(container: HTMLElement, signal: AbortSignal, layout: 'sidebar' | 'dropdown'): void {
     const scheduled = (body: HTMLElement) => renderScheduledList(body, {
       host: this.host, signal, open: task => this.openTask(task),
     });
@@ -162,7 +163,7 @@ export class InboxPanel {
       this.menus.destroy();
       container.empty();
       list = container.createDiv({ cls: 'claudian-inbox-list', attr: { 'data-folder': this.folder } });
-      this.renderHeader(list, folder => {
+      this.renderHeader(list, layout, folder => {
         this.folder = folder;
         this.rerender();
         container.querySelector<HTMLElement>('.claudian-mail-tabs [aria-pressed="true"]')?.focus();
@@ -258,33 +259,47 @@ export class InboxPanel {
     settle(archived ? 'chat.inbox.emptyArchive' : 'chat.inbox.empty');
   }
 
-  /** Mail's own folders share a menu; Scheduled stands beside them. */
-  private renderHeader(list: HTMLElement, select: (folder: MailFolder | 'scheduled') => void): void {
+  private renderHeader(
+    list: HTMLElement,
+    layout: 'sidebar' | 'dropdown',
+    select: (folder: MailFolder | 'scheduled') => void,
+  ): void {
     const header = list.createDiv({ cls: 'claudian-mail-tabs' });
-    const create = iconButton(header, 'pen-line', t('chat.sessions.new'), () => this.compose());
-    create.dataset.focusKey = 'compose';
-    const current = MAIL_FOLDERS.find(({ key }) => key === this.folder);
-    if (current) {
-      const menu = new ToolbarMenu(header, {
-        anchorCls: 'claudian-mail-folders', buttonCls: 'claudian-inbox-action', menuLabel: t('chat.inbox.mail'),
-        closeOnSelect: true, group: this.menus, onOpen: () => undefined,
-      });
-      setIcon(menu.createChipPart('claudian-mail-tab-icon'), current.icon);
-      menu.createChipPart('claudian-mail-tab-name').setText(current.name());
-      menu.buttonEl.setAttribute('aria-pressed', 'true');
-      for (const { key, icon, name } of MAIL_FOLDERS) {
-        const item = menu.createItem(menu.menuEl, {
-          role: 'menuitemradio', checked: key === this.folder, label: name(), key, showCheck: true, onSelect: () => select(key),
-        });
-        const iconEl = item.createSpan({ cls: 'claudian-mail-tab-icon', attr: { 'aria-hidden': 'true' } });
-        setIcon(iconEl, icon);
-        item.prepend(iconEl);
-      }
-    } else {
-      iconButton(header, 'inbox', t('chat.inbox.title'), () => select('inbox')).setAttribute('aria-pressed', 'false');
+    if (layout === 'dropdown') {
+      const compose = iconButton(header, 'pen-line', t('chat.sessions.new'), () => this.compose('now'));
+      compose.dataset.focusKey = 'new-mail';
     }
-    iconButton(header, 'calendar-clock', t('chat.scheduled.title'), () => select('scheduled'))
+    const current = MAIL_FOLDERS.find(({ key }) => key === this.folder);
+    const menu = new ToolbarMenu(header, {
+      anchorCls: 'claudian-mail-folders', buttonCls: 'claudian-inbox-action', menuLabel: t('chat.inbox.folders'),
+      closeOnSelect: true, group: this.menus, onOpen: () => undefined,
+    });
+    if (current) {
+      setIcon(menu.createChipPart('claudian-mail-tab-icon'), current.key === 'inbox' ? 'mail' : current.icon);
+      menu.createChipPart('claudian-mail-tab-name').setText(current.key === 'inbox' ? t('chat.inbox.mail') : current.name());
+      menu.buttonEl.setAttribute('aria-pressed', 'true');
+    } else {
+      // From Schedule the label returns to Inbox, while the chevron still opens any folder.
+      const mail = iconButton(menu.anchorEl, 'mail', t('chat.inbox.mail'), () => select('inbox'));
+      mail.setAttribute('aria-pressed', 'false');
+      menu.anchorEl.prepend(mail);
+      menu.buttonEl.setAttribute('aria-label', t('chat.inbox.folders'));
+    }
+    for (const { key, icon, name } of MAIL_FOLDERS) {
+      const item = menu.createItem(menu.menuEl, {
+        role: 'menuitemradio', checked: key === this.folder, label: name(), key, showCheck: true, onSelect: () => select(key),
+      });
+      const iconEl = item.createSpan({ cls: 'claudian-mail-tab-icon', attr: { 'aria-hidden': 'true' } });
+      setIcon(iconEl, icon);
+      item.prepend(iconEl);
+    }
+    iconButton(header, 'calendar-clock', t('chat.scheduled.tab'), () => select('scheduled'))
       .setAttribute('aria-pressed', String(this.folder === 'scheduled'));
+    if (this.folder === 'scheduled') {
+      const create = iconButton(list, 'plus', t('chat.scheduled.newSchedule'), () => this.compose('later'));
+      create.addClass('claudian-new-schedule');
+      create.dataset.focusKey = 'compose';
+    }
   }
 
   private forwards(thread: InboxThread) {

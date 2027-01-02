@@ -81,7 +81,7 @@ export class HistoryDropdown {
       button.addEventListener('click', () => this.press(list));
       return button;
     };
-    const inboxButton = createButton('claudian-inbox-btn', 'mail', t('chat.inbox.mail'), 'inbox');
+    const inboxButton = createButton('claudian-inbox-btn', 'mail', t('chat.inbox.mailAndSchedule'), 'inbox');
     this.deps.shared.inbox.bind(inboxButton);
     const historyButton = createButton('claudian-history-btn', 'history', 'Chat history', 'history');
 
@@ -203,7 +203,7 @@ export class HistoryDropdown {
     // A list kept from an outside dismissal skips the render, so clear its keyboard choice here.
     search.presentActiveRow();
     // Focus starts at the list's search, or its first action where the search bar is hidden.
-    if (list !== 'history') search.listEl.querySelector<HTMLElement>('[data-focus-key="compose"]')?.focus();
+    if (list !== 'history') search.listEl.querySelector<HTMLElement>('[data-focus-key="new-mail"]')?.focus();
     else search.inputEl.focus();
   }
 
@@ -345,7 +345,7 @@ export class HistoryDropdown {
     const container = search.listEl;
     const { navigation, plugin, shared } = this.deps;
     if (this.currentList === 'inbox') {
-      shared.inbox.render(container, signal);
+      shared.inbox.render(container, signal, 'dropdown');
       return;
     }
     const isArchiveView = shared.getView() === 'archived';

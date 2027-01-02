@@ -298,11 +298,13 @@ describe('New and Quick Chat', () => {
     const feather = () => within(h.sidebar()).queryByRole('button', MARK);
     expect(within(h.sidebar()).getByRole('button', { name: 'New' })).toBeDefined();
     expect(feather()).toBeNull();
+    const mail = within(h.sidebar()).getByRole('button', { name: 'New mail' });
 
     await h.fixture.host.mutateSettings(settings => { settings.enableExperimentalChat = true; });
     await waitFor(() => expect(feather()).not.toBeNull());
     expect(within(h.sidebar()).getByRole('button', { name: 'New' }).compareDocumentPosition(feather()!)
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(feather()!.nextElementSibling).toBe(mail);
     fireEvent.click(feather()!);
     await waitFor(() => expect(h.manager.getActiveTab()!.conversationId).toBeNull());
     expect(h.context()).toEqual({ phase: 'editable', projectId: 'launch' });
@@ -699,7 +701,7 @@ describe('files', () => {
   async function checkWideArtifacts(h: View) {
     await waitFor(() => expect(section(h, 'Artifacts')?.textContent).toContain('Run of show'));
     const shortcut = within(h.manager.getActiveTab()!.dom.inputComposerEl).getByRole('button', { name: 'Artifacts · Swap' });
-    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'Mail' }));
+    fireEvent.click(within(h.sidebar()).getByRole('button', { name: 'Mail & Schedule' }));
     expect(section(h, 'Artifacts')).toBeNull();
     fireEvent.click(shortcut);
     expect(section(h, 'Artifacts')!.contains(document.activeElement)).toBe(true);
@@ -944,7 +946,7 @@ describe('files', () => {
     await h.open('owner');
     await waitFor(() => expect(section(h, 'Artifacts')).not.toBeNull());
     const sidebar = within(h.sidebar());
-    const mail = sidebar.getByRole('button', { name: 'Mail' });
+    const mail = sidebar.getByRole('button', { name: 'Mail & Schedule' });
     const artifacts = section(h, 'Artifacts')!;
     expect(mail.compareDocumentPosition(artifacts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(artifacts.compareDocumentPosition(sidebar.getByRole('region', { name: 'Projects' }))

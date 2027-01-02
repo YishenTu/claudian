@@ -861,6 +861,9 @@
       "followUp": "Acompanhar",
       "received": "Recebido",
       "mail": "Correio",
+      "folders": "Pastas de correio",
+      "mailAndSchedule": "Correio e agenda",
+      "newMail": "Novo e-mail",
       "newLetter": "Nova carta",
       "subject": "Assunto",
       "message": "Mensagem",
@@ -869,7 +872,7 @@
       "includeLatest": "Incluir a última",
       "title": "Entrada",
       "unread": "Não lida",
-      "unreadTitle": "Correio, {count} não lidas",
+      "unreadTitle": "Correio e agenda, {count} não lidas",
       "readLater": "Marcar como não lida",
       "archived": "Arquivadas",
       "restore": "Mover para a caixa de entrada",
@@ -908,6 +911,8 @@
       "search": "Pesquisar chats, projetos ou tarefas"
     },
     "scheduled": {
+      "tab": "Agenda",
+      "newSchedule": "Nova tarefa agendada",
       "title": "Agendados",
       "empty": "Nada agendado",
       "emptyHint": "Escreva uma carta para enviar mais tarde ou peça a um agente para agendar uma tarefa.",

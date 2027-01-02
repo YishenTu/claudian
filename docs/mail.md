@@ -1,10 +1,10 @@
 # Mail
 
-Open **Mail** in the sidebar, or select the envelope above the composer in a narrow pane. In Zen mode, the envelope appears before History only while you have unread mail.
+Open **Mail & Schedule** in the sidebar, or select the envelope above the composer in a narrow pane. In Zen mode, the envelope appears before History only while you have unread mail.
 
-- **Inbox** collects questions, decisions and results from agents. The number beside Mail in the sidebar counts unread threads.
-- **Sent** and **Archived** are in the menu on Inbox. Sent shows one entry per thread, ordered by your latest message. Select **Load more** to see older letters. You can follow up before the agent replies.
-- **Scheduled** lists your letters and the tasks agents manage by the day they run next on this device. Paused schedules appear last.
+- **Mail** opens your Inbox, which collects questions, decisions and results from agents. The number beside Mail & Schedule in the sidebar counts unread threads.
+- **Sent** and **Archived** are in the **Mail** menu. The arrow beside **Mail** opens this menu even while you’re viewing **Schedule**. Sent shows one entry per thread, ordered by your latest message. Select **Load more** to see older letters. You can follow up before the agent replies.
+- **Schedule** lists your letters and the tasks agents manage by the day they run next on this device. Paused schedules appear last.
 
 ## Choose what to send
 
@@ -18,7 +18,7 @@ Open **Mail** in the sidebar, or select the envelope above the composer in a nar
 
 ## Write a letter
 
-Open **Mail** and select **New** to the left of Inbox. In **Scheduled**, a new letter starts at tomorrow morning instead of Now. Pick an existing chat or start a new one. The session title, project and task folder help distinguish chats with similar names. For a new chat, you can choose a [project](projects.md) and a [profile](profiles.md), then adjust model, effort and permission mode for that letter. With Experimental Chat enabled, you can also choose a task folder.
+Select **New mail** on the sidebar’s **New** row. In a narrow pane, open the envelope and select **New** beside the Mail and Schedule tabs. To start with delivery set to tomorrow morning, select **New scheduled task** at the top of **Schedule**. Pick an existing chat or start a new one. The session title, project and task folder help distinguish chats with similar names. For a new chat, you can choose a [project](projects.md) and a [profile](profiles.md), then adjust model, effort and permission mode for that letter. With Experimental Chat enabled, you can also choose a task folder.
 
 Forwarding to a new chat offers the same profile picker as writing a new letter. Switching to Reply and back keeps your forwarding choices. Replies and forwards to an existing chat use that chat’s settings.
 
@@ -57,9 +57,9 @@ An agent can schedule work for you and change it later.
 
 > Every weekday at 9, summarize yesterday’s notes. Send me an inbox message if anything needs a decision.
 
-The task appears in Scheduled. You can open and edit it like a letter, but agents still manage it. Agents with the schedule tool can view, change and delete **all of these tasks** on this device without asking for approval. Only the prompt goes to the chat, as if you had typed it yourself. The title identifies the task in the list and notices, and the task leaves no thread in Sent. The agent that sets it up receives no automatic report when it runs.
+The task appears in **Schedule**. You can open and edit it like a letter, but agents still manage it. Agents with the schedule tool can view, change and delete **all of these tasks** on this device without asking for approval. Only the prompt goes to the chat, as if you had typed it yourself. The title identifies the task in the list and notices, and the task leaves no thread in Sent. The agent that sets it up receives no automatic report when it runs.
 
-An agent can also [send itself or another session a message later](cross-session-messaging.md#sending-at-a-set-time), for example while waiting for notes to sync. Those messages stay out of Scheduled.
+An agent can also [send itself or another session a message later](cross-session-messaging.md#sending-at-a-set-time), for example while waiting for notes to sync. Those messages stay out of **Schedule**.
 
 ## Delivery times
 
@@ -76,7 +76,7 @@ After changing time zones, the next daily run may still follow the old time zone
 
 ### Manage a schedule
 
-Open an item in **Scheduled** to edit it. Tasks agents can read and edit use a display-only title. Private letters send their subject along with the message. **Save** replaces the actions below once you change something. If the schedule changes while you edit, Claudian keeps your draft open and asks you to review the changes before saving. A repeat symbol identifies a series. From a sent letter, **View series** opens its schedule. **Last sent** returns to the latest delivery.
+Open an item in **Schedule** to edit it. Tasks agents can read and edit use a display-only title. Private letters send their subject along with the message. **Save** replaces the actions below once you change something. If the schedule changes while you edit, Claudian keeps your draft open and asks you to review the changes before saving. A repeat symbol identifies a series. From a sent letter, **View series** opens its schedule. **Last sent** returns to the latest delivery.
 
 - **Send now** sends a one-time item early. For a series it adds an extra delivery and keeps the schedule. Manually sending a letter restores an archived chat. Automatic repeats skip archived chats.
 - **Pause** stops a series until you select **Resume**.

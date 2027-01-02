@@ -112,14 +112,13 @@ const backup: RepeatingTask = {
 };
 
 const openScheduled = async (view: Awaited<ReturnType<typeof createView>>) => {
-  fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
-  const tab = view.ui.getByRole('button', { name: 'Scheduled' });
+  fireEvent.click(view.ui.getByRole('button', { name: 'Mail & Schedule' }));
+  const tab = view.ui.getByRole('button', { name: 'Schedule' });
   if (tab.getAttribute('aria-pressed') !== 'true') fireEvent.click(tab);
   await nextAnimationFrame();
 };
 const rowNames = (list: HTMLElement) => within(list).getAllByRole('listitem').map(row => within(row).getAllByRole('button')[0].textContent);
-/** Mail's own New button, which follows the sidebar's. */
-const newLetter = (ui: ReturnType<typeof within>) => ui.getAllByRole('button', { name: 'New' }).at(-1)!;
+const newSchedule = (ui: ReturnType<typeof within>) => ui.getByRole('button', { name: 'New scheduled task' });
 /** The one editor, whether it writes a letter or changes what is scheduled. */
 const EDITOR = /^(Scheduled|New letter)$/;
 const letter = () => within(screen.getByRole('dialog', { name: EDITOR }));
@@ -138,17 +137,18 @@ afterEach(() => {
 describe('scheduled list', () => {
   it('lists prompts by day with their title, recipient and time, without counting them in the navigation', async () => {
     const view = await createView();
-    expect(view.ui.getByRole('button', { name: 'Mail' })).toBeDefined();
+    expect(view.ui.getByRole('button', { name: 'Mail & Schedule' })).toBeDefined();
     await view.seed(migrate, summarize, checkBuild);
     await openScheduled(view);
 
     const region = view.ui.getByRole('region', { name: 'Scheduled' });
+    expect(newSchedule(view.ui).compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(rowNames(within(region).getByRole('list', { name: 'Today' }))).toEqual(['Check the buildRelease prep15:30']);
     expect(rowNames(within(region).getByRole('list', { name: 'Tomorrow' })))
       .toEqual(['Summarize my notesNew chat09:00', 'Continue the migrationStorage migration14:00']);
     expect(await axe(view.root)).toHaveNoViolations();
 
-    fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Mail & Schedule' }));
     expect(view.ui.queryByRole('region', { name: 'Scheduled' })).toBeNull();
     expect(view.ui.getByRole('button', { name: /^Storage migration/ })).toBeDefined();
   });
@@ -193,7 +193,7 @@ describe('scheduled list', () => {
     fireEvent.click(remove());
     await nextAnimationFrame();
     expect(saved(view)).toEqual([]);
-    expect(document.activeElement).toBe(newLetter(view.ui));
+    expect(document.activeElement).toBe(newSchedule(view.ui));
   });
 
   it('shows a repeating task on the day of its next run, and keeps a paused one apart until it is resumed', async () => {
@@ -219,7 +219,7 @@ describe('scheduled list', () => {
     expect(await axe(view.root)).toHaveNoViolations();
 
     // It stays paused when the list is opened again.
-    fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Mail & Schedule' }));
     await openScheduled(view);
     fireEvent.click(view.ui.getByRole('button', { name: 'Resume' }));
     await nextAnimationFrame();
@@ -299,12 +299,12 @@ describe('scheduled list', () => {
     const view = await createView({ isWide: false });
     await view.seed(summarize);
     const history = view.ui.getByRole('button', { name: 'Chat history' });
-    const scheduled = view.ui.getByRole('button', { name: 'Mail' });
+    const scheduled = view.ui.getByRole('button', { name: 'Mail & Schedule' });
     const expanded = () => [history, scheduled].map(button => button.getAttribute('aria-expanded'));
     await openScheduled(view);
     expect(view.ui.getByRole('button', { name: /^Summarize my notes/ })).toBeDefined();
     expect(view.ui.queryByRole('combobox')).toBeNull();
-    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Scheduled' }));
+    expect(document.activeElement).toBe(view.ui.getByRole('button', { name: 'Schedule' }));
     expect(expanded()).toEqual(['false', 'true']);
     expect(await axe(view.root)).toHaveNoViolations();
 
@@ -332,7 +332,7 @@ describe('letter for later', () => {
   const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: EDITOR })).toBeNull());
   const compose = async (view: Awaited<ReturnType<typeof createView>>) => {
     await openScheduled(view);
-    fireEvent.click(newLetter(view.ui));
+    fireEvent.click(newSchedule(view.ui));
     await letter().findByRole('textbox', { name: 'Message' });
   };
   const openTask = async (view: Awaited<ReturnType<typeof createView>>) => {
@@ -1024,8 +1024,8 @@ describe('letter for later', () => {
     setLocale('de');
     const view = await createView();
     await view.seed(summarize);
-    fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
-    fireEvent.click(view.ui.getByRole('button', { name: 'Geplant' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Mail & Zeitplan' }));
+    fireEvent.click(view.ui.getByRole('button', { name: 'Zeitplan' }));
     fireEvent.click(view.ui.getByRole('button', { name: /^Summarize my notes/ }));
     const dialog = within(screen.getByRole('dialog', { name: 'Geplant' }));
     await dialog.findByRole('textbox', { name: 'Nachricht' });
@@ -1038,8 +1038,7 @@ describe('letter for later', () => {
 
 it('schedules a repeating private letter and reopens the same series from Mail', async () => {
   const view = await createView();
-  fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
-  fireEvent.click(newLetter(view.ui));
+  fireEvent.click(view.ui.getByRole('button', { name: 'New mail' }));
   const sheet = within(await screen.findByRole('dialog', { name: 'New letter' }));
   fireEvent.input(await sheet.findByRole('textbox', { name: 'Subject' }), { target: { value: 'Morning' } });
   fireEvent.input(sheet.getByRole('textbox', { name: 'Message' }), { target: { value: 'Check my plans' } });
@@ -1061,8 +1060,8 @@ it('keeps Mail navigation working after a schedule refresh', async () => {
   const view = await createView();
   await openScheduled(view);
   await view.seed(summarize);
-  fireEvent.click(view.ui.getByRole('button', { name: 'Inbox' }));
-  fireEvent.click(view.ui.getByRole('button', { name: 'Scheduled' }));
+  fireEvent.click(view.ui.getByRole('button', { name: 'Mail' }));
+  fireEvent.click(view.ui.getByRole('button', { name: 'Schedule' }));
   fireEvent.click(view.ui.getByRole('button', { name: /^Summarize my notes/ }));
   expect(await letter().findByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Summarize my notes');
 });

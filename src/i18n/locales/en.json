@@ -861,6 +861,9 @@
       "followUp": "Follow up",
       "received": "Received",
       "mail": "Mail",
+      "folders": "Mail folders",
+      "mailAndSchedule": "Mail & Schedule",
+      "newMail": "New mail",
       "newLetter": "New letter",
       "subject": "Subject",
       "message": "Message",
@@ -869,7 +872,7 @@
       "includeLatest": "Include latest",
       "title": "Inbox",
       "unread": "Unread",
-      "unreadTitle": "Mail, {count} unread",
+      "unreadTitle": "Mail & Schedule, {count} unread",
       "readLater": "Mark as unread",
       "archived": "Archived",
       "restore": "Move to inbox",
@@ -908,6 +911,8 @@
       "search": "Search chats, projects or tasks"
     },
     "scheduled": {
+      "tab": "Schedule",
+      "newSchedule": "New scheduled task",
       "title": "Scheduled",
       "empty": "Nothing scheduled",
       "emptyHint": "Write a letter to send later, or ask an agent to schedule a task.",

@@ -71,7 +71,7 @@
 /* Kept out of the resets below, which would outrank the rule for hidden parts. */
 .claudian-chat-project,
 .claudian-chat-files,
-.claudian-session-quick-chat {
+.claudian-session-new-row > button {
   display: flex;
 }
 
@@ -173,7 +173,7 @@
   min-width: 0;
 }
 
-.claudian-session-new-row > .claudian-session-quick-chat:is(button, button:hover, button:focus, button:active, button:disabled) {
+.claudian-session-new-row > button:is(button, :hover, :focus, :active, :disabled) {
   appearance: none;
   align-items: center;
   justify-content: center;
@@ -191,16 +191,16 @@
   cursor: pointer;
 }
 
-.claudian-session-new-row > .claudian-session-quick-chat:is(button:hover, button:focus-visible) {
+.claudian-session-new-row > button:is(:hover, :focus-visible) {
   color: var(--text-normal);
 }
 
-.claudian-session-new-row > button.claudian-session-quick-chat:focus-visible {
+.claudian-session-new-row > button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
 
-.claudian-session-quick-chat svg {
+.claudian-session-new-row > button svg {
   width: 15px;
   height: 15px;
   stroke-width: 1.7;

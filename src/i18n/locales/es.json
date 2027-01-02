@@ -861,6 +861,9 @@
       "followUp": "Seguimiento",
       "received": "Recibido",
       "mail": "Correo",
+      "folders": "Carpetas de correo",
+      "mailAndSchedule": "Correo y programación",
+      "newMail": "Nuevo correo",
       "newLetter": "Nueva carta",
       "subject": "Asunto",
       "message": "Mensaje",
@@ -869,7 +872,7 @@
       "includeLatest": "Incluir el último",
       "title": "Recibidos",
       "unread": "Sin leer",
-      "unreadTitle": "Correo, {count} sin leer",
+      "unreadTitle": "Correo y programación, {count} sin leer",
       "readLater": "Marcar como no leído",
       "archived": "Archivados",
       "restore": "Mover a la bandeja de entrada",
@@ -908,6 +911,8 @@
       "search": "Buscar chats, proyectos o tareas"
     },
     "scheduled": {
+      "tab": "Programación",
+      "newSchedule": "Nueva tarea programada",
       "title": "Programados",
       "empty": "Nada programado",
       "emptyHint": "Escribe una carta para enviarla más tarde o pide a un agente que programe una tarea.",

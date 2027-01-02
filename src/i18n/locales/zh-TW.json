@@ -861,6 +861,9 @@
       "followUp": "追問",
       "received": "已收到",
       "mail": "郵件",
+      "folders": "郵件資料夾",
+      "mailAndSchedule": "郵件與排程",
+      "newMail": "新增郵件",
       "newLetter": "新郵件",
       "subject": "主旨",
       "message": "內文",
@@ -869,7 +872,7 @@
       "includeLatest": "包含最新訊息",
       "title": "收件匣",
       "unread": "未讀",
-      "unreadTitle": "郵件，{count} 個未讀討論串",
+      "unreadTitle": "郵件與排程，{count} 個未讀討論串",
       "readLater": "標示為未讀",
       "archived": "已封存",
       "restore": "移至收件匣",
@@ -908,6 +911,8 @@
       "search": "搜尋聊天、專案或任務"
     },
     "scheduled": {
+      "tab": "排程",
+      "newSchedule": "新增排程工作",
       "title": "已排定",
       "empty": "沒有已排定的提示詞",
       "emptyHint": "寫一封稍後傳送的郵件，或讓代理安排一項任務。",
